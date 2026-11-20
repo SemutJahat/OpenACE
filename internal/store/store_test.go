@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"openace/internal/store"
 )
@@ -84,5 +85,22 @@ func TestPutSessionUpsert(t *testing.T) {
 	list, _ := s.ListSessions(ctx)
 	if len(list) != 1 || list[0].State != "exited" || list[0].ExitCode == nil || *list[0].ExitCode != 3 {
 		t.Fatalf("%+v", list)
+	}
+}
+
+func TestListSessionsNewestFirstSubSecond(t *testing.T) {
+	s := openTemp(t)
+	base := time.Date(2026, 1, 1, 0, 0, 5, 0, time.UTC)
+	for id, ts := range map[string]time.Time{"whole": base, "p05": base.Add(50 * time.Millisecond), "p1": base.Add(100 * time.Millisecond)} {
+		if err := s.PutSession(ctx, store.SessionRecord{ID: id, AgentID: "x", State: "working", CreatedAt: ts}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.ListSessions(ctx)
+	if err != nil || len(list) != 3 {
+		t.Fatal(list, err)
+	}
+	if list[0].ID != "p1" || list[1].ID != "p05" || list[2].ID != "whole" {
+		t.Fatalf("%v %v %v", list[0].ID, list[1].ID, list[2].ID)
 	}
 }
