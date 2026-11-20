@@ -33,6 +33,11 @@ type Config struct {
 	// LaunchOverride, when set, replaces the agent command a profile
 	// would run (tests). Nil in production.
 	LaunchOverride func(p store.AgentProfile, prompt string) agent.Launch
+	// TrustHome is the home folder whose Claude Code and Antigravity CLI
+	// config get OpenACE's own session folders marked trusted; "" is the
+	// user's. With LaunchOverride set and TrustHome "", nothing is
+	// trusted, so tests never touch the user's files.
+	TrustHome string
 }
 
 // SessionInfo is a session as the UI sees it.
