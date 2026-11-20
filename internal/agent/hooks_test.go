@@ -129,7 +129,7 @@ func TestCodexNotifyReportsDoneAndRunsTheUsersOwn(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	got, _ := os.ReadFile(log)
-	if want := "hook --state done\nuser turn-ended {\"type\":\"agent-turn-complete\"}\n"; string(got) != want {
+	if want := "hook --event turn.done --state done\nuser turn-ended {\"type\":\"agent-turn-complete\"}\n"; string(got) != want {
 		t.Fatalf("ran:\n%s\nwant:\n%s", got, want)
 	}
 	cfg.Notify = nil
@@ -141,7 +141,7 @@ func TestCodexNotifyReportsDoneAndRunsTheUsersOwn(t *testing.T) {
 	}
 }
 
-func TestCodexHookCommandsIdentifyAgent(t *testing.T) {
+func TestCodexHookCommandsUseOnlyHookCLIFlags(t *testing.T) {
 	args := codexHookArgs(nil)
 	for i := 2; i < len(args); i += 2 {
 		var cfg struct {
@@ -151,13 +151,10 @@ func TestCodexHookCommandsIdentifyAgent(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, groups := range cfg.Hooks {
-			if len(groups) != 1 || len(groups[0].Hooks) != 1 || !strings.Contains(groups[0].Hooks[0].Command, "--agent=codex") {
-				t.Fatalf("hook missing agent: %s", args[i+1])
+			if len(groups) != 1 || len(groups[0].Hooks) != 1 || strings.Contains(groups[0].Hooks[0].Command, "--agent") {
+				t.Fatalf("unexpected --agent flag or shape: %s", args[i+1])
 			}
 		}
-	}
-	if strings.Contains(HookArgs("claude")[1], "--agent=codex") {
-		t.Fatal("Claude hook identifies as Codex")
 	}
 }
 

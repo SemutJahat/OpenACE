@@ -1,4 +1,4 @@
-// Adapted from OpenACE (MIT), core/agent/hooks_codex.go.
+// Adapted from enowX (MIT), core/agent/hooks_codex.go.
 
 package agent
 
@@ -69,6 +69,9 @@ func codexHookHash(label string, h agentHook) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// The session starter must call TrustCodexHooks before launching Codex, or
+// Codex will not run these hooks.
+//
 // TrustCodexHooks records OpenACE's own Codex hooks (codexHookArgs) as
 // trusted in the config.toml of Codex home home ("" for the user's),
 // adding to it and changing nothing else; a hook the user turned off

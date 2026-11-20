@@ -33,11 +33,6 @@ const (
 // "$OPENACE_BIN hook …". The server sets it in every session.
 const EnvBin = "OPENACE_BIN"
 
-// hookCommand reports a state. Outside OpenACE (no OPENACE_BIN) it does nothing.
-func hookCommand(state string) string {
-	return `[ -z "$` + EnvBin + `" ] || "$` + EnvBin + `" hook ` + state
-}
-
 // eventCommand is the shell command a hook runs to hand the server event,
 // with the state it means ("" for none).
 func eventCommand(event, state string) string {
@@ -116,9 +111,7 @@ var codexEvents = []struct {
 
 // codexOn builds the same definition for the command line and its trust hash.
 func codexOn(event, state string, timeout int) agentMatcher {
-	group := on("", event, state, timeout)
-	group.Hooks[0].Command += " --agent=codex"
-	return group
+	return on("", event, state, timeout)
 }
 
 // codexHookArgs sets Codex's hooks, and its notify, which it runs at the end
@@ -126,7 +119,7 @@ func codexOn(event, state string, timeout int) agentMatcher {
 // the user's own notify command, if any, as Codex would have. Codex runs a
 // hook only once trusted: TrustCodexHooks trusts these.
 func codexHookArgs(user []string) []string {
-	script := hookCommand("--state "+StateDone) + `; [ $# -lt 2 ] || exec "$@"`
+	script := eventCommand(EventTurnDone, StateDone) + `; [ $# -lt 2 ] || exec "$@"`
 	argv := append([]string{"/bin/sh", "-c", script, "openace-notify"}, user...)
 	// A JSON array of strings is a TOML array too.
 	args := []string{"-c", "notify=" + marshal(argv)}
