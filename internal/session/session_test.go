@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -314,5 +315,70 @@ func TestHookCannotSetExited(t *testing.T) {
 	}
 	if !log.saw(StateExited) {
 		t.Fatalf("real exit not reported after hooks tried to set exited")
+	}
+}
+
+func TestFilesMergeExistingHooks(t *testing.T) {
+	m := NewManager(nil)
+	dir := filepath.Join(t.TempDir(), "proj")
+	p := filepath.Join(dir, ".agents", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"mine":{"Stop":[{"type":"command","command":"echo mine"}]},"openace":{"stale":true}}`
+	if err := os.WriteFile(p, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.Start(Spec{ID: "mg", Dir: dir, Launch: agent.Launch{
+		Argv:  []string{"sh", "-c", "exit 0"},
+		Files: map[string][]byte{".agents/hooks.json": agent.AntigravityHooks()},
+	}})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(m.CloseAll)
+	waitDone(t, s)
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]map[string]any
+	if err := json.Unmarshal(got, &doc); err != nil {
+		t.Fatalf("result is not JSON: %v\n%s", err, got)
+	}
+	if _, ok := doc["mine"]["Stop"]; !ok {
+		t.Fatalf("foreign hook lost: %s", got)
+	}
+	if _, ok := doc["openace"]["Stop"]; !ok {
+		t.Fatalf("openace hooks missing: %s", got)
+	}
+	if _, ok := doc["openace"]["stale"]; ok {
+		t.Fatalf("old openace entry not replaced: %s", got)
+	}
+}
+
+func TestFilesInvalidExistingRefused(t *testing.T) {
+	m := NewManager(nil)
+	dir := filepath.Join(t.TempDir(), "proj")
+	p := filepath.Join(dir, ".agents", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const bad = `{ not json`
+	if err := os.WriteFile(p, []byte(bad), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.Start(Spec{ID: "bad", Dir: dir, Launch: agent.Launch{
+		Argv:  []string{"sh", "-c", "exit 0"},
+		Files: map[string][]byte{".agents/hooks.json": agent.AntigravityHooks()},
+	}})
+	if err == nil {
+		t.Fatal("Start succeeded over an invalid hooks.json")
+	}
+	if got, _ := os.ReadFile(p); string(got) != bad {
+		t.Fatalf("file modified: %q", got)
+	}
+	if _, ok := m.Get("bad"); ok {
+		t.Fatal("session registered despite refusal")
 	}
 }

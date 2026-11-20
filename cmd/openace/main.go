@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -22,8 +23,8 @@ import (
 	"openace/web"
 )
 
-// addr is where `openace serve` listens: this machine only.
-const addr = "127.0.0.1:7878"
+// defaultAddr is where `openace serve` listens unless --addr says otherwise.
+const defaultAddr = "127.0.0.1:7878"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -42,10 +43,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "openace dev")
 		return 0
 	case "serve":
+		addr := fs.String("addr", defaultAddr, "alamat listen (hanya loopback)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
-		if err := serve(stderr); err != nil {
+		if err := checkLoopbackAddr(*addr); err != nil {
+			fmt.Fprintf(stderr, "openace serve: %v\n", err)
+			return 2
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := serve(ctx, *addr, stderr); err != nil {
 			fmt.Fprintf(stderr, "openace serve: %v\n", err)
 			return 1
 		}
@@ -64,9 +72,23 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: openace <serve|hook|version> [flags]")
 }
 
-// serve runs the server until SIGINT or SIGTERM, then ends every session.
-func serve(stderr io.Writer) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+// checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or
+// localhost: the server drives local shells and must not face the network.
+func checkLoopbackAddr(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("--addr %q tidak valid, pakai bentuk host:port (contoh 127.0.0.1:7878)", addr)
+	}
+	switch strings.ToLower(host) {
+	case "127.0.0.1", "::1", "localhost":
+		return nil
+	}
+	return fmt.Errorf("--addr %q ditolak: hanya alamat loopback (127.0.0.1, ::1, localhost) yang diizinkan", addr)
+}
+
+// serve runs the server until ctx ends, then ends every session.
+func serve(ctx context.Context, addr string, stderr io.Writer) error {
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
 	if err := os.MkdirAll(home.Dir(), 0o700); err != nil {
