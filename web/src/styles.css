@@ -1,0 +1,34 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #12141a; color: #e6e8ee; }
+.app { display: flex; height: 100vh; }
+.nav { width: 160px; padding: 16px; background: #0c0e13; display: flex; flex-direction: column; gap: 8px; }
+.nav h1 { font-size: 18px; margin: 0 0 12px; }
+.nav button { text-align: left; background: none; border: 0; color: inherit; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.nav button.active { background: #232837; }
+.main { flex: 1; padding: 20px; overflow: auto; min-width: 0; }
+h2 { margin-top: 0; } h3 { margin: 16px 0 8px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.card { background: #1b1f2a; border-radius: 8px; padding: 12px; }
+.card h3 { margin-top: 0; }
+.card pre { background: #0c0e13; padding: 8px; border-radius: 4px; overflow-x: auto; }
+.card a { color: #7aa2ff; word-break: break-all; }
+.ok { color: #4ade80; } .warn { color: #fbbf24; } .muted { color: #8b92a5; }
+.error { background: #4c1d24; color: #fecaca; padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; white-space: pre-wrap; }
+.form { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+input, select, textarea { background: #0c0e13; color: inherit; border: 1px solid #2c3345; border-radius: 6px; padding: 6px 8px; font: inherit; }
+button { background: #2f3b5c; color: inherit; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+button:disabled { opacity: 0.5; cursor: default; }
+.list { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #1b1f2a; padding: 8px 10px; border-radius: 6px; }
+.list li.selected { outline: 1px solid #7aa2ff; }
+.split { display: flex; gap: 16px; height: 100%; }
+.split .left { width: 380px; flex-shrink: 0; overflow: auto; }
+.split .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.terminal { flex: 1; background: #000; padding: 6px; border-radius: 6px; min-height: 0; }
+.badge { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #3a4155; }
+.state-running, .state-working { background: #1d4ed8; }
+.state-waiting, .state-needs_input { background: #b45309; }
+.state-done { background: #15803d; }
+.state-exited { background: #4b5563; }
+.state-error, .state-failed { background: #b91c1c; }
