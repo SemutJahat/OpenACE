@@ -55,14 +55,21 @@ Semua data (database, sesi, konfigurasi) disimpan di `~/.openace`. Ubah dengan v
 OPENACE_HOME=$(mktemp -d) ./openace serve
 ```
 
-## Perhatian: prompt pertama Claude Code
+## Perhatian: prompt pertama agent
 
-Claude Code menampilkan dua prompt yang tidak dijawab OpenACE untukmu:
+Ada dua prompt yang tidak dijawab OpenACE untukmu:
 
-- **Mode "Bypass Permissions".** Preset Claude Code memakai `--dangerously-skip-permissions`, jadi Claude Code meminta persetujuan sekali. Kamu sendiri yang harus menerimanya satu kali, misalnya dengan menjalankan `claude --dangerously-skip-permissions` di terminal lalu menyetujuinya. OpenACE tidak pernah menerimanya atas namamu.
-- **Kepercayaan folder kerja (workspace trust).** Setiap folder sesi baru memunculkan prompt ini. Selama prompt itu tampil, lencana sesi tetap `idle`. Ini keterbatasan Plan 1 yang sudah diketahui.
+- **Mode "Bypass Permissions" (Claude Code).** Preset Claude Code memakai `--dangerously-skip-permissions`, jadi Claude Code meminta persetujuan sekali. Kamu sendiri yang harus menerimanya satu kali, misalnya dengan menjalankan `claude --dangerously-skip-permissions` di terminal lalu menyetujuinya. OpenACE tidak pernah menerimanya atas namamu.
+- **Kepercayaan folder kerja (workspace trust; Claude Code dan Antigravity CLI).** Setiap folder sesi baru memunculkan prompt ini. Selama prompt itu tampil, lencana sesi tetap `idle`. Di Antigravity CLI, hook baru aktif setelah folder dipercaya, jadi giliran pertama di folder baru selesai tanpa lencana `done`. Giliran berikutnya, atau sesi baru di folder yang sudah dipercaya, berjalan normal. Ini keterbatasan Plan 1 yang sudah diketahui.
 
-Jangan berasumsi alurnya sudah teruji penuh: E2E hook langsung (working lalu done) dengan Claude Code asli belum diverifikasi.
+## Hasil verifikasi E2E
+
+Diuji langsung di browser (Claude Code 2.1.330, Codex CLI 0.171.0, Antigravity CLI 1.5.13):
+
+- Hook working lalu done jalan untuk Claude Code, Codex, dan Antigravity CLI (Antigravity: setelah folder dipercaya).
+- `.agents/hooks.json` yang sudah ada di folder digabung, bukan ditimpa: entri milik project tetap ada.
+- Tombol Hentikan, agent keluar sendiri, backlog terminal setelah reload, error agent belum terpasang, restart server (normal dan kill -9), dan penolakan Host asing juga sudah dicoba.
+- OpenCode belum diuji karena belum terpasang.
 
 ## Perhatian: kepercayaan hook Codex
 
@@ -76,7 +83,8 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 ## Sisa pekerjaan
 
-- **Antigravity CLI (`agy`) belum terverifikasi ujung ke ujung.** Tidak terpasang di mesin pengembangan, jadi hook dan preset-nya belum dicoba dengan agent asli. Tanpa agy, yang diharapkan: pesan error `agy tidak ditemukan di PATH` dan tidak ada sesi baru.
+- **Prompt workspace trust di setiap folder sesi baru** (Claude Code dan Antigravity CLI). Perlu diselesaikan sebelum Plan 2, misalnya dengan memercayai folder sesi atas izin pemilik, dan menampilkan lencana `waiting` selama prompt tampil.
+- **OpenCode belum terverifikasi ujung ke ujung.**
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
 - Plan 2 sampai 7 menyusul: peran, skill, team, dan aset; kanban dan mesin pipeline; render; Cloner; Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan.
 
