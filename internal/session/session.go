@@ -1,0 +1,467 @@
+// Package session runs agents in PTYs, keeps their scrollback, streams
+// their output to subscribers and tracks what each agent is doing.
+package session
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/creack/pty"
+
+	"openace/internal/agent"
+)
+
+const (
+	scrollback  = 2 << 20 // bytes of output each session keeps
+	subBuffer   = 64      // frames a subscriber may lag before frames are dropped
+	defaultCols = 120
+	defaultRows = 32
+	// drainGrace is how long after the process exits its output may still
+	// be read, before whatever holds the terminal open is killed.
+	drainGrace = time.Second
+	killWait   = 5 * time.Second
+)
+
+// Spec describes a session to start.
+type Spec struct {
+	ID, Dir    string // ID: empty picks a random one; Dir: created if missing
+	Launch     agent.Launch
+	Env        []string // added after Launch.Env
+	Cols, Rows uint16   // zero: 120×32
+}
+
+// Manager owns the running sessions.
+type Manager struct {
+	// Now is the clock the state rules use; tests replace it.
+	Now func() time.Time
+	// Bin and Socket are handed to agents as OPENACE_BIN and OPENACE_SOCKET.
+	Bin, Socket string
+
+	onChange func(*Session)
+	mu       sync.Mutex
+	sessions map[string]*Session
+}
+
+// NewManager returns a Manager calling onChange (may be nil) whenever a
+// session's state changes. onChange runs on the session's goroutines, never
+// with a lock held.
+func NewManager(onChange func(*Session)) *Manager {
+	return &Manager{Now: time.Now, onChange: onChange, sessions: map[string]*Session{}}
+}
+
+func (m *Manager) now() time.Time {
+	if m.Now == nil {
+		return time.Now()
+	}
+	return m.Now()
+}
+
+// Start writes the launch's files into spec.Dir and runs its command there
+// in a new PTY.
+func (m *Manager) Start(spec Spec) (*Session, error) {
+	argv := spec.Launch.Argv
+	if len(argv) == 0 {
+		return nil, errors.New("session: launch has no command")
+	}
+	path, err := exec.LookPath(argv[0])
+	if err != nil {
+		return nil, fmt.Errorf("session: %s tidak ditemukan di PATH", argv[0])
+	}
+	id := spec.ID
+	if id == "" {
+		if id, err = randomHex(8); err != nil {
+			return nil, err
+		}
+	}
+	if _, ok := m.Get(id); ok {
+		return nil, fmt.Errorf("session: %s already exists", id)
+	}
+	if err := writeFiles(spec.Dir, spec.Launch.Files); err != nil {
+		return nil, err
+	}
+	token, err := randomHex(32)
+	if err != nil {
+		return nil, err
+	}
+
+	cmd := exec.Command(path)
+	cmd.Args = append([]string(nil), argv...)
+	cmd.Dir = spec.Dir
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Env = append(cmd.Env, spec.Launch.Env...)
+	cmd.Env = append(cmd.Env, spec.Env...)
+	cmd.Env = append(cmd.Env,
+		"OPENACE_SESSION="+id,
+		"OPENACE_TOKEN="+token,
+		"OPENACE_BIN="+m.Bin,
+		"OPENACE_SOCKET="+m.Socket,
+	)
+	cols, rows := spec.Cols, spec.Rows
+	if cols == 0 || rows == 0 {
+		cols, rows = defaultCols, defaultRows
+	}
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
+	if err != nil {
+		return nil, fmt.Errorf("session: start %s: %w", argv[0], err)
+	}
+
+	s := &Session{
+		m:        m,
+		id:       id,
+		token:    token,
+		created:  time.Now(),
+		cmd:      cmd,
+		ptmx:     ptmx,
+		ring:     newRing(scrollback),
+		subs:     map[chan []byte]struct{}{},
+		state:    StateStarting,
+		done:     make(chan struct{}),
+		readDone: make(chan struct{}),
+	}
+	m.mu.Lock()
+	if _, dup := m.sessions[id]; dup {
+		m.mu.Unlock()
+		s.signal(syscall.SIGKILL)
+		go s.wait()
+		go s.read()
+		return nil, fmt.Errorf("session: %s already exists", id)
+	}
+	m.sessions[id] = s
+	m.mu.Unlock()
+
+	go s.read()
+	go s.wait()
+	go s.tick()
+	return s, nil
+}
+
+// Get returns the session with id.
+func (m *Manager) Get(id string) (*Session, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	return s, ok
+}
+
+// List returns the sessions, oldest first.
+func (m *Manager) List() []*Session {
+	m.mu.Lock()
+	out := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		out = append(out, s)
+	}
+	m.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].created.Equal(out[j].created) {
+			return out[i].created.Before(out[j].created)
+		}
+		return out[i].id < out[j].id
+	})
+	return out
+}
+
+// Kill ends the session's processes, waits for it to finish and removes it.
+// A session that already exited is just removed.
+func (m *Manager) Kill(id string) error {
+	s, ok := m.Get(id)
+	if !ok {
+		return fmt.Errorf("session: %s tidak ditemukan", id)
+	}
+	select {
+	case <-s.done:
+	default:
+		s.signal(syscall.SIGKILL)
+	}
+	var err error
+	select {
+	case <-s.done:
+	case <-time.After(killWait):
+		err = fmt.Errorf("session: %s did not exit in %v", id, killWait)
+	}
+	m.mu.Lock()
+	if m.sessions[id] == s {
+		delete(m.sessions, id)
+	}
+	m.mu.Unlock()
+	return err
+}
+
+// CloseAll kills every session.
+func (m *Manager) CloseAll() {
+	var wg sync.WaitGroup
+	for _, s := range m.List() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = m.Kill(s.id)
+		}()
+	}
+	wg.Wait()
+}
+
+// Session is one program running in a PTY.
+//
+// Goroutines: read owns reading ptmx; wait owns reaping the process and
+// closing ptmx, subscriber channels and done; tick evaluates the state.
+// mu guards every field below it.
+type Session struct {
+	m        *Manager
+	id       string
+	token    string
+	created  time.Time
+	cmd      *exec.Cmd
+	ptmx     *os.File
+	done     chan struct{}
+	readDone chan struct{}
+
+	mu         sync.Mutex
+	ring       *ring
+	subs       map[chan []byte]struct{}
+	state      State
+	exited     bool
+	exitCode   int
+	hooked     bool
+	hook       State
+	hookAt     time.Time
+	lastOutput time.Time
+	lastInput  time.Time
+}
+
+func (s *Session) ID() string    { return s.id }
+func (s *Session) Token() string { return s.token }
+
+// State returns the session's current state.
+func (s *Session) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state
+}
+
+// ExitCode returns the process's exit code once it exited (128+signal when
+// a signal ended it).
+func (s *Session) ExitCode() (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.exitCode, s.exited
+}
+
+// Done is closed once the process exited, its output was read and the
+// exited state was reported to onChange.
+func (s *Session) Done() <-chan struct{} { return s.done }
+
+// Write types p into the session.
+func (s *Session) Write(p []byte) error {
+	s.mu.Lock()
+	if s.exited {
+		s.mu.Unlock()
+		return fmt.Errorf("session: %s exited", s.id)
+	}
+	s.lastInput = s.m.now()
+	s.mu.Unlock()
+	if _, err := s.ptmx.Write(p); err != nil {
+		return fmt.Errorf("session: write %s: %w", s.id, err)
+	}
+	return nil
+}
+
+// Resize sets the terminal's size.
+func (s *Session) Resize(cols, rows uint16) error {
+	// Under mu: Setsize reads the descriptor, which wait closes under mu.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.exited {
+		return fmt.Errorf("session: %s exited", s.id)
+	}
+	if err := pty.Setsize(s.ptmx, &pty.Winsize{Cols: cols, Rows: rows}); err != nil {
+		return fmt.Errorf("session: resize %s: %w", s.id, err)
+	}
+	return nil
+}
+
+// Subscribe returns the scrollback so far and a channel of output after it.
+// The channel is closed when the session ends or cancel is called; frames
+// are dropped while it is full. cancel may be called any number of times.
+func (s *Session) Subscribe() (backlog []byte, ch <-chan []byte, cancel func()) {
+	c := make(chan []byte, subBuffer)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	backlog = s.ring.Bytes()
+	if s.exited {
+		close(c)
+		return backlog, c, func() {}
+	}
+	s.subs[c] = struct{}{}
+	return backlog, c, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if _, ok := s.subs[c]; ok {
+			delete(s.subs, c)
+			close(c)
+		}
+	}
+}
+
+// OnHook records a hook the agent sent: event, and the state it gave ("" for
+// none). The agent can only set working, waiting or done (see hookState).
+func (s *Session) OnHook(event string, state State) {
+	s.mu.Lock()
+	if s.exited {
+		s.mu.Unlock()
+		return
+	}
+	s.hooked = true
+	if st := hookState(event, state); st != "" {
+		s.hook, s.hookAt = st, s.m.now()
+	}
+	s.mu.Unlock()
+	s.evaluate()
+}
+
+// evaluate applies the state rules and reports a change.
+func (s *Session) evaluate() {
+	s.mu.Lock()
+	st := next(facts{
+		Now:        s.m.now(),
+		Prev:       s.state,
+		Exited:     s.exited,
+		Hooked:     s.hooked,
+		Hook:       s.hook,
+		HookAt:     s.hookAt,
+		LastOutput: s.lastOutput,
+		LastInput:  s.lastInput,
+	})
+	changed := st != s.state
+	s.state = st
+	s.mu.Unlock()
+	if changed && s.m.onChange != nil {
+		s.m.onChange(s)
+	}
+}
+
+func (s *Session) read() {
+	defer close(s.readDone)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := s.ptmx.Read(buf)
+		if n > 0 {
+			frame := append([]byte(nil), buf[:n]...)
+			s.mu.Lock()
+			if !s.exited {
+				s.ring.Write(frame)
+				s.lastOutput = s.m.now()
+				for c := range s.subs {
+					select {
+					case c <- frame:
+					default: // slow subscriber: drop rather than stall the session
+					}
+				}
+			}
+			s.mu.Unlock()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (s *Session) wait() {
+	_ = s.cmd.Wait()
+	code := exitCode(s.cmd.ProcessState)
+	// Let read drain what the program printed last; a child that outlives
+	// it and holds the terminal open is killed, and is not waited for.
+	select {
+	case <-s.readDone:
+	case <-time.After(drainGrace):
+		s.signal(syscall.SIGKILL)
+		select {
+		case <-s.readDone:
+		case <-time.After(drainGrace):
+		}
+	}
+	s.mu.Lock()
+	_ = s.ptmx.Close()
+	s.exited, s.exitCode = true, code
+	changed := s.state != StateExited
+	s.state = StateExited
+	for c := range s.subs {
+		close(c)
+	}
+	s.subs = nil
+	s.mu.Unlock()
+	// Report exited before Done closes: whoever waits on Done or Kill sees
+	// the final state, and onChange has persisted it.
+	if changed && s.m.onChange != nil {
+		s.m.onChange(s)
+	}
+	close(s.done)
+}
+
+func (s *Session) tick() {
+	t := time.NewTicker(tickEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+			s.evaluate()
+		}
+	}
+}
+
+// signal sends sig to the session's process group (the PTY's session leader
+// and its children).
+func (s *Session) signal(sig syscall.Signal) {
+	if s.cmd.Process == nil {
+		return
+	}
+	if err := syscall.Kill(-s.cmd.Process.Pid, sig); err != nil {
+		_ = s.cmd.Process.Signal(sig)
+	}
+}
+
+func exitCode(ps *os.ProcessState) int {
+	if ps == nil {
+		return -1
+	}
+	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return ps.ExitCode()
+}
+
+func writeFiles(dir string, files map[string][]byte) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("session: create %s: %w", dir, err)
+	}
+	for rel, data := range files {
+		if !filepath.IsLocal(rel) {
+			return fmt.Errorf("session: file %q is outside the session folder", rel)
+		}
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return fmt.Errorf("session: create %s: %w", filepath.Dir(p), err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			return fmt.Errorf("session: write %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("session: random: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
