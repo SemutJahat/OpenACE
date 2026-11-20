@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"path"
 	"strings"
@@ -63,8 +64,9 @@ func New(cfg Config) *Server {
 	return &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{}}
 }
 
-// Handler serves the API and the UI. State-changing requests from other
-// origins are refused: a web page must not drive local agents.
+// Handler serves the API and the UI. Requests naming a host other than this
+// machine (DNS rebinding) and state-changing requests from other origins
+// are refused: a web page must not drive local agents.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/agents", s.listAgents)
@@ -80,7 +82,35 @@ func (s *Server) Handler() http.Handler {
 		writeError(w, http.StatusNotFound, "tidak ditemukan")
 	})
 	mux.HandleFunc("GET /", s.static)
-	return http.NewCrossOriginProtection().Handler(mux)
+	return localOnly(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// localOnly refuses requests whose Host is not a loopback name. A page on
+// a name its owner points at 127.0.0.1 is same-origin to the browser, so
+// only the Host header tells it apart.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackHost(r.Host) {
+			writeError(w, http.StatusForbidden, "host tidak diizinkan")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLoopbackHost reports whether host (a Host header, port optional) is
+// 127.0.0.1, ::1 or localhost.
+func isLoopbackHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	} else {
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	switch strings.ToLower(host) {
+	case "127.0.0.1", "::1", "localhost":
+		return true
+	}
+	return false
 }
 
 // SessionChanged persists sess's state and announces it on /api/events.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -175,6 +176,10 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		launch = s.cfg.LaunchOverride(p, req.Prompt)
 	} else {
 		launch = agent.BuildLaunch(preset, p.Model, p.Effort, req.Prompt, p.ExtraArgs)
+		if _, err := exec.LookPath(launch.Argv[0]); err != nil {
+			writeError(w, http.StatusBadRequest, launch.Argv[0]+" tidak ditemukan di PATH")
+			return
+		}
 		if preset.ID == "codex" {
 			// Codex runs the hooks in its -c flags only once trusted.
 			if err := agent.TrustCodexHooks(""); err != nil {
@@ -200,9 +205,17 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	rec = s.persistLocked(rec, sess)
-	if rec.State == string(session.StateExited) {
-		delete(s.live, id)
+	if _, ok := s.live[id]; ok {
+		rec = s.persistLocked(rec, sess)
+		if rec.State == string(session.StateExited) {
+			delete(s.live, id)
+		}
+	} else {
+		// It already exited, and SessionChanged stored and announced that.
+		rec.State = string(sess.State())
+		if code, exited := sess.ExitCode(); exited {
+			rec.ExitCode = &code
+		}
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, info(rec))

@@ -261,7 +261,9 @@ func TestTermInputAndExit(t *testing.T) {
 	// And it survives a restart.
 	srv2 := New(Config{Store: e.st, Sessions: session.NewManager(nil)})
 	rec := httptest.NewRecorder()
-	srv2.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/sessions", nil))
+	req := httptest.NewRequest("GET", "/api/sessions", nil)
+	req.Host = "127.0.0.1:7878"
+	srv2.Handler().ServeHTTP(rec, req)
 	var list []map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
@@ -410,5 +412,84 @@ func TestHookRevokedAfterExit(t *testing.T) {
 	list := e.sessions(t)
 	if len(list) != 1 || list[0]["state"] != "exited" || list[0]["exitCode"] != float64(3) {
 		t.Fatalf("sessions %v, want exited with code 3", list)
+	}
+}
+
+// TestRejectsForeignHost guards against DNS rebinding: a page on another
+// name resolving to 127.0.0.1 must not reach the API or the terminals.
+func TestRejectsForeignHost(t *testing.T) {
+	e := newEnv(t, "sleep", "5")
+	s := e.startSession(t)
+	pid := e.profile(t, "claude")
+
+	for _, host := range []string{"evil.example:7878", "evil.example", "localhost.evil.example:7878", "127.0.0.1.nip.io:7878"} {
+		body, _ := json.Marshal(map[string]any{"profileId": pid})
+		req := httptest.NewRequest("POST", "/api/sessions", bytes.NewReader(body))
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		e.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("POST with Host %q: %d %s, want 403", host, rec.Code, rec.Body)
+		}
+		req = httptest.NewRequest("GET", "/", nil)
+		req.Host = host
+		rec = httptest.NewRecorder()
+		e.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("GET / with Host %q: %d, want 403", host, rec.Code)
+		}
+	}
+	if n := len(e.sessions(t)); n != 1 {
+		t.Fatalf("%d sessions, want only the first", n)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	wsURL := "ws" + strings.TrimPrefix(e.ts.URL, "http")
+	for _, path := range []string{"/api/sessions/" + s.ID + "/term", "/api/events"} {
+		c, res, err := websocket.Dial(ctx, wsURL+path, &websocket.DialOptions{Host: "evil.example:7878"})
+		if err == nil {
+			c.CloseNow()
+			t.Fatalf("WS %s with evil Host was accepted", path)
+		}
+		if res == nil || res.StatusCode != http.StatusForbidden {
+			t.Fatalf("WS %s with evil Host: %v %v, want 403", path, res, err)
+		}
+	}
+
+	for _, host := range []string{"127.0.0.1:7878", "localhost:5173", "LOCALHOST:5173", "[::1]:7878", "localhost", "127.0.0.1"} {
+		req := httptest.NewRequest("GET", "/api/profiles", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		e.srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET with Host %q: %d, want 200", host, rec.Code)
+		}
+		c, _, err := websocket.Dial(ctx, wsURL+"/api/events", &websocket.DialOptions{Host: host})
+		if err != nil {
+			t.Fatalf("WS with Host %q: %v", host, err)
+		}
+		c.CloseNow()
+	}
+}
+
+// TestCodexMissingLeavesConfig: no codex on PATH, so its config is not
+// touched and no session starts.
+func TestCodexMissingLeavesConfig(t *testing.T) {
+	e := newEnv(t)
+	codexHome := t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
+	id := e.profile(t, "codex")
+	t.Setenv("PATH", "")
+	code, body := e.do(t, "POST", "/api/sessions", map[string]any{"profileId": id})
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "codex tidak ditemukan di PATH") {
+		t.Fatalf("status %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(codexHome, "config.toml")); !os.IsNotExist(err) {
+		t.Fatalf("codex config written: %v", err)
+	}
+	if n := len(e.sessions(t)); n != 0 {
+		t.Fatalf("%d sessions, want 0", n)
 	}
 }
