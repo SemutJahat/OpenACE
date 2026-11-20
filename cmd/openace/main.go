@@ -19,6 +19,7 @@ import (
 	"openace/internal/server"
 	"openace/internal/session"
 	"openace/internal/store"
+	"openace/web"
 )
 
 // addr is where `openace serve` listens: this machine only.
@@ -92,7 +93,7 @@ func serve(stderr io.Writer) error {
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin})
+	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist})
 
 	// A socket left by a server that did not shut down cleanly.
 	_ = os.Remove(sock)
