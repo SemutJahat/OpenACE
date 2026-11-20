@@ -38,13 +38,14 @@ make build        # build UI (web/dist), lalu binary Go dengan UI tertanam
 ./openace serve   # buka http://127.0.0.1:7878
 ```
 
-Untuk pengembangan UI:
+Untuk pengembangan, `make dev` menjalankan server Go (`go run ./cmd/openace serve`) dan server dev Vite sekaligus; Ctrl-C menghentikan keduanya. Vite meneruskan `/api` ke `127.0.0.1:7878`.
 
 ```sh
-make dev          # server dev Vite; /api diteruskan ke 127.0.0.1:7878
+make dev
+make test         # go test ./... dan tes web (vitest)
 ```
 
-`make dev` mengharapkan `openace serve` sudah jalan di port itu. Target Makefile ini ditambahkan di task terpisah pada plan yang sama; kalau belum ada di cabangmu, pakai `npm run build` di `web/` lalu `go build ./cmd/openace`.
+Tanpa `make`, build manual: `cd web && npm ci && npm run build`, lalu `go build -o openace ./cmd/openace`.
 
 ### Lokasi data
 
@@ -56,7 +57,7 @@ OPENACE_HOME=$(mktemp -d) ./openace serve
 
 ## Perhatian: kepercayaan hook Codex
 
-Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
+Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `$CODEX_HOME/config.toml` kalau `CODEX_HOME` diisi, selain itu ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
 
 ## Spike Remotion
 
