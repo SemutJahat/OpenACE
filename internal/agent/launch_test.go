@@ -23,8 +23,14 @@ func TestBuildLaunch(t *testing.T) {
 			t.Fatalf("preset %s not found", tc.id)
 		}
 		got := BuildLaunch(p, tc.model, tc.effort, tc.prompt, tc.extra).Argv
-		if !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("%s: got %q want %q", tc.id, got, tc.want)
+		// Hook args sit right after the skip-permissions flags.
+		want := tc.want
+		if hook := HookArgs(tc.id); len(hook) > 0 {
+			n := 1 + len(p.Args) + len(p.SkipPermissions)
+			want = append(append(append([]string{}, tc.want[:n]...), hook...), tc.want[n:]...)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %q want %q", tc.id, got, want)
 		}
 	}
 }

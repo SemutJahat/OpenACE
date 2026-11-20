@@ -10,12 +10,13 @@ type Launch struct {
 	Files map[string][]byte
 }
 
-// BuildLaunch assembles argv: command, args, skip-permissions, model, effort,
+// BuildLaunch assembles argv: command, args, skip-permissions, hook args, model, effort,
 // extra, then the prompt. Empty values and flags a preset lacks are skipped.
 func BuildLaunch(p Preset, model, effort, prompt string, extra []string) Launch {
 	argv := []string{p.Command}
 	argv = append(argv, p.Args...)
 	argv = append(argv, p.SkipPermissions...)
+	argv = append(argv, HookArgs(p.ID)...)
 	if model != "" {
 		argv = append(argv, fill(p.ModelFlag, model)...)
 	}
@@ -27,7 +28,11 @@ func BuildLaunch(p Preset, model, effort, prompt string, extra []string) Launch 
 		argv = append(argv, p.PromptFlag...)
 		argv = append(argv, prompt)
 	}
-	return Launch{Argv: argv}
+	l := Launch{Argv: argv}
+	if p.ID == "antigravity" {
+		l.Files = map[string][]byte{".agents/hooks.json": AntigravityHooks()}
+	}
+	return l
 }
 
 func fill(flag []string, v string) []string {
