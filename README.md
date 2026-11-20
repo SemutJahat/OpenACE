@@ -10,7 +10,7 @@ Satu binary Go bernama `openace`:
 
 | Perintah | Fungsi |
 |---|---|
-| `openace serve` | Menjalankan HTTP API, WebSocket terminal, Unix socket untuk hook, dan UI React yang ditanam di binary, di `http://127.0.0.1:7878`. |
+| `openace serve` | Menjalankan HTTP API, WebSocket terminal, Unix socket untuk hook, dan UI React yang ditanam di binary, di `http://127.0.0.1:7878`. Alamat bisa diganti dengan `--addr host:port`; hanya loopback (127.0.0.1, ::1, localhost) yang diterima. |
 | `openace hook` | Dipanggil oleh hook milik agent untuk melapor status ke server. |
 | `openace version` | Menampilkan versi. |
 
@@ -54,6 +54,15 @@ Semua data (database, sesi, konfigurasi) disimpan di `~/.openace`. Ubah dengan v
 ```sh
 OPENACE_HOME=$(mktemp -d) ./openace serve
 ```
+
+## Perhatian: prompt pertama Claude Code
+
+Claude Code menampilkan dua prompt yang tidak dijawab OpenACE untukmu:
+
+- **Mode "Bypass Permissions".** Preset Claude Code memakai `--dangerously-skip-permissions`, jadi Claude Code meminta persetujuan sekali. Kamu sendiri yang harus menerimanya satu kali, misalnya dengan menjalankan `claude --dangerously-skip-permissions` di terminal lalu menyetujuinya. OpenACE tidak pernah menerimanya atas namamu.
+- **Kepercayaan folder kerja (workspace trust).** Setiap folder sesi baru memunculkan prompt ini. Selama prompt itu tampil, lencana sesi tetap `idle`. Ini keterbatasan Plan 1 yang sudah diketahui.
+
+Jangan berasumsi alurnya sudah teruji penuh: E2E hook langsung (working lalu done) dengan Claude Code asli belum diverifikasi.
 
 ## Perhatian: kepercayaan hook Codex
 

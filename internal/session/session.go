@@ -5,8 +5,10 @@ package session
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -439,14 +441,34 @@ func exitCode(ps *os.ProcessState) int {
 	return ps.ExitCode()
 }
 
+// writeFiles puts the launch files in dir. A .json file that already exists
+// there belongs to the project: our top-level keys are merged into it and the
+// rest is kept. An existing file that is not a JSON object is never touched;
+// the whole call fails before anything is written.
 func writeFiles(dir string, files map[string][]byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("session: create %s: %w", dir, err)
 	}
+	out := make(map[string][]byte, len(files))
 	for rel, data := range files {
 		if !filepath.IsLocal(rel) {
 			return fmt.Errorf("session: file %q is outside the session folder", rel)
 		}
+		p := filepath.Join(dir, rel)
+		if filepath.Ext(rel) == ".json" {
+			old, err := os.ReadFile(p)
+			switch {
+			case err == nil:
+				if data, err = mergeJSON(old, data); err != nil {
+					return fmt.Errorf("session: %s sudah ada dan bukan JSON objek yang valid (tidak diubah): %w", p, err)
+				}
+			case !errors.Is(err, fs.ErrNotExist):
+				return fmt.Errorf("session: read %s: %w", p, err)
+			}
+		}
+		out[rel] = data
+	}
+	for rel, data := range out {
 		p := filepath.Join(dir, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return fmt.Errorf("session: create %s: %w", filepath.Dir(p), err)
@@ -456,6 +478,29 @@ func writeFiles(dir string, files map[string][]byte) error {
 		}
 	}
 	return nil
+}
+
+// mergeJSON sets every top-level key of add in old (both JSON objects),
+// replacing a key of the same name and keeping the others.
+func mergeJSON(old, add []byte) ([]byte, error) {
+	var dst, src map[string]json.RawMessage
+	if err := json.Unmarshal(old, &dst); err != nil || dst == nil {
+		if err == nil {
+			err = errors.New("bukan objek")
+		}
+		return nil, err
+	}
+	if err := json.Unmarshal(add, &src); err != nil {
+		return nil, err
+	}
+	for k, v := range src {
+		dst[k] = v
+	}
+	b, err := json.MarshalIndent(dst, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
 }
 
 func randomHex(n int) (string, error) {
