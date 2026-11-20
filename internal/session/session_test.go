@@ -2,9 +2,12 @@ package session
 
 import (
 	"bytes"
+	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,8 +132,8 @@ func TestEnvInjected(t *testing.T) {
 	if !bytes.Contains(out, []byte(want)) {
 		t.Fatalf("output %q lacks %q", out, want)
 	}
-	if len(s.Token()) < 32 {
-		t.Fatalf("token %q too short", s.Token())
+	if b, err := hex.DecodeString(s.Token()); err != nil || len(b) != 32 {
+		t.Fatalf("token %q: want 32 random bytes as 64 hex chars", s.Token())
 	}
 }
 
@@ -230,5 +233,86 @@ func TestBackgroundChildDoesNotHoldSession(t *testing.T) {
 	}
 	if err := m.Kill(s.ID()); err != nil {
 		t.Fatalf("Kill of an exited session: %v", err)
+	}
+}
+
+// changeLog records every state onChange reported.
+// A delay makes a Done or Kill that doesn't wait for onChange fail every time.
+type changeLog struct {
+	delay  time.Duration
+	mu     sync.Mutex
+	states []State
+}
+
+func (c *changeLog) record(s *Session) {
+	st := s.State()
+	if st == StateExited {
+		time.Sleep(c.delay)
+	}
+	c.mu.Lock()
+	c.states = append(c.states, st)
+	c.mu.Unlock()
+}
+
+func (c *changeLog) saw(st State) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.states, st)
+}
+
+func TestExitedBeforeDone(t *testing.T) {
+	for i := range 20 {
+		log := changeLog{delay: 20 * time.Millisecond}
+		m := NewManager(log.record)
+		s, err := m.Start(Spec{ID: "e", Dir: t.TempDir(), Launch: agent.Launch{Argv: []string{"sh", "-c", "exit 0"}}})
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		waitDone(t, s)
+		if st := s.State(); st != StateExited {
+			t.Fatalf("run %d: State() right after Done = %q, want exited", i, st)
+		}
+		if !log.saw(StateExited) {
+			t.Fatalf("run %d: onChange(exited) not seen by Done", i)
+		}
+		m.CloseAll()
+	}
+}
+
+func TestKillReturnsAfterExitedReported(t *testing.T) {
+	for i := range 5 {
+		log := changeLog{delay: 20 * time.Millisecond}
+		m := NewManager(log.record)
+		s := startSpec(t, m, "cat")
+		if err := m.Kill(s.ID()); err != nil {
+			t.Fatalf("Kill: %v", err)
+		}
+		if st := s.State(); st != StateExited {
+			t.Fatalf("run %d: State() after Kill = %q, want exited", i, st)
+		}
+		if !log.saw(StateExited) {
+			t.Fatalf("run %d: onChange(exited) not seen when Kill returned", i)
+		}
+	}
+}
+
+func TestHookCannotSetExited(t *testing.T) {
+	var log changeLog
+	m := NewManager(log.record)
+	s := startSpec(t, m, "cat")
+	for _, st := range []State{StateExited, StateStarting, StateIdle, "bogus"} {
+		s.OnHook("session.start", st)
+		if got := s.State(); got == StateExited || got == "bogus" || got == StateStarting {
+			t.Fatalf("OnHook(session.start, %q) set State() = %q", st, got)
+		}
+	}
+	if log.saw(StateExited) {
+		t.Fatalf("a hook made onChange report exited on a live process")
+	}
+	if err := m.Kill(s.ID()); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	if !log.saw(StateExited) {
+		t.Fatalf("real exit not reported after hooks tried to set exited")
 	}
 }

@@ -24,6 +24,7 @@ func TestStateRules(t *testing.T) {
 		{"unhooked output 2s ago", facts{Now: now, Prev: StateWorking, LastOutput: ago(2 * time.Second)}, StateIdle},
 		{"unhooked output 300ms after input", facts{Now: now, Prev: StateIdle, LastInput: ago(time.Second), LastOutput: ago(700 * time.Millisecond)}, StateIdle},
 		{"unhooked output 500ms after input", facts{Now: now, Prev: StateIdle, LastInput: ago(time.Second), LastOutput: ago(500 * time.Millisecond)}, StateWorking},
+		{"hooked with an invalid hook state", facts{Now: now, Prev: StateIdle, Hooked: true, Hook: StateExited, HookAt: ago(time.Second)}, StateIdle},
 		{"exited", facts{Now: now, Prev: StateWorking, Exited: true, LastOutput: ago(10 * time.Millisecond)}, StateExited},
 		{"exited stays exited", facts{Now: now, Prev: StateExited, Hooked: true, Hook: StateWorking, HookAt: ago(time.Millisecond)}, StateExited},
 	}
@@ -47,6 +48,12 @@ func TestHookState(t *testing.T) {
 		{"session.start", "", ""},
 		{"session.end", "", ""},
 		{"tool.after", StateWaiting, StateWaiting},
+		{"session.start", StateExited, ""},
+		{"session.start", StateStarting, ""},
+		{"session.start", StateIdle, ""},
+		{"session.start", "bogus", ""},
+		{"waiting", StateExited, StateWaiting},
+		{"turn.done", "bogus", StateDone},
 	}
 	for _, c := range cases {
 		if got := hookState(c.event, c.state); got != c.want {

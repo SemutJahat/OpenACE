@@ -88,7 +88,7 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 	if err := writeFiles(spec.Dir, spec.Launch.Files); err != nil {
 		return nil, err
 	}
-	token, err := randomHex(16)
+	token, err := randomHex(32)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,8 @@ func (s *Session) ExitCode() (int, bool) {
 	return s.exitCode, s.exited
 }
 
-// Done is closed once the process exited and its output was read.
+// Done is closed once the process exited, its output was read and the
+// exited state was reported to onChange.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
 // Write types p into the session.
@@ -309,7 +310,8 @@ func (s *Session) Subscribe() (backlog []byte, ch <-chan []byte, cancel func()) 
 	}
 }
 
-// OnHook records a hook the agent sent: event, and the state it gave ("" for none).
+// OnHook records a hook the agent sent: event, and the state it gave ("" for
+// none). The agent can only set working, waiting or done (see hookState).
 func (s *Session) OnHook(event string, state State) {
 	s.mu.Lock()
 	if s.exited {
@@ -388,13 +390,19 @@ func (s *Session) wait() {
 	s.mu.Lock()
 	_ = s.ptmx.Close()
 	s.exited, s.exitCode = true, code
+	changed := s.state != StateExited
+	s.state = StateExited
 	for c := range s.subs {
 		close(c)
 	}
 	s.subs = nil
 	s.mu.Unlock()
+	// Report exited before Done closes: whoever waits on Done or Kill sees
+	// the final state, and onChange has persisted it.
+	if changed && s.m.onChange != nil {
+		s.m.onChange(s)
+	}
 	close(s.done)
-	s.evaluate()
 }
 
 func (s *Session) tick() {

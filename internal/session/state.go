@@ -46,8 +46,7 @@ func next(f facts) State {
 	}
 	if f.Hooked {
 		switch f.Hook {
-		case "":
-			return StateIdle
+		case StateWaiting, StateDone:
 		case StateWorking:
 			quietSince := f.LastOutput
 			if f.HookAt.After(quietSince) {
@@ -56,6 +55,8 @@ func next(f facts) State {
 			if f.Now.Sub(quietSince) > staleWorking {
 				return StateDone
 			}
+		default: // no state from a hook yet
+			return StateIdle
 		}
 		return f.Hook
 	}
@@ -71,10 +72,13 @@ func next(f facts) State {
 	return StateIdle
 }
 
-// hookState is the state a hook event sets: state when the hook gave one,
-// otherwise the event's own; "" for events that set none.
+// hookState is the state a hook event sets: state when the hook gave
+// working, waiting or done, otherwise the event's own; "" for events that set
+// none. Hooks come from the agent, so any other state it names (exited,
+// above all, which is final) is ignored.
 func hookState(event string, state State) State {
-	if state != "" {
+	switch state {
+	case StateWorking, StateWaiting, StateDone:
 		return state
 	}
 	switch event {
