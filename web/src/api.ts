@@ -47,6 +47,10 @@ export function encodeInput(data: string): string {
   return JSON.stringify({ type: "input", data })
 }
 
+export function closeMessage(code: number): string {
+  return code === 1000 ? "[sesi selesai]" : "[koneksi terputus]"
+}
+
 export function encodeResize(cols: number, rows: number): string {
   return JSON.stringify({ type: "resize", cols, rows })
 }

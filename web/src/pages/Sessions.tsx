@@ -38,6 +38,7 @@ export default function Sessions() {
     let ws: WebSocket | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
     let closed = false
+    let first = true
     const connect = () => {
       ws = openEvents((s) =>
         setSessions((cur) => {
@@ -48,6 +49,15 @@ export default function Sessions() {
           return next
         }),
       )
+      ws.onopen = () => {
+        if (first) {
+          first = false
+          return
+        }
+        listSessions()
+          .then((s) => setSessions(s ?? []))
+          .catch((e) => setError((e as Error).message))
+      }
       ws.onclose = () => {
         if (!closed) timer = setTimeout(connect, 2000)
       }

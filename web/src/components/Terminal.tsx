@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react"
 import { Terminal as XTerm } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import "@xterm/xterm/css/xterm.css"
-import { encodeInput, encodeResize, openTerm } from "../api"
+import { closeMessage, encodeInput, encodeResize, openTerm } from "../api"
 
 export default function Terminal({ sessionId }: { sessionId: string }) {
   const host = useRef<HTMLDivElement>(null)
@@ -25,7 +25,7 @@ export default function Terminal({ sessionId }: { sessionId: string }) {
       if (e.data instanceof ArrayBuffer) term.write(new Uint8Array(e.data))
       else term.write(String(e.data))
     }
-    ws.onclose = () => term.write("\r\n[sesi selesai]\r\n")
+    ws.onclose = (ev) => term.write(`\r\n${closeMessage(ev.code)}\r\n`)
 
     const dataSub = term.onData((d) => send(encodeInput(d)))
     const resizeSub = term.onResize(({ cols, rows }) => send(encodeResize(cols, rows)))
