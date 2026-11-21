@@ -304,7 +304,7 @@ func TestClonerPromptMentionsLongFetch(t *testing.T) {
 	}
 }
 
-func TestBuiltinTeamsEndWithReview(t *testing.T) {
+func TestBuiltinTeamsReviewThenPublish(t *testing.T) {
 	n := 0
 	for _, tm := range Teams {
 		var rev *Stage
@@ -344,11 +344,14 @@ func TestBuiltinTeamsEndWithReview(t *testing.T) {
 }
 
 func TestPublisherRole(t *testing.T) {
-	r, _ := FindRole("publisher")
+	r, ok := FindRole("publisher")
+	if !ok {
+		t.Fatal("peran publisher tidak ada")
+	}
 	if !reflect.DeepEqual(r.Skills, []string{"export-package", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"export/*/files.json"}) {
 		t.Errorf("publisher %+v", r)
 	}
-	for _, w := range []string{"export-package", "post.json", `"$OPENACE_BIN" export pack --platform`, "mengunggah"} {
+	for _, w := range []string{"export-package", "post.json", `"$OPENACE_BIN" export pack --platform`, "mengunggah", "youtube-shorts, instagram, facebook, dan tiktok untuk video", "instagram, facebook, dan tiktok untuk carousel"} {
 		if !strings.Contains(r.Instructions, w) {
 			t.Errorf("instruksi publisher kurang %q", w)
 		}
@@ -360,7 +363,7 @@ func TestPublisherRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{"youtube-shorts", "instagram", "facebook", "tiktok", `"title"`, `"hashtags"`, "2200", "5000", "post.json tidak sah", "export pack --platform", "paket: youtube-shorts, instagram"} {
+	for _, w := range []string{"youtube-shorts", "instagram", "facebook", "tiktok", `"title"`, `"hashtags"`, "2200", "5000", "post.json tidak sah", "export pack --platform", "--video", "--slides", "--alignment", "paket youtube-shorts butuh video", "slide-01.png", "subtitles.srt", "Platform tujuan:", "paket: youtube-shorts, instagram"} {
 		if !strings.Contains(string(b), w) {
 			t.Errorf("skill export-package kurang %q", w)
 		}
@@ -431,5 +434,20 @@ func TestDirectorPrompt(t *testing.T) {
 		if !strings.Contains(out, w) {
 			t.Errorf("prompt Director kurang %q", w)
 		}
+	}
+}
+
+func TestPlatformsInPrompts(t *testing.T) {
+	role := Role{Name: "Publisher"}
+	p := store.Production{Title: "T", Platforms: []string{"youtube-shorts", "instagram"}}
+	if !strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Platform tujuan: youtube-shorts, instagram\n") {
+		t.Error("TaskPrompt tanpa platform")
+	}
+	if !strings.Contains(ProductionInstructions(p), "Platform tujuan: youtube-shorts, instagram\n") {
+		t.Error("ProductionInstructions tanpa platform")
+	}
+	p.Platforms = nil
+	if strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Platform tujuan") || strings.Contains(ProductionInstructions(p), "Platform tujuan") {
+		t.Error("platform kosong tidak boleh muncul")
 	}
 }

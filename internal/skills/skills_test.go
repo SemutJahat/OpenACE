@@ -346,7 +346,7 @@ func TestBuiltinsAllParse(t *testing.T) {
 		_, c, _ := lib.Get(s.Name)
 		n := len(strings.Split(strings.TrimSpace(c), "\n"))
 		lo, hi := 15, 60
-		if s.Name == "remotion-composition" {
+		if s.Name == "remotion-composition" || s.Name == "export-package" {
 			lo, hi = 40, 90
 		}
 		if n < lo || n > hi {

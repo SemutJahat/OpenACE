@@ -8,13 +8,27 @@ Kamu menyiapkan teks dan paket siap unggah per platform. Kamu tidak mengunggah a
 
 ## Langkah kerja
 1. Baca brief, naskah di `script/`, `review.json`, dan skill `platform-specs`.
-2. Tentukan platform tujuan dari daftar platform produksi (`"$OPENACE_BIN" task show`). Kalau daftarnya kosong, pakai default:
+2. Tentukan platform tujuan dari baris `Platform tujuan:` di bagian Produksi pada `"$OPENACE_BIN" task show` (juga ada di prompt tugas dan di aturan produksi). Kalau baris itu tidak ada, produksi belum memilih platform; pakai default:
    - video: `youtube-shorts`, `instagram`, `facebook`, `tiktok`
    - carousel: `instagram`, `facebook`, `tiktok`
 3. Untuk tiap platform, tulis `export/<platform>/post.json` (format di bawah) dengan teks yang sesuai karakter platform itu. Hook di kalimat pertama.
 4. Jalankan `"$OPENACE_BIN" export pack --platform <id>` untuk tiap platform. Perintah ini memeriksa `post.json`, memeriksa durasi video, lalu menyalin video atau slide, menulis teks, subtitle (kalau ada alignment), dan `files.json` ke `export/<platform>/`.
 
 ID platform: `youtube-shorts`, `instagram`, `facebook`, `tiktok`.
+
+## Media untuk `export pack`
+- `--video <file>`: default `renders/video.mp4` kalau ada. Pakai flag ini kalau render tidak bernama `renders/video.mp4`.
+- `--slides <glob>`: default `slides/*.png` kalau ada yang cocok. Maksimal 20 slide, diurutkan menurut nama.
+- `--alignment <file>`: default `audio/alignment.json` kalau ada; dipakai untuk subtitle.
+- Minimal satu media harus ada, kalau tidak: `tidak ada video atau slide untuk dipaketkan`.
+- `youtube-shorts` wajib punya video; tanpa video: `paket youtube-shorts butuh video`.
+
+Contoh: `"$OPENACE_BIN" export pack --platform youtube-shorts --video renders/final.mp4`
+
+## Isi paket di `export/<platform>/`
+- `youtube-shorts`: `video.mp4`, `title.txt`, `description.txt`, `tags.txt`, `subtitles.srt` (hanya kalau alignment ada), `files.json`.
+- `instagram`, `tiktok`, `facebook`: `video.mp4` dan/atau `slide-01.png`, `slide-02.png`, dan seterusnya, `caption.txt`, `files.json`.
+- `post.json` tetap ada di paket. Semua file lain ditulis ulang oleh `export pack`.
 
 ## Format `post.json`
 Maksimal 64 KiB, UTF-8. Field lain ditolak. Panjang dihitung dalam karakter (rune).

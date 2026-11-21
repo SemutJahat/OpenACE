@@ -333,7 +333,7 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 		}
 	}
 	if !ids["designer"] || !ids["composer"] || !ids["cloner"] || !ids["publisher"] {
-		t.Fatalf("versi lama Designer, Composer, dan Cloner harus terdaftar: %v", ids)
+		t.Fatalf("versi lama Designer, Composer, Cloner, dan Publisher harus terdaftar: %v", ids)
 	}
 	lib, _ := newLib(t, nil)
 	edited, _ := FindRole("designer")

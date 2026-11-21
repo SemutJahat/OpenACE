@@ -53,6 +53,13 @@ func usesLongTools(skills []string) bool {
 	return false
 }
 
+// writePlatforms states the target platforms, when the production has any.
+func writePlatforms(b *strings.Builder, p store.Production) {
+	if len(p.Platforms) > 0 {
+		fmt.Fprintf(b, "Platform tujuan: %s\n", strings.Join(p.Platforms, ", "))
+	}
+}
+
 // writeSources lists the reference links and uploaded reference videos.
 func writeSources(b *strings.Builder, p store.Production) {
 	if len(p.SourceURLs) > 0 {
@@ -85,6 +92,7 @@ func TaskPrompt(in PromptInput) string {
 	} else {
 		b.WriteString("Baca brief lengkap di brief.md.\n")
 	}
+	writePlatforms(&b, p)
 	writeSources(&b, p)
 	b.WriteString("\n## File input\n")
 	if len(in.Inputs) == 0 {
@@ -144,6 +152,7 @@ func ProductionInstructions(p store.Production) string {
 	}
 	fmt.Fprintf(&b, "# Aturan produksi: %s\n\n", title)
 	b.WriteString(langLine(p))
+	writePlatforms(&b, p)
 	b.WriteString("Folder ini adalah satu produksi konten OpenACE. Beberapa tugas bisa berjalan bersamaan di sini.\n\n")
 	if len(p.SourceURLs) > 0 || len(p.SourceVideos) > 0 {
 		writeSources(&b, p)

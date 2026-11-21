@@ -44,6 +44,7 @@ var Roles = []Role{
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
 		Instructions: "Baca skill export-package sebelum mulai. Untuk tiap platform tujuan, tulis export/<platform>/post.json sesuai format dan batas di skill itu. " +
 			"Lalu jalankan `\"$OPENACE_BIN\" export pack --platform <id>` untuk tiap platform; kalau ada galat post.json tidak sah, perbaiki post.json lalu jalankan lagi. " +
+			"Kalau produksi tidak punya platform tujuan, pakai youtube-shorts, instagram, facebook, dan tiktok untuk video, serta instagram, facebook, dan tiktok untuk carousel. " +
 			"Jangan mengunggah apa pun sendiri dan jangan menyunting file paket selain post.json.",
 		Outputs: []string{"export/*/files.json"}, Skills: []string{"export-package", "platform-specs"}},
 	{ID: "reviewer", Name: "Reviewer", Goal: "Memeriksa hasil akhir dan mengembalikan pekerjaan ke peran pembuatnya bila perlu.",
