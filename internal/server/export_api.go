@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -35,6 +36,17 @@ type exportPackageJSON struct {
 	Files    []export.FileInfo `json:"files"`
 }
 
+// safeNameRE is the whitelist of package file names: every name pack writes
+// matches it.
+var safeNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// safePackageName reports whether name is a flat file name that is safe in a
+// zip extracted on any system. An agent can create names such as
+// `..\..\x.bat`, legal on macOS but a path traversal on Windows.
+func safePackageName(name string) bool {
+	return safeNameRE.MatchString(name)
+}
+
 // packageFile is one regular file of a package folder.
 type packageFile struct {
 	name string
@@ -43,8 +55,8 @@ type packageFile struct {
 
 // openPackage opens export/<platform>/ of the production folder dir as its
 // own root, refusing it when it is not a real folder (a symlink, say). Only
-// the regular files directly in it are returned, sorted by name: symlinks and
-// subfolders are skipped. os.ErrNotExist means there is no package folder.
+// the regular files directly in it whose name is a safe flat name are
+// returned, sorted by name: symlinks, subfolders and other names are skipped. os.ErrNotExist means there is no package folder.
 func openPackage(dir, platform string) (*os.Root, []packageFile, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -76,7 +88,7 @@ func openPackage(dir, platform string) (*os.Root, []packageFile, error) {
 	}
 	var files []packageFile
 	for _, e := range entries {
-		if !e.Type().IsRegular() {
+		if !e.Type().IsRegular() || !safePackageName(e.Name()) {
 			continue
 		}
 		info, err := e.Info()

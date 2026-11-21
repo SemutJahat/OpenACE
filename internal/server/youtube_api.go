@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"openace/internal/export"
 	"openace/internal/store"
@@ -37,8 +38,8 @@ const (
 	errYTBadState     = "state tidak dikenal atau kedaluwarsa"
 	errYTInterrupted  = "server berhenti saat mengunggah"
 	ytClientSuffix    = ".apps.googleusercontent.com"
-	ytCategory        = "22" // People & Blogs
-	maxPostBytes      = 64 << 10
+	ytCategory        = "22"     // People & Blogs
+	maxPackageText    = 64 << 10 // each packaged text file read for an upload
 )
 
 // uploadEventEvery is the least time between two progress youtubeUpload
@@ -516,10 +517,15 @@ func (s *Server) disconnectYouTube(w http.ResponseWriter, r *http.Request) {
 }
 
 // ytPackage checks the production's youtube-shorts package: files.json,
-// video.mp4 and post.json present as regular files (no symlinks) in a real
-// export/youtube-shorts folder. It returns the video's path and size and the
-// parsed post. A missing package is errNoYTPackage; an invalid post.json is
-// returned as export.ParsePost's error.
+// video.mp4, title.txt, description.txt and tags.txt present as regular files
+// (no symlinks) in a real export/youtube-shorts folder. It returns the video's
+// path and size and the metadata read from the packaged text files, the same
+// the export panel shows. post.json is not read: a Publisher may have
+// rewritten it after the last successful pack. The loaded values are checked
+// against the export limits again, since the package may be hand-edited.
+//
+// A missing package is errNoYTPackage, a missing text file wraps
+// errIncompleteYTPackage, and invalid metadata wraps errBadYTPackage.
 func ytPackage(dir string) (video string, size int64, post export.Post, err error) {
 	if dir == "" {
 		return "", 0, post, errNoYTPackage
@@ -532,26 +538,33 @@ func ytPackage(dir string) (video string, size int64, post export.Post, err erro
 		return "", 0, post, err
 	}
 	defer pkg.Close()
-	have := map[string]int64{}
+	have := map[string]bool{}
 	for _, f := range files {
-		have[f.name] = f.size
+		have[f.name] = true
 	}
-	for _, need := range []string{"files.json", "video.mp4", "post.json"} {
-		if _, ok := have[need]; !ok {
+	for _, need := range []string{"files.json", "video.mp4"} {
+		if !have[need] {
 			return "", 0, post, errNoYTPackage
 		}
 	}
-	f, _, err := openRegular(pkg, "post.json")
-	if err != nil {
-		return "", 0, post, errNoYTPackage
+	text := map[string]string{}
+	for _, name := range []string{"title.txt", "description.txt", "tags.txt"} {
+		if !have[name] {
+			return "", 0, post, fmt.Errorf("%w: %s", errIncompleteYTPackage, name)
+		}
+		if text[name], err = readPackageText(pkg, name); err != nil {
+			return "", 0, post, err
+		}
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxPostBytes+1))
-	f.Close()
-	if err != nil {
-		return "", 0, post, err
+	post = export.Post{Title: text["title.txt"], Description: text["description.txt"]}
+	for _, t := range strings.Split(text["tags.txt"], ", ") {
+		if t != "" {
+			post.Tags = append(post.Tags, t)
+		}
 	}
-	if post, err = export.ParsePost(ytPlatform, data); err != nil {
-		return "", 0, post, err
+	if err := export.Validate(ytPlatform, post); err != nil {
+		msg := strings.TrimPrefix(err.Error(), export.ErrInvalidPost.Error()+": ")
+		return "", 0, post, fmt.Errorf("%w: %s", errBadYTPackage, msg)
 	}
 	video, err = store.SafeJoin(dir, path.Join("export", ytPlatform, "video.mp4"))
 	if err != nil {
@@ -563,6 +576,35 @@ func ytPackage(dir string) (video string, size int64, post export.Post, err erro
 	}
 	return video, fi.Size(), post, nil
 }
+
+// readPackageText reads the package's text file name: a regular file of at
+// most maxPackageText bytes of UTF-8.
+func readPackageText(pkg *os.Root, name string) (string, error) {
+	f, _, err := openRegular(pkg, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("%w: %s", errIncompleteYTPackage, name)
+	}
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxPackageText+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxPackageText {
+		return "", fmt.Errorf("%w: %s lebih dari 64 KiB", errBadYTPackage, name)
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%w: %s bukan UTF-8", errBadYTPackage, name)
+	}
+	return string(data), nil
+}
+
+var (
+	errIncompleteYTPackage = errors.New("paket youtube-shorts belum lengkap")
+	errBadYTPackage        = errors.New("paket youtube-shorts tidak sah")
+)
 
 var errNoYTPackage = errors.New("paket youtube-shorts belum ada")
 
@@ -602,10 +644,10 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 	}
 	video, size, post, err := ytPackage(p.Dir)
 	switch {
-	case errors.Is(err, errNoYTPackage):
+	case errors.Is(err, errNoYTPackage), errors.Is(err, errIncompleteYTPackage):
 		writeError(w, http.StatusConflict, err.Error())
 		return
-	case errors.Is(err, export.ErrInvalidPost):
+	case errors.Is(err, errBadYTPackage):
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
