@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import Terminal from "./Terminal"
+import { isInsideTerminal } from "../sheetGuards"
 
 const MAX_MESSAGE = 8192
 
@@ -156,7 +157,13 @@ export default function DirectorPanel({
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent data-ui className="w-full gap-0 p-0 sm:max-w-[560px]">
+      <SheetContent
+        data-ui
+        className="w-full gap-0 p-0 sm:max-w-[560px]"
+        onEscapeKeyDown={(e) => {
+          if (isInsideTerminal(e.target)) e.preventDefault()
+        }}
+      >
         <SheetHeader className="border-b p-4 pr-12">
           <div className="flex items-center gap-2">
             <SheetTitle className="text-lg">Director</SheetTitle>

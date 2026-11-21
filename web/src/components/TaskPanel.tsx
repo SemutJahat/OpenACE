@@ -59,6 +59,7 @@ import { Textarea } from "@/components/ui/textarea"
 import ReviewView from "./ReviewView"
 import ProgressBar from "./ProgressBar"
 import Terminal from "./Terminal"
+import { isInsideTerminal } from "../sheetGuards"
 
 // Batas jawaban di server adalah 8 KiB (byte); batas karakter ini hanya penahan awal.
 const MAX_ANSWER = 8192
@@ -312,7 +313,13 @@ export default function TaskPanel({
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent data-ui className="w-full gap-0 p-0 sm:max-w-[560px]">
+      <SheetContent
+        data-ui
+        className="w-full gap-0 p-0 sm:max-w-[560px]"
+        onEscapeKeyDown={(e) => {
+          if (isInsideTerminal(e.target)) e.preventDefault()
+        }}
+      >
         <SheetHeader className="gap-2 border-b p-4 pr-12">
           <div className="flex flex-wrap items-center gap-2">
             <SheetTitle className="text-lg">{task.roleName}</SheetTitle>
