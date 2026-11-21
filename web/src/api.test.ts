@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { buildAssetForm, closeMessage, createSession, encodeInput, encodeResize, parseCredentials, parseEvent, parseTags } from "./api"
+import { buildAssetForm, closeMessage, createSession, encodeInput, encodeResize, parseCredentials, parseEvent, parseTags, retryTask } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -199,4 +199,28 @@ test("uploadSourceVideo aborts the XHR when the signal fires", async () => {
   ac.abort()
   await expect(p).rejects.toThrow("unggahan dibatalkan")
   expect(aborted).toBe(true)
+})
+
+test("parseEvent accepts chat and director", () => {
+  expect(parseEvent('{"type":"chat","data":{"id":"1","author":"owner","text":"hai"}}')?.type).toBe("chat")
+  expect(parseEvent('{"type":"director","data":{"productionId":"p1","state":"running"}}')?.type).toBe("director")
+})
+
+test("retryTask sends profileId and note in the body", async () => {
+  const calls: { url: string; body: unknown }[] = []
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(init.body as string) })
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+  try {
+    await retryTask("t1")
+    await retryTask("t1", "pr", "perbaiki hook")
+    await retryTask("t1", undefined, "catatan")
+  } finally {
+    globalThis.fetch = orig
+  }
+  expect(calls[0]).toEqual({ url: "/api/tasks/t1/retry", body: {} })
+  expect(calls[1].body).toEqual({ profileId: "pr", note: "perbaiki hook" })
+  expect(calls[2].body).toEqual({ note: "catatan" })
 })

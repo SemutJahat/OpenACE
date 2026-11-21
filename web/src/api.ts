@@ -153,6 +153,31 @@ export interface NewProduction {
   assetIds: string[]
   sourceUrls?: string[]
   sourceVideos?: string[]
+  directorProfileId?: string
+}
+
+export interface ChatMessage {
+  id: string | number
+  productionId: string
+  author: "owner" | "director" | "system"
+  text: string
+  at: string
+}
+
+export interface DirectorInfo {
+  state: "none" | "running" | "ended"
+  sessionId: string
+  profileId: string
+  startedAt: string
+  messages: ChatMessage[] | null
+}
+
+export interface DirectorEvent {
+  productionId: string
+  state: DirectorInfo["state"]
+  sessionId: string
+  profileId: string
+  startedAt: string
 }
 
 export interface ArtifactSource {
@@ -451,8 +476,20 @@ export const getProduction = (id: string) =>
   )
 export const getTask = (id: string) =>
   request<{ task: TaskInfo; events: TaskEvent[] }>(`/api/tasks/${encodeURIComponent(id)}`)
-export const retryTask = (id: string, profileId?: string) =>
-  request<void>(`/api/tasks/${encodeURIComponent(id)}/retry`, json("POST", profileId ? { profileId } : {}))
+export const retryTask = (id: string, profileId?: string, note?: string) =>
+  request<void>(
+    `/api/tasks/${encodeURIComponent(id)}/retry`,
+    json("POST", { ...(profileId ? { profileId } : {}), ...(note ? { note } : {}) }),
+  )
+export const approveTask = (id: string) =>
+  request<TaskInfo>(`/api/tasks/${encodeURIComponent(id)}/approve`, { method: "POST" })
+export const getDirector = (prodId: string) => request<DirectorInfo>(`/api/productions/${enc(prodId)}/director`)
+export const startDirector = (prodId: string, profileId: string) =>
+  request<DirectorInfo>(`/api/productions/${enc(prodId)}/director`, json("POST", { profileId }))
+export const stopDirector = (prodId: string) =>
+  request<void>(`/api/productions/${enc(prodId)}/director`, { method: "DELETE" })
+export const sendDirectorMessage = (prodId: string, text: string) =>
+  request<ChatMessage>(`/api/productions/${enc(prodId)}/director/messages`, json("POST", { text }))
 export const stopTask = (id: string) =>
   request<void>(`/api/tasks/${encodeURIComponent(id)}/stop`, { method: "POST" })
 export const answerTask = (id: string, text: string) =>
@@ -470,12 +507,16 @@ export type EventMessage =
   | { type: "task"; data: TaskInfo }
   | { type: "production"; data: ProductionInfo }
   | { type: "taskProgress"; data: TaskProgress }
+  | { type: "chat"; data: ChatMessage }
+  | { type: "director"; data: DirectorEvent }
+
+const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director"])
 
 export function parseEvent(raw: string): EventMessage | null {
   try {
     const m = JSON.parse(raw)
     if (!m || typeof m !== "object" || m.data == null || typeof m.data !== "object") return null
-    if (m.type !== "session" && m.type !== "task" && m.type !== "production" && m.type !== "taskProgress") return null
+    if (!EVENT_TYPES.has(m.type)) return null
     return m as EventMessage
   } catch {
     return null
