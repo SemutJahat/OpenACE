@@ -142,7 +142,7 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: server.SkillInfo(sk), MaxParallel: 3}
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
-		Library: lib, Skills: sk})
+		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets")})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.

@@ -90,12 +90,17 @@ func (s *Server) productionFile(w http.ResponseWriter, r *http.Request) {
 		notFound()
 		return
 	}
-	h := w.Header()
-	h.Set("Content-Type", contentType(abs))
+	fileHeaders(w.Header(), abs)
+	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+// fileHeaders sets the headers of a served file named name: its type, and
+// the ones that keep it from ever running as a page of this origin.
+func fileHeaders(h http.Header, name string) {
+	h.Set("Content-Type", contentType(name))
 	h.Set("X-Content-Type-Options", "nosniff")
 	// Agents write these files: never let one run script as this origin
 	// (an SVG opened directly, say).
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'")
 	h.Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
