@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { closeMessage, createSession, encodeInput, encodeResize, parseEvent } from "./api"
+import { buildAssetForm, closeMessage, createSession, encodeInput, encodeResize, parseCredentials, parseEvent, parseTags } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -32,4 +32,33 @@ test("parseEvent rejects bad messages", () => {
   expect(parseEvent('{"id":"s1"}')).toBeNull()
   expect(parseEvent('{"type":"lain","data":{}}')).toBeNull()
   expect(parseEvent('{"type":"task"}')).toBeNull()
+})
+
+test("parseCredentials normalizes and never exposes values", () => {
+  const list = parseCredentials([
+    { provider: "gemini", set: true, updatedAt: "2026-01-01T00:00:00Z", value: "rahasia" },
+    { provider: "openai", set: false },
+    { bukan: "kredensial" },
+  ])
+  expect(list).toEqual([
+    { provider: "gemini", set: true, updatedAt: "2026-01-01T00:00:00Z" },
+    { provider: "openai", set: false, updatedAt: "" },
+  ])
+  expect(JSON.stringify(list)).not.toContain("rahasia")
+  expect(parseCredentials(null)).toEqual([])
+})
+
+test("buildAssetForm builds multipart with comma tags and files", () => {
+  const f = new File(["x"], "a.png", { type: "image/png" })
+  const fd = buildAssetForm({ kind: "character", name: " Budi ", description: "d", tags: "a, b ,,c", files: [f] })
+  expect(fd.get("kind")).toBe("character")
+  expect(fd.get("name")).toBe("Budi")
+  expect(fd.get("description")).toBe("d")
+  expect(fd.get("tags")).toBe("a,b,c")
+  expect(fd.getAll("files").length).toBe(1)
+})
+
+test("parseTags splits and trims", () => {
+  expect(parseTags(" a, b ,,c ")).toEqual(["a", "b", "c"])
+  expect(parseTags("")).toEqual([])
 })

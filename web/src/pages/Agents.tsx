@@ -7,6 +7,7 @@ import {
   type AgentInfo,
   type Profile,
 } from "../api"
+import ToolSettings from "../components/ToolSettings"
 
 export default function Agents() {
   const [agents, setAgents] = useState<AgentInfo[]>([])
@@ -132,6 +133,8 @@ export default function Agents() {
         </label>
         <button type="submit">Simpan profil</button>
       </form>
+
+      <ToolSettings />
     </div>
   )
 }
