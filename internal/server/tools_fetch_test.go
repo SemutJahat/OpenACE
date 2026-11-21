@@ -594,6 +594,26 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	noFetchTemps(t, it4.dir)
 }
 
+// TestFetchRejectsLive: a live or upcoming stream is refused before any
+// download.
+func TestFetchRejectsLive(t *testing.T) {
+	for _, over := range []map[string]any{{"is_live": true}, {"live_status": "is_live"}, {"live_status": "is_upcoming"}} {
+		f := newFakeYtDlp(t, true)
+		f.setMeta(t, over)
+		e := fetchEnv(t, f, nil, nil)
+		it := e.roleTask(t, "cloner")
+		code, body := e.fetchCall(t, it, nil)
+		if code != http.StatusBadRequest || !strings.Contains(body, "siaran langsung tidak bisa diambil; tunggu sampai selesai") {
+			t.Fatalf("%v: %d %s", over, code, body)
+		}
+		if f.runs() != 1 {
+			t.Fatalf("%v: yt-dlp ran %d times", over, f.runs())
+		}
+		e.noSourceArtifacts(t, it.pid)
+		noFetchTemps(t, it.dir)
+	}
+}
+
 func TestFetchNoCaptionsNoKey(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.setMeta(t, map[string]any{"subtitles": map[string]any{}})

@@ -462,8 +462,8 @@ func fetchPlatform(platform string) string {
 
 // runnerErr maps an error of a yt-dlp step: context errors pass through
 // to fetchErr; a failed yt-dlp run or a download that produced nothing is
-// the tool's failure (502); a link or caption key the package refuses, or
-// no ffmpeg, is the request's (400).
+// the tool's failure (502); a link, live stream or caption key the
+// package refuses, or no ffmpeg, is the request's (400).
 func runnerErr(err error) error {
 	var ye *fetch.Error
 	switch {
@@ -471,7 +471,7 @@ func runnerErr(err error) error {
 		return err
 	case errors.As(err, &ye):
 		return toolFailed{ye.Error()}
-	case errors.Is(err, fetch.ErrNotSingleVideo), errors.Is(err, fetch.ErrBadCaptionKey), errors.Is(err, fetch.ErrNoFFmpeg):
+	case errors.Is(err, fetch.ErrNotSingleVideo), errors.Is(err, fetch.ErrLive), errors.Is(err, fetch.ErrBadCaptionKey), errors.Is(err, fetch.ErrNoFFmpeg):
 		return badInput{err.Error()}
 	}
 	return toolFailed{err.Error()}
