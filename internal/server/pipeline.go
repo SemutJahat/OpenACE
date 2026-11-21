@@ -3,20 +3,28 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"openace/internal/home"
+	"openace/internal/pipeline"
 	"openace/internal/session"
 	"openace/internal/store"
 )
 
-// stopGrace is how long StopSession waits before it kills a task's
-// session: the session asked for it by reporting, and its `openace report`
-// must get its reply first.
+// stopGrace is how long a graceful StopSession waits before it kills a
+// task's session: the session asked for it by reporting, and its `openace
+// report` must get its reply first.
 var stopGrace = 3 * time.Second
+
+// injectTimeout bounds typing an answer into a session: the pipeline waits
+// for it with its lock held.
+var injectTimeout = 2 * time.Second
+
+var errNoInput = errors.New("sesi tidak menerima input")
 
 // tickEvery is how often the pipeline checks turns that ended unreported.
 var tickEvery = 5 * time.Second
@@ -26,10 +34,16 @@ var tickEvery = 5 * time.Second
 type starter struct{ s *Server }
 
 // StartTask starts task t's session in its production's folder, as its
-// profile's agent with prompt.
+// profile's agent with prompt. Once Close began it refuses with
+// pipeline.ErrUnavailable, so the task stays queued for the next start and
+// no session appears that the shutdown's CloseAll would miss.
 func (st starter) StartTask(t store.Task, p store.Production, prompt string) (string, error) {
 	s := st.s
-	// Not s.ctx: a task started while shutting down should still start.
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	if s.ctx.Err() != nil {
+		return "", fmt.Errorf("%w: server sedang berhenti", pipeline.ErrUnavailable)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	prof, err := s.cfg.Store.GetProfile(ctx, t.ProfileID)
@@ -60,20 +74,41 @@ func (st starter) StartTask(t store.Task, p store.Production, prompt string) (st
 	return rec.ID, nil
 }
 
-// StopSession kills the session after stopGrace. It is safe for a session
-// that already ended.
-func (st starter) StopSession(id string) {
+// StopSession kills the session (SIGTERM, then SIGKILL if it is still
+// running after the Manager's grace): after stopGrace with grace, else now.
+// It is safe for a session that already ended.
+func (st starter) StopSession(id string, grace bool) {
 	mgr := st.s.cfg.Sessions
+	if !grace {
+		_ = mgr.Kill(id)
+		return
+	}
 	time.AfterFunc(stopGrace, func() { _ = mgr.Kill(id) })
 }
 
-// Inject types text into the session.
+// Inject types text into the session, giving up after injectTimeout.
 func (st starter) Inject(id, text string) error {
 	sess, ok := st.s.cfg.Sessions.Get(id)
 	if !ok {
 		return errors.New("sesi tidak berjalan")
 	}
-	return sess.Write([]byte(text))
+	return writeWithin(sess.Write, []byte(text), injectTimeout)
+}
+
+// writeWithin calls write(p), returning errNoInput if it has not returned
+// after d. A write that timed out keeps blocking in its goroutine until the
+// session reads its input or ends (which closes its PTY).
+func writeWithin(write func([]byte) error, p []byte, d time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- write(p) }()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return errNoInput
+	}
 }
 
 // SessionState returns the session's state and whether it still runs.

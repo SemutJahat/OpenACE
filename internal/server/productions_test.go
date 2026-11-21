@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"openace/internal/agent"
+	"openace/internal/pipeline"
 	"openace/internal/store"
 )
 
@@ -279,7 +281,7 @@ echo '[]' > script/storyboard.json
 
 	// The task's history has the report and the artifact.
 	code, body := e.do(t, "GET", "/api/tasks/"+research["id"].(string), nil)
-	if code != 200 || !strings.Contains(string(body), `"kind":"artifact"`) || !strings.Contains(string(body), "done: beres") {
+	if code != 200 || !strings.Contains(string(body), `"kind":"artifact"`) || !strings.Contains(string(body), "Selesai: beres") {
 		t.Fatalf("task: %d %s", code, body)
 	}
 
@@ -384,6 +386,10 @@ func TestCreateProductionValidation(t *testing.T) {
 }
 
 func TestRetryAndStopRoutes(t *testing.T) {
+	// The owner's stop must not wait for the report grace.
+	old := stopGrace
+	stopGrace = time.Hour
+	t.Cleanup(func() { stopGrace = old })
 	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
 	p := e.profile(t, "claude")
 	r := e.createProduction(t, p, p)
@@ -403,7 +409,7 @@ func TestRetryAndStopRoutes(t *testing.T) {
 	if code, _ := e.do(t, "POST", "/api/tasks/"+tid+"/stop", nil); code != http.StatusConflict {
 		t.Fatalf("stop twice: %d, want 409", code)
 	}
-	// The session is stopped after the grace.
+	// The session is killed at once, not after the grace.
 	sess, ok := e.mgr.Get(sid)
 	if ok {
 		select {
@@ -457,6 +463,11 @@ read x; echo got:$x; sleep 30`}, nil)
 	if code, _ := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": " "}); code != http.StatusBadRequest {
 		t.Fatalf("empty answer: %d, want 400", code)
 	}
+	long := strings.Repeat("a", pipeline.MaxAnswerBytes+1)
+	if code, body := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": long}); code != http.StatusBadRequest ||
+		!strings.Contains(string(body), "jawaban terlalu panjang") {
+		t.Fatalf("long answer: %d %s, want 400", code, body)
+	}
 	c := e.dial(t, "/api/sessions/"+tk["sessionId"].(string)+"/term")
 	defer c.CloseNow()
 	if code, body := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": "biru"}); code != http.StatusNoContent {
@@ -468,10 +479,81 @@ read x; echo got:$x; sleep 30`}, nil)
 		t.Fatalf("answered task %v", tk)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": "lagi"}); code != http.StatusConflict {
-		t.Fatalf("answer without question: %d, want 409", code)
+		t.Fatalf("answer while running: %d, want 409", code)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/nope/answer", map[string]any{"text": "x"}); code != http.StatusNotFound {
 		t.Fatalf("answer unknown: %d, want 404", code)
+	}
+}
+
+// A needs_you task without a question takes an answer too; once its session
+// ended, the task keeps the session ID (for the saved log) but takes no
+// answer.
+func TestAnswerWithoutQuestionAndEndedSession(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": `"$OPENACE_BIN" report --outcome partly --note setengah || exit 9
+read x; echo got:$x
+"$OPENACE_BIN" report --outcome blocked --note "butuh akses" || exit 8`}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+
+	tk := e.waitStatus(t, tid, "needs_you")
+	sid := tk["sessionId"].(string)
+	if tk["question"] != "" || tk["column"] != "butuh_kamu" {
+		t.Fatalf("partly task %v", tk)
+	}
+	c := e.dial(t, "/api/sessions/"+sid+"/term")
+	defer c.CloseNow()
+	if code, body := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": "lanjut"}); code != http.StatusNoContent {
+		t.Fatalf("answer: %d %s", code, body)
+	}
+	readUntil(t, c, "got:lanjut")
+	tk = e.waitTask(t, tid, "ended in needs_you", func(tk map[string]any) bool {
+		return tk["status"] == "needs_you" && strings.HasSuffix(tk["note"].(string), "sesi berakhir")
+	})
+	if tk["sessionId"] != sid || tk["sessionState"] != "" || tk["column"] != "butuh_kamu" || tk["note"] != "butuh akses; sesi berakhir" {
+		t.Fatalf("ended task %v", tk)
+	}
+	if code, _ := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": "halo"}); code != http.StatusConflict {
+		t.Fatalf("answer to ended session: %d, want 409", code)
+	}
+}
+
+// After Close the server starts no task session: the task stays queued for
+// the next start, and the Manager has nothing CloseAll could miss.
+func TestStartTaskRefusedAfterClose(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
+	p := e.profile(t, "claude")
+	e.srv.Close()
+	if _, err := (starter{e.srv}).StartTask(store.Task{ID: "t", ProfileID: p}, store.Production{Dir: t.TempDir()}, "x"); !errors.Is(err, pipeline.ErrUnavailable) {
+		t.Fatalf("StartTask after Close: %v", err)
+	}
+	r := e.createProduction(t, p, p)
+	if st := r.Tasks[0]["status"]; st != "queued" {
+		t.Fatalf("task after Close: %v", r.Tasks[0])
+	}
+	if n := len(e.mgr.List()); n != 0 {
+		t.Fatalf("%d sessions started after Close", n)
+	}
+}
+
+func TestWriteWithinTimesOut(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	start := time.Now()
+	err := writeWithin(func([]byte) error { <-block; return nil }, []byte("x"), 50*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "sesi tidak menerima input") {
+		t.Fatalf("blocked write: %v", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	want := errors.New("rusak")
+	if err := writeWithin(func([]byte) error { return want }, []byte("x"), time.Second); err != want {
+		t.Fatalf("write error: %v", err)
+	}
+	if err := writeWithin(func([]byte) error { return nil }, []byte("x"), time.Second); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 }
 

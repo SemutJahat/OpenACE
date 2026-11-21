@@ -86,6 +86,28 @@ export const eventKindLabel = (k: string) => EVENT_KIND[k] ?? k
 
 export const columnLabel = (k: string) => COLUMNS.find((c) => c.key === k)?.label ?? k
 
+const OUTCOME: Record<string, string> = {
+  done: "Selesai",
+  partly: "Sebagian",
+  nothing: "Tidak ada hasil",
+  blocked: "Terhambat",
+  refused: "Ditolak",
+  failed: "Gagal",
+}
+export const outcomeLabel = (o: string) => OUTCOME[o] ?? o
+
+/** The task's session still runs (an ended one is gone from the server: state ""). */
+export const sessionLive = (t: TaskInfo) => !!t.sessionId && t.sessionState !== "" && t.sessionState !== "exited"
+
+/** The answer box shows for a needs_you task whose session still runs, question or not. */
+export const canAnswer = (t: TaskInfo) => t.status === "needs_you" && sessionLive(t)
+
+/** A running agent waits for input in its terminal: the owner types there. */
+export const waitingInTerminal = (t: TaskInfo) => t.status === "running" && sessionLive(t) && t.sessionState === "waiting"
+
+/** The profile to send with Ulangi: only when it differs from the task's own. */
+export const retryProfile = (t: TaskInfo, selected: string) => (selected && selected !== t.profileId ? selected : undefined)
+
 export function latestArtifact<T extends { version: number; createdAt: string }>(list: T[]): T | undefined {
   let best: T | undefined
   for (const a of list) {
