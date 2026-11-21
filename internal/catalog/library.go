@@ -104,6 +104,54 @@ func sameRole(a, b Role) bool {
 		slices.Equal(a.Outputs, b.Outputs) && slices.Equal(a.Skills, b.Skills)
 }
 
+// UpgradeBuiltinTeams replaces each stored built-in team whose name, content
+// type and stages still equal an old version in oldBuiltinTeams with its
+// current version, keeping the stored roles and image engines. Teams the
+// owner edited or deleted stay as they are.
+func (l *Library) UpgradeBuiltinTeams(ctx context.Context) error {
+	for _, old := range oldBuiltinTeams {
+		var cur Team
+		found := false
+		for _, t := range Teams {
+			if t.ID == old.ID {
+				cur, found = t, true
+			}
+		}
+		if !found {
+			continue
+		}
+		d, err := l.st.GetTeam(ctx, old.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		stored, err := decodeTeam(d)
+		if err != nil {
+			return err
+		}
+		if sameTeam(stored, old) {
+			cur.Roles = stored.Roles
+			cur.ImageEngines = stored.ImageEngines
+			if err := l.putTeam(ctx, cur); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// sameTeam compares the fields UpgradeBuiltinTeams treats as the team's
+// definition: name, content type and every stage. Roles and image engines
+// are the owner's picks and do not count as an edit.
+func sameTeam(a, b Team) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.ContentType == b.ContentType &&
+		slices.EqualFunc(a.Stages, b.Stages, func(x, y Stage) bool {
+			return x.ID == y.ID && x.Role == y.Role && slices.Equal(x.After, y.After) && slices.Equal(x.Outputs, y.Outputs)
+		})
+}
+
 func (l *Library) putRole(ctx context.Context, r Role) error {
 	if r.Outputs == nil {
 		r.Outputs = []string{}
