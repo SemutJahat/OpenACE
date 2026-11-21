@@ -17,9 +17,11 @@ import (
 	"time"
 
 	"openace/internal/agent"
+	"openace/internal/catalog"
 	"openace/internal/pipeline"
 	"openace/internal/secrets"
 	"openace/internal/session"
+	"openace/internal/skills"
 	"openace/internal/store"
 )
 
@@ -48,6 +50,11 @@ type Config struct {
 	// Secrets encrypts tool credentials; without it the credential routes
 	// answer 503.
 	Secrets *secrets.Box
+	// Library holds the editable roles and teams; nil falls back to the
+	// built-in catalog where a reader needs a role.
+	Library *catalog.Library
+	// Skills is the skill library in <home>/skills.
+	Skills *skills.Library
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -149,6 +156,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/credentials/{provider}", s.deleteCredential)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	for _, add := range apiRoutes {
+		add(s, mux)
+	}
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "tidak ditemukan")
 	})
