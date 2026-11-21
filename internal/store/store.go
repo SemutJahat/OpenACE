@@ -36,6 +36,56 @@ var migrations = []string{
 		created_at TEXT NOT NULL,
 		ended_at TEXT
 	);`,
+	`CREATE TABLE productions (
+		id TEXT PRIMARY KEY,
+		title TEXT NOT NULL,
+		brief TEXT NOT NULL DEFAULT '',
+		template_id TEXT NOT NULL DEFAULT '',
+		language TEXT NOT NULL DEFAULT '',
+		dir TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		platforms TEXT NOT NULL DEFAULT '[]',
+		roles TEXT NOT NULL DEFAULT '{}',
+		created_at TEXT NOT NULL
+	);
+	CREATE TABLE tasks (
+		id TEXT PRIMARY KEY,
+		production_id TEXT NOT NULL,
+		stage_id TEXT NOT NULL DEFAULT '',
+		role_id TEXT NOT NULL DEFAULT '',
+		profile_id TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		session_id TEXT NOT NULL DEFAULT '',
+		outcome TEXT NOT NULL DEFAULT '',
+		note TEXT NOT NULL DEFAULT '',
+		question TEXT NOT NULL DEFAULT '',
+		depends_on TEXT NOT NULL DEFAULT '[]',
+		attempt INTEGER NOT NULL DEFAULT 0,
+		started_at TEXT,
+		ended_at TEXT,
+		created_at TEXT NOT NULL
+	);
+	CREATE INDEX tasks_production ON tasks (production_id, created_at, id);
+	CREATE INDEX tasks_status ON tasks (status);
+	CREATE TABLE task_events (
+		id TEXT PRIMARY KEY,
+		task_id TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		text TEXT NOT NULL DEFAULT '',
+		at TEXT NOT NULL
+	);
+	CREATE INDEX task_events_task ON task_events (task_id, at, id);
+	CREATE TABLE artifacts (
+		id TEXT PRIMARY KEY,
+		production_id TEXT NOT NULL,
+		task_id TEXT NOT NULL DEFAULT '',
+		path TEXT NOT NULL,
+		kind TEXT NOT NULL DEFAULT '',
+		origin TEXT NOT NULL DEFAULT '',
+		version INTEGER NOT NULL,
+		created_at TEXT NOT NULL,
+		UNIQUE (production_id, path, version)
+	);`,
 }
 
 type Store struct {
