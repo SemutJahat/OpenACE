@@ -24,6 +24,13 @@ func writeExe(t *testing.T, p, body string) {
 	}
 }
 
+func mustT(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func readFile(t *testing.T, p string) string {
 	t.Helper()
 	b, err := os.ReadFile(p)
@@ -76,15 +83,15 @@ func TestInstallWritesAndUpdates(t *testing.T) {
 		t.Fatalf("version = %q", got)
 	}
 	idx := filepath.Join(dir, "src", "index.ts")
-	os.WriteFile(idx, []byte("edited"), 0o644)
+	mustT(t, os.WriteFile(idx, []byte("edited"), 0o644))
 	if err := m.Install(); err != nil {
 		t.Fatal(err)
 	}
 	if readFile(t, idx) != "edited" {
 		t.Fatal("second Install rewrote files")
 	}
-	os.MkdirAll(filepath.Join(dir, "node_modules", "x"), 0o755)
-	os.WriteFile(filepath.Join(dir, versionFile), []byte("old"), 0o644)
+	mustT(t, os.MkdirAll(filepath.Join(dir, "node_modules", "x"), 0o755))
+	mustT(t, os.WriteFile(filepath.Join(dir, versionFile), []byte("old"), 0o644))
 	if err := m.Install(); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +119,7 @@ func TestStatusStates(t *testing.T) {
 	if m.Ready() != nil {
 		t.Fatal("Ready should be nil")
 	}
-	os.WriteFile(filepath.Join(m.templateDir(), lockFile), []byte("other"), 0o644)
+	mustT(t, os.WriteFile(filepath.Join(m.templateDir(), lockFile), []byte("other"), 0o644))
 	if s := m.Status(ctx); s.State != "outdated" {
 		t.Fatalf("status = %+v", s)
 	}
@@ -171,7 +178,7 @@ mkdir -p node_modules
 	if err := m.Setup(ctx); !errors.Is(err, ErrSetupRunning) {
 		t.Fatalf("second Setup = %v", err)
 	}
-	os.WriteFile(gate, nil, 0o644)
+	mustT(t, os.WriteFile(gate, nil, 0o644))
 	wg.Wait()
 	if first != nil {
 		t.Fatalf("first Setup = %v", first)
@@ -186,7 +193,7 @@ func TestPrepareProductionKeepsEdits(t *testing.T) {
 	if err := m.Install(); err != nil {
 		t.Fatal(err)
 	}
-	os.MkdirAll(filepath.Join(m.templateDir(), "node_modules"), 0o755)
+	mustT(t, os.MkdirAll(filepath.Join(m.templateDir(), "node_modules"), 0o755))
 	prod := t.TempDir()
 	if err := m.PrepareProduction(prod); err != nil {
 		t.Fatal(err)
@@ -226,9 +233,11 @@ func TestPrepareProductionKeepsEdits(t *testing.T) {
 
 func TestPrepareProductionRefusesSymlinkedRemotion(t *testing.T) {
 	m := &Manager{Home: t.TempDir()}
-	m.Install()
+	if err := m.Install(); err != nil {
+		t.Fatal(err)
+	}
 	prod, outside := t.TempDir(), t.TempDir()
-	os.Symlink(outside, filepath.Join(prod, "remotion"))
+	mustT(t, os.Symlink(outside, filepath.Join(prod, "remotion")))
 	if err := m.PrepareProduction(prod); err == nil {
 		t.Fatal("expected refusal")
 	}
@@ -239,16 +248,16 @@ func TestPrepareProductionRefusesSymlinkedRemotion(t *testing.T) {
 
 func TestSyncPublicSkipsSymlinks(t *testing.T) {
 	prod, outside := t.TempDir(), t.TempDir()
-	os.MkdirAll(filepath.Join(prod, "design", "sub"), 0o755)
-	os.MkdirAll(filepath.Join(prod, "remotion"), 0o755)
-	os.WriteFile(filepath.Join(prod, "design", "a.png"), []byte("png"), 0o644)
-	os.WriteFile(filepath.Join(prod, "design", "sub", "b.JPG"), []byte("jpg"), 0o644)
-	os.WriteFile(filepath.Join(prod, "design", "notes.txt"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(outside, "secret.png"), []byte("secret"), 0o644)
-	os.Symlink(filepath.Join(outside, "secret.png"), filepath.Join(prod, "design", "link.png"))
-	os.Symlink(outside, filepath.Join(prod, "assets"))
-	os.MkdirAll(filepath.Join(prod, "audio"), 0o755)
-	os.WriteFile(filepath.Join(prod, "audio", "n.mp3"), []byte("mp3"), 0o644)
+	mustT(t, os.MkdirAll(filepath.Join(prod, "design", "sub"), 0o755))
+	mustT(t, os.MkdirAll(filepath.Join(prod, "remotion"), 0o755))
+	mustT(t, os.WriteFile(filepath.Join(prod, "design", "a.png"), []byte("png"), 0o644))
+	mustT(t, os.WriteFile(filepath.Join(prod, "design", "sub", "b.JPG"), []byte("jpg"), 0o644))
+	mustT(t, os.WriteFile(filepath.Join(prod, "design", "notes.txt"), []byte("x"), 0o644))
+	mustT(t, os.WriteFile(filepath.Join(outside, "secret.png"), []byte("secret"), 0o644))
+	mustT(t, os.Symlink(filepath.Join(outside, "secret.png"), filepath.Join(prod, "design", "link.png")))
+	mustT(t, os.Symlink(outside, filepath.Join(prod, "assets")))
+	mustT(t, os.MkdirAll(filepath.Join(prod, "audio"), 0o755))
+	mustT(t, os.WriteFile(filepath.Join(prod, "audio", "n.mp3"), []byte("mp3"), 0o644))
 
 	if err := SyncPublic(prod); err != nil {
 		t.Fatal(err)
@@ -270,15 +279,15 @@ func TestSyncPublicSkipsSymlinks(t *testing.T) {
 	if !st.ModTime().Equal(src.ModTime()) {
 		t.Fatal("mtime not preserved")
 	}
-	os.WriteFile(dst, []byte("XXX"), 0o644)
-	os.Chtimes(dst, src.ModTime(), src.ModTime())
+	mustT(t, os.WriteFile(dst, []byte("XXX"), 0o644))
+	mustT(t, os.Chtimes(dst, src.ModTime(), src.ModTime()))
 	if err := SyncPublic(prod); err != nil {
 		t.Fatal(err)
 	}
 	if readFile(t, dst) != "XXX" {
 		t.Fatal("unchanged file was recopied")
 	}
-	os.WriteFile(filepath.Join(prod, "design", "a.png"), []byte("new-content"), 0o644)
+	mustT(t, os.WriteFile(filepath.Join(prod, "design", "a.png"), []byte("new-content"), 0o644))
 	if err := SyncPublic(prod); err != nil {
 		t.Fatal(err)
 	}
@@ -553,5 +562,37 @@ func TestVideoFramesRejectsStaleFrame(t *testing.T) {
 	}
 	if _, err := m.VideoFrames(context.Background(), "/x/v.mp4", []float64{0}, dir); err == nil {
 		t.Fatal("stale frame accepted")
+	}
+}
+
+func TestSyncPublicDoesNotWriteThroughHardLink(t *testing.T) {
+	prod, outside := t.TempDir(), t.TempDir()
+	mustT(t, os.MkdirAll(filepath.Join(prod, "design"), 0o755))
+	mustT(t, os.MkdirAll(filepath.Join(prod, "remotion", "public", "design"), 0o755))
+	mustT(t, os.WriteFile(filepath.Join(prod, "design", "x.json"), []byte(`{"evil":1}`), 0o644))
+	victim := filepath.Join(outside, "victim.json")
+	mustT(t, os.WriteFile(victim, []byte("keep"), 0o644))
+	dst := filepath.Join(prod, "remotion", "public", "design", "x.json")
+	mustT(t, os.Link(victim, dst))
+	mustT(t, SyncPublic(prod))
+	if readFile(t, victim) != "keep" {
+		t.Fatal("wrote through hard link")
+	}
+	if readFile(t, dst) != `{"evil":1}` {
+		t.Fatal("public file not updated")
+	}
+}
+
+func TestPrepareProductionDoesNotWriteThroughHardLink(t *testing.T) {
+	m := &Manager{Home: t.TempDir()}
+	mustT(t, m.Install())
+	prod, outside := t.TempDir(), t.TempDir()
+	mustT(t, os.MkdirAll(filepath.Join(prod, "remotion"), 0o755))
+	victim := filepath.Join(outside, "victim.json")
+	mustT(t, os.WriteFile(victim, []byte("keep"), 0o644))
+	mustT(t, os.Link(victim, filepath.Join(prod, "remotion", "package.json")))
+	mustT(t, m.PrepareProduction(prod))
+	if readFile(t, victim) != "keep" {
+		t.Fatal("wrote through hard link")
 	}
 }
