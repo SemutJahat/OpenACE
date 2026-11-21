@@ -10,7 +10,7 @@ import (
 )
 
 var wantNames = []string{
-	"carousel-design", "character-sheet", "content-blueprint", "narration-tts",
+	"carousel-design", "character-sheet", "content-blueprint", "export-package", "narration-tts",
 	"platform-specs", "remotion-composition", "research-sources", "review-rubric", "script-short-explainer",
 	"script-short-story", "storyboard-format", "visual-style",
 }
@@ -346,7 +346,7 @@ func TestBuiltinsAllParse(t *testing.T) {
 		_, c, _ := lib.Get(s.Name)
 		n := len(strings.Split(strings.TrimSpace(c), "\n"))
 		lo, hi := 15, 60
-		if s.Name == "remotion-composition" {
+		if s.Name == "remotion-composition" || s.Name == "export-package" {
 			lo, hi = 40, 90
 		}
 		if n < lo || n > hi {
@@ -444,6 +444,31 @@ func TestOldReviewRubricRefreshed(t *testing.T) {
 	s, content, err := lib.Get("review-rubric")
 	emb, _ := builtinSkillMD("review-rubric")
 	if err != nil || content != string(emb) || s.Edited || !s.Builtin || content == string(old) {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+}
+
+// The platform-specs before Plan 7 (no Facebook Reels row) is replaced when untouched.
+func TestOldPlatformSpecsRefreshed(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "platform-specs-old.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(oldBuiltinSkills["platform-specs"], sha256Hex(old)) {
+		t.Fatal("platform-specs lama tidak terdaftar")
+	}
+	_, root := openTmp(t)
+	md := filepath.Join(root, "platform-specs", "SKILL.md")
+	if err := os.WriteFile(md, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("platform-specs")
+	emb, _ := builtinSkillMD("platform-specs")
+	if err != nil || content != string(emb) || s.Edited || !s.Builtin || content == string(old) || !strings.Contains(content, "Facebook Reels") {
 		t.Fatalf("skill %+v err %v", s, err)
 	}
 }

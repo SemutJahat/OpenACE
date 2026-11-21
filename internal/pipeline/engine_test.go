@@ -1398,7 +1398,7 @@ func (r *rig) finish(t *testing.T, p store.Production, stage string, files ...st
 func TestStageOutputsOverrideRole(t *testing.T) {
 	r := newRig(t, 0)
 	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Carousel", TeamID: "carousel", Language: "id", Root: r.root,
-		Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2", "designer": "p3", "composer": "p4", "reviewer": "p5"}})
+		Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2", "designer": "p3", "composer": "p4", "reviewer": "p5", "publisher": "p6"}})
 	if err != nil {
 		t.Fatal(err)
 	}
