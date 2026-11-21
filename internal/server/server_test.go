@@ -33,7 +33,16 @@ type testEnv struct {
 // replaces every agent's command.
 func newEnv(t *testing.T, argv ...string) *testEnv {
 	t.Helper()
+	return newEnvWith(t, nil, argv...)
+}
+
+// newEnvWith is newEnv with edit, when set, applied to the Config.
+func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
+	t.Helper()
 	t.Setenv("OPENACE_HOME", t.TempDir())
+	// No test may reach the user's own agent config.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	st, err := store.Open(filepath.Join(t.TempDir(), "openace.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +57,9 @@ func newEnv(t *testing.T, argv ...string) *testEnv {
 		cfg.LaunchOverride = func(store.AgentProfile, string) agent.Launch {
 			return agent.Launch{Argv: argv}
 		}
+	}
+	if edit != nil {
+		edit(&cfg)
 	}
 	e.srv = New(cfg)
 	e.ts = httptest.NewServer(e.srv.Handler())

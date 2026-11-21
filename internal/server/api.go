@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -163,9 +164,10 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	id := newSessionID()
 	dir := strings.TrimSpace(req.Dir)
+	ownDir := dir == "" // a folder OpenACE creates, not the user's
 	switch {
-	case dir == "":
-		dir = home.SessionDir(id)
+	case ownDir:
+		dir = ownSessionDir(id)
 	case !filepath.IsAbs(dir):
 		writeError(w, http.StatusBadRequest, "folder harus berupa path absolut")
 		return
@@ -186,6 +188,9 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 				log.Printf("openace: %v", err)
 			}
 		}
+	}
+	if ownDir {
+		s.trustSessionDir(preset.ID, dir)
 	}
 
 	rec := store.SessionRecord{
@@ -219,6 +224,48 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, info(rec))
+}
+
+// ownSessionDir is the folder of session id that OpenACE creates itself,
+// absolute and with symlinks resolved: agents see their working folder
+// that way (getcwd), so it is the form their trust entries must name. The
+// sessions root is created here so it can be resolved; if that fails the
+// folder is used as configured.
+func ownSessionDir(id string) string {
+	dir := home.SessionDir(id)
+	root, err := filepath.Abs(filepath.Dir(dir))
+	if err != nil {
+		return dir
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return filepath.Join(root, id)
+	}
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	return filepath.Join(root, id)
+}
+
+// trustSessionDir keeps agent agentID from asking whether to trust dir, a
+// session folder OpenACE created itself; a folder the user picked is never
+// passed here, so it keeps the agent's own prompt. Failing only brings the
+// prompt back, so it is logged and the session starts anyway.
+func (s *Server) trustSessionDir(agentID, dir string) {
+	if s.cfg.LaunchOverride != nil && s.cfg.TrustHome == "" {
+		return // a test without a home of its own: leave the user's files
+	}
+	var err error
+	switch agentID {
+	case "claude":
+		// Trust on the sessions root covers every session folder in it.
+		err = agent.TrustClaudeDir(s.cfg.TrustHome, filepath.Dir(dir))
+	case "antigravity":
+		// Antigravity trusts only exact folders.
+		err = agent.TrustAntigravityDir(s.cfg.TrustHome, dir)
+	}
+	if err != nil {
+		log.Printf("openace: %v", err)
+	}
 }
 
 func (s *Server) killSession(w http.ResponseWriter, r *http.Request) {

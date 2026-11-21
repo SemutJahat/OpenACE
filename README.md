@@ -57,19 +57,26 @@ OPENACE_HOME=$(mktemp -d) ./openace serve
 
 ## Perhatian: prompt pertama agent
 
-Ada dua prompt yang tidak dijawab OpenACE untukmu:
+Ada satu prompt yang tidak dijawab OpenACE untukmu:
 
 - **Mode "Bypass Permissions" (Claude Code).** Preset Claude Code memakai `--dangerously-skip-permissions`, jadi Claude Code meminta persetujuan sekali. Kamu sendiri yang harus menerimanya satu kali, misalnya dengan menjalankan `claude --dangerously-skip-permissions` di terminal lalu menyetujuinya. OpenACE tidak pernah menerimanya atas namamu.
-- **Kepercayaan folder kerja (workspace trust; Claude Code dan Antigravity CLI).** Setiap folder sesi baru memunculkan prompt ini. Selama prompt itu tampil, lencana sesi tetap `idle`. Di Antigravity CLI, hook baru aktif setelah folder dipercaya, jadi giliran pertama di folder baru selesai tanpa lencana `done`. Giliran berikutnya, atau sesi baru di folder yang sudah dipercaya, berjalan normal. Ini keterbatasan Plan 1 yang sudah diketahui.
+
+## Perhatian: kepercayaan folder sesi
+
+Claude Code dan Antigravity CLI bertanya "Do you trust this folder?" saat pertama kali jalan di sebuah folder. Antigravity CLI juga baru memuat hook `.agents/hooks.json` kalau foldernya sudah dipercaya saat agent mulai. Supaya prompt ini tidak muncul di folder sesi buatan OpenACE sendiri, **sebelum memulai sesi, OpenACE menulis ke file konfigurasi agent milikmu:** (`<OPENACE_HOME>` di bawah ditulis sebagai path absolut dengan symlink sudah diurai, misalnya `/private/var/...` untuk `/var/...` di macOS, karena begitulah agent melihat folder kerjanya)
+
+- **Claude Code:** `projects["<OPENACE_HOME>/sessions"].hasTrustDialogAccepted = true` di `~/.claude.json`, atau di `$CLAUDE_CONFIG_DIR/.claude.json` kalau `CLAUDE_CONFIG_DIR` diisi. Kepercayaan pada folder induk ini mencakup semua folder sesi di dalamnya, jadi cukup ditulis sekali. Isi lain file itu tidak diubah, dan file itu hanya ditulis ulang kalau entri itu belum bernilai `true`. Kalau file itu belum ada (Claude Code belum disiapkan), OpenACE tidak membuatnya.
+- **Antigravity CLI:** path folder sesi ditambahkan ke `trustedWorkspaces` di `~/.gemini/antigravity-cli/settings.json`, satu entri per folder sesi, karena Antigravity hanya memercayai path yang persis sama. Entri folder sesi lain di `<OPENACE_HOME>/sessions` yang foldernya sudah tidak ada ikut dihapus supaya daftarnya tidak terus bertambah. Entri di luar folder itu tidak disentuh, begitu juga isi lain file itu. Kalau `settings.json` belum ada, OpenACE membuatnya. Kalau folder `~/.gemini/antigravity-cli` belum ada (Antigravity CLI belum disiapkan), OpenACE tidak menulis apa pun.
+
+Hanya folder sesi buatan OpenACE yang dipercaya, yaitu saat kamu tidak mengisi folder. **Folder yang kamu pilih sendiri tidak pernah dipercaya otomatis**, jadi project-mu tetap memunculkan prompt bawaan agent. Penulisan juga hanya terjadi saat agent itu dipakai: sesi Claude Code hanya menyentuh file Claude Code, dan sesi Antigravity CLI hanya menyentuh file Antigravity CLI. Kalau penulisan gagal, sesi tetap dimulai dan prompt-nya akan muncul seperti biasa.
 
 ## Hasil verifikasi E2E
 
 Diuji langsung di browser (Claude Code 2.1.330, Codex CLI 0.171.0, Antigravity CLI 1.5.13):
 
-- Hook working lalu done jalan untuk Claude Code, Codex, dan Antigravity CLI (Antigravity: setelah folder dipercaya).
+- Hook working lalu done jalan untuk Claude Code, Codex, dan Antigravity CLI.
 - `.agents/hooks.json` yang sudah ada di folder digabung, bukan ditimpa: entri milik project tetap ada.
 - Tombol Hentikan, agent keluar sendiri, backlog terminal setelah reload, error agent belum terpasang, restart server (normal dan kill -9), dan penolakan Host asing juga sudah dicoba.
-- OpenCode belum diuji karena belum terpasang.
 
 ## Perhatian: kepercayaan hook Codex
 
@@ -83,8 +90,7 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 ## Sisa pekerjaan
 
-- **Prompt workspace trust di setiap folder sesi baru** (Claude Code dan Antigravity CLI). Perlu diselesaikan sebelum Plan 2, misalnya dengan memercayai folder sesi atas izin pemilik, dan menampilkan lencana `waiting` selama prompt tampil.
-- **OpenCode belum terverifikasi ujung ke ujung.**
+- Preset OpenCode ada, tetapi tidak dipakai dan tidak diuji.
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
 - Plan 2 sampai 7 menyusul: peran, skill, team, dan aset; kanban dan mesin pipeline; render; Cloner; Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan.
 
