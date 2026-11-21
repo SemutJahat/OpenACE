@@ -214,31 +214,36 @@ func defaultExists(p store.Production, rel string) bool {
 }
 
 // globSlides expands pattern inside production p: every match must be a
-// regular PNG file in the production. The result is sorted by path.
+// regular PNG file in the production. The result is sorted by path. Only the
+// pattern is globbed, relative to the production folder, so metacharacters in
+// the folder's own path do not count.
 func globSlides(p store.Production, pattern string) ([]string, error) {
 	absPattern, err := store.SafeJoin(p.Dir, pattern)
 	if err != nil {
 		return nil, badInput{err.Error()}
 	}
-	matches, err := filepath.Glob(absPattern)
+	absRoot, err := filepath.Abs(p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return nil, err
+	}
+	relPattern, err := filepath.Rel(realRoot, absPattern)
+	if err != nil || relPattern == ".." || strings.HasPrefix(relPattern, ".."+string(filepath.Separator)) {
+		return nil, badInput{"path keluar dari folder produksi"}
+	}
+	matches, err := fs.Glob(os.DirFS(realRoot), filepath.ToSlash(relPattern))
 	if err != nil {
 		return nil, badInput{"pola slide tidak sah: " + pattern}
 	}
 	if len(matches) == 0 {
 		return nil, nil
 	}
-	realRoot, err := filepath.EvalSymlinks(p.Dir)
-	if err != nil {
-		return nil, err
-	}
 	type slide struct{ rel, abs string }
 	var out []slide
-	for _, match := range matches {
-		rel, err := filepath.Rel(realRoot, match)
-		if err != nil {
-			return nil, badInput{"path keluar dari folder produksi"}
-		}
-		rel = filepath.ToSlash(rel)
+	for _, rel := range matches {
 		if !strings.EqualFold(filepath.Ext(rel), ".png") {
 			return nil, badInput{"slide harus file PNG: " + rel}
 		}

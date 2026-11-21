@@ -178,8 +178,8 @@ type Server struct {
 // their processes, and YouTube uploads to stop, after cancelling them.
 var procWaitLimit = 15 * time.Second
 
-// beginProc registers a render or setup for Close to wait on; false once
-// the server is closing. Call with setupMu held.
+// beginProcLocked registers a render, setup or YouTube upload for Close to
+// wait on; false once the server is closing. Call with setupMu held.
 func (s *Server) beginProcLocked() bool {
 	if s.procsClosed {
 		return false
@@ -188,8 +188,9 @@ func (s *Server) beginProcLocked() bool {
 	return true
 }
 
-// waitProcs stops new renders and setups, then waits (bounded) for the
-// ones in flight, already cancelled through s.ctx, to finish.
+// waitProcs stops new renders, Remotion setups and YouTube uploads, then
+// waits (bounded) for the ones in flight, already cancelled through s.ctx, to
+// finish.
 func (s *Server) waitProcs() {
 	s.setupMu.Lock()
 	s.procsClosed = true
@@ -241,8 +242,8 @@ func New(cfg Config) *Server {
 // being started) and the deleting of expired uploads. Call it before ending the sessions on shutdown, so their
 // exits are left to Recover rather than failing their tasks, and every task
 // session is one the Manager knows. It returns once the renders and
-// Remotion setups in flight have killed their processes (bounded by
-// procWaitLimit).
+// Remotion setups in flight have killed their processes and the YouTube
+// uploads in flight have recorded their end (bounded by procWaitLimit).
 func (s *Server) Close() {
 	s.startMu.Lock()
 	s.cancel() // first, so the change in progress ends sooner
