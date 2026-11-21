@@ -14,6 +14,7 @@ import {
 } from "../board"
 import ProgressBar from "../components/ProgressBar"
 import DirectorPanel from "../components/DirectorPanel"
+import ExportPanel from "../components/ExportPanel"
 import TaskPanel from "../components/TaskPanel"
 import { useEvents } from "../useEvents"
 
@@ -32,6 +33,7 @@ export default function Board({
   const [selected, setSelected] = useState("")
   const [error, setError] = useState("")
   const [directorOpen, setDirectorOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [progress, dispatchProgress] = useReducer(progressReducer, emptyProgress)
   const [now, setNow] = useState(() => Date.now())
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -95,7 +97,8 @@ export default function Board({
         <button onClick={onBack}>Kembali</button>
         <h2>{production?.title ?? "Produksi"}</h2>
         {production && <span className={`badge prod-${production.status}`}>{productionStatusLabel(production.status)}</span>}
-        {production && <button onClick={() => { setSelected(""); setDirectorOpen((v) => !v) }}>Director</button>}
+        {production && <button onClick={() => { setSelected(""); setExportOpen(false); setDirectorOpen((v) => !v) }}>Director</button>}
+        {production && <button onClick={() => { setSelected(""); setDirectorOpen(false); setExportOpen((v) => !v) }}>Ekspor</button>}
       </div>
       {error && <div className="error">{error}</div>}
       {!production && !error && <p className="muted">Memuat...</p>}
@@ -129,7 +132,8 @@ export default function Board({
           ))}
         </div>
         {sel && <TaskPanel key={sel.id} task={sel} progress={sel.status === "running" ? progress.byTask[sel.id] : undefined} profiles={profiles} artifacts={artifacts} tasks={tasks} onClose={() => setSelected("")} />}
-        {!sel && directorOpen && <DirectorPanel productionId={productionId} profiles={profiles} onClose={() => setDirectorOpen(false)} />}
+        {!sel && exportOpen && <ExportPanel productionId={productionId} onClose={() => setExportOpen(false)} />}
+        {!sel && !exportOpen && directorOpen && <DirectorPanel productionId={productionId} profiles={profiles} onClose={() => setDirectorOpen(false)} />}
       </div>
       )}
     </div>
