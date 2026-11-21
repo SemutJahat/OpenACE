@@ -1,0 +1,7 @@
+[
+  { "word": "Halo", "startMs": 0, "endMs": 400 },
+  { "word": "ini", "startMs": 500, "endMs": 800 },
+  { "word": "uji", "startMs": 850, "endMs": 1150 },
+  { "word": "coba", "startMs": 1200, "endMs": 1600 },
+  { "word": "OpenACE", "startMs": 1650, "endMs": 2400 }
+]

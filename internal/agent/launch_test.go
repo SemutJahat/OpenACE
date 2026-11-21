@@ -1,0 +1,56 @@
+package agent
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestBuildLaunch(t *testing.T) {
+	tests := []struct {
+		id, model, effort, prompt string
+		extra                     []string
+		want                      []string
+	}{
+		{"claude", "opus", "high", "halo", nil, []string{"claude", "--dangerously-skip-permissions", "--model", "opus", "--effort", "high", "halo"}},
+		{"codex", "gpt-x", "high", "halo", nil, []string{"codex", "--dangerously-bypass-approvals-and-sandbox", "-c", `model="gpt-x"`, "-c", `model_reasoning_effort="high"`, "halo"}},
+		{"antigravity", "gemini-4-neon", "high", "halo", nil, []string{"agy", "--dangerously-skip-permissions", "--model", "gemini-4-neon", "--effort", "high", "-i", "halo"}},
+		{"opencode", "x/y", "high", "", []string{"--debug"}, []string{"opencode", "--auto", "--model", "x/y", "--debug"}},
+	}
+	for _, tc := range tests {
+		p, ok := Find(tc.id)
+		if !ok {
+			t.Fatalf("preset %s not found", tc.id)
+		}
+		got := BuildLaunch(p, tc.model, tc.effort, tc.prompt, tc.extra).Argv
+		// Hook args sit right after the skip-permissions flags.
+		want := tc.want
+		if hook := HookArgs(tc.id); len(hook) > 0 {
+			n := 1 + len(p.Args) + len(p.SkipPermissions)
+			want = append(append(append([]string{}, tc.want[:n]...), hook...), tc.want[n:]...)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %q want %q", tc.id, got, want)
+		}
+	}
+}
+
+func TestPresetOrder(t *testing.T) {
+	var ids []string
+	for _, p := range Presets {
+		ids = append(ids, p.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"claude", "codex", "antigravity", "opencode"}) {
+		t.Fatalf("got %v", ids)
+	}
+	if _, ok := Find("nope"); ok {
+		t.Fatal("Find(nope) should be false")
+	}
+}
+
+func TestDetectMissing(t *testing.T) {
+	_, _, err := Detect(Preset{Command: "openace-no-such-cli"})
+	if err == nil || !strings.Contains(err.Error(), "tidak ditemukan di PATH") {
+		t.Fatalf("got %v", err)
+	}
+}

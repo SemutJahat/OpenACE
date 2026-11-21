@@ -1,0 +1,211 @@
+// Package server is OpenACE's HTTP API, its terminal and event WebSockets,
+// the hook socket agents report to, and the web UI.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"openace/internal/agent"
+	"openace/internal/session"
+	"openace/internal/store"
+)
+
+// Config is what a Server runs on.
+type Config struct {
+	Store *store.Store
+	// Sessions runs the agents. Its onChange must call SessionChanged.
+	Sessions *session.Manager
+	// Bin, when set, becomes Sessions.Bin: the program agents' hooks run.
+	Bin string
+	// Web is the UI's files; nil serves none.
+	Web fs.FS
+	// LaunchOverride, when set, replaces the agent command a profile
+	// would run (tests). Nil in production.
+	LaunchOverride func(p store.AgentProfile, prompt string) agent.Launch
+	// TrustHome is the home folder whose Claude Code and Antigravity CLI
+	// config get OpenACE's own session folders marked trusted; "" is the
+	// user's. With LaunchOverride set and TrustHome "", nothing is
+	// trusted, so tests never touch the user's files.
+	TrustHome string
+}
+
+// SessionInfo is a session as the UI sees it.
+type SessionInfo struct {
+	ID        string    `json:"id"`
+	ProfileID string    `json:"profileId"`
+	AgentID   string    `json:"agentId"`
+	Dir       string    `json:"dir"`
+	State     string    `json:"state"`
+	ExitCode  *int      `json:"exitCode"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type Server struct {
+	cfg    Config
+	events *hub
+
+	// mu serializes persisting sessions, so the store always ends up with
+	// a session's latest state, and guards live.
+	mu sync.Mutex
+	// live holds the record of each session started here until it exits.
+	live map[string]store.SessionRecord
+}
+
+func New(cfg Config) *Server {
+	if cfg.Bin != "" && cfg.Sessions != nil {
+		cfg.Sessions.Bin = cfg.Bin
+	}
+	return &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{}}
+}
+
+// Handler serves the API and the UI. Requests naming a host other than this
+// machine (DNS rebinding) and state-changing requests from other origins
+// are refused: a web page must not drive local agents.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/agents", s.listAgents)
+	mux.HandleFunc("GET /api/profiles", s.listProfiles)
+	mux.HandleFunc("POST /api/profiles", s.createProfile)
+	mux.HandleFunc("DELETE /api/profiles/{id}", s.deleteProfile)
+	mux.HandleFunc("GET /api/sessions", s.listSessions)
+	mux.HandleFunc("POST /api/sessions", s.createSession)
+	mux.HandleFunc("DELETE /api/sessions/{id}", s.killSession)
+	mux.HandleFunc("GET /api/sessions/{id}/term", s.term)
+	mux.HandleFunc("GET /api/events", s.eventStream)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "tidak ditemukan")
+	})
+	mux.HandleFunc("GET /", s.static)
+	return localOnly(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// localOnly refuses requests whose Host is not a loopback name. A page on
+// a name its owner points at 127.0.0.1 is same-origin to the browser, so
+// only the Host header tells it apart.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackHost(r.Host) {
+			writeError(w, http.StatusForbidden, "host tidak diizinkan")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLoopbackHost reports whether host (a Host header, port optional) is
+// 127.0.0.1, ::1 or localhost.
+func isLoopbackHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	} else {
+		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	}
+	switch strings.ToLower(host) {
+	case "127.0.0.1", "::1", "localhost":
+		return true
+	}
+	return false
+}
+
+// SessionChanged persists sess's state and announces it on /api/events.
+// It is the Manager's onChange.
+func (s *Server) SessionChanged(sess *session.Session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.live[sess.ID()]
+	if !ok {
+		return // not started by this server, or already ended
+	}
+	rec = s.persistLocked(rec, sess)
+	if rec.State == string(session.StateExited) {
+		delete(s.live, rec.ID)
+	}
+}
+
+// persistLocked writes sess's current state into rec, stores and announces
+// it. Reading the state under mu means the last write is the newest state.
+func (s *Server) persistLocked(rec store.SessionRecord, sess *session.Session) store.SessionRecord {
+	rec.State = string(sess.State())
+	if code, exited := sess.ExitCode(); exited {
+		rec.ExitCode = &code
+		now := time.Now().UTC()
+		rec.EndedAt = &now
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.cfg.Store.PutSession(ctx, rec); err != nil {
+		log.Printf("openace: simpan sesi %s: %v", rec.ID, err)
+	}
+	s.events.publish(info(rec))
+	return rec
+}
+
+func info(r store.SessionRecord) SessionInfo {
+	return SessionInfo{
+		ID: r.ID, ProfileID: r.ProfileID, AgentID: r.AgentID, Dir: r.Dir,
+		State: r.State, ExitCode: r.ExitCode, CreatedAt: r.CreatedAt,
+	}
+}
+
+// static serves the UI's files, and index.html for any path that is not
+// one, so the UI can route on the client.
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Web == nil {
+		http.Error(w, "UI belum di-build", http.StatusNotFound)
+		return
+	}
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if name != "" && name != "index.html" {
+		if fi, err := fs.Stat(s.cfg.Web, name); err == nil && !fi.IsDir() {
+			http.ServeFileFS(w, r, s.cfg.Web, name)
+			return
+		}
+	}
+	f, err := s.cfg.Web.Open("index.html")
+	if err != nil {
+		http.Error(w, "UI belum di-build", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.Copy(w, f)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+const maxBody = 1 << 20
+
+// readJSON decodes r's body into v, writing a 400 when it cannot.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "body terlalu besar")
+		} else {
+			writeError(w, http.StatusBadRequest, "JSON tidak valid: "+err.Error())
+		}
+		return false
+	}
+	return true
+}

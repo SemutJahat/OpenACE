@@ -1,0 +1,67 @@
+// Adapted from enowX (MIT), core/agent/presets.go.
+package agent
+
+// Preset describes how to launch one CLI agent. ModelFlag and EffortFlag
+// use %s as the placeholder for the value.
+type Preset struct {
+	ID, Name, Command string
+	Args              []string
+	PromptFlag        []string
+	SkipPermissions   []string
+	ModelFlag         []string
+	EffortFlag        []string
+	SignIn            []string
+	Install, Homepage string
+}
+
+// Presets are the built-in agents, in display order.
+var Presets = []Preset{
+	{
+		ID: "claude", Name: "Claude Code", Command: "claude",
+		SkipPermissions: []string{"--dangerously-skip-permissions"},
+		ModelFlag:       []string{"--model", "%s"},
+		EffortFlag:      []string{"--effort", "%s"},
+		SignIn:          []string{"claude", "auth", "login"},
+		Install:         "curl -fsSL https://claude.ai/install.sh | bash",
+		Homepage:        "https://code.claude.com/docs",
+	},
+	{
+		ID: "codex", Name: "Codex", Command: "codex",
+		SkipPermissions: []string{"--dangerously-bypass-approvals-and-sandbox"},
+		ModelFlag:       []string{"-c", `model="%s"`},
+		EffortFlag:      []string{"-c", `model_reasoning_effort="%s"`},
+		SignIn:          []string{"codex", "login", "--device-auth"},
+		Install:         "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+		Homepage:        "https://github.com/openai/codex",
+	},
+	{
+		ID: "antigravity", Name: "Antigravity CLI", Command: "agy",
+		PromptFlag:      []string{"-i"},
+		SkipPermissions: []string{"--dangerously-skip-permissions"},
+		ModelFlag:       []string{"--model", "%s"},
+		EffortFlag:      []string{"--effort", "%s"},
+		// No login command: it opens the browser on first run.
+		SignIn:   []string{"agy"},
+		Install:  "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+		Homepage: "https://antigravity.google/docs/cli/",
+	},
+	{
+		ID: "opencode", Name: "OpenCode", Command: "opencode",
+		PromptFlag:      []string{"--prompt"},
+		SkipPermissions: []string{"--auto"},
+		ModelFlag:       []string{"--model", "%s"},
+		SignIn:          []string{"opencode", "auth", "login"},
+		Install:         "curl -fsSL https://opencode.ai/install | bash",
+		Homepage:        "https://opencode.ai/docs/cli/",
+	},
+}
+
+// Find returns the preset with the given ID.
+func Find(id string) (Preset, bool) {
+	for _, p := range Presets {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Preset{}, false
+}
