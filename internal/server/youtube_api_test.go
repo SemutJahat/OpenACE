@@ -44,6 +44,7 @@ type fakeGoogle struct {
 	challenges map[string]string // code -> PKCE challenge (set by the test)
 	usedCodes  map[string]bool
 	redirect   string // redirect_uri of the last code exchange
+	scope      string // granted scope of a code exchange; empty: youtube.Scope
 	revoked    bool   // refresh answers invalid_grant
 	revokes    []string
 	meta       []byte
@@ -151,7 +152,11 @@ func (g *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 		}
 		g.usedCodes[code] = true
 		g.redirect = r.Form.Get("redirect_uri")
-		fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"scope":%q}`, testAccess, testRefresh, youtube.Scope)
+		scope := youtube.Scope
+		if g.scope != "" {
+			scope = g.scope
+		}
+		fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"scope":%q}`, testAccess, testRefresh, scope)
 	case "refresh_token":
 		if g.revoked || r.Form.Get("refresh_token") != testRefresh {
 			fail(400, "invalid_grant", "Token has been expired or revoked.")
@@ -534,6 +539,36 @@ func TestYouTubeCallbackGoogleError(t *testing.T) {
 	_, _, page = e.callback(t, url.Values{"state": {q.Get("state")}, "error": {"<script>x</script>"}})
 	if strings.Contains(page, "<script>") || !strings.Contains(page, "&lt;script&gt;") {
 		t.Fatalf("unescaped: %s", page)
+	}
+}
+
+// With granular consent the owner can untick the upload permission: nothing
+// is stored, the token is revoked and the page says what to do.
+func TestYouTubeCallbackMissingUploadScope(t *testing.T) {
+	g := newFakeGoogle(t)
+	g.scope = "https://www.googleapis.com/auth/youtube.readonly"
+	e := ytEnv(t, g)
+	e.setYTClient(t)
+	q := e.connect(t, "")
+	g.mu.Lock()
+	g.challenges[testCode] = q.Get("code_challenge")
+	g.mu.Unlock()
+	code, ct, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}})
+	if code != 400 || ct != "text/html; charset=utf-8" ||
+		!strings.Contains(page, "Izin unggah YouTube tidak diberikan. Sambungkan ulang dan centang izin untuk mengelola video YouTube.") {
+		t.Fatalf("%d %q %s", code, ct, page)
+	}
+	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
+		t.Fatalf("token stored: %v", err)
+	}
+	if s, _ := e.ytStatus(t); s.Connected || s.Channel != "" || s.ChannelID != "" {
+		t.Fatalf("status %+v", s)
+	}
+	g.mu.Lock()
+	revokes := slices.Clone(g.revokes)
+	g.mu.Unlock()
+	if len(revokes) != 1 || revokes[0] != testRefresh {
+		t.Fatalf("revokes %v", revokes)
 	}
 }
 

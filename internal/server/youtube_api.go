@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,15 +32,16 @@ const (
 	ytChannelIDKey   = "youtube.channelId"
 	ytPlatform       = "youtube-shorts"
 
-	errYTDisabled     = "YouTube tidak aktif"
-	errYTNoClient     = "isi OAuth client YouTube dulu"
-	errYTNotConnected = "YouTube belum tersambung di halaman Agent"
-	errYTRevoked      = "Sambungan YouTube kedaluwarsa atau dicabut; sambungkan ulang di halaman Agent"
-	errYTBadState     = "state tidak dikenal atau kedaluwarsa"
-	errYTInterrupted  = "server berhenti saat mengunggah"
-	ytClientSuffix    = ".apps.googleusercontent.com"
-	ytCategory        = "22"     // People & Blogs
-	maxPackageText    = 64 << 10 // each packaged text file read for an upload
+	errYTDisabled      = "YouTube tidak aktif"
+	errYTNoClient      = "isi OAuth client YouTube dulu"
+	errYTNotConnected  = "YouTube belum tersambung di halaman Agent"
+	errYTRevoked       = "Sambungan YouTube kedaluwarsa atau dicabut; sambungkan ulang di halaman Agent"
+	errYTBadState      = "state tidak dikenal atau kedaluwarsa"
+	errYTInterrupted   = "server berhenti saat mengunggah"
+	errYTNoUploadScope = "Izin unggah YouTube tidak diberikan. Sambungkan ulang dan centang izin untuk mengelola video YouTube."
+	ytClientSuffix     = ".apps.googleusercontent.com"
+	ytCategory         = "22"     // People & Blogs
+	maxPackageText     = 64 << 10 // each packaged text file read for an upload
 )
 
 // uploadEventEvery is the least time between two progress youtubeUpload
@@ -465,6 +467,19 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		fail("gagal menukar kode otorisasi: "+err.Error(), app.ClientSecret)
+		return
+	}
+	if !slices.Contains(strings.Fields(scope), youtube.UploadScope) {
+		// Granular consent let the owner untick the upload permission:
+		// keep nothing and hand the token back.
+		if refresh != "" {
+			rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			if err := yt.Revoke(rctx, refresh); err != nil {
+				log.Printf("openace: cabut token YouTube (diabaikan): %s", scrub(err.Error(), refresh, access, app.ClientSecret))
+			}
+			cancel()
+		}
+		fail(errYTNoUploadScope)
 		return
 	}
 	id, title, err := yt.Channel(ctx, access)
