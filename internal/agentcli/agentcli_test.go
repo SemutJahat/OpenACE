@@ -407,3 +407,77 @@ func TestRenderWaitsLong(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchRequestDefaultsAll(t *testing.T) {
+	f := newFake(t, 200, `{"dir":"source/youtube-abc","transcript":"captions"}`)
+	c, _, e := run("fetch", []string{"https://youtu.be/abc"}, envFor(f.sock))
+	if c != 0 || f.path != "POST /agent/fetch" {
+		t.Fatalf("%d %q %q", c, e, f.path)
+	}
+	if f.body["url"] != "https://youtu.be/abc" || f.body["meta"] != true || f.body["transcript"] != true || f.body["video"] != true {
+		t.Fatalf("%v", f.body)
+	}
+}
+
+func TestFetchOnlyMeta(t *testing.T) {
+	f := newFake(t, 200, `{"dir":"source/x","transcript":"none"}`)
+	c, _, e := run("fetch", []string{"--meta", "--lang", "id", "https://youtu.be/abc"}, envFor(f.sock))
+	if c != 0 {
+		t.Fatalf("%d %q", c, e)
+	}
+	if f.body["meta"] != true || f.body["transcript"] != false || f.body["video"] != false || f.body["lang"] != "id" {
+		t.Fatalf("%v", f.body)
+	}
+}
+
+func TestFetchRejectsNonHTTP(t *testing.T) {
+	f := newFake(t, 200, `{}`)
+	for _, a := range [][]string{{}, {"ftp://x/y"}, {"file:///etc/passwd"}, {"youtube.com/x"}, {"https://a", "https://b"}} {
+		if c, _, _ := run("fetch", a, envFor(f.sock)); c != 2 {
+			t.Errorf("%v: %d", a, c)
+		}
+	}
+}
+
+func TestFetchWaitsLong(t *testing.T) {
+	if waitFor("fetch") != 16*time.Minute {
+		t.Errorf("%v", waitFor("fetch"))
+	}
+}
+
+func TestFetchPrintsDirAndTranscript(t *testing.T) {
+	f := newFake(t, 200, `{"dir":"source/youtube-abc","transcript":"auto-captions"}`)
+	c, o, e := run("fetch", []string{"https://youtu.be/abc", "--video"}, envFor(f.sock))
+	if c != 0 || o != "source/youtube-abc\ntranscript: auto-captions\n" {
+		t.Fatalf("%d %q %q", c, o, e)
+	}
+	if f.body["meta"] != false || f.body["video"] != true {
+		t.Fatalf("%v", f.body)
+	}
+}
+
+func TestTranscribeRequest(t *testing.T) {
+	f := newFake(t, 200, `{"dir":"source/up","language":"id"}`)
+	c, o, e := run("transcribe", []string{"source/up/v.mp4", "--lang", "en"}, envFor(f.sock))
+	if c != 0 || o != "source/up\n" || f.path != "POST /agent/transcribe" {
+		t.Fatalf("%d %q %q %q", c, o, e, f.path)
+	}
+	if f.body["file"] != "source/up/v.mp4" || f.body["lang"] != "en" {
+		t.Fatalf("%v", f.body)
+	}
+}
+
+func TestTranscribeRejectsAbsoluteAndDotDot(t *testing.T) {
+	f := newFake(t, 200, `{}`)
+	for _, a := range [][]string{{}, {"/etc/x.mp4"}, {"../../x.mp4"}, {"a/../../x.mp4"}, {"a.mp4", "b.mp4"}} {
+		if c, _, _ := run("transcribe", a, envFor(f.sock)); c != 2 {
+			t.Errorf("%v: %d", a, c)
+		}
+	}
+}
+
+func TestTranscribeWaitsLong(t *testing.T) {
+	if waitFor("transcribe") != 16*time.Minute {
+		t.Errorf("%v", waitFor("transcribe"))
+	}
+}
