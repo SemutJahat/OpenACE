@@ -42,8 +42,10 @@ var Roles = []Role{
 			"lalu render tiap slide ke slides/ dengan `\"$OPENACE_BIN\" render still` (komposisi Slide untuk rasio 4:5, SlideSquare untuk 1:1).",
 		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
-		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
-		Outputs:      []string{"export/*/*"}, Skills: []string{"platform-specs"}},
+		Instructions: "Baca skill export-package sebelum mulai. Untuk tiap platform tujuan, tulis export/<platform>/post.json sesuai format dan batas di skill itu. " +
+			"Lalu jalankan `\"$OPENACE_BIN\" export pack --platform <id>` untuk tiap platform; kalau ada galat post.json tidak sah, perbaiki post.json lalu jalankan lagi. " +
+			"Jangan mengunggah apa pun sendiri dan jangan menyunting file paket selain post.json.",
+		Outputs: []string{"export/*/files.json"}, Skills: []string{"export-package", "platform-specs"}},
 	{ID: "reviewer", Name: "Reviewer", Goal: "Memeriksa hasil akhir dan mengembalikan pekerjaan ke peran pembuatnya bila perlu.",
 		Instructions: "Baca skill review-rubric sebelum mulai. Periksa render final, naskah, riset, gambar di design/, dan referensi di assets/ terhadap brief dan panduan gaya. " +
 			"Cek teknis dengan `\"$OPENACE_BIN\" render probe --in <file>` dan cek visual dengan `\"$OPENACE_BIN\" render frames --in <file>`. " +
@@ -62,6 +64,10 @@ var Roles = []Role{
 // edited (a chosen default profile does not count), and UpgradeBuiltinRoles
 // replaces it with the current version, keeping that default profile.
 var oldBuiltinRoles = []Role{
+	// Plan 2–6: before export-package and export pack.
+	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
+		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
+		Outputs:      []string{"export/*/*"}, Skills: []string{"platform-specs"}},
 	// Plan 3: before remotion-composition.
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
 		Instructions: "Susun komposisi Remotion di folder remotion dari gambar, audio, dan subtitle yang tersedia. Atur gerak dan transisi agar mengikuti storyboard. Render hasilnya ke folder renders sebagai MP4. Periksa bahwa durasi dan format vertikal sudah benar.",

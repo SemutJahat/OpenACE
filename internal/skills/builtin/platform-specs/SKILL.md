@@ -1,6 +1,6 @@
 ---
 name: platform-specs
-description: "Pakai saat perlu batas durasi, rasio, ukuran, dan panjang caption per platform (TikTok, Instagram Reels, YouTube Shorts, carousel) sebelum menulis atau merender."
+description: "Pakai saat perlu batas durasi, rasio, ukuran, dan panjang caption per platform (TikTok, Instagram Reels, YouTube Shorts, Facebook Reels, carousel) sebelum menulis atau merender."
 ---
 # Spesifikasi platform
 
@@ -12,6 +12,7 @@ Angka ini pedoman praktis, bukan janji dari platform. Platform bisa mengubahnya;
 | TikTok | 9:16, 1080x1920 | 21-45 detik | 10 menit | sekitar 2.200 karakter |
 | Instagram Reels | 9:16, 1080x1920 | 15-30 detik | 3 menit | 2.200 karakter, hashtag maks 30 |
 | YouTube Shorts | 9:16, 1080x1920 | 30-55 detik | 3 menit | judul 100 karakter |
+| Facebook Reels | 9:16, 1080x1920 | 15-30 detik | 90 detik | 2.200 karakter |
 
 ## Carousel
 | Platform | Rasio dan resolusi | Jumlah slide | Caption |

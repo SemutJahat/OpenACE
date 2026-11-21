@@ -139,6 +139,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "narration", Role: "narrator", After: []string{"script"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 			{ID: "review", Role: "reviewer", After: []string{"compose"}},
+			{ID: "publish", Role: "publisher", After: []string{"review"}},
 		}},
 		"cerita-pendek": {"Cerita Pendek", "video", []Stage{
 			{ID: "script", Role: "scriptwriter"},
@@ -146,6 +147,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "narration", Role: "narrator", After: []string{"design"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 			{ID: "review", Role: "reviewer", After: []string{"compose"}},
+			{ID: "publish", Role: "publisher", After: []string{"review"}},
 		}},
 		"carousel": {"Carousel", "carousel", []Stage{
 			{ID: "research", Role: "researcher"},
@@ -153,6 +155,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 			{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 			{ID: "review", Role: "reviewer", After: []string{"compose"}},
+			{ID: "publish", Role: "publisher", After: []string{"review"}},
 		}},
 		"clone-reproduce": {"Clone & Reproduce", "video", []Stage{
 			{ID: "clone", Role: "cloner"},
@@ -161,6 +164,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "narration", Role: "narrator", After: []string{"script"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 			{ID: "review", Role: "reviewer", After: []string{"compose"}},
+			{ID: "publish", Role: "publisher", After: []string{"review"}},
 		}},
 	}
 	if len(Teams) != len(want) {
@@ -315,8 +319,8 @@ func TestBuiltinTeamsEndWithReview(t *testing.T) {
 			if rev == nil || rev.ID != "review" || !reflect.DeepEqual(rev.After, []string{"compose"}) {
 				t.Errorf("%s: tahap review %+v", tm.ID, rev)
 			}
-			if last := tm.Stages[len(tm.Stages)-1]; last.ID != "review" {
-				t.Errorf("%s: tahap terakhir %s", tm.ID, last.ID)
+			if last := tm.Stages[len(tm.Stages)-1]; last.ID != "publish" || last.Role != "publisher" || !reflect.DeepEqual(last.After, []string{"review"}) {
+				t.Errorf("%s: tahap terakhir %+v", tm.ID, last)
 			}
 		default:
 			if rev != nil {
@@ -332,9 +336,33 @@ func TestBuiltinTeamsEndWithReview(t *testing.T) {
 	}
 	for _, o := range oldBuiltinTeams {
 		for _, s := range o.Stages {
-			if s.Role == "reviewer" {
-				t.Errorf("%s lama punya reviewer", o.ID)
+			if s.Role == "publisher" {
+				t.Errorf("%s lama punya publisher", o.ID)
 			}
+		}
+	}
+}
+
+func TestPublisherRole(t *testing.T) {
+	r, _ := FindRole("publisher")
+	if !reflect.DeepEqual(r.Skills, []string{"export-package", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"export/*/files.json"}) {
+		t.Errorf("publisher %+v", r)
+	}
+	for _, w := range []string{"export-package", "post.json", `"$OPENACE_BIN" export pack --platform`, "mengunggah"} {
+		if !strings.Contains(r.Instructions, w) {
+			t.Errorf("instruksi publisher kurang %q", w)
+		}
+	}
+	if !usesLongTools(r.Skills) {
+		t.Error("publisher harus memakai alat panjang")
+	}
+	b, err := os.ReadFile("../skills/builtin/export-package/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"youtube-shorts", "instagram", "facebook", "tiktok", `"title"`, `"hashtags"`, "2200", "5000", "post.json tidak sah", "export pack --platform", "paket: youtube-shorts, instagram"} {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("skill export-package kurang %q", w)
 		}
 	}
 }

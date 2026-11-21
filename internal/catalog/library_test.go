@@ -332,7 +332,7 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 			t.Errorf("%d: %s tidak diperbarui: %+v", i, old.ID, got)
 		}
 	}
-	if !ids["designer"] || !ids["composer"] || !ids["cloner"] {
+	if !ids["designer"] || !ids["composer"] || !ids["cloner"] || !ids["publisher"] {
 		t.Fatalf("versi lama Designer, Composer, dan Cloner harus terdaftar: %v", ids)
 	}
 	lib, _ := newLib(t, nil)
@@ -413,7 +413,7 @@ func storedTeam(t *testing.T, lib *Library, id string) Team {
 }
 
 func TestUpgradeBuiltinTeamsKeepsRolesAndEngines(t *testing.T) {
-	if len(oldBuiltinTeams) != 7 {
+	if len(oldBuiltinTeams) != 11 {
 		t.Fatalf("oldBuiltinTeams %d", len(oldBuiltinTeams))
 	}
 	for _, old := range oldBuiltinTeams {

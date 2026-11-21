@@ -38,6 +38,10 @@ var oldBuiltinSkills = map[string][]string{
 		"a990ed8d839d98044fc1b2970843d5ab56552d09649035c82008e6bd6b55024c", // ddccbe8
 		"b52ef77dabd7ac40144b2fcfbff3e911acde0b94c649ee313409b8d47b382178", // 3d03f1c
 	},
+	// platform-specs before Plan 7: no Facebook Reels row.
+	"platform-specs": {
+		"f1f6efad5419b85953bd6c5e79e331213acd262c9d8ea0d7e0c803f63bf1c49a", // 0f39e1f
+	},
 	// remotion-composition: earlier versions.
 	"remotion-composition": {
 		"3475e5da985e4208778ec99f29d3e562644f69c60fcb876888cf3b87e7f01ee1", // f0340a4
