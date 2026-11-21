@@ -157,6 +157,8 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseFetch(args, stderr)
 	case "transcribe":
 		return parseTranscribe(args, stderr)
+	case "export":
+		return parseExport(args, stderr)
 
 	case "say":
 		text := strings.TrimSpace(strings.Join(args, " "))
@@ -304,7 +306,7 @@ func waitFor(action string) time.Duration {
 	if action == "tts" || action == "image" {
 		return toolWait
 	}
-	if action == "fetch" || action == "transcribe" || strings.HasPrefix(action, "render-") {
+	if action == "fetch" || action == "transcribe" || action == "export-pack" || strings.HasPrefix(action, "render-") {
 		return renderWait
 	}
 	return callWait
@@ -785,6 +787,52 @@ func parseTranscribe(args []string, stderr io.Writer) (request, bool) {
 		}
 	}
 	return request{"transcribe", map[string]any{"file": f, "lang": *lang}, printField("dir")}, true
+}
+
+func parseExport(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace export pack --platform <id> [--video <file>] [--slides <glob>] [--alignment <file>]"
+	if len(args) == 0 || args[0] != "pack" {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	fs := newFlags("export pack", stderr)
+	platform := fs.String("platform", "", "youtube-shorts|instagram|facebook|tiktok")
+	video := fs.String("video", "", "video sumber (default renders/video.mp4)")
+	slides := fs.String("slides", "", "pola slide (default slides/*.png)")
+	alignment := fs.String("alignment", "", "alignment kata (default audio/alignment.json)")
+	pos, err := parseFlags(fs, args[1:])
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) > 0 || strings.TrimSpace(*platform) == "" {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	body := map[string]any{"platform": strings.TrimSpace(*platform)}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for name, v := range map[string]string{"video": *video, "slides": *slides, "alignment": *alignment} {
+		if !set[name] {
+			continue
+		}
+		if strings.TrimSpace(v) == "" {
+			usage(stderr, "export pack: --%s tidak boleh kosong", name)
+			return request{}, false
+		}
+		body[name] = v
+	}
+	return request{"export-pack", body, printIndented}, true
+}
+
+// printIndented prints the JSON response indented.
+func printIndented(data []byte, out io.Writer) error {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, bytes.TrimSpace(data), "", "  "); err != nil {
+		return err
+	}
+	buf.WriteByte('\n')
+	_, err := out.Write(buf.Bytes())
+	return err
 }
 
 func parseDirector(args []string, stderr io.Writer) (request, bool) {
