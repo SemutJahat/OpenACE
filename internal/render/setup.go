@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
-	"time"
 )
 
 var (
@@ -102,28 +100,6 @@ func (m *Manager) env() []string {
 		out = append(out, e)
 	}
 	return out
-}
-
-// command builds a command in its own process group; cancelling ctx kills the whole group.
-func (m *Manager) command(ctx context.Context, dir, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	cmd.Env = m.env()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		killGroup(cmd)
-		return nil
-	}
-	cmd.WaitDelay = 3 * time.Second
-	return cmd
-}
-
-// killGroup SIGKILLs the command's whole process group (ESRCH ignored), so a
-// crashed process cannot leave children such as Chrome behind.
-func killGroup(cmd *exec.Cmd) {
-	if cmd.Process != nil {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
 }
 
 // lineWriter splits written bytes into lines for fn.
@@ -260,7 +236,6 @@ func (m *Manager) doSetup(ctx context.Context) error {
 		w := &lineWriter{fn: m.appendLog}
 		cmd.Stdout, cmd.Stderr = w, w
 		err := cmd.Run()
-		killGroup(cmd)
 		w.Flush()
 		if err != nil {
 			m.appendLog("gagal: " + err.Error())

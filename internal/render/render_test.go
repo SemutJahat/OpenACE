@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -405,6 +407,76 @@ wait
 	}
 }
 
+// TestRunKillsDetachedDescendantsOnTimeout: Remotion starts Chrome in a
+// process group of its own, out of reach of a signal to node's group. The
+// fake node starts such a child; it must die when the context ends, both
+// when node exits on SIGTERM and when node ignores it until SIGKILL.
+func TestRunKillsDetachedDescendantsOnTimeout(t *testing.T) {
+	perl, err := exec.LookPath("perl")
+	if err != nil {
+		t.Skip("perl tidak ada")
+	}
+	old := termGrace
+	termGrace = time.Second
+	t.Cleanup(func() { termGrace = old })
+	for name, trap := range map[string]string{"node exits on SIGTERM": "", "node ignores SIGTERM": "trap '' TERM\n"} {
+		t.Run(name, func(t *testing.T) {
+			pidFile := filepath.Join(t.TempDir(), "pids")
+			m := runMgr(t, trap+`"`+perl+`" -e 'setpgrp(0,0); sleep 60' &
+echo "$$ $!" > "`+pidFile+`.tmp"
+mv "`+pidFile+`.tmp" "`+pidFile+`"
+wait
+`)
+			// While the render runs: the child really is in another group.
+			moved := make(chan error, 1)
+			go func() {
+				deadline := time.Now().Add(time.Second)
+				for time.Now().Before(deadline) {
+					if b, err := os.ReadFile(pidFile); err == nil {
+						var parent, child int
+						if _, err := fmt.Sscan(string(b), &parent, &child); err != nil {
+							moved <- err
+							return
+						}
+						if g, err := syscall.Getpgid(child); err == nil && g != parent {
+							moved <- nil
+							return
+						}
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				moved <- errors.New("anak tidak pindah ke grup proses lain")
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			_, err := m.Run(ctx, t.TempDir(), Request{Mode: "video"}, nil)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("err = %v", err)
+			}
+			if time.Since(start) > 10*time.Second {
+				t.Fatal("Run did not return promptly")
+			}
+			if err := <-moved; err != nil {
+				t.Fatal(err)
+			}
+			var parent, child int
+			if _, err := fmt.Sscan(readFile(t, pidFile), &parent, &child); err != nil {
+				t.Fatal(err)
+			}
+			// Run returns only after the tree is killed; allow for reaping.
+			deadline := time.Now().Add(2 * time.Second)
+			for pidAlive(child) {
+				if time.Now().After(deadline) {
+					_ = syscall.Kill(child, syscall.SIGKILL)
+					t.Fatal("child in its own process group survived")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		})
+	}
+}
+
 func TestProbeAndVideoFrames(t *testing.T) {
 	m := runMgr(t, "exit 0\n")
 	bin := filepath.Join(m.templateDir(), "node_modules", ".bin")
@@ -594,5 +666,37 @@ func TestPrepareProductionDoesNotWriteThroughHardLink(t *testing.T) {
 	mustT(t, m.PrepareProduction(prod))
 	if readFile(t, victim) != "keep" {
 		t.Fatal("wrote through hard link")
+	}
+}
+
+// TestRunBundlesIntoRunFolder: render.mjs gets a bundleDir of its own inside
+// TmpDir (else the production), which exists during the run and is removed
+// afterwards, so no bundle is left in $TMPDIR or anywhere else.
+func TestRunBundlesIntoRunFolder(t *testing.T) {
+	seen := filepath.Join(t.TempDir(), "seen")
+	m := runMgr(t, `dir=$(printf '%s' "$2" | sed -n 's/.*"bundleDir":"\([^"]*\)".*/\1/p')
+[ -d "$dir" ] && printf '%s' "$dir" > "`+seen+`"
+mkdir -p "$dir/public" && echo x > "$dir/bundle.js"
+echo '{"type":"done","durationInFrames":1,"fps":30,"width":1,"height":1,"files":[]}'
+`)
+	for name, tmp := range map[string]string{"TmpDir": t.TempDir(), "production": ""} {
+		t.Run(name, func(t *testing.T) {
+			os.Remove(seen)
+			prod := t.TempDir()
+			if _, err := m.Run(context.Background(), prod, Request{Mode: "still", TmpDir: tmp}, nil); err != nil {
+				t.Fatal(err)
+			}
+			dir := readFile(t, seen)
+			parent := tmp
+			if parent == "" {
+				parent = prod
+			}
+			if filepath.Dir(dir) != parent {
+				t.Fatalf("bundleDir %s not in %s", dir, parent)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("bundleDir left behind: %v", err)
+			}
+		})
 	}
 }

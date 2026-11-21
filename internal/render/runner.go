@@ -22,6 +22,9 @@ type Request struct {
 	Frames      []int
 	Scale       float64
 	InputProps  json.RawMessage
+	// TmpDir holds the per-run Remotion bundle (removed when Run returns);
+	// "" puts it in the production folder.
+	TmpDir string
 }
 
 type Progress struct {
@@ -43,6 +46,7 @@ type renderArgs struct {
 	Mode        string          `json:"mode"`
 	Entry       string          `json:"entry"`
 	PublicDir   string          `json:"publicDir"`
+	BundleDir   string          `json:"bundleDir"`
 	Composition string          `json:"composition,omitempty"`
 	Out         string          `json:"out,omitempty"`
 	OutDir      string          `json:"outDir,omitempty"`
@@ -99,10 +103,23 @@ func (m *Manager) Run(ctx context.Context, prodDir string, req Request, onProgre
 	if len(props) == 0 {
 		props = json.RawMessage(`{}`)
 	}
+	// Remotion's bundle (about 40 MB, plus a link to public) goes in a
+	// folder of this run, never in $TMPDIR where nothing would delete it.
+	parent, prefix := req.TmpDir, "bundle-"
+	if parent == "" {
+		parent, prefix = absProd, ".openace-bundle-"
+	}
+	bundleDir, err := os.MkdirTemp(parent, prefix)
+	if err != nil {
+		return Result{}, err
+	}
+	// Removed only after Run below has killed every process of the render.
+	defer os.RemoveAll(bundleDir)
 	arg, err := json.Marshal(renderArgs{
 		Mode:        req.Mode,
 		Entry:       filepath.Join(absProd, "remotion", "src", "index.ts"),
 		PublicDir:   filepath.Join(absProd, "remotion", "public"),
+		BundleDir:   bundleDir,
 		Composition: req.Composition,
 		Out:         req.Out,
 		OutDir:      req.OutDir,
@@ -151,7 +168,6 @@ func (m *Manager) Run(ctx context.Context, prodDir string, req Request, onProgre
 	outW.fn = handled
 	cmd.Stdout, cmd.Stderr = outW, errW
 	runErr := cmd.Run()
-	killGroup(cmd)
 	outW.Flush()
 	errW.Flush()
 
@@ -189,7 +205,6 @@ func (m *Manager) Probe(ctx context.Context, file string) (Probe, error) {
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, ew
 	err := cmd.Run()
-	killGroup(cmd)
 	ew.Flush()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -281,7 +296,6 @@ func (m *Manager) VideoFrames(ctx context.Context, file string, at []float64, di
 			"-frames:v", "1", "-vf", "scale=270:-2", "-y", out)
 		cmd.Stdout, cmd.Stderr = ew, ew
 		err := cmd.Run()
-		killGroup(cmd)
 		ew.Flush()
 		if err != nil {
 			if ctx.Err() != nil {
