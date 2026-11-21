@@ -790,16 +790,28 @@ func TestRetryWithNote(t *testing.T) {
 
 	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": "  perbaiki hook  "})
 	wantCode(t, "retry with note", code, body, 204)
-	tk := e.waitStatus(t, tid, "running")
-	if tk["retryNote"] != "Catatan dari pemilik:\nperbaiki hook" || tk["attempt"] != float64(2) {
+	tk := e.waitAttempt(t, tid, 2)
+	if tk["retryNote"] != "Catatan dari pemilik:\nperbaiki hook" {
 		t.Fatalf("task %v", tk)
 	}
 	e.waitStatus(t, tid, "needs_you")
 	code, body = e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": "   "})
 	wantCode(t, "retry blank note", code, body, 204)
-	if tk := e.waitStatus(t, tid, "running"); tk["retryNote"] != "" {
+	if tk := e.waitAttempt(t, tid, 3); tk["retryNote"] != "" {
 		t.Fatalf("blank note kept %v", tk["retryNote"])
 	}
+}
+
+// waitAttempt waits until task tid is on attempt n. The askScript worker asks
+// at once, so the retried task may pass through running between two polls.
+func (e *prodEnv) waitAttempt(t *testing.T, tid string, n int) map[string]any {
+	t.Helper()
+	var tk map[string]any
+	waitFor(t, fmt.Sprintf("task %s attempt %d", tid, n), func() bool {
+		tk = e.task(t, tid)
+		return tk["attempt"] == float64(n)
+	})
+	return tk
 }
 
 func TestRetryNoteTooLong(t *testing.T) {
