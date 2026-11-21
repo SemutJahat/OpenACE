@@ -2,7 +2,7 @@
 
 *Open Agentic Creator Environment.* Aplikasi web lokal yang menjalankan agent CLI (Claude Code, Codex, Antigravity CLI, OpenCode) sebagai satu kru untuk membuat konten pendek 9:16. Rancangan lengkap ada di [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
 
-Status: **Plan 3 (peran, skill, team, alat, dan aset)**. Di atas fondasi Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web) dan Plan 2 (produksi, papan kanban, mesin pipeline), sekarang peran, skill, dan team bisa diatur dari UI, ada kunci layanan terenkripsi, mesin gambar, suara narasi (TTS), dan perpustakaan aset. Ada dua team bawaan: Riset & Naskah, dan Riset, Naskah, Visual & Narasi. Render, Cloner, Reviewer, dan ekspor belum ada.
+Status: **Plan 4 (render dengan Remotion)**. Di atas fondasi Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), dan Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), sekarang Composer bisa menyusun dan merender video 9:16 dan slide carousel lewat template Remotion, dengan progres render di kartu. Ada lima team bawaan, termasuk Explainer Pendek, Cerita Pendek, dan Carousel. Cloner, Reviewer, dan ekspor belum ada.
 
 ## Yang dibuat sekarang
 
@@ -22,13 +22,16 @@ Satu binary Go bernama `openace`:
 | `openace tts voices` | Daftar suara yang tersedia untuk kunci ElevenLabs yang tersimpan (id, nama, label). |
 | `openace image --prompt <teks> --out <file> [--ref <file>]... [--size WxH] [--engine <id>]` | Membuat gambar. `--ref` boleh diulang. |
 | `openace image engines` | Daftar mesin gambar dan mana yang default. |
+| `openace render video [--composition Main] [--out renders/video.mp4] [--props <json>]` | Merender video MP4 dari komposisi Remotion produksi. Mencetak path dan durasi (detik). |
+| `openace render still --composition <id> --out <file.png> [--frame <n>] [--props <json>]` | Merender satu frame jadi PNG, mis. slide carousel (`--props '{"index":0}'`). |
+| `openace render frames [--in <video> \| --composition Main] [--at 1,5.5 \| --count 6] [--out renders/contact.png]` | Lembar kontak beberapa frame (dari video jadi atau langsung dari komposisi) untuk dicek sebelum atau sesudah render penuh. `--count` paling banyak 12. |
 | `openace asset list [--kind <k>]` / `asset search <kueri> [--kind <k>]` | Mencari aset yang aktif di perpustakaan. |
 | `openace asset show <id>` | Detail aset (JSON). |
 | `openace asset use <id> [--version <n>]` | Menyalin aset ke `assets/<id>/v<n>/` di folder produksi, mengunci versinya, dan mencetak foldernya. |
 | `openace asset save --kind <k> --name <n> [--description <d>] [--tags a,b] <file>...` | Menyimpan file produksi sebagai aset **draf**. |
 | `openace version` | Menampilkan versi. |
 
-Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
+Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
 
 Agent yang didukung:
 
@@ -123,16 +126,23 @@ Halaman **Skill** mengelola perpustakaan skill (format Claude: folder berisi `SK
 
 - Skill disimpan di `<OPENACE_HOME>/skills/<nama>/`. Agent membacanya lewat `"$OPENACE_BIN" skill show <nama>` atau `skill path <nama>`.
 - Skill bawaan disalin ke folder itu hanya kalau foldernya belum ada, jadi **editanmu tidak pernah ditimpa**. Skill bawaan tidak bisa dihapus, tetapi tombol **Kembalikan ke bawaan** menimpanya dengan versi yang tertanam di binary.
-- Skill bawaan: `research-sources`, `content-blueprint`, `script-short-explainer`, `script-short-story`, `storyboard-format`, `character-sheet`, `visual-style`, `carousel-design`, `narration-tts`, `platform-specs`, `review-rubric`.
+- Skill bawaan: `research-sources`, `content-blueprint`, `script-short-explainer`, `script-short-story`, `storyboard-format`, `character-sheet`, `visual-style`, `carousel-design`, `narration-tts`, `platform-specs`, `review-rubric`, `remotion-composition`.
 
 ### Team
 
-Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, dan mesin gambar per peran. Dua team bawaan:
+Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, dan mesin gambar per peran. Lima team bawaan:
 
 | Team | Alur |
 |---|---|
 | Riset & Naskah (`riset-naskah`) | Researcher, lalu Scriptwriter. |
 | Riset, Naskah, Visual & Narasi (`riset-visual-narasi`) | Researcher, Scriptwriter, lalu Designer dan Narrator berjalan paralel. |
+| Explainer Pendek (`explainer-pendek`) | Researcher, Scriptwriter, lalu Designer (panduan gaya dan satu gambar per adegan) dan Narrator paralel, lalu Composer merender `renders/*.mp4`. |
+| Cerita Pendek (`cerita-pendek`) | Scriptwriter, Designer (panduan gaya dan gambar adegan), Narrator, lalu Composer merender video. |
+| Carousel (`carousel`) | Researcher, Scriptwriter, Designer (`design/carousel.md` dan gambar slide), lalu Composer merender `slides/*.png`. |
+
+Sebuah tahap bisa punya **output wajib sendiri** yang menggantikan output peran (mis. Designer di Explainer Pendek wajib menghasilkan `design/*.png`, Composer di Carousel wajib `slides/*.png`). Output tahap belum bisa diatur dari halaman Team; editor menyimpannya apa adanya. Output tahap dibaca dari team saat dipakai, jadi mengubah team juga mengubah pemeriksaan selesai pada produksi yang sedang berjalan.
+
+Team bawaan hanya dibuat kalau belum ada. Instruksi peran bawaan yang belum kamu ubah diperbarui otomatis saat start (profil default yang kamu pilih tetap).
 
 ### Aset
 
@@ -147,11 +157,12 @@ Halaman **Aset** adalah perpustakaan karakter, lokasi, dan materi lain yang dipa
 
 ### Halaman Agent
 
-Selain profil agent, halaman Agent punya tiga bagian:
+Selain profil agent, halaman Agent punya empat bagian:
 
 - **Kunci layanan:** kunci `gemini`, `elevenlabs`, dan `openai`. Hanya status "terisi" dan waktu ubah yang ditampilkan.
 - **Mesin gambar:** tambah, ubah, hapus, dan pilih mesin default.
 - **Suara narasi:** suara dan model ElevenLabs default (model awal `eleven_multilingual_v2`; `--voice` di `openace tts` menimpa suara default).
+- **Remotion:** versi Node, status (`Belum disiapkan`, `Sedang disiapkan…`, `Siap`, `Gagal`, `Perlu disiapkan ulang`), log setup, dan tombol **Siapkan Remotion** (lihat bagian Render).
 
 ## Alat untuk agent
 
@@ -170,6 +181,8 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `tts` | `narration-tts` |
 | `image` | salah satu dari `character-sheet`, `visual-style`, `carousel-design` |
 | `asset save` | salah satu dari `character-sheet`, `visual-style` |
+| `render video`, `render still` | `remotion-composition` |
+| `render frames` | salah satu dari `remotion-composition`, `review-rubric` |
 
 `asset list/search/show/use`, `tts voices`, dan `image engines` boleh dipakai semua peran. `skill show/path` boleh dipakai semua peran, tetapi hanya untuk skill milik peran itu sendiri (skill lain ditolak 403). Karena izin mengikuti skill, mencabut skill dari sebuah peran juga mencabut alatnya.
 
@@ -198,6 +211,25 @@ Kamu bisa menambah mesin sendiri: jenis `api` (provider `gemini` atau `openai`, 
 **Urutan pemilihan mesin:** `--engine` dari agent, lalu mesin yang dipilih di produksi, lalu mesin per peran di team, lalu mesin default. Mesin yang disebut tetapi tidak ada ditolak (400).
 
 Hasil gambar divalidasi (PNG, JPEG, atau WebP). Batas waktu: gambar lewat API 180 detik, lewat CLI 600 detik. Output `tts` dan `image` didaftarkan otomatis sebagai artefak tugas (origin `tool:tts` dan `tool:image:<engine>`).
+
+### Render (Remotion)
+
+Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data komposisi atau mengubah kode React di folder `remotion/` produksinya, lalu memanggil `openace render`.
+
+**Setup sekali.** Tekan **Siapkan Remotion** di halaman Agent. Server menjalankan `npm ci --no-audit --no-fund` lalu `npx remotion browser ensure` di `<OPENACE_HOME>/remotion-template/`: mengunduh paket Remotion (sekitar 200 MB) dan Chrome Headless Shell (sekitar 140 MB). Butuh Node.js 18 atau lebih baru. Template tertanam di binary dan ditulis ulang ke folder itu kalau versinya berubah; kalau `package-lock.json` ikut berubah, status jadi **Perlu disiapkan ulang**. Selama setup berjalan, render ditolak; setup ditolak (409) selama ada render yang berjalan atau antre.
+
+**Per produksi.** Produksi yang team-nya punya peran ber-skill `remotion-composition` mendapat `remotion/` berisi salinan sumber template (`src/`, `package.json`, `tsconfig.json`, `remotion.config.ts`) dan symlink `node_modules` ke template bersama. Salinan di produksi tidak pernah ditimpa, jadi editan Composer aman. Sebelum tiap render, media produksi (gambar, audio, video, font, dan JSON seperti `alignment.json` dari `design/`, `audio/`, `assets/`, `slides/`) disalin ke `remotion/public/` dengan struktur yang sama; symlink dan file di luar produksi tidak pernah diikuti.
+
+**Komposisi.** `Main` 1080×1920 @30fps dari `remotion/src/data/video.json` (adegan: gambar, durasi, gerak, teks layar; narasi dan subtitle per kata dari `alignment.json`). `Slide` 1080×1350 dan `SlideSquare` 1080×1080 dari `remotion/src/data/carousel.json`, satu slide per render (`--props '{"index":N}'`), dengan gambar sebagai latar penuh (`layout: background`, bawaan) atau kartu (`layout: card`). Teks dijaga di dalam safe zone: 250 px dari atas, 420 px dari bawah, 80 px kiri-kanan. Skill `remotion-composition` menjelaskan semuanya ke Composer.
+
+**Aturan:**
+
+- **Satu render sekaligus** di seluruh server; panggilan berikutnya menunggu giliran.
+- **Batas waktu** (termasuk waktu antre): `render video` 900 detik, `render still` 120 detik, `render frames` 180 detik. Lewat batas → 504 `alat kehabisan waktu`.
+- **Output:** `render video` hanya `.mp4` (default `renders/video.mp4`); `render still` dan `render frames` hanya `.png` (default lembar kontak `renders/contact.png`). Path harus di dalam produksi. Hasilnya didaftarkan otomatis sebagai artefak (origin `tool:render`).
+- **Progres di kartu:** selama render, kartu dan panel tugas menampilkan tahap (`Menyiapkan` saat bundling, `Merender`, `Encode`) dan persennya. Progres tidak disimpan.
+- **Hentikan atau Ulangi** di tengah render membatalkan render itu dalam sekitar satu detik (proses node, Chrome, dan anak-anaknya dimatikan) dan panggilannya dijawab 409.
+- Remotion belum siap → 400 `Remotion belum disiapkan; tekan "Siapkan Remotion" di halaman Agent`. Render gagal → 502 dengan pesan galatnya.
 
 ## Prasyarat
 
@@ -286,6 +318,18 @@ Diuji langsung di browser dengan team "Riset, Naskah, Visual & Narasi", Claude C
 
 Belum dicoba langsung, hanya dicakup tes otomatis: mesin `gemini` dan `gemini-bridge` (tidak ada kunci Gemini atau jembatan yang berjalan), pemakaian aset terkunci di produksi baru (`assetIds`), dan batas waktu alat yang sebenarnya.
 
+## Hasil verifikasi E2E Plan 4
+
+Diuji langsung di browser (macOS, Node 26.8.2, Remotion 4.0.545) dengan Claude Code (model Claude Haiku) untuk semua peran dan mesin gambar `codex-cli`:
+
+- **Setup:** "Siapkan Remotion" di halaman Agent selesai dalam sekitar 20 detik (paket npm dan Chrome Headless Shell 140 MB), status berubah jadi Siap dengan log setup. Composer bawaan yang belum diubah otomatis mendapat skill `remotion-composition`.
+- **Explainer Pendek** ("Kenapa lebah membuat madu", TikTok): produksi baru langsung punya `remotion/` dengan symlink `node_modules`. Researcher, Scriptwriter, lalu Designer dan Narrator paralel (narasi ElevenLabs 23,2 detik, 52 kata). Composer mengisi `video.json` dari storyboard dan `alignment.json`, mengecek frame dengan `render frames` (lembar kontak), merender `renders/video.mp4` (23,7 detik, H.264 + AAC, 1080×1920 @30fps, gambar per adegan, teks layar, dan subtitle per kata), lalu mengecek hasilnya lagi. Pratinjau video di panel tugas memutar file itu.
+- **Bug yang ditemukan dan diperbaiki:** di percobaan pertama Designer selesai hanya dengan `design/style.md` karena output tahapnya belum mewajibkan gambar, sehingga Composer (yang tidak boleh membuat gambar) berhenti di Butuh kamu. Tahap Designer di Explainer Pendek dan Cerita Pendek sekarang wajib `design/*.png`, dan instruksi Designer menyuruh membuat satu gambar per adegan. Setelah diulang, Designer membuat `design/s1.png` sampai `s3.png` dan video berhasil dirender.
+- **Carousel** ("3 fakta unik tentang gurita"): Designer menulis `design/carousel.md` dan tiga gambar slide; Composer mengubahnya jadi `carousel.json` dan merender `slides/01.png` sampai `03.png` (1080×1350) dengan gambar sebagai latar penuh dan teks di atasnya. Selama render, kartu Composer menampilkan progres `Menyiapkan` lalu `Merender` beserta persennya.
+- **Kebersihan:** setelah render selesai tidak ada proses Chrome yang tertinggal, dan bundle Remotion dibuat di folder render sementara milik produksi lalu dihapus (sebelum perbaikan, tiap render meninggalkan sekitar 43 MB di `$TMPDIR`).
+
+Belum dicoba langsung, hanya dicakup tes otomatis: Hentikan di tengah render (Chrome ikut dimatikan; diuji dengan probe Remotion asli oleh implementer), batas waktu render yang sebenarnya, render bersamaan dari dua produksi, dan setup ulang saat status **Perlu disiapkan ulang**.
+
 ## Perhatian: kepercayaan hook Codex
 
 Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `$CODEX_HOME/config.toml` kalau `CODEX_HOME` diisi, selain itu ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
@@ -300,8 +344,12 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 - Preset OpenCode ada, tetapi tidak dipakai dan tidak diuji.
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
-- Plan 4 sampai 7 menyusul: render (Remotion); Cloner; Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan.
-- Team bawaan baru dua (Riset & Naskah; Riset, Naskah, Visual & Narasi). Team dengan Composer, Carousel, dan Clone menunggu alat dari plan berikutnya; skill `remotion-composition` juga menyusul di Plan 4.
+- Plan 5 sampai 7 menyusul: Cloner; Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan. Team Clone menunggu Plan 5; Reviewer dan Publisher di team video menunggu Plan 6 dan 7.
+- Output wajib per tahap belum bisa diatur dari halaman Team. Team bawaan juga tidak diperbarui di instalasi yang sudah ada (hanya dibuat kalau belum ada).
+- Kalau node mati sendiri (bukan karena dibatalkan), Chrome milik Remotion bisa tertinggal. Pembatalan, batas waktu, Hentikan, Ulangi, dan server mati sudah mematikannya.
+- Batas waktu Bash yang lebih panjang hanya diatur untuk Claude Code. Codex dan Antigravity bisa memotong `openace render` yang lama lalu mengulanginya; server tetap menyelesaikan render pertama.
+- Durasi adegan dihitung dari jumlah kata narasi per adegan, jadi bisa sedikit bergeser kalau Narrator mengeja angka (mis. "18" jadi "delapan belas").
+- Musik latar dan efek suara belum ada di data komposisi (bisa lewat kode React).
 - Peran, team, atau skill bawaan yang kamu hapus akan muncul lagi setelah server dinyalakan ulang (seed hanya menambah yang belum ada; editanmu tidak ditimpa).
 - API OpenAI asli hanya menerima ukuran gambar tetap, sedangkan `--size` bebas (mis. `1080x1920`); mesin `openai` dengan `api.openai.com` bisa menolak ukuran yang tidak didukung. Mesin lokal seperti `gemini-bridge` tidak terpengaruh.
 - Pengatur waktu "giliran selesai tanpa laporan" ditahan selama panggilan alat berjalan, tetapi alat yang diam di luar `openace` (mis. perintah shell yang lama tanpa output) masih bisa membuat kartu masuk Butuh kamu. Kartu tetap di sana, dan kalau agent lalu melapor, laporan itu tetap menyelesaikan kartunya.
