@@ -118,10 +118,12 @@ type Server struct {
 	// dirMu serializes starting, stopping and ending Directors; it is
 	// taken before mu and startMu, never while holding them.
 	dirMu sync.Mutex
-	// dirQueue holds what waits for each production's Director;
-	// deliverMu keeps two deliveries from typing at once.
-	dirQueue  directorQueue
-	deliverMu sync.Mutex
+	// dirQueue holds what waits for each production's Director. kicks
+	// holds the productions whose delivery goroutine runs (see
+	// kickDirector), true when it must go once more.
+	dirQueue directorQueue
+	kickMu   sync.Mutex
+	kicks    map[string]bool
 
 	// changes carries task sessions' state changes to the pipeline.
 	changes *changeQueue
@@ -332,8 +334,9 @@ func (s *Server) changedLocked(rec store.SessionRecord) {
 		s.changes.push(sessionChange{id: rec.ID, task: task, state: rec.State, exitCode: rec.ExitCode})
 	}
 	if d, ok := s.directorOf[rec.ID]; ok {
-		if rec.State == string(session.StateWorking) && !d.seenWorking {
-			d.seenWorking = true
+		if rec.State == string(session.StateWorking) {
+			// It took the last delivery, if any.
+			d.seenWorking, d.deliveredAt = true, time.Time{}
 			s.directorOf[rec.ID] = d
 		}
 		s.changes.push(sessionChange{id: rec.ID, director: d.production, state: rec.State, exitCode: rec.ExitCode})

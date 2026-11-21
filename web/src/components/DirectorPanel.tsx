@@ -8,6 +8,7 @@ import {
   type DirectorInfo,
   type Profile,
 } from "../api"
+import { showDirectorChat } from "../board"
 import { useEvents } from "../useEvents"
 import Terminal from "./Terminal"
 
@@ -90,6 +91,17 @@ export default function DirectorPanel({
     })
 
   const state = info?.state ?? "none"
+  const chat = info && showDirectorChat(state, messages.length) && (
+    <div className="chat-list">
+      {messages.map((m) => (
+        <div key={m.id} className={`chat-msg chat-${m.author}`}>
+          {m.text}
+        </div>
+      ))}
+      {messages.length === 0 && <p className="muted">Belum ada pesan.</p>}
+      <div ref={end} />
+    </div>
+  )
 
   return (
     <aside className="task-panel director-panel">
@@ -100,6 +112,7 @@ export default function DirectorPanel({
       {error && <div className="error">{error}</div>}
       {!info && !error && <p className="muted">Memuat...</p>}
 
+      {state === "none" && chat}
       {info && state === "none" && (
         <div className="answer">
           <p className="muted">Director adalah agent yang memantau produksi ini dan bisa kamu ajak bicara.</p>
@@ -133,15 +146,7 @@ export default function DirectorPanel({
               </button>
             </div>
           )}
-          <div className="chat-list">
-            {messages.map((m) => (
-              <div key={m.id} className={`chat-msg chat-${m.author}`}>
-                {m.text}
-              </div>
-            ))}
-            {messages.length === 0 && <p className="muted">Belum ada pesan.</p>}
-            <div ref={end} />
-          </div>
+          {chat}
           {state === "running" && (
             <>
               <form

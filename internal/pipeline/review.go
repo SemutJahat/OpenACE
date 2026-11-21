@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"openace/internal/store"
@@ -130,7 +131,10 @@ func readReview(dir string) ([]byte, time.Time, error) {
 	if err != nil {
 		return nil, time.Time{}, err // SafeJoin's reasons are the owner's language
 	}
-	f, err := os.Open(path)
+	// Non-blocking: a FIFO swapped in after the output check must not make
+	// open wait for a writer with the engine's lock held. It is refused
+	// below as not a regular file; reads of a regular file are unaffected.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, time.Time{}, errReviewMissing
 	}

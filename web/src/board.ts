@@ -110,6 +110,10 @@ export const canAnswer = (t: TaskInfo) => t.status === "needs_you" && sessionLiv
 /** Setujui: hanya untuk tugas Butuh kamu. */
 export const canApprove = (t: TaskInfo) => t.status === "needs_you"
 
+/** The Director chat shows while a Director runs or ran, and without one when
+ * messages exist (such as "Director gagal dimulai: …"). */
+export const showDirectorChat = (state: string, messages: number) => state !== "none" || messages > 0
+
 /** A running agent waits for input in its terminal: the owner types there. */
 export const waitingInTerminal = (t: TaskInfo) => t.status === "running" && sessionLive(t) && t.sessionState === "waiting"
 

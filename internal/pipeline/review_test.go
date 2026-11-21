@@ -626,9 +626,9 @@ func TestApproveNeedsOutputs(t *testing.T) {
 	if pr, _ := r.st.GetProduction(ctx, p.ID); pr.Status != "done" {
 		t.Fatal(pr.Status)
 	}
-	// only the final approval activates drafts
-	if a, _ := r.st.GetAsset(ctx, draft.ID); a.Status != "draft" {
-		t.Fatalf("draft activated: %s", a.Status)
+	// approving the last task finishes the production: its drafts go active
+	if a, _ := r.st.GetAsset(ctx, draft.ID); a.Status != "active" {
+		t.Fatalf("draft is %s after the production finished", a.Status)
 	}
 }
 
@@ -727,4 +727,92 @@ func TestAwaitingApprovalNoLostNote(t *testing.T) {
 	if got := r.task(t, p.ID, "review"); got.Status != "failed" || got.AwaitingApproval {
 		t.Fatalf("%+v", got)
 	}
+}
+
+// draftOf makes a draft asset of production pid.
+func (r *rig) draftOf(t *testing.T, pid string) store.Asset {
+	t.Helper()
+	a, err := r.st.CreateAsset(ctx, store.Asset{Kind: "style", Name: "d", Status: "draft", SourceProductionID: pid}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func (r *rig) wantAsset(t *testing.T, id, status string) {
+	t.Helper()
+	if a, _ := r.st.GetAsset(ctx, id); a.Status != status {
+		t.Fatalf("asset %s is %s, want %s", id, a.Status, status)
+	}
+}
+
+// Approving the reviewer while it waits for another reason (here a
+// question, review.json already written) finishes the production, so its
+// drafts become active too.
+func TestApproveLastTaskActivatesDrafts(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.reviewProd(t)
+	mine := r.draftOf(t, p.ID)
+	rv := r.task(t, p.ID, "review")
+	writeReview(t, p.Dir, reviewJSON("lolos"))
+	if err := r.e.Ask(ctx, rv.SessionID, rv.ID, "boleh selesai?"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.task(t, p.ID, "review"); got.Status != "needs_you" || got.AwaitingApproval {
+		t.Fatalf("%+v", got)
+	}
+	if err := r.e.Approve(ctx, rv.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.wantAsset(t, mine.ID, "active")
+	if pr, _ := r.st.GetProduction(ctx, p.ID); pr.Status != "done" {
+		t.Fatal(pr.Status)
+	}
+}
+
+// Approving a task that leaves others to do keeps the drafts draft.
+func TestApproveEarlyTaskKeepsDrafts(t *testing.T) {
+	r := newRig(t, 0)
+	r.addTeam(t, catalog.Team{ID: "uji-dua", Stages: []catalog.Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+	}})
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi", TeamID: "uji-dua", Language: "id",
+		Roles: reviewRoles, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := r.draftOf(t, p.ID)
+	res := r.task(t, p.ID, "research")
+	if err := os.MkdirAll(filepath.Join(p.Dir, "research"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p.Dir, "research", "research.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "lanjut?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Approve(ctx, res.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.wantAsset(t, mine.ID, "draft")
+	// The last task, approved, finishes a team without a review stage.
+	sc := r.task(t, p.ID, "script")
+	wantStatus(t, sc, "running")
+	for _, f := range []string{"script/script.md", "script/storyboard.json"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(p.Dir, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p.Dir, f), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.e.Ask(ctx, sc.SessionID, sc.ID, "sudah?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Approve(ctx, sc.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.wantAsset(t, mine.ID, "active")
 }
