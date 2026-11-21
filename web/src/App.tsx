@@ -7,9 +7,11 @@ import Assets from "./pages/Assets"
 import Teams from "./pages/Teams"
 import Roles from "./pages/Roles"
 import Skills from "./pages/Skills"
+import Gallery from "./pages/Gallery"
 
 const PAGES = [
   { id: "productions", label: "Produksi" },
+  { id: "gallery", label: "Galeri" },
   { id: "assets", label: "Aset" },
   { id: "teams", label: "Team" },
   { id: "roles", label: "Peran" },
@@ -22,6 +24,7 @@ type Page = (typeof PAGES)[number]["id"]
 
 const VIEWS: Record<Page, () => React.ReactElement> = {
   productions: Productions,
+  gallery: Gallery,
   assets: Assets,
   teams: Teams,
   roles: Roles,

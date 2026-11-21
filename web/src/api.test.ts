@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { buildAssetForm, closeMessage, createSession, encodeInput, encodeResize, parseCredentials, parseEvent, parseTags, retryTask } from "./api"
+import { buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -223,4 +223,41 @@ test("retryTask sends profileId and note in the body", async () => {
   expect(calls[0]).toEqual({ url: "/api/tasks/t1/retry", body: {} })
   expect(calls[1].body).toEqual({ profileId: "pr", note: "perbaiki hook" })
   expect(calls[2].body).toEqual({ note: "catatan" })
+})
+
+test("export and youtube api calls", async () => {
+  const calls: { url: string; method: string; body: unknown }[] = []
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(init.body as string) : undefined })
+    if (url.endsWith("/connect")) return new Response(JSON.stringify({ authUrl: "https://a" }), { status: 200 })
+    if (url.endsWith("/export") || url === "/api/youtube") return new Response("{}", { status: 200 })
+    return new Response(null, { status: 204 })
+  }) as typeof fetch
+  try {
+    await getExport("p 1")
+    await getYouTube()
+    await saveYouTubeClient("id.apps.googleusercontent.com", "sec")
+    await deleteYouTubeClient()
+    expect(await connectYouTube()).toEqual({ authUrl: "https://a" })
+    await disconnectYouTube()
+    await uploadYouTube("p1", { privacy: "unlisted", madeForKids: false, syntheticMedia: true })
+  } finally {
+    globalThis.fetch = orig
+  }
+  expect(calls).toEqual([
+    { url: "/api/productions/p%201/export", method: "GET", body: undefined },
+    { url: "/api/youtube", method: "GET", body: undefined },
+    { url: "/api/youtube/client", method: "PUT", body: { clientId: "id.apps.googleusercontent.com", clientSecret: "sec" } },
+    { url: "/api/youtube/client", method: "DELETE", body: undefined },
+    { url: "/api/youtube/connect", method: "POST", body: undefined },
+    { url: "/api/youtube/disconnect", method: "POST", body: undefined },
+    { url: "/api/productions/p1/youtube", method: "POST", body: { privacy: "unlisted", madeForKids: false, syntheticMedia: true } },
+  ])
+  expect(exportZipURL("p1", "youtube-shorts")).toBe("/api/productions/p1/export/youtube-shorts/zip")
+})
+
+test("parseEvent accepts youtube events", () => {
+  expect(parseEvent('{"type":"youtubeUpload","data":{"id":"u"}}')?.type).toBe("youtubeUpload")
+  expect(parseEvent('{"type":"youtube","data":{"connected":true}}')?.type).toBe("youtube")
 })

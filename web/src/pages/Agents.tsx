@@ -10,6 +10,7 @@ import {
 import ClonerPrereqs from "../components/ClonerPrereqs"
 import RemotionSetup from "../components/RemotionSetup"
 import ToolSettings from "../components/ToolSettings"
+import YouTubeSettings from "../components/YouTubeSettings"
 
 export default function Agents() {
   const [agents, setAgents] = useState<AgentInfo[]>([])
@@ -137,6 +138,7 @@ export default function Agents() {
       </form>
 
       <ToolSettings />
+      <YouTubeSettings />
       <RemotionSetup />
       <ClonerPrereqs />
     </div>
