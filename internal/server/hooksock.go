@@ -20,11 +20,13 @@ type hookBody struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
-// ServeHooks serves POST /hook on ln (the Unix socket agents' hooks report
-// to) until ln is closed, then returns nil.
+// ServeHooks serves POST /hook and the agent commands' POST /agent/{action}
+// on ln (the Unix socket agents report to) until ln is closed, then
+// returns nil.
 func (s *Server) ServeHooks(ln net.Listener) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /hook", s.hook)
+	mux.HandleFunc("POST /agent/{action}", s.agentAction)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	err := srv.Serve(ln)
 	if errors.Is(err, net.ErrClosed) || errors.Is(err, http.ErrServerClosed) {
