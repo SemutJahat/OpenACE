@@ -25,7 +25,10 @@ func TestTaskReviewFieldsRoundTrip(t *testing.T) {
 	if err := s.UpdateTask(ctx, got); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = s.GetTask(ctx, out[0].ID)
+	got, err = s.GetTask(ctx, out[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.RetryNote != "" || got.ReviewRounds != 3 || got.AwaitingApproval {
 		t.Fatalf("%+v", got)
 	}
@@ -50,7 +53,10 @@ func TestDirectorUpsertAndEnd(t *testing.T) {
 	if err := s.SetDirectorEnded(ctx, "p1"); err != nil {
 		t.Fatal(err)
 	}
-	d, _ = s.GetDirector(ctx, "p1")
+	d, err = s.GetDirector(ctx, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !d.Ended {
 		t.Fatal("not ended")
 	}
@@ -72,7 +78,9 @@ func TestChatMessagesLastN(t *testing.T) {
 			t.Fatal(m, err)
 		}
 	}
-	s.AddChatMessage(ctx, store.ChatMessage{ProductionID: "other", Author: "system", Text: "x"})
+	if _, err := s.AddChatMessage(ctx, store.ChatMessage{ProductionID: "other", Author: "system", Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
 	l, err := s.ListChatMessages(ctx, "p", 200)
 	if err != nil || len(l) != 200 {
 		t.Fatalf("%d %v", len(l), err)
@@ -80,7 +88,10 @@ func TestChatMessagesLastN(t *testing.T) {
 	if l[0].Text != "50" || l[199].Text != "249" {
 		t.Fatalf("%s %s", l[0].Text, l[199].Text)
 	}
-	m, _ := s.AddChatMessage(ctx, store.ChatMessage{ProductionID: "z", Author: "director", Text: "hi"})
+	m, err := s.AddChatMessage(ctx, store.ChatMessage{ProductionID: "z", Author: "director", Text: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if m.At.IsZero() {
 		t.Fatal("At not filled")
 	}
@@ -110,14 +121,39 @@ func TestActivateDraftsOfOnlyThatProduction(t *testing.T) {
 		t.Fatalf("%v %v", ids, err)
 	}
 	for _, id := range []string{a1, a2} {
-		if a, _ := s.GetAsset(ctx, id); a.Status != "active" {
-			t.Fatalf("%s %s", id, a.Status)
+		a, err := s.GetAsset(ctx, id)
+		if err != nil || a.Status != "active" {
+			t.Fatalf("%s %s %v", id, a.Status, err)
 		}
 	}
-	if a, _ := s.GetAsset(ctx, b); a.Status != "draft" {
+	if a, err := s.GetAsset(ctx, b); err != nil || a.Status != "draft" {
 		t.Fatal(a.Status)
 	}
-	if a, _ := s.GetAsset(ctx, c); a.Status != "archived" {
+	if a, err := s.GetAsset(ctx, c); err != nil || a.Status != "archived" {
 		t.Fatal(a.Status)
+	}
+}
+
+func TestChatNonPositiveLimitDefaultsTo200(t *testing.T) {
+	s := openTemp(t)
+	for i := 0; i < 210; i++ {
+		if _, err := s.AddChatMessage(ctx, store.ChatMessage{ProductionID: "p", Author: "owner", Text: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := s.ListChatMessages(ctx, "p", 0)
+	if err != nil || len(l) != 200 {
+		t.Fatalf("%d %v", len(l), err)
+	}
+}
+
+func TestPutDirectorZeroStartedAtDefaultsToNow(t *testing.T) {
+	s := openTemp(t)
+	if err := s.PutDirector(ctx, store.Director{ProductionID: "p", ProfileID: "pr"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.GetDirector(ctx, "p")
+	if err != nil || d.StartedAt.IsZero() || time.Since(d.StartedAt) > time.Minute {
+		t.Fatalf("%+v %v", d, err)
 	}
 }

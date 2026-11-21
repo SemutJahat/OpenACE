@@ -32,6 +32,9 @@ func (s *Store) AddChatMessage(ctx context.Context, m ChatMessage) (ChatMessage,
 
 // ListChatMessages returns the last limit messages of a production, oldest first.
 func (s *Store) ListChatMessages(ctx context.Context, productionID string, limit int) ([]ChatMessage, error) {
+	if limit <= 0 {
+		limit = 200
+	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, production_id, author, text, at FROM (
 			SELECT id, production_id, author, text, at FROM chat_messages WHERE production_id=? ORDER BY at DESC, id DESC LIMIT ?

@@ -16,6 +16,9 @@ type Director struct {
 
 // PutDirector inserts d or replaces the director of its production.
 func (s *Store) PutDirector(ctx context.Context, d Director) error {
+	if d.StartedAt.IsZero() {
+		d.StartedAt = time.Now().UTC()
+	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO directors (production_id, session_id, profile_id, started_at, ended) VALUES (?,?,?,?,?)
 		 ON CONFLICT(production_id) DO UPDATE SET session_id=excluded.session_id, profile_id=excluded.profile_id,
