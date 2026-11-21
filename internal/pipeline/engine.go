@@ -185,11 +185,11 @@ func addNote(note, extra string) string {
 func (e *Engine) NewProduction(ctx context.Context, in NewProduction) (store.Production, []store.Task, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	tpl, ok := catalog.FindTemplate(in.TemplateID)
+	tpl, ok := catalog.FindTeam(in.TemplateID)
 	if !ok {
 		return store.Production{}, nil, fmt.Errorf("template tidak dikenal: %s", in.TemplateID)
 	}
-	if err := tpl.Validate(); err != nil {
+	if err := tpl.Validate(func(id string) bool { _, ok := catalog.FindRole(id); return ok }); err != nil {
 		return store.Production{}, nil, err
 	}
 	for _, s := range tpl.Stages {

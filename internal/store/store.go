@@ -86,6 +86,15 @@ var migrations = []string{
 		created_at TEXT NOT NULL,
 		UNIQUE (production_id, path, version)
 	);`,
+	`CREATE TABLE roles (
+		id TEXT PRIMARY KEY,
+		data TEXT NOT NULL
+	);
+	CREATE TABLE teams (
+		id TEXT PRIMARY KEY,
+		data TEXT NOT NULL
+	);
+	ALTER TABLE productions ADD COLUMN image_engine TEXT NOT NULL DEFAULT '';`,
 }
 
 type Store struct {
