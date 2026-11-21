@@ -75,9 +75,12 @@ var Teams = []Team{
 	}},
 }
 
-// oldBuiltinTeams are the four built-in teams as they were before the review
-// stage was added. UpgradeBuiltinTeams replaces a stored team equal to one of
-// them with the current version.
+// oldBuiltinTeams are the built-in teams as they were before the review
+// stage was added: the four as of c09480c/1e60bad, then three as first
+// shipped in 45d3d53/f0340a4 (no design outputs, cerita-pendek composing
+// after narration only), stored before any team upgrade existed.
+// UpgradeBuiltinTeams replaces a stored team equal to one of them with the
+// current version.
 var oldBuiltinTeams = []Team{
 	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
@@ -105,6 +108,25 @@ var oldBuiltinTeams = []Team{
 		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 		{ID: "narration", Role: "narrator", After: []string{"script"}},
 		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+	}},
+	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+	}},
+	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "script", Role: "scriptwriter"},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"design"}},
+		{ID: "compose", Role: "composer", After: []string{"narration"}},
+	}},
+	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 	}},
 }
 

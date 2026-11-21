@@ -413,7 +413,7 @@ func storedTeam(t *testing.T, lib *Library, id string) Team {
 }
 
 func TestUpgradeBuiltinTeamsKeepsRolesAndEngines(t *testing.T) {
-	if len(oldBuiltinTeams) != 4 {
+	if len(oldBuiltinTeams) != 7 {
 		t.Fatalf("oldBuiltinTeams %d", len(oldBuiltinTeams))
 	}
 	for _, old := range oldBuiltinTeams {
@@ -528,4 +528,27 @@ func findTeam(id string) (Team, bool) {
 		}
 	}
 	return Team{}, false
+}
+
+// A team stored before c09480c (no design outputs; cerita-pendek's compose
+// after narration only) is upgraded too.
+func TestUpgradeBuiltinTeamsFromFirstRenderTeams(t *testing.T) {
+	lib, _ := newLib(t, nil)
+	first := Team{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "script", Role: "scriptwriter"},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"design"}},
+		{ID: "compose", Role: "composer", After: []string{"narration"}},
+	}, Roles: map[string]string{"narrator": "p3"}}
+	if err := lib.putTeam(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := findTeam("cerita-pendek")
+	got := storedTeam(t, lib, "cerita-pendek")
+	if !sameTeam(got, cur) || got.Roles["narrator"] != "p3" {
+		t.Fatalf("%+v", got)
+	}
 }
