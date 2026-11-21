@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"openace/internal/agent"
+	"openace/internal/pipeline"
 	"openace/internal/session"
 	"openace/internal/store"
 )
@@ -38,6 +39,11 @@ type Config struct {
 	// user's. With LaunchOverride set and TrustHome "", nothing is
 	// trusted, so tests never touch the user's files.
 	TrustHome string
+	// Pipeline runs productions; without it the routes that change
+	// productions or tasks answer 503 and the agent socket refuses every
+	// action. New sets its Starter and OnChange to this server's when they
+	// are nil. Productions are created in <home>/productions, resolved.
+	Pipeline *pipeline.Engine
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -60,13 +66,47 @@ type Server struct {
 	mu sync.Mutex
 	// live holds the record of each session started here until it exits.
 	live map[string]store.SessionRecord
+	// taskOf maps a live task session to its task.
+	taskOf map[string]string
+
+	// changes carries task sessions' state changes to the pipeline.
+	changes *changeQueue
+	// ctx is cancelled by Close; pipeline calls run under it.
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	// dirtyMu guards dirty: productions whose tasks changed since their
+	// last production event.
+	dirtyMu sync.Mutex
+	dirty   map[string]bool
 }
 
 func New(cfg Config) *Server {
 	if cfg.Bin != "" && cfg.Sessions != nil {
 		cfg.Sessions.Bin = cfg.Bin
 	}
-	return &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{}}
+	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
+		taskOf: map[string]string{}, dirty: map[string]bool{}}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	if e := cfg.Pipeline; e != nil {
+		if e.Starter == nil {
+			e.Starter = starter{s}
+		}
+		if e.OnChange == nil {
+			e.OnChange = s.taskChanged
+		}
+	}
+	s.changes = newChangeQueue()
+	go s.changes.run(s.forwardChange)
+	return s
+}
+
+// Close stops forwarding session changes to the pipeline and cancels the
+// pipeline calls in flight. Call it before ending the sessions on shutdown,
+// so their exits are left to Recover rather than failing their tasks.
+func (s *Server) Close() {
+	s.cancel() // first, so the change in progress ends sooner
+	s.changes.close()
 }
 
 // Handler serves the API and the UI. Requests naming a host other than this
@@ -83,6 +123,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.killSession)
 	mux.HandleFunc("GET /api/sessions/{id}/term", s.term)
 	mux.HandleFunc("GET /api/events", s.eventStream)
+	mux.HandleFunc("GET /api/templates", s.listTemplates)
+	mux.HandleFunc("GET /api/roles", s.listRoles)
+	mux.HandleFunc("GET /api/productions", s.listProductions)
+	mux.HandleFunc("POST /api/productions", s.createProduction)
+	mux.HandleFunc("GET /api/productions/{id}", s.getProduction)
+	mux.HandleFunc("GET /api/productions/{id}/files/{path...}", s.productionFile)
+	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
+	mux.HandleFunc("POST /api/tasks/{id}/retry", s.retryTask)
+	mux.HandleFunc("POST /api/tasks/{id}/stop", s.stopTask)
+	mux.HandleFunc("POST /api/tasks/{id}/answer", s.answerTask)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "tidak ditemukan")
 	})
@@ -118,8 +168,10 @@ func isLoopbackHost(host string) bool {
 	return false
 }
 
-// SessionChanged persists sess's state and announces it on /api/events.
-// It is the Manager's onChange.
+// SessionChanged persists sess's state and announces it on /api/events;
+// a task session's change is queued for the pipeline. It is the Manager's
+// onChange, so it never calls the pipeline itself: Manager.Start may report
+// a change while the pipeline, holding its lock, starts a task.
 func (s *Server) SessionChanged(sess *session.Session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -127,9 +179,18 @@ func (s *Server) SessionChanged(sess *session.Session) {
 	if !ok {
 		return // not started by this server, or already ended
 	}
-	rec = s.persistLocked(rec, sess)
+	s.changedLocked(s.persistLocked(rec, sess))
+}
+
+// changedLocked hands a stored session change on: to the pipeline when it
+// is a task's session, and out of live once it exited.
+func (s *Server) changedLocked(rec store.SessionRecord) {
+	if task, ok := s.taskOf[rec.ID]; ok {
+		s.changes.push(sessionChange{id: rec.ID, task: task, state: rec.State, exitCode: rec.ExitCode})
+	}
 	if rec.State == string(session.StateExited) {
 		delete(s.live, rec.ID)
+		delete(s.taskOf, rec.ID)
 	}
 }
 
@@ -147,7 +208,7 @@ func (s *Server) persistLocked(rec store.SessionRecord, sess *session.Session) s
 	if err := s.cfg.Store.PutSession(ctx, rec); err != nil {
 		log.Printf("openace: simpan sesi %s: %v", rec.ID, err)
 	}
-	s.events.publish(info(rec))
+	s.events.publish("session", info(rec))
 	return rec
 }
 

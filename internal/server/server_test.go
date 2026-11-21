@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 
 	"openace/internal/agent"
+	"openace/internal/pipeline"
 	"openace/internal/session"
 	"openace/internal/store"
 )
@@ -50,7 +51,7 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	e := &testEnv{st: st}
 	e.mgr = session.NewManager(func(s *session.Session) { e.srv.SessionChanged(s) })
 	e.mgr.LogDir = filepath.Join(t.TempDir(), "logs")
-	cfg := Config{Store: st, Sessions: e.mgr, Web: fstest.MapFS{
+	cfg := Config{Store: st, Sessions: e.mgr, Pipeline: &pipeline.Engine{Store: st}, Web: fstest.MapFS{
 		"index.html": {Data: []byte("<h1>openace</h1>")},
 		"app.js":     {Data: []byte("console.log(1)")},
 	}}
@@ -65,6 +66,7 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	e.srv = New(cfg)
 	e.ts = httptest.NewServer(e.srv.Handler())
 	t.Cleanup(func() {
+		e.srv.Close()
 		e.mgr.CloseAll()
 		e.ts.Close()
 		st.Close()
@@ -258,13 +260,13 @@ func TestTermInputAndExit(t *testing.T) {
 
 	// The events stream reported it too.
 	for {
-		_, b, err := events.Read(ctx)
-		if err != nil {
-			t.Fatalf("events: %v", err)
+		typ, data := readEvent(t, events)
+		if typ != "session" {
+			t.Fatalf("event type %q, want session", typ)
 		}
 		var info map[string]any
-		if err := json.Unmarshal(b, &info); err != nil {
-			t.Fatalf("event %s: %v", b, err)
+		if err := json.Unmarshal(data, &info); err != nil {
+			t.Fatalf("event %s: %v", data, err)
 		}
 		if info["id"] == s.ID && info["state"] == "exited" {
 			break

@@ -157,11 +157,6 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	preset, ok := agent.Find(p.AgentID)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "agent tidak dikenal: "+p.AgentID)
-		return
-	}
 	id := newSessionID()
 	dir := strings.TrimSpace(req.Dir)
 	ownDir := dir == "" // a folder OpenACE creates, not the user's
@@ -172,49 +167,75 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "folder harus berupa path absolut")
 		return
 	}
-
-	var launch agent.Launch
-	if s.cfg.LaunchOverride != nil {
-		launch = s.cfg.LaunchOverride(p, req.Prompt)
-	} else {
-		launch = agent.BuildLaunch(preset, p.Model, p.Effort, req.Prompt, p.ExtraArgs)
-		if _, err := exec.LookPath(launch.Argv[0]); err != nil {
-			writeError(w, http.StatusBadRequest, launch.Argv[0]+" tidak ditemukan di PATH")
-			return
-		}
-		if preset.ID == "codex" {
-			// Codex runs the hooks in its -c flags only once trusted.
-			if err := agent.TrustCodexHooks(""); err != nil {
-				log.Printf("openace: %v", err)
-			}
-		}
-	}
-	if ownDir {
-		s.trustSessionDir(preset.ID, dir)
-	}
-
-	rec := store.SessionRecord{
-		ID: id, ProfileID: p.ID, AgentID: p.AgentID, Dir: dir,
-		State: string(session.StateStarting), CreatedAt: time.Now().UTC(),
-	}
-	// Known before Start, so a change reported while Start runs is kept.
-	s.mu.Lock()
-	s.live[id] = rec
-	s.mu.Unlock()
-	sess, err := s.cfg.Sessions.Start(session.Spec{ID: id, Dir: dir, Launch: launch})
+	launch, err := s.launchFor(p, req.Prompt)
 	if err != nil {
-		s.mu.Lock()
-		delete(s.live, id)
-		s.mu.Unlock()
-		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "session: "))
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.mu.Lock()
-	if _, ok := s.live[id]; ok {
-		rec = s.persistLocked(rec, sess)
-		if rec.State == string(session.StateExited) {
-			delete(s.live, id)
+	if ownDir {
+		s.trustOwnDir(p.AgentID, dir)
+	}
+	rec, err := s.run(store.SessionRecord{ID: id, ProfileID: p.ID, AgentID: p.AgentID, Dir: dir}, launch, "")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, info(rec))
+}
+
+// launchFor builds the command profile p runs with prompt: LaunchOverride's
+// or the preset's, whose program must be on PATH. Its errors are fit for
+// the user.
+func (s *Server) launchFor(p store.AgentProfile, prompt string) (agent.Launch, error) {
+	preset, ok := agent.Find(p.AgentID)
+	if !ok {
+		return agent.Launch{}, errors.New("agent tidak dikenal: " + p.AgentID)
+	}
+	if s.cfg.LaunchOverride != nil {
+		return s.cfg.LaunchOverride(p, prompt), nil
+	}
+	launch := agent.BuildLaunch(preset, p.Model, p.Effort, prompt, p.ExtraArgs)
+	if _, err := exec.LookPath(launch.Argv[0]); err != nil {
+		return agent.Launch{}, errors.New(launch.Argv[0] + " tidak ditemukan di PATH")
+	}
+	if preset.ID == "codex" {
+		// Codex runs the hooks in its -c flags only once trusted.
+		if err := agent.TrustCodexHooks(""); err != nil {
+			log.Printf("openace: %v", err)
 		}
+	}
+	return launch, nil
+}
+
+// run starts the session rec describes (ID, profile, agent and folder set)
+// with launch, stores and announces it; task, when set, is the task it
+// works on, given to the agent as OPENACE_TASK. It returns the record as
+// stored. Its errors are fit for the user.
+func (s *Server) run(rec store.SessionRecord, launch agent.Launch, task string) (store.SessionRecord, error) {
+	rec.State = string(session.StateStarting)
+	rec.CreatedAt = time.Now().UTC()
+	var env []string
+	// Known before Start, so a change reported while Start runs is kept.
+	s.mu.Lock()
+	s.live[rec.ID] = rec
+	if task != "" {
+		s.taskOf[rec.ID] = task
+		env = []string{"OPENACE_TASK=" + task}
+	}
+	s.mu.Unlock()
+	sess, err := s.cfg.Sessions.Start(session.Spec{ID: rec.ID, Dir: rec.Dir, Launch: launch, Env: env})
+	if err != nil {
+		s.mu.Lock()
+		delete(s.live, rec.ID)
+		delete(s.taskOf, rec.ID)
+		s.mu.Unlock()
+		return store.SessionRecord{}, errors.New(strings.TrimPrefix(err.Error(), "session: "))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.live[rec.ID]; ok {
+		rec = s.persistLocked(rec, sess)
+		s.changedLocked(rec)
 	} else {
 		// It already exited, and SessionChanged stored and announced that.
 		rec.State = string(sess.State())
@@ -222,8 +243,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 			rec.ExitCode = &code
 		}
 	}
-	s.mu.Unlock()
-	writeJSON(w, http.StatusCreated, info(rec))
+	return rec, nil
 }
 
 // ownSessionDir is the folder of session id that OpenACE creates itself,
@@ -233,34 +253,41 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 // folder is used as configured.
 func ownSessionDir(id string) string {
 	dir := home.SessionDir(id)
-	root, err := filepath.Abs(filepath.Dir(dir))
+	root, err := resolvedDir(filepath.Dir(dir))
 	if err != nil {
 		return dir
-	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return filepath.Join(root, id)
-	}
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		root = real
 	}
 	return filepath.Join(root, id)
 }
 
-// trustSessionDir keeps agent agentID from asking whether to trust dir, a
-// session folder OpenACE created itself; a folder the user picked is never
-// passed here, so it keeps the agent's own prompt. Failing only brings the
-// prompt back, so it is logged and the session starts anyway.
-func (s *Server) trustSessionDir(agentID, dir string) {
+// resolvedDir creates dir and returns it absolute, with symlinks resolved.
+func resolvedDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// trustOwnDir keeps agent agentID from asking whether to trust dir, a
+// folder OpenACE created itself (a session or production folder, symlinks
+// resolved); a folder the user picked is never passed here, so it keeps the
+// agent's own prompt. Claude Code is told to trust dir's parent, the root
+// of all such folders, which covers them all; Antigravity trusts only exact
+// folders, so dir itself. Failing only brings the prompt back, so it is
+// logged and the session starts anyway.
+func (s *Server) trustOwnDir(agentID, dir string) {
 	if s.cfg.LaunchOverride != nil && s.cfg.TrustHome == "" {
 		return // a test without a home of its own: leave the user's files
 	}
 	var err error
 	switch agentID {
 	case "claude":
-		// Trust on the sessions root covers every session folder in it.
 		err = agent.TrustClaudeDir(s.cfg.TrustHome, filepath.Dir(dir))
 	case "antigravity":
-		// Antigravity trusts only exact folders.
 		err = agent.TrustAntigravityDir(s.cfg.TrustHome, dir)
 	}
 	if err != nil {
@@ -268,14 +295,11 @@ func (s *Server) trustSessionDir(agentID, dir string) {
 	}
 }
 
+// killSession asks a running session to stop. A session leaves the Manager
+// once it ended, so one that is not found there is not running: 404.
 func (s *Server) killSession(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if _, ok := s.cfg.Sessions.Get(id); !ok {
+	if err := s.cfg.Sessions.Kill(r.PathValue("id")); err != nil {
 		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
-		return
-	}
-	if err := s.cfg.Sessions.Kill(id); err != nil {
-		writeError(w, http.StatusInternalServerError, strings.TrimPrefix(err.Error(), "session: "))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
