@@ -19,6 +19,7 @@ import (
 	"openace/internal/agent"
 	"openace/internal/catalog"
 	"openace/internal/pipeline"
+	"openace/internal/render"
 	"openace/internal/secrets"
 	"openace/internal/session"
 	"openace/internal/skills"
@@ -69,6 +70,10 @@ type Config struct {
 	// OpenAIBaseURL replaces https://api.openai.com for openai image
 	// engines without their own base URL (tests).
 	OpenAIBaseURL string
+	// Render owns the shared Remotion template; nil makes the render
+	// actions and the Remotion setup answer 400, and new productions get
+	// no remotion/ project.
+	Render *render.Manager
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -107,6 +112,12 @@ type Server struct {
 	// last production event.
 	dirtyMu sync.Mutex
 	dirty   map[string]bool
+
+	// renderSlot holds the one render running server-wide.
+	renderSlot chan struct{}
+	// setupMu guards setupRunning: a Remotion setup started from the API.
+	setupMu      sync.Mutex
+	setupRunning bool
 }
 
 func New(cfg Config) *Server {
@@ -114,7 +125,7 @@ func New(cfg Config) *Server {
 		cfg.Sessions.Bin = cfg.Bin
 	}
 	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
-		taskOf: map[string]string{}, dirty: map[string]bool{}}
+		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if e := cfg.Pipeline; e != nil {
 		if e.Starter == nil {
