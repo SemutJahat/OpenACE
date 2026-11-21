@@ -17,12 +17,14 @@ import (
 	"time"
 
 	"openace/internal/agentcli"
+	"openace/internal/catalog"
 	"openace/internal/home"
 	"openace/internal/hookcli"
 	"openace/internal/pipeline"
 	"openace/internal/secrets"
 	"openace/internal/server"
 	"openace/internal/session"
+	"openace/internal/skills"
 	"openace/internal/store"
 	"openace/web"
 )
@@ -123,13 +125,24 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Built-in skills, roles and teams are added when missing; the owner's
+	// edits are never overwritten.
+	sk, err := skills.Open(filepath.Join(home.Dir(), "skills"))
+	if err != nil {
+		return err
+	}
+	lib := catalog.NewLibrary(st, server.SkillExists(sk))
+	if err := lib.Seed(ctx); err != nil {
+		return err
+	}
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
 	// Productions live in <home>/productions; the server resolves it.
-	engine := &pipeline.Engine{Store: st, MaxParallel: 3}
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box})
+	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: server.SkillInfo(sk), MaxParallel: 3}
+	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
+		Library: lib, Skills: sk})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.

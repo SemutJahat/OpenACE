@@ -50,10 +50,12 @@ type Config struct {
 	// Secrets encrypts tool credentials; without it the credential routes
 	// answer 503.
 	Secrets *secrets.Box
-	// Library holds the editable roles and teams; nil falls back to the
-	// built-in catalog where a reader needs a role.
+	// Library holds the editable roles and teams (the Pipeline's own);
+	// without it the role, team and production-creating routes answer
+	// 503, and readers that need a role fall back to the built-in catalog.
 	Library *catalog.Library
-	// Skills is the skill library in <home>/skills.
+	// Skills is the skill library in <home>/skills; without it the skill
+	// routes answer 503.
 	Skills *skills.Library
 }
 
@@ -141,8 +143,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.killSession)
 	mux.HandleFunc("GET /api/sessions/{id}/term", s.term)
 	mux.HandleFunc("GET /api/events", s.eventStream)
-	mux.HandleFunc("GET /api/templates", s.listTemplates)
-	mux.HandleFunc("GET /api/roles", s.listRoles)
 	mux.HandleFunc("GET /api/productions", s.listProductions)
 	mux.HandleFunc("POST /api/productions", s.createProduction)
 	mux.HandleFunc("GET /api/productions/{id}", s.getProduction)

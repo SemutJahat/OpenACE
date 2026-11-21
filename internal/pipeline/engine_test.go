@@ -142,8 +142,12 @@ func newRig(t *testing.T, maxParallel int) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lib := catalog.NewLibrary(st, nil)
+	if err := lib.Seed(ctx); err != nil {
+		t.Fatal(err)
+	}
 	r := &rig{st: st, fake: newFake("s"), clk: &clock{now: time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)}, root: root}
-	r.e = &Engine{Store: st, Starter: r.fake, MaxParallel: maxParallel, Now: r.clk.Now, OnChange: func(t store.Task) {
+	r.e = &Engine{Store: st, Library: lib, Starter: r.fake, MaxParallel: maxParallel, Now: r.clk.Now, OnChange: func(t store.Task) {
 		r.mu.Lock()
 		r.saved = append(r.saved, t)
 		r.mu.Unlock()
@@ -153,9 +157,9 @@ func newRig(t *testing.T, maxParallel int) *rig {
 
 var allRoles = map[string]string{"researcher": "p1", "scriptwriter": "p2", "cloner": "p3", "designer": "p4"}
 
-func (r *rig) newProd(t *testing.T, templateID string) store.Production {
+func (r *rig) newProd(t *testing.T, teamID string) store.Production {
 	t.Helper()
-	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TemplateID: templateID,
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TeamID: teamID,
 		Language: "id", Platforms: []string{"tiktok"}, Roles: allRoles, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
@@ -189,12 +193,15 @@ func writeFile(t *testing.T, dir, rel string) {
 	}
 }
 
-// addTemplate registers a test template for the duration of the test.
-func addTemplate(t *testing.T, tpl catalog.Team) {
+// addTeam saves a test team in the rig's library.
+func (r *rig) addTeam(t *testing.T, tm catalog.Team) {
 	t.Helper()
-	old := catalog.Teams
-	catalog.Teams = append(append([]catalog.Team{}, old...), tpl)
-	t.Cleanup(func() { catalog.Teams = old })
+	if tm.Name == "" {
+		tm.Name = tm.ID
+	}
+	if err := r.e.Library.SaveTeam(ctx, tm); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func wantStatus(t *testing.T, tk store.Task, status string) {
@@ -206,7 +213,7 @@ func wantStatus(t *testing.T, tk store.Task, status string) {
 
 func TestNewProductionCreatesFolderAndTasks(t *testing.T) {
 	r := newRig(t, 0)
-	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TemplateID: "riset-naskah",
+	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TeamID: "riset-naskah",
 		Language: "id", Platforms: []string{"tiktok"}, Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2"}, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
@@ -262,12 +269,19 @@ func TestNewProductionCreatesFolderAndTasks(t *testing.T) {
 
 func TestNewProductionRejects(t *testing.T) {
 	r := newRig(t, 0)
-	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "tidak-ada", Roles: allRoles, Root: r.root}); err == nil {
+	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "tidak-ada", Roles: allRoles, Root: r.root}); err == nil {
 		t.Error("unknown template accepted")
 	}
-	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "riset-naskah",
+	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "riset-naskah",
 		Roles: map[string]string{"researcher": "p1"}, Root: r.root}); err == nil {
 		t.Error("role without profile accepted")
+	}
+	// A team without stages makes no production.
+	if err := r.e.Library.SaveTeam(ctx, catalog.Team{ID: "kosong", Name: "Kosong"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "kosong", Roles: allRoles, Root: r.root}); err == nil {
+		t.Error("team without stages accepted")
 	}
 	if l, _ := r.st.ListProductions(ctx); len(l) != 0 {
 		t.Errorf("rejected production stored: %+v", l)
@@ -278,12 +292,12 @@ func TestNewProductionRejects(t *testing.T) {
 }
 
 func TestScheduleRespectsDepsAndLimit(t *testing.T) {
-	addTemplate(t, catalog.Team{ID: "uji-paralel", Stages: []catalog.Stage{
+	r := newRig(t, 1)
+	r.addTeam(t, catalog.Team{ID: "uji-paralel", Stages: []catalog.Stage{
 		{ID: "a", Role: "researcher"},
 		{ID: "b", Role: "cloner"},
 		{ID: "c", Role: "scriptwriter", After: []string{"a", "b"}},
 	}})
-	r := newRig(t, 1)
 	p := r.newProd(t, "uji-paralel")
 	a, b, c := r.task(t, p.ID, "a"), r.task(t, p.ID, "b"), r.task(t, p.ID, "c")
 	wantStatus(t, a, "running")
@@ -539,12 +553,12 @@ func TestExitWithoutReportFails(t *testing.T) {
 }
 
 func TestRetryResetsDownstream(t *testing.T) {
-	addTemplate(t, catalog.Team{ID: "uji-rantai", Stages: []catalog.Stage{
+	r := newRig(t, 0)
+	r.addTeam(t, catalog.Team{ID: "uji-rantai", Stages: []catalog.Stage{
 		{ID: "a", Role: "researcher"},
 		{ID: "b", Role: "scriptwriter", After: []string{"a"}},
 		{ID: "c", Role: "designer", After: []string{"b"}},
 	}})
-	r := newRig(t, 0)
 	p := r.newProd(t, "uji-rantai")
 	writeFile(t, p.Dir, "research/research.md")
 	writeFile(t, p.Dir, "script/script.md")
@@ -688,7 +702,7 @@ func TestRecoverAfterRestart(t *testing.T) {
 	// the server restarts: only b's session survived
 	f2 := newFake("x")
 	f2.state["s2"], f2.alive["s2"] = "waiting", true
-	e2 := &Engine{Store: r.st, Starter: f2, MaxParallel: 2, Now: r.clk.Now}
+	e2 := &Engine{Store: r.st, Library: r.e.Library, Starter: f2, MaxParallel: 2, Now: r.clk.Now}
 	if err := e2.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -853,9 +867,9 @@ func TestBadInput(t *testing.T) {
 }
 
 func TestGlobOutputNeedsRegularFile(t *testing.T) {
-	addTemplate(t, catalog.Team{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
 	r := newRig(t, 0)
-	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "uji-narasi",
+	r.addTeam(t, catalog.Team{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "uji-narasi",
 		Roles: map[string]string{"narrator": "p5"}, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
@@ -886,7 +900,7 @@ func TestRecoverIsIdempotent(t *testing.T) {
 	pa := r.newProd(t, "riset-naskah") // s1 running
 	pb := r.newProd(t, "riset-naskah") // queued
 	f2 := newFake("x")
-	e2 := &Engine{Store: r.st, Starter: f2, MaxParallel: 1, Now: r.clk.Now}
+	e2 := &Engine{Store: r.st, Library: r.e.Library, Starter: f2, MaxParallel: 1, Now: r.clk.Now}
 	if err := e2.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -1062,7 +1076,7 @@ func TestRecoverLeavesEndedSessions(t *testing.T) {
 	p2 := r.newProd(t, "riset-naskah")
 	before := []store.Task{r.task(t, p.ID, "research"), r.task(t, p2.ID, "research")}
 
-	e2 := &Engine{Store: r.st, Starter: newFake("x"), Now: r.clk.Now}
+	e2 := &Engine{Store: r.st, Library: r.e.Library, Starter: newFake("x"), Now: r.clk.Now}
 	if err := e2.Recover(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -1138,5 +1152,192 @@ func TestRetryEventNamesChangedProfile(t *testing.T) {
 	}
 	if got := r.task(t, p.ID, "research"); got.ProfileID != prof.ID {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func (r *rig) lastPrompt(t *testing.T) string {
+	t.Helper()
+	r.fake.mu.Lock()
+	defer r.fake.mu.Unlock()
+	if len(r.fake.starts) == 0 {
+		t.Fatal("no task started")
+	}
+	return r.fake.starts[len(r.fake.starts)-1].prompt
+}
+
+func TestPromptListsRoleSkills(t *testing.T) {
+	r := newRig(t, 0)
+	descs := map[string]string{"research-sources": "Cara mencari dan mencatat sumber.", "content-blueprint": "Blueprint."}
+	r.e.SkillInfo = func(name string) (string, bool) { d, ok := descs[name]; return d, ok }
+	role, err := r.e.Library.Role(ctx, "researcher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role.Skills = []string{"research-sources", "sudah-dihapus"}
+	if err := r.e.Library.SaveRole(ctx, role); err != nil {
+		t.Fatal(err)
+	}
+	p := r.newProd(t, "riset-naskah")
+	prompt := r.lastPrompt(t)
+	for _, w := range []string{"research-sources", "Cara mencari dan mencatat sumber.",
+		`"$OPENACE_BIN" skill show <nama>`, `"$OPENACE_BIN" skill path <nama>`} {
+		if !strings.Contains(prompt, w) {
+			t.Errorf("prompt lacks %q:\n%s", w, prompt)
+		}
+	}
+	for _, w := range []string{"sudah-dihapus", "content-blueprint"} {
+		if strings.Contains(prompt, w) {
+			t.Errorf("prompt names %q:\n%s", w, prompt)
+		}
+	}
+	instr, err := os.ReadFile(filepath.Join(p.Dir, "CLAUDE.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`"$OPENACE_BIN" skill show <nama>`, `"$OPENACE_BIN" skill path <nama>`} {
+		if !strings.Contains(string(instr), w) {
+			t.Errorf("CLAUDE.md lacks %q", w)
+		}
+	}
+
+	// Without SkillInfo the names are still listed.
+	r.e.SkillInfo = nil
+	scr := r.task(t, p.ID, "script")
+	s, err := r.e.TaskPromptFor(ctx, scr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"script-short-explainer", "storyboard-format", "platform-specs"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("script prompt lacks %q", w)
+		}
+	}
+}
+
+func TestRoleEditAppliesToNextStart(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if strings.Contains(r.lastPrompt(t), "INSTRUKSI-BARU") {
+		t.Fatal("new instructions before the edit")
+	}
+	if err := r.e.Stop(ctx, res.ID); err != nil {
+		t.Fatal(err)
+	}
+	role, err := r.e.Library.Role(ctx, "researcher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role.Instructions = "INSTRUKSI-BARU: cari tiga sumber saja."
+	role.Outputs = []string{"research/catatan.md"}
+	if err := r.e.Library.SaveRole(ctx, role); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	prompt := r.lastPrompt(t)
+	if !strings.Contains(prompt, "INSTRUKSI-BARU") || !strings.Contains(prompt, "research/catatan.md") {
+		t.Fatalf("retried prompt lacks the edit:\n%s", prompt)
+	}
+	// Report checks the role's outputs as they are now.
+	got := r.task(t, p.ID, "research")
+	writeFile(t, p.Dir, "research/catatan.md")
+	if err := r.e.Report(ctx, got.SessionID, got.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "done")
+}
+
+func TestTeamEditDoesNotTouchProductions(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	before, err := r.st.ListTasks(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm, err := r.e.Library.Team(ctx, "riset-naskah")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm.Stages = append(tm.Stages, catalog.Stage{ID: "design", Role: "designer", After: []string{"script"}})
+	if err := r.e.Library.SaveTeam(ctx, tm); err != nil {
+		t.Fatal(err)
+	}
+	// The running production keeps its tasks, through a retry too.
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Stop(ctx, res.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	after, err := r.st.ListTasks(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("tasks %d -> %d", len(before), len(after))
+	}
+	for i := range before {
+		if after[i].ID != before[i].ID || after[i].StageID != before[i].StageID || after[i].RoleID != before[i].RoleID {
+			t.Fatalf("task changed: %+v -> %+v", before[i], after[i])
+		}
+	}
+	// A new production follows the edited team.
+	p2 := r.newProd(t, "riset-naskah")
+	if l, _ := r.st.ListTasks(ctx, p2.ID); len(l) != 3 {
+		t.Fatalf("new production tasks: %+v", l)
+	}
+}
+
+func TestNewProductionPrepare(t *testing.T) {
+	r := newRig(t, 0)
+	var seen store.Production
+	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "riset-naskah", ImageEngine: "codex-cli",
+		Roles: allRoles, Root: r.root, Prepare: func(ctx context.Context, p store.Production) error {
+			seen = p
+			if fi, err := os.Stat(filepath.Join(p.Dir, "brief.md")); err != nil || !fi.Mode().IsRegular() {
+				t.Errorf("folder not ready: %v", err)
+			}
+			if l, _ := r.st.ListTasks(ctx, p.ID); len(l) != 0 {
+				t.Errorf("tasks before Prepare: %+v", l)
+			}
+			if len(r.fake.starts) != 0 {
+				t.Error("task started before Prepare")
+			}
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen.ID != p.ID || seen.Dir != p.Dir || seen.ImageEngine != "codex-cli" || len(tasks) != 2 {
+		t.Fatalf("prepare saw %+v; got %+v %d tasks", seen, p, len(tasks))
+	}
+	if got, _ := r.st.GetProduction(ctx, p.ID); got.ImageEngine != "codex-cli" || got.TemplateID != "riset-naskah" {
+		t.Fatalf("stored %+v", got)
+	}
+
+	boom := errors.New("aset rusak")
+	_, _, err = r.e.NewProduction(ctx, NewProduction{Title: "y", TeamID: "riset-naskah", Roles: allRoles, Root: r.root,
+		Prepare: func(context.Context, store.Production) error { return boom }})
+	if !errors.Is(err, boom) {
+		t.Fatalf("prepare error: %v", err)
+	}
+	l, _ := r.st.ListProductions(ctx)
+	var failed store.Production
+	for _, x := range l {
+		if x.Title == "y" {
+			failed = x
+		}
+	}
+	if failed.ID == "" || failed.Status != ProductionFailed {
+		t.Fatalf("failed production %+v", failed)
+	}
+	if ts, _ := r.st.ListTasks(ctx, failed.ID); len(ts) != 0 {
+		t.Fatalf("failed production has tasks: %+v", ts)
+	}
+	if len(r.fake.starts) != 1 {
+		t.Fatalf("starts %d, want 1", len(r.fake.starts))
 	}
 }
