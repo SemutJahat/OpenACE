@@ -30,6 +30,7 @@ import (
 	"openace/internal/tools/fetch"
 	"openace/internal/tools/image"
 	"openace/internal/tools/stt"
+	"openace/internal/tools/youtube"
 	"openace/web"
 )
 
@@ -202,7 +203,7 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
 		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm,
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
-		UploadsRoot: filepath.Join(home.Dir(), "uploads")})
+		UploadsRoot: filepath.Join(home.Dir(), "uploads"), YouTube: &youtube.Client{EP: youtube.Google}})
 	defer srv.Close()
 
 	hookLn, removeSock, err := listenSocket(sock)

@@ -291,6 +291,10 @@ func (q *changeQueue) close() {
 // returned stop is called (stop waits for the loop to end). Without a
 // pipeline it does nothing.
 func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
+	// No upload survives a restart: an unfinished one never resumes.
+	if _, err := s.cfg.Store.FailInterruptedUploads(ctx, errYTInterrupted); err != nil {
+		log.Printf("openace: tandai unggahan YouTube terputus: %v", err)
+	}
 	s.recoverDirectors(ctx)
 	e := s.cfg.Pipeline
 	if e == nil {
