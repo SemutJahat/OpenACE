@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -112,7 +113,7 @@ func TestPromptsWarnAboutLongTools(t *testing.T) {
 		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
 		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
 	} {
-		for _, w := range []string{"10 menit", "2 menit", "660000", `"$OPENACE_BIN" artifact list`} {
+		for _, w := range []string{"10 menit", "2 menit", "1020000", `"$OPENACE_BIN" artifact list`} {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s kurang %q", name, w)
 			}
@@ -120,5 +121,125 @@ func TestPromptsWarnAboutLongTools(t *testing.T) {
 	}
 	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "Reviewer", Skills: []string{"review-rubric"}}}), "10 menit") {
 		t.Error("peran tanpa alat panjang tidak perlu peringatan")
+	}
+}
+
+func TestBuiltinTeamsValid(t *testing.T) {
+	want := map[string]struct {
+		name, content string
+		stages        []Stage
+	}{
+		"riset-naskah":        {"Riset & Naskah", "video", nil},
+		"riset-visual-narasi": {"Riset, Naskah, Visual & Narasi", "video", nil},
+		"explainer-pendek": {"Explainer Pendek", "video", []Stage{
+			{ID: "research", Role: "researcher"},
+			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+			{ID: "narration", Role: "narrator", After: []string{"script"}},
+			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+		}},
+		"cerita-pendek": {"Cerita Pendek", "video", []Stage{
+			{ID: "script", Role: "scriptwriter"},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+			{ID: "narration", Role: "narrator", After: []string{"design"}},
+			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+		}},
+		"carousel": {"Carousel", "carousel", []Stage{
+			{ID: "research", Role: "researcher"},
+			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
+			{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
+		}},
+	}
+	if len(Teams) != len(want) {
+		t.Fatalf("want %d teams, got %d", len(want), len(Teams))
+	}
+	for _, tm := range Teams {
+		w, ok := want[tm.ID]
+		if !ok {
+			t.Errorf("team tak terduga %s", tm.ID)
+			continue
+		}
+		if err := tm.Validate(roleOK); err != nil {
+			t.Errorf("%s: %v", tm.ID, err)
+		}
+		if !tm.Builtin || tm.Name != w.name || tm.ContentType != w.content {
+			t.Errorf("%s: %+v", tm.ID, tm)
+		}
+		if w.stages != nil && !reflect.DeepEqual(tm.Stages, w.stages) {
+			t.Errorf("%s: stages %+v", tm.ID, tm.Stages)
+		}
+	}
+}
+
+func TestValidateRejectsBadStageOutputs(t *testing.T) {
+	for _, outs := range [][]string{{""}, {"  "}, {"/etc/passwd"}, {"../luar.png"}, {"slides/../../x.png"}, {"slides/.."}, {"slides/*.png", ""}, {"slides/[.png"}, {" slides/*.png"}, {"slides/*.png "}} {
+		tm := Team{Stages: []Stage{{ID: "a", Role: "composer", Outputs: outs}}}
+		if err := tm.Validate(roleOK); err == nil {
+			t.Errorf("outputs %q harus ditolak", outs)
+		}
+	}
+	ok := Team{Stages: []Stage{{ID: "a", Role: "composer", Outputs: []string{"slides/*.png", "renders/a..b.mp4"}}}}
+	if err := ok.Validate(roleOK); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestComposerUsesRemotion(t *testing.T) {
+	r, ok := FindRole("composer")
+	if !ok {
+		t.Fatal("composer tidak ada")
+	}
+	if !reflect.DeepEqual(r.Skills, []string{"remotion-composition", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"renders/*.mp4"}) {
+		t.Fatalf("%+v", r)
+	}
+	for _, w := range []string{"remotion/src/data/video.json", `"$OPENACE_BIN" render video`, `"$OPENACE_BIN" render frames`, "renders/video.mp4"} {
+		if !strings.Contains(r.Instructions, w) {
+			t.Errorf("instruksi kurang %q", w)
+		}
+	}
+}
+
+func TestTaskPromptUsesStageOutputs(t *testing.T) {
+	role, _ := FindRole("composer")
+	out := TaskPrompt(PromptInput{Role: role, Outputs: []string{"slides/*.png"}})
+	if !strings.Contains(out, "- slides/*.png") || strings.Contains(out, "- renders/*.mp4") {
+		t.Fatalf("output tahap tidak dipakai:\n%s", out)
+	}
+	if !strings.Contains(TaskPrompt(PromptInput{Role: role}), "- renders/*.mp4") {
+		t.Fatal("tanpa output tahap harus memakai output peran")
+	}
+}
+
+func TestPromptsWarnAboutLongRender(t *testing.T) {
+	role, _ := FindRole("composer")
+	for name, s := range map[string]string{
+		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
+		"prompt":    TaskPrompt(PromptInput{Role: role}),
+	} {
+		for _, w := range []string{`"$OPENACE_BIN" render`, "beberapa menit", "1020000", `"$OPENACE_BIN" artifact list`} {
+			if !strings.Contains(s, w) {
+				t.Errorf("%s kurang %q", name, w)
+			}
+		}
+	}
+}
+
+// TestDesignerAndComposerHandoff: the Designer makes the scene images a
+// Composer needs, named in storyboard order, and the Composer builds a
+// carousel from the Designer's design/carousel.md.
+func TestDesignerAndComposerHandoff(t *testing.T) {
+	designer, _ := FindRole("designer")
+	p := TaskPrompt(PromptInput{Role: designer, Outputs: []string{"design/style.md", "design/*.png"}})
+	for _, w := range []string{"- design/*.png", `"$OPENACE_BIN" image`, "1080x1920", "tanpa teks", "design/s1.png", "design/s2.png", "urutan adegan", "design/carousel.md"} {
+		if !strings.Contains(p, w) {
+			t.Errorf("prompt Designer kurang %q", w)
+		}
+	}
+	composer, _ := FindRole("composer")
+	for _, w := range []string{"design/carousel.md", "SlideSquare", "1:1", "design/style.md"} {
+		if !strings.Contains(composer.Instructions, w) {
+			t.Errorf("instruksi Composer kurang %q", w)
+		}
 	}
 }

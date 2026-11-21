@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -267,8 +269,33 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		Title: title, Brief: req.Brief, TeamID: tpl.ID, Language: lang, ImageEngine: strings.TrimSpace(req.ImageEngine),
 		Platforms: plats, Roles: roles, Root: root,
 	}
-	if ids := req.AssetIDs; len(ids) > 0 {
-		in.Prepare = func(ctx context.Context, p store.Production) error { return lock(s, ctx, p, ids) }
+	remotion, err := s.teamUsesRemotion(r.Context(), tpl)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if remotion && s.cfg.Render == nil {
+		log.Printf("openace: team %s memakai Remotion, tetapi Remotion tidak tersedia; remotion/ dibiarkan kosong", tpl.ID)
+		remotion = false
+	}
+	ids := req.AssetIDs
+	if len(ids) > 0 || remotion {
+		in.Prepare = func(ctx context.Context, p store.Production) error {
+			if len(ids) > 0 {
+				if err := lock(s, ctx, p, ids); err != nil {
+					return err
+				}
+			}
+			// Not fatal (e.g. the template failed to install at start):
+			// every render prepares the folder again and reports what
+			// is wrong then.
+			if remotion {
+				if err := s.cfg.Render.PrepareProduction(p.Dir); err != nil {
+					log.Printf("openace: folder remotion produksi %s belum bisa disiapkan: %v", p.ID, err)
+				}
+			}
+			return nil
+		}
 	}
 	p, tasks, err := e.NewProduction(r.Context(), in)
 	defer s.flushProductions()
@@ -448,4 +475,19 @@ func (s *Server) answerTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// teamUsesRemotion reports whether a role of team tpl has the
+// remotion-composition skill: its productions then get a remotion/ project.
+func (s *Server) teamUsesRemotion(ctx context.Context, tpl catalog.Team) (bool, error) {
+	for _, st := range tpl.Stages {
+		skills, err := s.roleSkills(ctx, st.Role)
+		if err != nil {
+			return false, err
+		}
+		if slices.Contains(skills, "remotion-composition") {
+			return true, nil
+		}
+	}
+	return false, nil
 }

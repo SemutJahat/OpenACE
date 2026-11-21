@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 
 	"openace/internal/store"
@@ -176,5 +178,172 @@ func TestTeamEditDoesNotTouchProductions(t *testing.T) {
 	tasks, err := st.ListTasks(ctx, p.ID)
 	if err != nil || len(tasks) != 1 || tasks[0].ID != task.ID || tasks[0].StageID != "research" || tasks[0].RoleID != "researcher" {
 		t.Fatalf("tugas berubah: %+v %v", tasks, err)
+	}
+}
+
+// plan3Composer is the built-in Composer as Plan 3 seeded it.
+func plan3Composer(t *testing.T) Role {
+	t.Helper()
+	for _, r := range oldBuiltinRoles {
+		if r.ID == "composer" {
+			return r
+		}
+	}
+	t.Fatal("oldBuiltinRoles tanpa composer")
+	return Role{}
+}
+
+// plan3DB stores roles and teams as a Plan 3 installation had them.
+func plan3DB(t *testing.T, lib *Library, composer Role) {
+	t.Helper()
+	for _, r := range Roles {
+		if r.ID == "composer" {
+			r = composer
+		}
+		if err := lib.putRole(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tm := range Teams[:2] {
+		if err := lib.putTeam(ctx, tm); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestUpgradeBuiltinComposer(t *testing.T) {
+	old := plan3Composer(t)
+	if slices.Contains(old.Skills, "remotion-composition") {
+		t.Fatal("versi lama tidak boleh punya remotion-composition")
+	}
+	cur, _ := FindRole("composer")
+
+	lib, _ := newLib(t, nil)
+	plan3DB(t, lib, old)
+	if err := lib.Seed(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"explainer-pendek", "cerita-pendek", "carousel"} {
+		if _, err := lib.Team(ctx, id); err != nil {
+			t.Errorf("team %s tidak ditambahkan: %v", id, err)
+		}
+	}
+	if r, _ := lib.Role(ctx, "composer"); !reflect.DeepEqual(r, old) {
+		t.Fatalf("Seed tidak boleh menimpa: %+v", r)
+	}
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := lib.Role(ctx, "composer")
+	if err != nil || !reflect.DeepEqual(got, cur) {
+		t.Fatalf("composer tidak diperbarui: %+v %v", got, err)
+	}
+	// Idempotent; other roles stay as they were.
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := lib.Role(ctx, "composer"); !reflect.DeepEqual(got, cur) {
+		t.Fatalf("upgrade kedua mengubah: %+v", got)
+	}
+	if r, _ := lib.Role(ctx, "researcher"); !reflect.DeepEqual(r, Roles[0]) {
+		t.Fatalf("researcher berubah: %+v", r)
+	}
+
+	// Any owner edit keeps the stored Composer.
+	edits := map[string]func(*Role){
+		"goal":      func(r *Role) { r.Goal = "diubah pemilik" },
+		"skills":    func(r *Role) { r.Skills = []string{"platform-specs", "visual-style"} },
+		"outputs":   func(r *Role) { r.Outputs = []string{"renders/final.mp4"} },
+		"nama":      func(r *Role) { r.Name = "Penyusun" },
+		"instruksi": func(r *Role) { r.Instructions += " Tambahan." },
+	}
+	for name, edit := range edits {
+		lib, _ := newLib(t, nil)
+		edited := old
+		edited.Skills = slices.Clone(old.Skills)
+		edited.Outputs = slices.Clone(old.Outputs)
+		edit(&edited)
+		plan3DB(t, lib, edited)
+		if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := lib.Role(ctx, "composer")
+		if !reflect.DeepEqual(got, edited) {
+			t.Errorf("%s: editan pemilik tertimpa: %+v", name, got)
+		}
+	}
+
+	// A default profile alone is not an edit: the upgrade keeps it.
+	libP, _ := newLib(t, nil)
+	withProfile := old
+	withProfile.DefaultProfileID = "p1"
+	plan3DB(t, libP, withProfile)
+	if err := libP.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantP := cur
+	wantP.DefaultProfileID = "p1"
+	if got, _ := libP.Role(ctx, "composer"); !reflect.DeepEqual(got, wantP) {
+		t.Fatalf("profil: %+v", got)
+	}
+
+	// A deleted Composer is not brought back by the upgrade.
+	lib3, _ := newLib(t, nil)
+	if err := lib3.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib3.Role(ctx, "composer"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("upgrade tidak boleh membuat peran: %v", err)
+	}
+}
+
+// TestUpgradeEveryOldBuiltinRole: each stored old version (Plan 3 and Plan 4
+// draft Composers, the Designer before scene images) becomes the current
+// version, keeping its default profile; an edited Designer stays.
+func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
+	ids := map[string]bool{}
+	for i, old := range oldBuiltinRoles {
+		ids[old.ID] = true
+		cur, ok := FindRole(old.ID)
+		if !ok {
+			t.Fatalf("%d: peran %s tidak ada", i, old.ID)
+		}
+		if sameRole(old, cur) {
+			t.Fatalf("%d: versi lama %s sama dengan versi sekarang", i, old.ID)
+		}
+		lib, _ := newLib(t, nil)
+		stored := old
+		stored.DefaultProfileID = "p1"
+		if err := lib.putRole(ctx, stored); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := cur
+		want.DefaultProfileID = "p1"
+		if got, _ := lib.Role(ctx, old.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("%d: %s tidak diperbarui: %+v", i, old.ID, got)
+		}
+	}
+	if !ids["designer"] || !ids["composer"] {
+		t.Fatalf("versi lama Designer dan Composer harus terdaftar: %v", ids)
+	}
+	lib, _ := newLib(t, nil)
+	edited, _ := FindRole("designer")
+	for _, old := range oldBuiltinRoles {
+		if old.ID == "designer" {
+			edited = old
+		}
+	}
+	edited.Instructions += " Tambahan pemilik."
+	if err := lib.putRole(ctx, edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := lib.Role(ctx, "designer"); !reflect.DeepEqual(got, edited) {
+		t.Fatalf("editan Designer tertimpa: %+v", got)
 	}
 }

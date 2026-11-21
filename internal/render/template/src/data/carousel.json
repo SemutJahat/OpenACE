@@ -1,0 +1,9 @@
+{
+  "background": "#111111",
+  "foreground": "#ffffff",
+  "accent": "#ffcc00",
+  "font": "sans-serif",
+  "slides": [
+    {"image": null, "title": "Judul slide", "body": "Isi slide."}
+  ]
+}

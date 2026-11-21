@@ -21,6 +21,7 @@ import (
 	"openace/internal/home"
 	"openace/internal/hookcli"
 	"openace/internal/pipeline"
+	"openace/internal/render"
 	"openace/internal/secrets"
 	"openace/internal/server"
 	"openace/internal/session"
@@ -69,7 +70,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Agents' hooks run this: it takes its own flags, ignores others
 		// and always succeeds.
 		return hookcli.Run(args[1:], os.Getenv, os.Stdin, stdout)
-	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset":
+	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render":
 		// Agent commands: unlike hooks they report failures.
 		return agentcli.Run(args[0], args[1:], os.Getenv, stdout, stderr)
 	default:
@@ -79,7 +80,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset> [flags]")
+	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render> [flags]")
 }
 
 // checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or
@@ -133,7 +134,8 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 		return err
 	}
 	// Built-in skills, roles and teams are added when missing; the owner's
-	// edits are never overwritten.
+	// edits are never overwritten. Built-in roles the owner never edited are
+	// upgraded to their current version.
 	sk, err := skills.Open(filepath.Join(home.Dir(), "skills"))
 	if err != nil {
 		return err
@@ -142,14 +144,25 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := lib.Seed(ctx); err != nil {
 		return err
 	}
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+		return err
+	}
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: server.SkillInfo(sk), MaxParallel: 3}
+	// The shared Remotion template is refreshed when OpenACE's copy changed;
+	// rendering then waits for the owner's setup. A failure here only makes
+	// render refuse until it is fixed: productions are still created, their
+	// remotion/ folder is filled before each render.
+	rm := &render.Manager{Home: home.Dir()}
+	if err := rm.Install(); err != nil {
+		fmt.Fprintf(stderr, "openace: template Remotion: %v\n", err)
+	}
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
-		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets")})
+		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.

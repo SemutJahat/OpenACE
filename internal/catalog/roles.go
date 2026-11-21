@@ -24,14 +24,20 @@ var Roles = []Role{
 		Instructions: "Tulis naskah video pendek vertikal berdasarkan bahan riset atau blueprint. Mulai dengan hook kuat di tiga detik pertama. Bagi naskah menjadi adegan dengan durasi dan teks layar masing-masing. Simpan naskah bersih di script/script.md dan adegannya di script/storyboard.json. Jaga total durasi tetap dalam batas short-form.",
 		Outputs:      []string{"script/script.md", "script/storyboard.json"}, Skills: []string{"script-short-explainer", "script-short-story", "storyboard-format", "platform-specs"}},
 	{ID: "designer", Name: "Designer", Goal: "Membuat panduan gaya serta karakter dan visual per adegan.",
-		Instructions: "Rancang panduan gaya visual yang konsisten: palet warna, tipografi, suasana, dan tampilan karakter. Jelaskan visual untuk tiap adegan di storyboard. Pakai gambar referensi pemilik bila ada. Simpan panduan di design/style.md.",
-		Outputs:      []string{"design/style.md"}, Skills: []string{"character-sheet", "visual-style", "carousel-design"}},
+		Instructions: "Rancang panduan gaya visual yang konsisten: palet warna, tipografi, suasana, dan tampilan karakter. Jelaskan visual untuk tiap adegan di storyboard. Pakai gambar referensi pemilik bila ada. Simpan panduan di design/style.md. " +
+			"Kalau Output wajib tahap ini berisi gambar (design/*.png) untuk video, buat satu gambar per adegan storyboard dengan `\"$OPENACE_BIN\" image` (9:16, --size 1080x1920, tanpa teks di dalam gambar), dinamai design/s1.png, design/s2.png, dan seterusnya sesuai urutan adegan di storyboard. " +
+			"Untuk carousel, ikuti skill carousel-design: tulis teks, rasio, dan gambar tiap slide di design/carousel.md.",
+		Outputs: []string{"design/style.md"}, Skills: []string{"character-sheet", "visual-style", "carousel-design"}},
 	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
 		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard.",
 		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
-		Instructions: "Susun komposisi Remotion di folder remotion dari gambar, audio, dan subtitle yang tersedia. Atur gerak dan transisi agar mengikuti storyboard. Render hasilnya ke folder renders sebagai MP4. Periksa bahwa durasi dan format vertikal sudah benar.",
-		Outputs:      []string{"renders/*.mp4"}, Skills: []string{"platform-specs"}},
+		Instructions: "Baca skill remotion-composition sebelum mulai. Isi remotion/src/data/video.json dari storyboard, gambar di design/, dan narasi di audio/ (durasi adegan mengikuti alignment.json). " +
+			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `\"$OPENACE_BIN\" render frames` dan periksa lembar kontaknya. " +
+			"Lalu render dengan `\"$OPENACE_BIN\" render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `\"$OPENACE_BIN\" render frames --in renders/video.mp4`. " +
+			"Untuk carousel, isi remotion/src/data/carousel.json dari design/carousel.md (judul, isi, gambar, dan rasio tiap slide) serta warna dan font di design/style.md, " +
+			"lalu render tiap slide ke slides/ dengan `\"$OPENACE_BIN\" render still` (komposisi Slide untuk rasio 4:5, SlideSquare untuk 1:1).",
+		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
 		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
 		Outputs:      []string{"export/*/*"}, Skills: []string{"platform-specs"}},
@@ -40,6 +46,34 @@ var Roles = []Role{
 		Outputs:      []string{"review.json"}, Skills: []string{"review-rubric"}},
 	{ID: "director", Name: "Director", Goal: "Mengarahkan produksi secara keseluruhan bersama pemilik (opsional).",
 		Instructions: "Dampingi pemilik mengarahkan produksi ini. Baca brief dan artefak yang sudah ada sebelum memberi saran. Jawab pertanyaan pemilik dan usulkan langkah berikutnya. Kamu tidak wajib menghasilkan file."},
+}
+
+// oldBuiltinRoles are earlier versions of built-in roles. A stored role equal
+// to one of them in name, goal, instructions, outputs and skills was never
+// edited (a chosen default profile does not count), and UpgradeBuiltinRoles
+// replaces it with the current version, keeping that default profile.
+var oldBuiltinRoles = []Role{
+	// Plan 3: before remotion-composition.
+	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
+		Instructions: "Susun komposisi Remotion di folder remotion dari gambar, audio, dan subtitle yang tersedia. Atur gerak dan transisi agar mengikuti storyboard. Render hasilnya ke folder renders sebagai MP4. Periksa bahwa durasi dan format vertikal sudah benar.",
+		Outputs:      []string{"renders/*.mp4"}, Skills: []string{"platform-specs"}},
+	// Plan 4 drafts: before design/carousel.md (with and without "$OPENACE_BIN").
+	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
+		Instructions: "Baca skill remotion-composition sebelum mulai. Isi remotion/src/data/video.json dari storyboard, gambar di design/, dan narasi di audio/ (durasi adegan mengikuti alignment.json). " +
+			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `\"$OPENACE_BIN\" render frames` dan periksa lembar kontaknya. " +
+			"Lalu render dengan `\"$OPENACE_BIN\" render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `\"$OPENACE_BIN\" render frames --in renders/video.mp4`. " +
+			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `\"$OPENACE_BIN\" render still`.",
+		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
+	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
+		Instructions: "Baca skill remotion-composition sebelum mulai. Isi remotion/src/data/video.json dari storyboard, gambar di design/, dan narasi di audio/ (durasi adegan mengikuti alignment.json). " +
+			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `openace render frames` dan periksa lembar kontaknya. " +
+			"Lalu render dengan `openace render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `openace render frames --in renders/video.mp4`. " +
+			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `openace render still`.",
+		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
+	// Plan 2–4: before scene images per storyboard scene.
+	{ID: "designer", Name: "Designer", Goal: "Membuat panduan gaya serta karakter dan visual per adegan.",
+		Instructions: "Rancang panduan gaya visual yang konsisten: palet warna, tipografi, suasana, dan tampilan karakter. Jelaskan visual untuk tiap adegan di storyboard. Pakai gambar referensi pemilik bila ada. Simpan panduan di design/style.md.",
+		Outputs:      []string{"design/style.md"}, Skills: []string{"character-sheet", "visual-style", "carousel-design"}},
 }
 
 // FindRole returns the role with the given ID.

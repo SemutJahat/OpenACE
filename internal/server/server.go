@@ -19,6 +19,7 @@ import (
 	"openace/internal/agent"
 	"openace/internal/catalog"
 	"openace/internal/pipeline"
+	"openace/internal/render"
 	"openace/internal/secrets"
 	"openace/internal/session"
 	"openace/internal/skills"
@@ -69,6 +70,10 @@ type Config struct {
 	// OpenAIBaseURL replaces https://api.openai.com for openai image
 	// engines without their own base URL (tests).
 	OpenAIBaseURL string
+	// Render owns the shared Remotion template; nil makes the render
+	// actions and the Remotion setup answer 400, and new productions get
+	// no remotion/ project.
+	Render *render.Manager
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -107,6 +112,53 @@ type Server struct {
 	// last production event.
 	dirtyMu sync.Mutex
 	dirty   map[string]bool
+
+	// renderSlot holds the one render running server-wide.
+	renderSlot chan struct{}
+	// setupMu guards setupRunning (a Remotion setup started from the API),
+	// renderBusy (renders queued for or holding renderSlot) and procsClosed.
+	// A setup never starts while a render is busy and the other way round:
+	// setup reinstalls the node_modules every render uses.
+	setupMu      sync.Mutex
+	setupRunning bool
+	renderBusy   int
+	// procs counts renders and setups in flight. Close waits for them, so
+	// their process trees (node, Chrome) are killed before the server exits;
+	// once procsClosed is set, none starts.
+	procs       sync.WaitGroup
+	procsClosed bool
+}
+
+// procWaitLimit bounds how long Close waits for renders and setups to kill
+// their processes after cancelling them.
+var procWaitLimit = 15 * time.Second
+
+// beginProc registers a render or setup for Close to wait on; false once
+// the server is closing. Call with setupMu held.
+func (s *Server) beginProcLocked() bool {
+	if s.procsClosed {
+		return false
+	}
+	s.procs.Add(1)
+	return true
+}
+
+// waitProcs stops new renders and setups, then waits (bounded) for the
+// ones in flight, already cancelled through s.ctx, to finish.
+func (s *Server) waitProcs() {
+	s.setupMu.Lock()
+	s.procsClosed = true
+	s.setupMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.procs.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(procWaitLimit):
+		log.Printf("openace: render atau setup Remotion belum berhenti setelah %s", procWaitLimit)
+	}
 }
 
 func New(cfg Config) *Server {
@@ -114,7 +166,7 @@ func New(cfg Config) *Server {
 		cfg.Sessions.Bin = cfg.Bin
 	}
 	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
-		taskOf: map[string]string{}, dirty: map[string]bool{}}
+		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if e := cfg.Pipeline; e != nil {
 		if e.Starter == nil {
@@ -133,12 +185,15 @@ func New(cfg Config) *Server {
 // pipeline calls in flight and stops starting task sessions (waiting for one
 // being started). Call it before ending the sessions on shutdown, so their
 // exits are left to Recover rather than failing their tasks, and every task
-// session is one the Manager knows.
+// session is one the Manager knows. It returns once the renders and
+// Remotion setups in flight have killed their processes (bounded by
+// procWaitLimit).
 func (s *Server) Close() {
 	s.startMu.Lock()
 	s.cancel() // first, so the change in progress ends sooner
 	s.startMu.Unlock()
 	s.changes.close()
+	s.waitProcs()
 }
 
 // Handler serves the API and the UI. Requests naming a host other than this

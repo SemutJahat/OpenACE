@@ -27,6 +27,11 @@ test("parseEvent parses typed messages", () => {
   expect(parseEvent('{"type":"production","data":{}}')?.type).toBe("production")
 })
 
+test("parseEvent accepts taskProgress", () => {
+  const raw = '{"type":"taskProgress","data":{"taskId":"t1","tool":"render","stage":"rendering","percent":40}}'
+  expect(parseEvent(raw)?.type).toBe("taskProgress")
+})
+
 test("parseEvent rejects bad messages", () => {
   expect(parseEvent("bukan json")).toBeNull()
   expect(parseEvent('{"id":"s1"}')).toBeNull()

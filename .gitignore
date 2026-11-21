@@ -7,3 +7,5 @@ enowx-main.zip
 /openace
 /.worktrees/
 /.superpowers/
+/internal/render/template/node_modules/
+/internal/render/template/out/
