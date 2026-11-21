@@ -7,6 +7,7 @@ import {
   type AgentInfo,
   type Profile,
 } from "../api"
+import ClonerPrereqs from "../components/ClonerPrereqs"
 import RemotionSetup from "../components/RemotionSetup"
 import ToolSettings from "../components/ToolSettings"
 
@@ -137,6 +138,7 @@ export default function Agents() {
 
       <ToolSettings />
       <RemotionSetup />
+      <ClonerPrereqs />
     </div>
   )
 }

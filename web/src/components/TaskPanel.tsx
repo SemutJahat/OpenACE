@@ -115,6 +115,20 @@ function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactIn
       <div className="artifact-head">
         <span>
           {a.path} <span className="muted">v{a.version}</span>
+          {a.source?.url && (
+            <>
+              {" "}
+              <a className="badge" href={a.source.url} target="_blank" rel="noopener noreferrer" title={a.source.creator}>
+                dari luar
+              </a>
+            </>
+          )}
+          {a.origin === "upload" && (
+            <>
+              {" "}
+              <span className="badge">unggahan</span>
+            </>
+          )}
         </span>
         <span>
           {kind !== "none" && <button onClick={() => setOpen((o) => !o)}>{open ? "Tutup" : "Pratinjau"}</button>}{" "}

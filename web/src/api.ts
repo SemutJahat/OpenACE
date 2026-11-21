@@ -151,6 +151,14 @@ export interface NewProduction {
   roles: Record<string, string>
   imageEngine: string
   assetIds: string[]
+  sourceUrls?: string[]
+  sourceVideos?: string[]
+}
+
+export interface ArtifactSource {
+  url: string
+  creator: string
+  fetchedAt: string
 }
 
 export interface ArtifactInfo {
@@ -160,6 +168,76 @@ export interface ArtifactInfo {
   origin: string
   taskId: string
   createdAt: string
+  source?: ArtifactSource | null
+}
+
+export interface YtdlpStatus {
+  path: string
+  version: string
+  managed: boolean
+  state: string
+  log: string[] | null
+}
+
+export interface FfmpegStatus {
+  path: string
+  source: string
+}
+
+export interface Prereqs {
+  ytdlp: YtdlpStatus
+  ffmpeg: FfmpegStatus
+}
+
+export interface UploadedVideo {
+  token: string
+  fileName: string
+  size: number
+}
+
+export const MAX_SOURCE_URLS = 5
+export const MAX_SOURCE_VIDEOS = 3
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024
+
+/** Teks risiko persis seperti di server, tampil di form produksi dan dialog pasang yt-dlp. */
+export const RISK_TEXT =
+  "Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar."
+
+const SOURCE_HOSTS = new Set([
+  "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+  "tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+  "instagram.com", "www.instagram.com",
+])
+
+export const BAD_SOURCE_HOST = "tautan harus dari YouTube, TikTok, atau Instagram"
+
+/** Satu link per baris: spasi dibuang, baris kosong dan duplikat dilewati; pesan error sama dengan server. */
+export function parseSourceUrls(text: string): { urls: string[]; error: string } {
+  const urls: string[] = []
+  for (const raw of text.split("\n")) {
+    const line = raw.trim()
+    if (!line || urls.includes(line)) continue
+    let u: URL
+    try {
+      u = new URL(line)
+    } catch {
+      return { urls: [], error: BAD_SOURCE_HOST }
+    }
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !SOURCE_HOSTS.has(u.hostname)) {
+      return { urls: [], error: BAD_SOURCE_HOST }
+    }
+    urls.push(line)
+  }
+  if (urls.length > MAX_SOURCE_URLS) return { urls: [], error: `paling banyak ${MAX_SOURCE_URLS} tautan referensi` }
+  return { urls, error: "" }
+}
+
+/** Cek cepat sebelum unggah; "" berarti lolos. `count` = jumlah video yang sudah ada di daftar. */
+export function checkSourceVideo(f: { name: string; size: number }, count: number): string {
+  if (!/\.(mp4|mov|webm)$/i.test(f.name)) return "file harus video MP4, MOV, atau WebM"
+  if (f.size > MAX_VIDEO_BYTES) return "video lebih dari 500 MiB"
+  if (count >= MAX_SOURCE_VIDEOS) return `paling banyak ${MAX_SOURCE_VIDEOS} video referensi`
+  return ""
 }
 
 export interface TaskEvent {
@@ -315,6 +393,38 @@ export const saveArtifactAsAsset = (
   productionId: string,
   body: { path: string; kind: string; name: string; description: string; tags: string[] },
 ) => request<AssetInfo>(`/api/productions/${enc(productionId)}/artifacts/save-asset`, json("POST", body))
+
+/** XMLHttpRequest, bukan fetch, supaya ada progres unggah. Same-origin tanpa header khusus. */
+export function uploadSourceVideo(file: File, onProgress: (percent: number) => void): Promise<UploadedVideo> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open("POST", "/api/uploads/source-video")
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(Math.round((e.loaded / e.total) * 100))
+    }
+    xhr.onerror = () => reject(new Error("koneksi terputus saat mengunggah"))
+    xhr.onload = () => {
+      let body: unknown
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        /* bukan JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body && typeof (body as UploadedVideo).token === "string") {
+        resolve(body as UploadedVideo)
+        return
+      }
+      const msg = body && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : `HTTP ${xhr.status}`
+      reject(new Error(msg))
+    }
+    const fd = new FormData()
+    fd.append("file", file, file.name)
+    xhr.send(fd)
+  })
+}
+
+export const getPrereqs = () => request<Prereqs>("/api/prereqs")
+export const installYtdlp = () => request<void>("/api/prereqs/yt-dlp/install", { method: "POST" })
 
 export const listProductions = () => request<ProductionInfo[]>("/api/productions")
 export const createProduction = (p: NewProduction) =>

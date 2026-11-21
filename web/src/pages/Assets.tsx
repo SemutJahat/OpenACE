@@ -13,6 +13,7 @@ import {
   type AssetDetail,
   type AssetInfo,
 } from "../api"
+import { originLabel } from "../board"
 import { isAudioFile, isImageFile } from "../assets"
 import { kindLabel, statusLabel } from "../labels"
 import { thumbKey, useAssetThumbs } from "../useAssetThumbs"
@@ -134,11 +135,20 @@ function AssetDetailView({ id, onChanged, onClose }: { id: string; onChanged: ()
     <div className="asset-detail">
       <div className="panel-head">
         <h3>
-          {a.name} <span className="badge">{kindLabel(a.kind)}</span> <span className="badge">{statusLabel(a.status)}</span>
+          {a.name} <span className="badge">{kindLabel(a.kind)}</span> <span className="badge">{statusLabel(a.status)}</span>{" "}
+          {a.origin && <span className="badge">{originLabel(a.origin)}</span>}
         </h3>
         <button onClick={onClose}>Tutup</button>
       </div>
       {error && <div className="error">{error}</div>}
+      {a.origin === "external" && a.sourceUrl && (
+        <p className="muted">
+          Sumber:{" "}
+          <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
+            {a.sourceUrl}
+          </a>
+        </p>
+      )}
       {a.description && <p>{a.description}</p>}
       <div className="muted">{(a.tags ?? []).map((t) => `#${t}`).join(" ")}</div>
       <div className="actions">
@@ -258,7 +268,7 @@ export default function Assets() {
                 <AssetThumb asset={a} file={thumbs[thumbKey(a)]} />
                 <b>{a.name}</b>
                 <span className="muted">
-                  {kindLabel(a.kind)} · {statusLabel(a.status)}
+                  {kindLabel(a.kind)} · {statusLabel(a.status)}{a.origin && a.origin !== "owner" ? ` · ${originLabel(a.origin)}` : ""}
                 </span>
               </div>
             ))}

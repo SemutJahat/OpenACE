@@ -67,3 +67,103 @@ test("parseTags splits and trims", () => {
   expect(parseTags(" a, b ,,c ")).toEqual(["a", "b", "c"])
   expect(parseTags("")).toEqual([])
 })
+
+import { checkSourceVideo, parseSourceUrls, uploadSourceVideo } from "./api"
+import { originLabel, prereqLabel, progressLabel } from "./board"
+
+const BAD_HOST = "tautan harus dari YouTube, TikTok, atau Instagram"
+
+test("parseSourceUrls trims, drops blanks and duplicates", () => {
+  const r = parseSourceUrls("  https://youtu.be/abc  \n\n https://youtu.be/abc\nhttps://www.tiktok.com/@a/video/1 \n")
+  expect(r.error).toBe("")
+  expect(r.urls).toEqual(["https://youtu.be/abc", "https://www.tiktok.com/@a/video/1"])
+  expect(parseSourceUrls("")).toEqual({ urls: [], error: "" })
+})
+
+test("parseSourceUrls rejects wrong hosts and schemes with the server message", () => {
+  for (const u of ["http://127.0.0.1/x", "file:///etc/passwd", "https://youtube.com.evil.test/x", "ftp://youtube.com/x", "-oexec", "https://example.com"]) {
+    expect(parseSourceUrls(u).error).toBe(BAD_HOST)
+  }
+  expect(parseSourceUrls("HTTPS://WWW.YOUTUBE.COM/watch?v=1").error).toBe("")
+  expect(parseSourceUrls("https://vt.tiktok.com/abc\nhttps://instagram.com/reel/x\nhttp://m.youtube.com/x").urls).toHaveLength(3)
+})
+
+test("parseSourceUrls allows at most 5 links", () => {
+  const five = Array.from({ length: 5 }, (_, i) => `https://youtu.be/${i}`).join("\n")
+  expect(parseSourceUrls(five).error).toBe("")
+  expect(parseSourceUrls(five + "\nhttps://youtu.be/6").error).toBe("paling banyak 5 tautan referensi")
+})
+
+test("checkSourceVideo validates extension, size and count", () => {
+  const MiB = 1024 * 1024
+  expect(checkSourceVideo({ name: "a.MP4", size: 10 }, 0)).toBe("")
+  expect(checkSourceVideo({ name: "a.mov", size: 10 }, 2)).toBe("")
+  expect(checkSourceVideo({ name: "a.webm", size: 500 * MiB }, 0)).toBe("")
+  expect(checkSourceVideo({ name: "a.avi", size: 10 }, 0)).toBe("file harus video MP4, MOV, atau WebM")
+  expect(checkSourceVideo({ name: "mp4", size: 10 }, 0)).toBe("file harus video MP4, MOV, atau WebM")
+  expect(checkSourceVideo({ name: "a.mp4", size: 500 * MiB + 1 }, 0)).toBe("video lebih dari 500 MiB")
+  expect(checkSourceVideo({ name: "a.mp4", size: 10 }, 3)).toBe("paling banyak 3 video referensi")
+})
+
+test("uploadSourceVideo posts one file field with progress", async () => {
+  const sent: { method?: string; url?: string; body?: FormData; headers: string[] } = { headers: [] }
+  class FakeXHR {
+    upload: { onprogress?: (e: { lengthComputable: boolean; loaded: number; total: number }) => void } = {}
+    onload?: () => void
+    onerror?: () => void
+    status = 200
+    responseText = '{"token":"t1","fileName":"a.mp4","size":4}'
+    open(m: string, u: string) { sent.method = m; sent.url = u }
+    setRequestHeader(k: string) { sent.headers.push(k) }
+    send(b: FormData) {
+      sent.body = b
+      this.upload.onprogress?.({ lengthComputable: true, loaded: 2, total: 4 })
+      this.onload?.()
+    }
+  }
+  vi.stubGlobal("XMLHttpRequest", FakeXHR)
+  const seen: number[] = []
+  const r = await uploadSourceVideo(new File(["abcd"], "a.mp4"), (p) => seen.push(p))
+  expect(r).toEqual({ token: "t1", fileName: "a.mp4", size: 4 })
+  expect(sent.method).toBe("POST")
+  expect(sent.url).toBe("/api/uploads/source-video")
+  expect((sent.body?.get("file") as File).name).toBe("a.mp4")
+  expect(sent.headers).toEqual([])
+  expect(seen).toEqual([50])
+})
+
+test("uploadSourceVideo surfaces the server error", async () => {
+  class FakeXHR {
+    upload = {}
+    onload?: () => void
+    onerror?: () => void
+    status = 413
+    responseText = '{"error":"video lebih dari 500 MiB"}'
+    open() {}
+    send() { this.onload?.() }
+  }
+  vi.stubGlobal("XMLHttpRequest", FakeXHR)
+  await expect(uploadSourceVideo(new File(["x"], "a.mp4"), () => {})).rejects.toThrow("video lebih dari 500 MiB")
+})
+
+test("prereqLabel covers each yt-dlp state", () => {
+  expect(prereqLabel("absent")).toBe("Belum terpasang")
+  expect(prereqLabel("installing")).toBe("Sedang dipasang…")
+  expect(prereqLabel("ready")).toBe("Siap")
+  expect(prereqLabel("failed")).toBe("Gagal")
+  expect(prereqLabel("x")).toBe("x")
+})
+
+test("originLabel names asset origins", () => {
+  expect(originLabel("upload")).toBe("Unggahan")
+  expect(originLabel("role")).toBe("Buatan peran")
+  expect(originLabel("external")).toBe("Dari luar")
+  expect(originLabel("owner")).toBe("owner")
+})
+
+test("progressLabel names fetch and transcribe stages", () => {
+  expect(progressLabel("meta", 0)).toBe("Metadata 0%")
+  expect(progressLabel("captions", 100)).toBe("Subtitle 100%")
+  expect(progressLabel("transcribe", 0)).toBe("Transkrip 0%")
+  expect(progressLabel("download", 42.4)).toBe("Unduh 42%")
+})
