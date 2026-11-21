@@ -48,6 +48,12 @@ export default function DirectorPanel({
     if (!profileId && profiles.length > 0) setProfileId(profiles[0].id)
   }, [profiles, profileId])
 
+  // setelah berhenti, tawarkan profil Director sebelumnya
+  const prevProfile = info?.profileId
+  useEffect(() => {
+    if (prevProfile && profiles.some((p) => p.id === prevProfile)) setProfileId(prevProfile)
+  }, [prevProfile, profiles])
+
   useEvents((m) => {
     if (m.type === "chat" && m.data.productionId === productionId) {
       setMessages((cur) => (cur.some((x) => String(x.id) === String(m.data.id)) ? cur : [...cur, m.data]))
@@ -80,6 +86,7 @@ export default function DirectorPanel({
     act(async () => {
       setInfo(await startDirector(productionId, profileId))
       setTerm(false)
+      await load()
     })
 
   const state = info?.state ?? "none"
@@ -114,6 +121,13 @@ export default function DirectorPanel({
           {state === "ended" && (
             <div className="banner">
               <b>Director berhenti</b>{" "}
+              <select value={profileId} onChange={(e) => setProfileId(e.target.value)} aria-label="Profil Director">
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.model || "default"})
+                  </option>
+                ))}
+              </select>{" "}
               <button disabled={!profileId} onClick={start}>
                 Mulai lagi
               </button>
@@ -155,7 +169,10 @@ export default function DirectorPanel({
               </form>
               <div className="actions">
                 <button onClick={() => setTerm((v) => !v)}>{term ? "Sembunyikan terminal" : "Lihat terminal"}</button>
-                <button onClick={() => act(() => stopDirector(productionId))}>Hentikan Director</button>
+                <button onClick={() => act(async () => {
+                    await stopDirector(productionId)
+                    await load()
+                  })}>Hentikan Director</button>
               </div>
               {term && info.sessionId && (
                 <div className="panel-term">

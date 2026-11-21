@@ -43,11 +43,12 @@ export default function ReviewView({
   if (state === "loading") return <p className="muted">Memuat review...</p>
   if (!review) return <p className="muted">Belum ada review.json yang bisa dibaca.</p>
 
-  const roleTask = (roleId: string) => tasks.find((t) => t.roleId === roleId)
+  const roleTask = (roleId: string) => (roleId === "reviewer" ? undefined : tasks.find((t) => t.roleId === roleId))
+  const previous = ["queued", "running", "backlog"].includes(task.status)
 
   return (
     <div className="review-view">
-      <h4>Review</h4>
+      <h4>{previous ? "Review sebelumnya" : "Review"}</h4>
       <p>
         <b>Keputusan:</b> {review.decision === "lolos" ? "Lolos" : "Revisi"}
         {task.reviewRounds > 0 && <span className="muted"> · revisi ke-{task.reviewRounds} dari 3</span>}
