@@ -13,8 +13,12 @@ description: "Pakai saat merancang slide carousel (4:5 atau 1:1 untuk Instagram 
 6. Buat gambar latar tiap slide:
    `"$OPENACE_BIN" image --prompt "<visual slide>, ruang kosong untuk teks di atas" --out design/slide-1.png --size 1080x1350`
 7. Tulis teks tiap slide di `design/carousel.md`; teks ditambahkan saat render, bukan digambar AI.
+8. Selalu tulis `design/style.md` (palet, tipografi, kalimat gaya, aset yang dipakai), juga saat memakai aset yang sudah ada.
 
-## Output: `design/carousel.md`
+## Waktu tunggu
+`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 600000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
+
+## Output: `design/style.md` (wajib) dan `design/carousel.md`
 ```
 # Carousel: <judul>
 Rasio: 4:5 | Jumlah slide: <n>
@@ -31,5 +35,6 @@ Gambar: design/slide-1.png
 - Gambar bergaya sama di semua slide; ulangi kalimat gaya yang sama di tiap prompt.
 
 ## Selesai
+`"$OPENACE_BIN" artifact put design/style.md`
 `"$OPENACE_BIN" artifact put design/carousel.md`
 `"$OPENACE_BIN" report --outcome done --note "carousel N slide siap"`

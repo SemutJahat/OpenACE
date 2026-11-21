@@ -106,3 +106,19 @@ func TestProductionInstructionsMentionsTaskShow(t *testing.T) {
 		t.Error("instruksi kurang")
 	}
 }
+
+func TestPromptsWarnAboutLongTools(t *testing.T) {
+	for name, s := range map[string]string{
+		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
+		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
+	} {
+		for _, w := range []string{"10 menit", "2 menit", "600000", `"$OPENACE_BIN" artifact list`} {
+			if !strings.Contains(s, w) {
+				t.Errorf("%s kurang %q", name, w)
+			}
+		}
+	}
+	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "Reviewer", Skills: []string{"review-rubric"}}}), "10 menit") {
+		t.Error("peran tanpa alat panjang tidak perlu peringatan")
+	}
+}
