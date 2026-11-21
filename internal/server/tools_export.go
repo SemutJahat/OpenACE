@@ -72,7 +72,7 @@ func (s *Server) agentExportPack(w http.ResponseWriter, r *http.Request, b agent
 	}
 	warnings = append(warnings, warn...)
 
-	root, post, err := openPackage(p, platform)
+	root, post, err := openPackageForPack(p, platform)
 	if err != nil {
 		s.agentDone(w, err, nil)
 		return
@@ -256,10 +256,10 @@ func globSlides(p store.Production, pattern string) ([]string, error) {
 	return paths, nil
 }
 
-// openPackage makes sure export/<platform> in production p is a real folder
+// openPackageForPack makes sure export/<platform> in production p is a real folder
 // (no element a symlink), creating it when missing, and opens it as an
 // os.Root. It also reads and validates post.json there.
-func openPackage(p store.Production, platform string) (*os.Root, export.Post, error) {
+func openPackageForPack(p store.Production, platform string) (*os.Root, export.Post, error) {
 	rel := "export/" + platform
 	missing, err := checkPackagePath(p, platform)
 	if err != nil {
