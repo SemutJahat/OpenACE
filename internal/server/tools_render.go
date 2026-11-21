@@ -104,7 +104,11 @@ func (s *Server) agentRenderProbe(w http.ResponseWriter, r *http.Request, b agen
 	defer cancelT()
 	pr, err := m.Probe(dctx, abs)
 	if err != nil {
-		s.agentDone(w, engineErr(err), nil)
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			s.agentDone(w, err, nil)
+		} else {
+			s.agentDone(w, badInput{"file media tidak bisa dibaca"}, nil)
+		}
 		return
 	}
 	s.agentDone(w, nil, probeResult{Seconds: pr.Seconds, Width: pr.Width, Height: pr.Height, FPS: pr.FPS,

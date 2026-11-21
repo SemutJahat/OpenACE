@@ -735,3 +735,17 @@ func TestRenderProbeNeedsRemotion(t *testing.T) {
 	check(renderEnv(t, newFakeRender(t, fakeNPM, false)))
 	check(renderEnv(t, nil))
 }
+
+func TestRenderProbeUnreadableMedia(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "reviewer")
+	writeProdFile(t, it.dir, "renders/bad.mp4", "bukan video")
+	writeScript(t, filepath.Join(f.m.Home, "remotion-template", "node_modules", ".bin", "remotion"), "echo 'Invalid data found' >&2\nexit 1\n")
+	code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/bad.mp4"}))
+	var r struct{ Error string }
+	_ = json.Unmarshal([]byte(body), &r)
+	if code != http.StatusBadRequest || r.Error != "file media tidak bisa dibaca" {
+		t.Fatalf("unreadable: %d %s", code, body)
+	}
+}
