@@ -16,7 +16,23 @@ import {
   type RoleInfo,
   type Team,
 } from "../api"
-import { COLUMNS, productionStatusLabel } from "../board"
+import { toast } from "sonner"
+import { ExclamationTriangleIcon, PlusIcon, VideoIcon } from "@radix-ui/react-icons"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Progress } from "@/components/ui/progress"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Textarea } from "@/components/ui/textarea"
+import { EmptyState } from "@/components/app/EmptyState"
+import { PageHeader } from "@/components/app/PageHeader"
+import { StatusBadge } from "@/components/app/StatusBadge"
+import { columnCounts, needsYouCount, progressFraction, relativeTime } from "../productionsHelpers"
 import { useEvents } from "../useEvents"
 import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
 import { AssetThumb } from "./Assets"
@@ -75,6 +91,7 @@ function NewProduction({
     const parsed = parseSourceUrls(links)
     if (parsed.error) {
       setError(parsed.error)
+      toast.error(parsed.error)
       return
     }
     setBusy(true)
@@ -82,134 +99,171 @@ function NewProduction({
       const map: Record<string, string> = {}
       for (const r of roleIds) map[r] = profileFor(r)
       const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, sourceUrls: parsed.urls, sourceVideos: videos, ...(directorProfileId ? { directorProfileId } : {}) })
+      toast.success("Produksi dibuat")
       onCreated(res.production.id)
     } catch (err) {
       setError((err as Error).message)
+      toast.error(`Gagal membuat produksi: ${(err as Error).message}`)
     } finally {
       setBusy(false)
     }
   }
 
+  const DEFAULT = "__default"
   return (
-    <form className="form" onSubmit={submit}>
-      <h3>Produksi baru</h3>
-      {error && <div className="error">{error}</div>}
-      <label>
-        Judul
-        <input value={title} onChange={(e) => setTitle(e.target.value)} required />
-      </label>
-      <label>
-        Brief
-        <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} required />
-      </label>
-      <label>
-        Team
-        <select
-          value={teamId}
-          onChange={(e) => {
-            setTeamId(e.target.value)
-            setRoles({})
-          }}
-          required
-        >
-          {teams.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
+    <form className="grid gap-4" onSubmit={submit}>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="grid gap-2">
+        <Label htmlFor="prod-title">Judul</Label>
+        <Input id="prod-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="prod-brief">Brief</Label>
+        <Textarea id="prod-brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} required />
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-2">
+          <Label>Team</Label>
+          <Select
+            value={teamId}
+            onValueChange={(v) => {
+              setTeamId(v)
+              setRoles({})
+            }}
+          >
+            <SelectTrigger className="w-full" aria-label="Team">
+              <SelectValue placeholder="Pilih team" />
+            </SelectTrigger>
+            <SelectContent>
+              {teams.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="prod-language">Bahasa</Label>
+          <Input id="prod-language" value={language} onChange={(e) => setLanguage(e.target.value)} required />
+        </div>
+      </div>
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 text-sm font-medium">Platform</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {PLATFORMS.map((p) => (
+            <Label key={p.id} className="flex items-center gap-2 rounded-md border px-3 py-2 font-normal">
+              <Checkbox
+                checked={platforms.includes(p.id)}
+                onCheckedChange={(c) => setPlatforms((cur) => (c === true ? [...cur.filter((x) => x !== p.id), p.id] : cur.filter((x) => x !== p.id)))}
+              />
+              {p.label}
+            </Label>
           ))}
-        </select>
-      </label>
-      <label>
-        Bahasa
-        <input value={language} onChange={(e) => setLanguage(e.target.value)} required />
-      </label>
-      <fieldset className="platforms">
-        <legend>Platform</legend>
-        {PLATFORMS.map((p) => (
-          <label key={p.id} className="check">
-            <input
-              type="checkbox"
-              checked={platforms.includes(p.id)}
-              onChange={(e) => setPlatforms((cur) => (e.target.checked ? [...cur, p.id] : cur.filter((x) => x !== p.id)))}
-            />
-            {p.label}
-          </label>
-        ))}
+        </div>
       </fieldset>
       {roleIds.map((r) => (
-        <label key={r}>
-          Profil untuk peran {roleInfos.find((x) => x.id === r)?.name ?? r}
-          <select value={profileFor(r)} onChange={(e) => setRoles((cur) => ({ ...cur, [r]: e.target.value }))}>
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.model || "default"})
-              </option>
-            ))}
-          </select>
-        </label>
+        <div key={r} className="grid gap-2">
+          <Label>Profil untuk peran {roleInfos.find((x) => x.id === r)?.name ?? r}</Label>
+          <Select value={profileFor(r)} onValueChange={(v) => setRoles((cur) => ({ ...cur, [r]: v }))}>
+            <SelectTrigger className="w-full" aria-label={`Profil untuk peran ${roleInfos.find((x) => x.id === r)?.name ?? r}`}>
+              <SelectValue placeholder="Pilih profil" />
+            </SelectTrigger>
+            <SelectContent>
+              {profiles.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name} ({p.model || "default"})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       ))}
-      <label>
-        Mesin gambar (opsional)
-        <select value={imageEngine} onChange={(e) => setImageEngine(e.target.value)}>
-          <option value="">(default)</option>
-          {engines.map((en) => (
-            <option key={en.id} value={en.id}>
-              {en.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Director (opsional)
-        <select value={directorProfileId} onChange={(e) => setDirectorProfileId(e.target.value)}>
-          <option value="">Tanpa Director</option>
-          {profiles.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.model || "default"})
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Tautan referensi (satu per baris, maks 5)
-        <textarea
+      <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-2">
+          <Label>Mesin gambar (opsional)</Label>
+          <Select value={imageEngine || DEFAULT} onValueChange={(v) => setImageEngine(v === DEFAULT ? "" : v)}>
+            <SelectTrigger className="w-full" aria-label="Mesin gambar">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DEFAULT}>(default)</SelectItem>
+              {engines.map((en) => (
+                <SelectItem key={en.id} value={en.id}>
+                  {en.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label>Director (opsional)</Label>
+          <Select value={directorProfileId || DEFAULT} onValueChange={(v) => setDirectorProfileId(v === DEFAULT ? "" : v)}>
+            <SelectTrigger className="w-full" aria-label="Director">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DEFAULT}>Tanpa Director</SelectItem>
+              {profiles.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name} ({p.model || "default"})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="prod-links">Tautan referensi (satu per baris, maks 5)</Label>
+        <Textarea
+          id="prod-links"
           value={links}
           onChange={(e) => setLinks(e.target.value)}
           rows={3}
           placeholder="https://www.youtube.com/watch?v=..."
         />
-      </label>
-      {links.trim() && <p className="warn">{RISK_TEXT}</p>}
+      </div>
+      {links.trim() && (
+        <Alert>
+          <ExclamationTriangleIcon />
+          <AlertDescription>{RISK_TEXT}</AlertDescription>
+        </Alert>
+      )}
       <SourceVideoInput
         onChange={(tokens, busyNow) => {
           setVideos(tokens)
           setUploading(busyNow)
         }}
       />
-      <fieldset className="platforms asset-pick">
-        <legend>Aset (opsional)</legend>
-        {assets.map((a) => (
-          <label key={a.id} className="check asset-option">
-            <input
-              type="checkbox"
-              checked={assetIds.includes(a.id)}
-              onChange={(e) => setAssetIds((cur) => (e.target.checked ? [...cur, a.id] : cur.filter((x) => x !== a.id)))}
-            />
-            <AssetThumb asset={a} file={thumbs[thumbKey(a)]} className="small" />
-            {a.name}
-          </label>
-        ))}
-        {assets.length === 0 && <span className="muted">Belum ada aset aktif.</span>}
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 text-sm font-medium">Aset (opsional)</legend>
+        <div className="grid max-h-56 gap-2 overflow-auto sm:grid-cols-2">
+          {assets.map((a) => (
+            <Label key={a.id} className="flex items-center gap-2 rounded-md border px-2 py-1.5 font-normal">
+              <Checkbox
+                checked={assetIds.includes(a.id)}
+                onCheckedChange={(c) => setAssetIds((cur) => (c === true ? [...cur.filter((x) => x !== a.id), a.id] : cur.filter((x) => x !== a.id)))}
+              />
+              <AssetThumb asset={a} file={thumbs[thumbKey(a)]} className="small" />
+              <span className="min-w-0 truncate">{a.name}</span>
+            </Label>
+          ))}
+        </div>
+        {assets.length === 0 && <span className="text-sm text-muted-foreground">Belum ada aset aktif.</span>}
       </fieldset>
-      <div className="row">
-        <button type="submit" disabled={busy || uploading || !teamId || profiles.length === 0}>
-          Buat produksi
-        </button>
-        <button type="button" onClick={onCancel}>
+      {profiles.length === 0 && <p className="text-sm text-muted-foreground">Buat profil dulu di halaman Agent.</p>}
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
           Batal
-        </button>
-      </div>
-      {profiles.length === 0 && <div className="muted">Buat profil dulu di halaman Agent.</div>}
+        </Button>
+        <Button type="submit" disabled={busy || uploading || !teamId || profiles.length === 0}>
+          {busy ? "Membuat..." : "Buat produksi"}
+        </Button>
+      </DialogFooter>
     </form>
   )
 }
@@ -221,6 +275,7 @@ export default function Productions() {
   const [assets, setAssets] = useState<AssetInfo[]>([])
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [error, setError] = useState("")
+  const [loaded, setLoaded] = useState(false)
   const [creating, setCreating] = useState(false)
   const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
   const [open, setOpen] = useState("")
@@ -247,6 +302,8 @@ export default function Productions() {
       setError("")
     } catch (e) {
       setError((e as Error).message)
+    } finally {
+      setLoaded(true)
     }
   }, [])
 
@@ -275,44 +332,123 @@ export default function Productions() {
   if (open) return <Board productionId={open} profiles={profiles} onBack={() => { setOpen(""); load() }} />
 
   return (
-    <div>
-      <div className="board-head">
-        <h2>Produksi</h2>
-        {!creating && <button onClick={() => setCreating(true)}>Produksi baru</button>}
-      </div>
-      {error && <div className="error">{error}</div>}
-      {creating && (
-        <NewProduction
-          teams={teams}
-          profiles={profiles}
-          roleInfos={roleInfos}
-          engines={engines}
-          assets={assets}
-          onCreated={(id) => {
-            setCreating(false)
-            setOpen(id)
-          }}
-          onCancel={() => setCreating(false)}
-        />
+    <div data-ui className="mx-auto max-w-6xl">
+      <PageHeader
+        title="Produksi"
+        description="Semua produksi video dan statusnya."
+        actions={
+          <Button onClick={() => setCreating(true)}>
+            <PlusIcon />
+            Produksi baru
+          </Button>
+        }
+      />
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
-      <ul className="list">
-        {productions.map((p) => {
-          const tpl = teams.find((t) => t.id === p.templateId)
-          return (
-            <li key={p.id} onClick={() => setOpen(p.id)} className="prod-item">
-              <span>
-                <b>{p.title}</b> <span className="muted">· {tpl?.name ?? p.templateId}</span>{" "}
-                <span className={`badge prod-${p.status}`}>{productionStatusLabel(p.status)}</span>
-                <div className="muted">
-                  {COLUMNS.filter((c) => p.taskCounts?.[c.key]).map((c) => `${c.label} ${p.taskCounts?.[c.key]}`).join(" · ") ||
-                    "Belum ada tugas"}
-                </div>
-              </span>
-            </li>
-          )
-        })}
-        {productions.length === 0 && <li className="muted">Belum ada produksi.</li>}
-      </ul>
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <DialogContent data-ui className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Produksi baru</DialogTitle>
+            <DialogDescription>Isi brief dan pilih team yang mengerjakannya.</DialogDescription>
+          </DialogHeader>
+          <NewProduction
+            teams={teams}
+            profiles={profiles}
+            roleInfos={roleInfos}
+            engines={engines}
+            assets={assets}
+            onCreated={(id) => {
+              setCreating(false)
+              setOpen(id)
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        </DialogContent>
+      </Dialog>
+      {loaded === false && !error ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-40 rounded-xl" />
+          ))}
+        </div>
+      ) : productions.length === 0 ? (
+        <EmptyState
+          icon={VideoIcon}
+          title="Belum ada produksi"
+          description="Buat produksi pertamamu untuk mulai."
+          action={
+            <Button onClick={() => setCreating(true)}>
+              <PlusIcon />
+              Produksi baru
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {productions.map((p) => {
+            const tpl = teams.find((t) => t.id === p.templateId)
+            const prog = progressFraction(p.taskCounts)
+            const need = needsYouCount(p.taskCounts)
+            const cols = columnCounts(p.taskCounts)
+            return (
+              <Card
+                key={p.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => setOpen(p.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    setOpen(p.id)
+                  }
+                }}
+                className="cursor-pointer gap-3 py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <CardContent className="grid gap-3 px-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{p.title}</div>
+                      <div className="truncate text-xs text-muted-foreground">{tpl?.name ?? p.templateId}</div>
+                    </div>
+                    <StatusBadge kind="production" status={p.status} />
+                  </div>
+                  <div className="grid gap-1">
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Selesai</span>
+                      <span>
+                        {prog.done}/{prog.total}
+                      </span>
+                    </div>
+                    <Progress value={prog.percent} className="h-1.5" aria-label="Kemajuan produksi" />
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    {cols.length === 0
+                      ? "Belum ada tugas"
+                      : cols.map((c) => (
+                          <span key={c.key}>
+                            {c.label} <span className="text-foreground">{c.n}</span>
+                          </span>
+                        ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    {need > 0 ? (
+                      <span className="rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">
+                        {need} butuh kamu
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="text-xs text-muted-foreground">{relativeTime(p.createdAt)}</span>
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
