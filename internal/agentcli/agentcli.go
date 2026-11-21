@@ -21,13 +21,14 @@ import (
 )
 
 const (
-	notTaskSession = "openace: bukan sesi tugas OpenACE (OPENACE_TASK kosong)"
-	notDirector    = "openace: perintah ini hanya untuk Director"
-	askSent        = "pertanyaan terkirim; jawabannya akan diketik ke sesi ini"
-	callWait       = 30 * time.Second
-	toolWait       = 11 * time.Minute
-	renderWait     = 16 * time.Minute
-	maxResponse    = 1 << 20
+	notTaskSession     = "openace: bukan sesi tugas OpenACE (OPENACE_TASK kosong)"
+	notDirectorSession = "openace: bukan sesi Director OpenACE (OPENACE_SESSION/OPENACE_TOKEN/OPENACE_SOCKET kosong)"
+	notDirector        = "openace: perintah ini hanya untuk Director"
+	askSent            = "pertanyaan terkirim; jawabannya akan diketik ke sesi ini"
+	callWait           = 30 * time.Second
+	toolWait           = 11 * time.Minute
+	renderWait         = 16 * time.Minute
+	maxResponse        = 1 << 20
 )
 
 var outcomes = map[string]bool{"done": true, "partly": true, "nothing": true, "blocked": true, "refused": true, "failed": true}
@@ -47,7 +48,7 @@ func Run(cmd string, args []string, env func(string) string, stdout, stderr io.W
 			return 2
 		}
 		if session == "" || token == "" || sock == "" {
-			fmt.Fprintln(stderr, notTaskSession)
+			fmt.Fprintln(stderr, notDirectorSession)
 			return 1
 		}
 		req.body["session"], req.body["token"], req.body["production"] = session, token, prod
@@ -592,7 +593,8 @@ func parseProps(raw string) (map[string]any, bool) {
 func parseRender(args []string, stderr io.Writer) (request, bool) {
 	const use = "pemakaian: openace render video [--composition <id>] [--out <file>] [--props <json>] | " +
 		"render still --composition <id> --out <file> [--frame <n>] [--props <json>] | " +
-		"render frames [--in <video> | --composition <id>] [--at 1,5.5 | --count <n>] [--out <file>]"
+		"render frames [--in <video> | --composition <id>] [--at 1,5.5 | --count <n>] [--out <file>] | " +
+		"render probe --in <file>"
 	if len(args) == 0 {
 		usage(stderr, "%s", use)
 		return request{}, false

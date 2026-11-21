@@ -138,7 +138,11 @@ func TestAgentCommandsDispatch(t *testing.T) {
 		case "director":
 			args = []string{c, "status"}
 		}
-		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") {
+		want := "bukan sesi tugas OpenACE"
+		if c == "say" || c == "director" {
+			want = "bukan sesi Director OpenACE"
+		}
+		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
 			t.Errorf("%s: exit %d stderr %q", c, code, errOut.String())
 		}
 	}
