@@ -39,24 +39,92 @@ export interface SessionInfo {
   createdAt: string
 }
 
-export interface TemplateStage {
+export interface TeamStage {
   id: string
   role: string
   after: string[] | null
 }
 
-export interface Template {
+export interface Team {
   id: string
   name: string
   contentType: string
-  stages: TemplateStage[]
+  stages: TeamStage[] | null
+  roles: Record<string, string> | null
+  imageEngines: Record<string, string> | null
+  builtin: boolean
 }
 
 export interface RoleInfo {
   id: string
   name: string
   goal: string
+  instructions: string
   outputs: string[] | null
+  skills: string[] | null
+  defaultProfileId: string
+  inUse: boolean
+}
+
+export interface SkillSummary {
+  name: string
+  description: string
+  builtin: boolean
+  edited: boolean
+}
+
+export interface SkillDetail extends SkillSummary {
+  content: string
+}
+
+export interface ImageEngine {
+  id: string
+  name: string
+  kind: "api" | "cli"
+  provider: string
+  model: string
+  command: string
+  isDefault: boolean
+}
+
+export interface CredentialStatus {
+  provider: string
+  set: boolean
+  updatedAt: string
+}
+
+export type Settings = Record<string, string>
+
+export const ASSET_KINDS = ["character", "location", "object", "style", "logo", "audio", "voice"] as const
+export const ASSET_STATUSES = ["draft", "active", "archived"] as const
+
+export interface AssetInfo {
+  id: string
+  kind: string
+  name: string
+  description: string
+  status: string
+  origin: string
+  sourceProductionId: string
+  sourceUrl: string
+  tags: string[] | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AssetVersion {
+  assetId: string
+  version: number
+  files: string[] | null
+  meta: Record<string, string> | null
+  createdAt: string
+}
+
+export interface AssetDetail {
+  asset: AssetInfo
+  versions: AssetVersion[] | null
+  productions: { id: string; title: string; version: number }[] | null
 }
 
 export interface ProductionInfo {
@@ -64,6 +132,7 @@ export interface ProductionInfo {
   title: string
   brief: string
   templateId: string
+  imageEngine?: string
   language: string
   platforms: string[] | null
   roles: Record<string, string> | null
@@ -75,10 +144,12 @@ export interface ProductionInfo {
 export interface NewProduction {
   title: string
   brief: string
-  templateId: string
+  teamId: string
   language: string
   platforms: string[]
   roles: Record<string, string>
+  imageEngine: string
+  assetIds: string[]
 }
 
 export interface ArtifactInfo {
@@ -100,6 +171,33 @@ export interface NewSession {
   profileId: string
   dir?: string
   prompt?: string
+}
+
+export function parseTags(s: string): string[] {
+  return s.split(",").map((t) => t.trim()).filter(Boolean)
+}
+
+/** Hanya {provider, set, updatedAt}: nilai kunci tidak pernah dibawa ke UI. */
+export function parseCredentials(raw: unknown): CredentialStatus[] {
+  if (!Array.isArray(raw)) return []
+  const out: CredentialStatus[] = []
+  for (const r of raw) {
+    if (r && typeof r === "object" && typeof (r as CredentialStatus).provider === "string") {
+      const c = r as Partial<CredentialStatus>
+      out.push({ provider: c.provider as string, set: c.set === true, updatedAt: typeof c.updatedAt === "string" ? c.updatedAt : "" })
+    }
+  }
+  return out
+}
+
+export function buildAssetForm(v: { kind: string; name: string; description: string; tags: string; files: File[] }): FormData {
+  const fd = new FormData()
+  fd.append("kind", v.kind)
+  fd.append("name", v.name.trim())
+  fd.append("description", v.description)
+  fd.append("tags", parseTags(v.tags).join(","))
+  for (const f of v.files) fd.append("files", f, f.name)
+  return fd
 }
 
 export function encodeInput(data: string): string {
@@ -146,8 +244,61 @@ export const createSession = (s: NewSession) => request<SessionInfo>("/api/sessi
 export const killSession = (id: string) =>
   request<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" })
 
-export const listTemplates = () => request<Template[]>("/api/templates")
+export const listTeams = () => request<Team[]>("/api/teams")
 export const listRoles = () => request<RoleInfo[]>("/api/roles")
+const enc = encodeURIComponent
+export const saveTeam = (t: Team) => request<void>(`/api/teams/${enc(t.id)}`, json("PUT", t))
+export const deleteTeam = (id: string) => request<void>(`/api/teams/${enc(id)}`, { method: "DELETE" })
+export const saveRole = (r: RoleInfo) => request<void>(`/api/roles/${enc(r.id)}`, json("PUT", r))
+export const deleteRole = (id: string) => request<void>(`/api/roles/${enc(id)}`, { method: "DELETE" })
+export const listSkills = () => request<SkillSummary[]>("/api/skills")
+export const getSkill = (name: string) => request<SkillDetail>(`/api/skills/${enc(name)}`)
+export const saveSkill = (name: string, content: string) =>
+  request<void>(`/api/skills/${enc(name)}`, json("PUT", { content }))
+export const importSkill = (dir: string) => request<unknown>("/api/skills/import", json("POST", { dir }))
+export const resetSkill = (name: string) => request<void>(`/api/skills/${enc(name)}/reset`, { method: "POST" })
+export const deleteSkill = (name: string) => request<void>(`/api/skills/${enc(name)}`, { method: "DELETE" })
+
+export const listImageEngines = () => request<ImageEngine[]>("/api/image-engines")
+export const saveImageEngine = (e: ImageEngine) => request<void>(`/api/image-engines/${enc(e.id)}`, json("PUT", e))
+export const deleteImageEngine = (id: string) => request<void>(`/api/image-engines/${enc(id)}`, { method: "DELETE" })
+export const setDefaultImageEngine = (id: string) =>
+  request<void>(`/api/image-engines/${enc(id)}/default`, { method: "POST" })
+
+export const getSettings = () => request<Settings>("/api/settings")
+export const saveSettings = (s: Settings) => request<void>("/api/settings", json("PUT", s))
+export const listCredentials = async () => parseCredentials(await request<unknown>("/api/credentials"))
+export const saveCredential = (provider: string, value: string) =>
+  request<void>(`/api/credentials/${enc(provider)}`, json("PUT", { value }))
+export const deleteCredential = (provider: string) =>
+  request<void>(`/api/credentials/${enc(provider)}`, { method: "DELETE" })
+
+export interface AssetFilter {
+  kind?: string
+  status?: string
+  q?: string
+}
+export const listAssets = (f: AssetFilter = {}) => {
+  const qs = new URLSearchParams()
+  if (f.kind) qs.set("kind", f.kind)
+  if (f.status) qs.set("status", f.status)
+  if (f.q) qs.set("q", f.q)
+  const s = qs.toString()
+  return request<AssetInfo[]>(`/api/assets${s ? `?${s}` : ""}`)
+}
+export const getAsset = (id: string) => request<AssetDetail>(`/api/assets/${enc(id)}`)
+export const createAsset = (fd: FormData) => request<AssetInfo>("/api/assets", { method: "POST", body: fd })
+export const updateAsset = (id: string, fd: FormData) =>
+  request<AssetInfo>(`/api/assets/${enc(id)}`, { method: "PUT", body: fd })
+export const activateAsset = (id: string) => request<void>(`/api/assets/${enc(id)}/activate`, { method: "POST" })
+export const archiveAsset = (id: string) => request<void>(`/api/assets/${enc(id)}/archive`, { method: "POST" })
+export const assetFileURL = (id: string, version: number, name: string) =>
+  `/api/assets/${enc(id)}/v/${version}/files/${enc(name)}`
+export const saveArtifactAsAsset = (
+  productionId: string,
+  body: { path: string; kind: string; name: string; description: string; tags: string[] },
+) => request<AssetInfo>(`/api/productions/${enc(productionId)}/artifacts/save-asset`, json("POST", body))
+
 export const listProductions = () => request<ProductionInfo[]>("/api/productions")
 export const createProduction = (p: NewProduction) =>
   request<{ production: ProductionInfo; tasks: TaskInfo[] }>("/api/productions", json("POST", p))

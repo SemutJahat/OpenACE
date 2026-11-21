@@ -1,27 +1,51 @@
+import type React from "react"
 import { useState } from "react"
 import Productions from "./pages/Productions"
 import Agents from "./pages/Agents"
 import Sessions from "./pages/Sessions"
+import Assets from "./pages/Assets"
+import Teams from "./pages/Teams"
+import Roles from "./pages/Roles"
+import Skills from "./pages/Skills"
 
-type Page = "productions" | "agents" | "sessions"
+const PAGES = [
+  { id: "productions", label: "Produksi" },
+  { id: "assets", label: "Aset" },
+  { id: "teams", label: "Team" },
+  { id: "roles", label: "Peran" },
+  { id: "skills", label: "Skill" },
+  { id: "agents", label: "Agent" },
+  { id: "sessions", label: "Sesi" },
+] as const
+
+type Page = (typeof PAGES)[number]["id"]
+
+const VIEWS: Record<Page, () => React.ReactElement> = {
+  productions: Productions,
+  assets: Assets,
+  teams: Teams,
+  roles: Roles,
+  skills: Skills,
+  agents: Agents,
+  sessions: Sessions,
+}
 
 export default function App() {
   const [page, setPage] = useState<Page>("productions")
+  const View = VIEWS[page]
   return (
     <div className="app">
       <nav className="nav">
         <h1>OpenACE</h1>
-        <button className={page === "productions" ? "active" : ""} onClick={() => setPage("productions")}>
-          Produksi
-        </button>
-        <button className={page === "agents" ? "active" : ""} onClick={() => setPage("agents")}>
-          Agent
-        </button>
-        <button className={page === "sessions" ? "active" : ""} onClick={() => setPage("sessions")}>
-          Sesi
-        </button>
+        {PAGES.map((p) => (
+          <button key={p.id} className={page === p.id ? "active" : ""} onClick={() => setPage(p.id)}>
+            {p.label}
+          </button>
+        ))}
       </nav>
-      <main className="main">{page === "productions" ? <Productions /> : page === "agents" ? <Agents /> : <Sessions />}</main>
+      <main className="main">
+        <View />
+      </main>
     </div>
   )
 }
