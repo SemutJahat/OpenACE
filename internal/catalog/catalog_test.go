@@ -113,7 +113,7 @@ func TestPromptsWarnAboutLongTools(t *testing.T) {
 		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
 		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
 	} {
-		for _, w := range []string{"10 menit", "2 menit", "660000", `"$OPENACE_BIN" artifact list`} {
+		for _, w := range []string{"10 menit", "2 menit", "1020000", `"$OPENACE_BIN" artifact list`} {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s kurang %q", name, w)
 			}
@@ -134,20 +134,20 @@ func TestBuiltinTeamsValid(t *testing.T) {
 		"explainer-pendek": {"Explainer Pendek", "video", []Stage{
 			{ID: "research", Role: "researcher"},
 			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-			{ID: "design", Role: "designer", After: []string{"script"}},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 			{ID: "narration", Role: "narrator", After: []string{"script"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 		}},
 		"cerita-pendek": {"Cerita Pendek", "video", []Stage{
 			{ID: "script", Role: "scriptwriter"},
-			{ID: "design", Role: "designer", After: []string{"script"}},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 			{ID: "narration", Role: "narrator", After: []string{"design"}},
-			{ID: "compose", Role: "composer", After: []string{"narration"}},
+			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 		}},
 		"carousel": {"Carousel", "carousel", []Stage{
 			{ID: "research", Role: "researcher"},
 			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-			{ID: "design", Role: "designer", After: []string{"script"}},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 			{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 		}},
 	}
@@ -217,10 +217,29 @@ func TestPromptsWarnAboutLongRender(t *testing.T) {
 		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
 		"prompt":    TaskPrompt(PromptInput{Role: role}),
 	} {
-		for _, w := range []string{`"$OPENACE_BIN" render`, "beberapa menit", "660000", `"$OPENACE_BIN" artifact list`} {
+		for _, w := range []string{`"$OPENACE_BIN" render`, "beberapa menit", "1020000", `"$OPENACE_BIN" artifact list`} {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s kurang %q", name, w)
 			}
+		}
+	}
+}
+
+// TestDesignerAndComposerHandoff: the Designer makes the scene images a
+// Composer needs, named in storyboard order, and the Composer builds a
+// carousel from the Designer's design/carousel.md.
+func TestDesignerAndComposerHandoff(t *testing.T) {
+	designer, _ := FindRole("designer")
+	p := TaskPrompt(PromptInput{Role: designer, Outputs: []string{"design/style.md", "design/*.png"}})
+	for _, w := range []string{"- design/*.png", `"$OPENACE_BIN" image`, "1080x1920", "tanpa teks", "design/s1.png", "design/s2.png", "urutan adegan", "design/carousel.md"} {
+		if !strings.Contains(p, w) {
+			t.Errorf("prompt Designer kurang %q", w)
+		}
+	}
+	composer, _ := FindRole("composer")
+	for _, w := range []string{"design/carousel.md", "SlideSquare", "1:1", "design/style.md"} {
+		if !strings.Contains(composer.Instructions, w) {
+			t.Errorf("instruksi Composer kurang %q", w)
 		}
 	}
 }

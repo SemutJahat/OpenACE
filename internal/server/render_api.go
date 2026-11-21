@@ -8,7 +8,13 @@ import (
 	"openace/internal/render"
 )
 
-const errNoRender = "Remotion tidak tersedia di server ini"
+const (
+	errNoRender   = "Remotion tidak tersedia di server ini"
+	errRenderBusy = "render sedang berjalan atau mengantre; tunggu sampai selesai lalu siapkan ulang"
+	errClosing    = "server sedang berhenti"
+	// errRenderDuringSetup answers a render asked for while setup runs.
+	errRenderDuringSetup = "setup Remotion sedang berjalan; tunggu sampai selesai lalu ulangi render"
+)
 
 func init() {
 	apiRoutes = append(apiRoutes, func(s *Server, mux *http.ServeMux) {
@@ -36,7 +42,8 @@ func (s *Server) getRemotion(w http.ResponseWriter, r *http.Request) {
 
 // setupRemotion starts installing the template's packages and Remotion's
 // browser in the background, under the server's context so it outlives the
-// request: 202 once started, 409 while one runs, 400 without Node 18+.
+// request: 202 once started, 409 while one runs or while a render is queued
+// or running (setup reinstalls the node_modules it uses), 400 without Node 18+.
 func (s *Server) setupRemotion(w http.ResponseWriter, r *http.Request) {
 	m := s.cfg.Render
 	if m == nil {
@@ -54,9 +61,20 @@ func (s *Server) setupRemotion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, render.ErrSetupRunning.Error())
 		return
 	}
+	if s.renderBusy > 0 {
+		s.setupMu.Unlock()
+		writeError(w, http.StatusConflict, errRenderBusy)
+		return
+	}
+	if !s.beginProcLocked() {
+		s.setupMu.Unlock()
+		writeError(w, http.StatusServiceUnavailable, errClosing)
+		return
+	}
 	s.setupRunning = true
 	s.setupMu.Unlock()
 	go func() {
+		defer s.procs.Done()
 		defer func() {
 			s.setupMu.Lock()
 			s.setupRunning = false

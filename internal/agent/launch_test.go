@@ -41,7 +41,7 @@ func TestClaudeLaunchRaisesBashTimeout(t *testing.T) {
 		p, _ := Find(id)
 		env := BuildLaunch(p, "", "", "halo", nil).Env
 		want := id == "claude"
-		got := slices.Contains(env, "BASH_DEFAULT_TIMEOUT_MS=660000") && slices.Contains(env, "BASH_MAX_TIMEOUT_MS=900000")
+		got := slices.Contains(env, "BASH_DEFAULT_TIMEOUT_MS=1020000") && slices.Contains(env, "BASH_MAX_TIMEOUT_MS=1200000")
 		if got != want {
 			t.Errorf("%s: env %q", id, env)
 		}

@@ -1387,12 +1387,18 @@ func TestStageOutputsOverrideRole(t *testing.T) {
 	}
 	r.finish(t, p, "research", "research/research.md")
 	r.finish(t, p, "script", "script/script.md", "script/storyboard.json")
-	r.finish(t, p, "design", "design/style.md")
+	r.finish(t, p, "design", "design/style.md", "design/carousel.md", "design/slide-1.png")
 	compose := r.task(t, p.ID, "compose")
 	wantStatus(t, compose, "running")
 	prompt := r.lastPrompt(t)
 	if !strings.Contains(prompt, "- slides/*.png") || strings.Contains(prompt, "- renders/*.mp4") {
 		t.Fatalf("prompt compose tidak memakai output tahap:\n%s", prompt)
+	}
+	// The Designer's slide copy and images reach the Composer as inputs.
+	for _, in := range []string{"- design/style.md", "- design/carousel.md", "- design/*.png"} {
+		if !strings.Contains(prompt, in) {
+			t.Fatalf("prompt compose tanpa input %q:\n%s", in, prompt)
+		}
 	}
 	if err := r.e.Report(ctx, compose.SessionID, compose.ID, "done", ""); err != nil {
 		t.Fatal(err)

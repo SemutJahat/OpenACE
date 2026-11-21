@@ -154,8 +154,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: server.SkillInfo(sk), MaxParallel: 3}
 	// The shared Remotion template is refreshed when OpenACE's copy changed;
-	// rendering then waits for the owner's setup, so a failure here only
-	// makes render refuse until it is fixed.
+	// rendering then waits for the owner's setup. A failure here only makes
+	// render refuse until it is fixed: productions are still created, their
+	// remotion/ folder is filled before each render.
 	rm := &render.Manager{Home: home.Dir()}
 	if err := rm.Install(); err != nil {
 		fmt.Fprintf(stderr, "openace: template Remotion: %v\n", err)

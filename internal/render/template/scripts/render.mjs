@@ -1,4 +1,5 @@
 // OpenACE render protocol: one JSON argument, one JSON object per stdout line.
+// On SIGTERM Remotion closes its browser (Chrome) and the process exits.
 import path from 'node:path';
 
 // Only protocol lines may reach stdout; library logging goes to stderr.
@@ -19,9 +20,14 @@ async function main() {
   if (!entry || !publicDir) throw new Error('entry dan publicDir wajib diisi');
 
   emit({type: 'progress', stage: 'bundling', progress: 0});
+  // The bundle goes in bundleDir, a folder of this run that OpenACE deletes
+  // afterwards (Remotion's default, a temp folder, is never cleaned up).
+  // public/ is linked into it instead of copied.
   const serveUrl = await bundle({
     entryPoint: entry,
     publicDir,
+    outDir: req.bundleDir || null,
+    symlinkPublicDir: true,
     logLevel,
     onProgress: (p) => emit({type: 'progress', stage: 'bundling', progress: clamp01(p / 100)}),
   });
@@ -78,7 +84,6 @@ async function main() {
         output: out,
         inputProps,
         logLevel,
-      logLevel,
         frame: req.frames[i],
         scale: req.scale ?? 1,
         imageFormat: 'png',
