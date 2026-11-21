@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { formatBytes, platformLabel, upsertUpload, uploadPercent, uploadStatusLabel, youtubeLink, isUploadActive } from "./exportView"
+import { formatBytes, packedLabel, platformLabel, upsertUpload, uploadPercent, uploadStatusLabel, youtubeLink, isUploadActive } from "./exportView"
 import type { UploadInfo } from "./api"
 
 const up = (o: Partial<UploadInfo> = {}): UploadInfo => ({
@@ -51,4 +51,12 @@ test("upsertUpload replaces by id and puts new first", () => {
   const b = up({ id: "b" })
   expect(upsertUpload([a], b).map((u) => u.id)).toEqual(["b", "a"])
   expect(upsertUpload([b, a], up({ id: "a", status: "done" }))[1].status).toBe("done")
+})
+
+test("packedLabel", () => {
+  expect(packedLabel(null)).toBe("Belum dipaketkan")
+  // Dibuat dari komponen waktu lokal, jadi lolos di zona waktu mana pun.
+  const at = new Date(2026, 10, 22, 9, 5, 30).toISOString()
+  expect(packedLabel({ packedAt: at })).toBe("Dipaketkan 22/11/2026 09.05")
+  expect(packedLabel({ packedAt: "bukan tanggal" })).toBe("Dipaketkan")
 })

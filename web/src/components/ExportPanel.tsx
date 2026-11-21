@@ -9,7 +9,7 @@ import {
   type UploadInfo,
   type YouTubeStatus,
 } from "../api"
-import { formatBytes, isUploadActive, platformLabel, uploadPercent, uploadStatusLabel, upsertUpload, youtubeLink } from "../exportView"
+import { formatBytes, isUploadActive, packedLabel, platformLabel, uploadPercent, uploadStatusLabel, upsertUpload, youtubeLink } from "../exportView"
 import { useEvents } from "../useEvents"
 import ProgressBar from "./ProgressBar"
 
@@ -52,21 +52,22 @@ export default function ExportPanel({ productionId, onClose }: { productionId: s
     return () => clearTimeout(timer.current)
   }, [load, loadYt])
 
-  const hasYt = (info?.packages ?? []).some((p) => p.platform === YT)
+  // Judul dibaca ulang setiap kali paket youtube-shorts dipaketkan ulang.
+  const ytPackedAt = (info?.packages ?? []).find((p) => p.platform === YT)?.manifest?.packedAt ?? ""
   useEffect(() => {
-    if (!hasYt) {
+    if (!ytPackedAt) {
       setTitle("")
       return
     }
     let cancelled = false
-    fetch(fileURL(productionId, `export/${YT}/title.txt`))
+    fetch(fileURL(productionId, `export/${YT}/title.txt`), { cache: "no-store" })
       .then((r) => (r.ok ? r.text() : ""))
       .then((t) => !cancelled && setTitle(t.trim()))
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [productionId, hasYt])
+  }, [productionId, ytPackedAt])
 
   useEvents((m) => {
     if (m.type === "youtubeUpload" && m.data.productionId === productionId) {
@@ -111,6 +112,7 @@ export default function ExportPanel({ productionId, onClose }: { productionId: s
       {packages.map((p) => (
         <section key={p.platform} className="export-pack">
           <h4>{platformLabel(p.platform)}</h4>
+          <p className={p.manifest ? "muted" : "warn"}>{packedLabel(p.manifest)}</p>
           <ul className="list">
             {(p.files ?? []).map((f) => (
               <li key={f.name}>
@@ -122,10 +124,12 @@ export default function ExportPanel({ productionId, onClose }: { productionId: s
             ))}
             {(p.files ?? []).length === 0 && <li className="muted">Folder kosong.</li>}
           </ul>
-          <a href={exportZipURL(productionId, p.platform)} download>
-            Unduh zip
-          </a>
-          {p.platform === YT && (
+          {p.manifest && (
+            <a href={exportZipURL(productionId, p.platform)} download>
+              Unduh zip
+            </a>
+          )}
+          {p.manifest && p.platform === YT && (
             <div className="yt-upload">
               {title && (
                 <p>

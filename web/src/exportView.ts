@@ -1,4 +1,4 @@
-import type { UploadInfo } from "./api"
+import type { ExportManifest, UploadInfo } from "./api"
 
 const PLATFORM_LABEL: Record<string, string> = {
   "youtube-shorts": "YouTube Shorts",
@@ -7,6 +7,20 @@ const PLATFORM_LABEL: Record<string, string> = {
   tiktok: "TikTok",
 }
 export const platformLabel = (id: string) => PLATFORM_LABEL[id] ?? id
+
+const pad = (n: number) => String(n).padStart(2, "0")
+
+/**
+ * Status paket: "Belum dipaketkan" tanpa files.json (paket setengah jadi),
+ * kalau ada "Dipaketkan <tanggal waktu lokal packedAt>".
+ */
+export function packedLabel(manifest: Pick<ExportManifest, "packedAt"> | null): string {
+  if (!manifest) return "Belum dipaketkan"
+  const d = new Date(manifest.packedAt)
+  if (Number.isNaN(d.getTime())) return "Dipaketkan"
+  const date = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
+  return `Dipaketkan ${date} ${pad(d.getHours())}.${pad(d.getMinutes())}`
+}
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
