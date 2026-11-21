@@ -1236,12 +1236,27 @@ type missingError struct{ missing []string }
 func (m *missingError) Error() string { return noteMissingArtifacts + strings.Join(m.missing, ", ") }
 func (m *missingError) Unwrap() error { return ErrConflict }
 
+// othersDone reports whether every task of t's production but t is done.
+func (e *Engine) othersDone(ctx context.Context, t store.Task) (bool, error) {
+	tasks, err := e.Store.ListTasks(ctx, t.ProductionID)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range tasks {
+		if o.ID != t.ID && o.Status != StatusDone {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // Approve is the owner accepting a needs_you task (ErrConflict otherwise)
 // whose required outputs exist (an error wrapping ErrConflict, reading
 // "artefak wajib belum ada: …", otherwise). The task becomes done with
 // "disetujui pemilik" added to its note, its live session is stopped with
-// grace, and the schedule runs. Approving a task awaiting the final approval
-// activates the production's draft assets.
+// grace, and the schedule runs. Approving a task awaiting the final approval,
+// or one that leaves every task of its production done, activates the
+// production's draft assets.
 func (e *Engine) Approve(ctx context.Context, taskID string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1263,9 +1278,13 @@ func (e *Engine) Approve(ctx context.Context, taskID string) error {
 	if len(missing) > 0 {
 		return &missingError{missing}
 	}
-	// Drafts first: a failure leaves the task awaiting, so approving again
-	// retries (activating is idempotent).
-	if t.AwaitingApproval {
+	// Drafts first: a failure leaves the task as it was, so approving
+	// again retries (activating is idempotent).
+	finishes, err := e.othersDone(ctx, t)
+	if err != nil {
+		return err
+	}
+	if t.AwaitingApproval || finishes {
 		if _, err := e.Store.ActivateDraftsOf(ctx, p.ID); err != nil {
 			return err
 		}
