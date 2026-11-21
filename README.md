@@ -167,8 +167,9 @@ Diuji langsung di browser dengan Claude Code (model Claude Haiku) untuk Research
 - Pratinjau `research.md` tampil di panel kartu.
 - Ulangi pada Researcher mengembalikan Scriptwriter ke Backlog dan menjalankan rantainya lagi (artefak v2).
 - Ulangi Scriptwriter dengan profil Codex menghasilkan artefak v3.
+- Tanya-jawab: Researcher menjalankan `openace ask`, kartunya pindah ke Butuh kamu dengan pertanyaannya. Jawaban pemilik diketik ke sesi itu, lalu agent melanjutkan dan risetnya mengikuti jawaban tersebut. Catatan: agent kadang juga melapor `blocked` sambil menunggu jawaban. Kartunya tetap di Butuh kamu dan selesai normal setelah dijawab.
 
-Belum dicoba langsung, hanya dicakup tes otomatis: tanya-jawab (`openace ask` dan kotak jawaban), pemulihan setelah server restart, dan Antigravity CLI di produksi.
+Belum dicoba langsung, hanya dicakup tes otomatis: pemulihan setelah server restart dan Antigravity CLI di produksi.
 
 ## Perhatian: kepercayaan hook Codex
 
