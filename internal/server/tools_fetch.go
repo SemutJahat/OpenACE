@@ -191,7 +191,7 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 	}
 	origin := "fetch:" + fetchPlatform(m.Platform)
 	place := func() ([]string, error) {
-		return s.placeFetched(ctx, t, p, tmpRel, folder, files, src, origin)
+		return s.placeFetched(ctx, t, p, tmpRel, filepath.Join("source", folder), files, src, origin)
 	}
 	// keepMeta answers a refusal once what was fetched so far is in place.
 	keepMeta := func(cause error) (any, error) {
@@ -357,12 +357,12 @@ func fetchTemp(p store.Production) (rel, abs string, err error) {
 	return rel, abs, nil
 }
 
-// placeFetched moves files from the temporary folder tmpRel into
-// source/<folder>/, replacing what is there, once the task is still
-// current, then registers each as an artifact with origin and src. Every
-// step goes through an os.Root on the production. It returns the files'
-// paths relative to the production.
-func (s *Server) placeFetched(ctx context.Context, t store.Task, p store.Production, tmpRel, folder string, files []fetchFile, src store.ArtifactSource, origin string) ([]string, error) {
+// placeFetched moves files from the temporary folder tmpRel into the
+// folder dst (relative to the production, e.g. source/<folder>), replacing
+// what is there, once the task is still current, then registers each as an
+// artifact with origin and src. Every step goes through an os.Root on the
+// production. It returns the files' paths relative to the production.
+func (s *Server) placeFetched(ctx context.Context, t store.Task, p store.Production, tmpRel, dst string, files []fetchFile, src store.ArtifactSource, origin string) ([]string, error) {
 	if err := s.toolStillCurrent(ctx, t); err != nil {
 		return nil, err
 	}
@@ -371,7 +371,6 @@ func (s *Server) placeFetched(ctx context.Context, t store.Task, p store.Product
 		return nil, err
 	}
 	defer root.Close()
-	dst := filepath.Join("source", folder)
 	if err := root.MkdirAll(dst, 0o755); err != nil {
 		return nil, badInput{"folder hasil tidak bisa dibuat: " + filepath.ToSlash(dst)}
 	}
@@ -459,8 +458,10 @@ func (s *Server) fetchErr(ctx context.Context, t store.Task, err error) error {
 // stage at 0 when it starts and 100 when it ends, and the download's
 // percentages in between at most once per renderProgressEvery.
 type fetchProgress struct {
-	s     *Server
-	task  string
+	s    *Server
+	task string
+	// tool names the action on the card; "" is fetch.
+	tool  string
 	mu    sync.Mutex
 	last  time.Time
 	stage string
@@ -468,7 +469,11 @@ type fetchProgress struct {
 }
 
 func (p *fetchProgress) publish(stage string, percent int) {
-	p.s.events.publish("taskProgress", taskProgressJSON{TaskID: p.task, Tool: "fetch", Stage: stage, Percent: percent})
+	tool := p.tool
+	if tool == "" {
+		tool = "fetch"
+	}
+	p.s.events.publish("taskProgress", taskProgressJSON{TaskID: p.task, Tool: tool, Stage: stage, Percent: percent})
 }
 
 func (p *fetchProgress) start(stage string) {

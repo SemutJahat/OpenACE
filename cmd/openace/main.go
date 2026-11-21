@@ -165,9 +165,11 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	}
 	// The Cloner's fetch finds yt-dlp (managed in <home>/bin first) and
 	// ffmpeg; the managed yt-dlp is installed only when the owner asks.
+	// Reference videos wait in <home>/uploads until a production takes them.
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
 		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm,
-		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{}})
+		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
+		UploadsRoot: filepath.Join(home.Dir(), "uploads")})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.
