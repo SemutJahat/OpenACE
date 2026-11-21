@@ -76,7 +76,9 @@ func (s *Server) agentImage(w http.ResponseWriter, r *http.Request, b agentBody)
 		s.agentDone(w, err, nil)
 		return
 	}
-	res, err := s.makeImage(ctx, t, p, in)
+	dctx, cancel := s.detachedToolContext(r)
+	defer cancel()
+	res, err := s.makeImage(dctx, t, p, in)
 	if err != nil {
 		s.agentDone(w, err, nil)
 		return
@@ -369,13 +371,34 @@ func (s *Server) imageEngine(ctx context.Context, e store.ImageEngine) (image.En
 		if err != nil {
 			key = ""
 		}
+		// The key goes only to api.openai.com: an engine's own base URL
+		// (a local bridge, or whoever listens there) gets none. The
+		// config base URL is a test hook, trusted like the default.
 		base := e.BaseURL
-		if base == "" {
+		if base != "" {
+			if !openAIKeyAllowed(base) {
+				key = ""
+			}
+		} else {
 			base = s.cfg.OpenAIBaseURL
 		}
 		return image.OpenAI{BaseURL: base, Key: key}, imageAPITimeout, nil
 	}
 	return nil, 0, toolFailed{"mesin gambar " + e.ID + " tidak bisa dijalankan: jenis atau provider tidak dikenal"}
+}
+
+// openAIKeyAllowed reports whether an OpenAI engine at base may get the
+// stored openai key: only https://api.openai.com ("" is that default).
+func openAIKeyAllowed(base string) bool {
+	if base == "" {
+		return true
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Host)
+	return host == "api.openai.com" || host == "api.openai.com:443"
 }
 
 func (s *Server) agentImageEngines(w http.ResponseWriter, r *http.Request, b agentBody) {

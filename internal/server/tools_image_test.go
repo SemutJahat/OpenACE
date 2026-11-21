@@ -399,6 +399,29 @@ func TestOpenAIEngineThroughServer(t *testing.T) {
 		len(auth) != 2 || auth[1] != "Bearer sk-openai-1234" {
 		t.Fatalf("%d %s auth %q", code, body, auth)
 	}
+	// An engine's own base URL that is not api.openai.com (a local bridge,
+	// or anyone listening there) never gets the stored key.
+	e.putEngine(t, "oa", map[string]any{"name": "OA", "kind": "api", "provider": "openai", "baseUrl": oa.URL})
+	if code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.jpg", "engine": "oa"})); code != 200 ||
+		len(auth) != 3 || auth[2] != "" {
+		t.Fatalf("bridge: %d %s auth %q", code, body, auth)
+	}
+}
+
+func TestOpenAIKeyOnlyForOpenAIHost(t *testing.T) {
+	for base, want := range map[string]bool{
+		"":                            true, // the default, api.openai.com
+		"https://api.openai.com":      true,
+		"https://API.openai.com:443/": true,
+		"http://api.openai.com":       false,
+		"https://api.openai.com.evil": false,
+		"http://127.0.0.1:20133":      false,
+		"https://example.com":         false,
+	} {
+		if got := openAIKeyAllowed(base); got != want {
+			t.Errorf("%q: %v, want %v", base, got, want)
+		}
+	}
 }
 
 func TestImageValidation(t *testing.T) {
