@@ -69,6 +69,13 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	if e, err := st.DefaultImageEngine(ctx); err != nil || e.ID == "" {
 		t.Fatalf("default engine %+v %v", e, err)
 	}
+	// Migration 7: new columns usable, old production gets empty lists.
+	if len(p.SourceURLs) != 0 || p.SourceURLs == nil || p.SourceVideos == nil {
+		t.Fatalf("source lists %#v %#v", p.SourceURLs, p.SourceVideos)
+	}
+	if a, err := st.PutArtifact(ctx, store.Artifact{ProductionID: "prod1", Path: "x", Source: store.ArtifactSource{URL: "u"}}); err != nil || a.Source.URL != "u" {
+		t.Fatalf("artifact source %+v %v", a, err)
+	}
 	// Reopening runs nothing more.
 	st2, err := store.Open(path)
 	if err != nil {
@@ -81,7 +88,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 7 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
 	}
 }
