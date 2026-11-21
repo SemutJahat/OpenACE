@@ -101,7 +101,7 @@ func TestUsageListsAgentCommands(t *testing.T) {
 	if code := run(nil, &out, &errOut); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
-	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset"} {
+	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render"} {
 		if !strings.Contains(errOut.String(), c) {
 			t.Errorf("usage lacks %q: %s", c, errOut.String())
 		}
@@ -109,7 +109,7 @@ func TestUsageListsAgentCommands(t *testing.T) {
 }
 
 func TestAgentCommandsDispatch(t *testing.T) {
-	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset"} {
+	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render"} {
 		t.Setenv("OPENACE_TASK", "")
 		var out, errOut bytes.Buffer
 		args := []string{c, "x"}
@@ -128,6 +128,8 @@ func TestAgentCommandsDispatch(t *testing.T) {
 			args = []string{c, "engines"}
 		case "asset":
 			args = []string{c, "list"}
+		case "render":
+			args = []string{c, "video"}
 		}
 		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") {
 			t.Errorf("%s: exit %d stderr %q", c, code, errOut.String())

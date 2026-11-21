@@ -309,3 +309,101 @@ func TestLongTimeoutForTools(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderVideoRequest(t *testing.T) {
+	f := newFake(t, 200, `{"out":"renders/video.mp4","seconds":12.5,"width":1080,"height":1920,"fps":30}`)
+	c, o, e := run("render", []string{"video", "--composition", "Main", "--out", "renders/video.mp4", "--props", `{"a":1}`}, envFor(f.sock))
+	if c != 0 || o != "renders/video.mp4\t12.5\n" || f.path != "POST /agent/render-video" {
+		t.Fatalf("exit %d %q %q %s", c, o, f.path, e)
+	}
+	if f.body["composition"] != "Main" || f.body["out"] != "renders/video.mp4" {
+		t.Errorf("body %v", f.body)
+	}
+	if p, ok := f.body["props"].(map[string]any); !ok || p["a"] != float64(1) {
+		t.Errorf("props %#v", f.body["props"])
+	}
+	f = newFake(t, 200, `{"out":"renders/video.mp4","seconds":3}`)
+	if c, _, e := run("render", []string{"video"}, envFor(f.sock)); c != 0 {
+		t.Fatalf("exit %d %s", c, e)
+	}
+	for _, k := range []string{"composition", "out", "props"} {
+		if _, ok := f.body[k]; ok {
+			t.Errorf("%s should be omitted: %v", k, f.body)
+		}
+	}
+}
+
+func TestRenderStillNeedsCompositionAndOut(t *testing.T) {
+	f := newFake(t, 200, `{"out":"slides/01.png","width":1080,"height":1350}`)
+	for _, a := range [][]string{{"still"}, {"still", "--composition", "Slide"}, {"still", "--out", "slides/01.png"}} {
+		if c, _, _ := run("render", a, envFor(f.sock)); c != 2 {
+			t.Errorf("%v: exit %d", a, c)
+		}
+	}
+	if f.path != "" {
+		t.Fatalf("request sent: %s", f.path)
+	}
+	c, o, e := run("render", []string{"still", "--composition", "Slide", "--out", "slides/01.png", "--frame", "3"}, envFor(f.sock))
+	if c != 0 || o != "slides/01.png\n" || f.path != "POST /agent/render-still" || f.body["frame"] != float64(3) {
+		t.Fatalf("exit %d %q %q %v %s", c, o, f.path, f.body, e)
+	}
+}
+
+func TestRenderFramesExclusiveFlags(t *testing.T) {
+	f := newFake(t, 200, `{"out":"renders/contact.png","at":[1,5.5,10]}`)
+	for _, a := range [][]string{
+		{"frames", "--in", "a.mp4", "--composition", "Main"},
+		{"frames", "--at", "1,2", "--count", "3"},
+		{"frames", "--at", "1,x"},
+		{"frames", "--at", "NaN"},
+		{"frames", "--at", "1,Inf"},
+		{"frames", "--count", "0"},
+	} {
+		if c, _, _ := run("render", a, envFor(f.sock)); c != 2 {
+			t.Errorf("%v: exit %d", a, c)
+		}
+	}
+	if f.path != "" {
+		t.Fatalf("request sent: %s", f.path)
+	}
+	c, o, e := run("render", []string{"frames", "--in", "renders/video.mp4", "--at", "1,5.5,10"}, envFor(f.sock))
+	if c != 0 || o != "renders/contact.png\n" || f.path != "POST /agent/render-frames" {
+		t.Fatalf("exit %d %q %q %s", c, o, f.path, e)
+	}
+	at, _ := f.body["at"].([]any)
+	if f.body["in"] != "renders/video.mp4" || len(at) != 3 || at[1] != 5.5 {
+		t.Errorf("body %v", f.body)
+	}
+	if c, _, e := run("render", []string{"frames", "--composition", "Main", "--count", "6"}, envFor(f.sock)); c != 0 {
+		t.Fatalf("exit %d %s", c, e)
+	}
+	if f.body["count"] != float64(6) || f.body["composition"] != "Main" {
+		t.Errorf("body %v", f.body)
+	}
+}
+
+func TestRenderPropsMustBeObject(t *testing.T) {
+	f := newFake(t, 200, `{}`)
+	for _, p := range []string{`[1]`, `"x"`, `5`, `null`, `{bad`} {
+		for _, sub := range []string{"video", "still"} {
+			a := []string{sub, "--props", p}
+			if sub == "still" {
+				a = append(a, "--composition", "Slide", "--out", "a.png")
+			}
+			if c, _, _ := run("render", a, envFor(f.sock)); c != 2 {
+				t.Errorf("%v: exit %d", a, c)
+			}
+		}
+	}
+	if f.path != "" {
+		t.Fatalf("request sent: %s", f.path)
+	}
+}
+
+func TestRenderWaitsLong(t *testing.T) {
+	for _, a := range []string{"render-video", "render-still", "render-frames"} {
+		if waitFor(a) != 16*time.Minute {
+			t.Errorf("%s: %v", a, waitFor(a))
+		}
+	}
+}
