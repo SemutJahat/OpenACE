@@ -355,6 +355,8 @@ func TestRenderFramesExclusiveFlags(t *testing.T) {
 		{"frames", "--in", "a.mp4", "--composition", "Main"},
 		{"frames", "--at", "1,2", "--count", "3"},
 		{"frames", "--at", "1,x"},
+		{"frames", "--at", "NaN"},
+		{"frames", "--at", "1,Inf"},
 		{"frames", "--count", "0"},
 	} {
 		if c, _, _ := run("render", a, envFor(f.sock)); c != 2 {
@@ -372,7 +374,9 @@ func TestRenderFramesExclusiveFlags(t *testing.T) {
 	if f.body["in"] != "renders/video.mp4" || len(at) != 3 || at[1] != 5.5 {
 		t.Errorf("body %v", f.body)
 	}
-	run("render", []string{"frames", "--composition", "Main", "--count", "6"}, envFor(f.sock))
+	if c, _, e := run("render", []string{"frames", "--composition", "Main", "--count", "6"}, envFor(f.sock)); c != 0 {
+		t.Fatalf("exit %d %s", c, e)
+	}
 	if f.body["count"] != float64(6) || f.body["composition"] != "Main" {
 		t.Errorf("body %v", f.body)
 	}

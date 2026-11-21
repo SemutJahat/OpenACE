@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"sort"
@@ -642,7 +643,7 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 			var secs []float64
 			for _, p := range strings.Split(*at, ",") {
 				v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
-				if err != nil || v < 0 {
+				if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 					usage(stderr, "render: --at harus daftar detik dipisah koma, mis. 1,5.5,10")
 					return request{}, false
 				}
