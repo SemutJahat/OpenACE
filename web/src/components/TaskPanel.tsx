@@ -23,6 +23,7 @@ import {
   type TaskInfo,
 } from "../board"
 import { kindLabel } from "../labels"
+import ProgressBar from "./ProgressBar"
 import Terminal from "./Terminal"
 
 // Batas jawaban di server adalah 8 KiB (byte); batas karakter ini hanya penahan awal.
@@ -136,9 +137,11 @@ export default function TaskPanel({
   task,
   profiles,
   artifacts,
+  progress,
   onClose,
 }: {
   task: TaskInfo
+  progress?: { stage: string; percent: number }
   profiles: Profile[]
   artifacts: ArtifactInfo[]
   onClose: () => void
@@ -186,6 +189,8 @@ export default function TaskPanel({
       <div className="muted">
         {profileName(task.profileId) || "tanpa profil"} · {columnLabel(task.column)}
       </div>
+
+      {progress && <ProgressBar stage={progress.stage} percent={progress.percent} />}
 
       <div className="actions">
         {task.status === "running" && <button onClick={() => act(() => stopTask(task.id))}>Hentikan</button>}

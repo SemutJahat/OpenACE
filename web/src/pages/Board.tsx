@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { fileURL, getProduction, type ArtifactInfo, type ProductionInfo, type Profile } from "../api"
-import { COLUMNS, duration, groupByColumn, latestArtifact, previewKind, productionStatusLabel, type TaskInfo } from "../board"
+import {
+  COLUMNS,
+  duration,
+  emptyProgress,
+  groupByColumn,
+  latestArtifact,
+  previewKind,
+  productionStatusLabel,
+  progressReducer,
+  type TaskInfo,
+} from "../board"
+import ProgressBar from "../components/ProgressBar"
 import TaskPanel from "../components/TaskPanel"
 import { useEvents } from "../useEvents"
 
@@ -18,6 +29,7 @@ export default function Board({
   const [artifacts, setArtifacts] = useState<ArtifactInfo[]>([])
   const [selected, setSelected] = useState("")
   const [error, setError] = useState("")
+  const [progress, dispatchProgress] = useReducer(progressReducer, emptyProgress)
   const [now, setNow] = useState(() => Date.now())
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -48,6 +60,7 @@ export default function Board({
   useEvents((m) => {
     if (m.type === "task" && m.data.productionId === productionId) {
       const t = m.data
+      dispatchProgress({ kind: "task", taskId: t.id, status: t.status })
       setTasks((cur) => {
         const i = cur.findIndex((x) => x.id === t.id)
         if (i < 0) return [...cur, t]
@@ -58,6 +71,8 @@ export default function Board({
       // artefak tidak punya event sendiri: muat ulang ringan (debounce)
       clearTimeout(timer.current)
       timer.current = setTimeout(load, 600)
+    } else if (m.type === "taskProgress") {
+      if (m.data.tool === "render") dispatchProgress({ kind: "progress", taskId: m.data.taskId, stage: m.data.stage, percent: m.data.percent })
     } else if (m.type === "production" && m.data.id === productionId) {
       setProduction(m.data)
     }
@@ -98,6 +113,7 @@ export default function Board({
                     <b>{t.roleName}</b>
                     <div className="muted">{p ? `${p.name} · ${p.model || "default"}` : "tanpa profil"}</div>
                     {duration(t, now) && <div className="muted">{duration(t, now)}</div>}
+                    {t.status === "running" && progress.byTask[t.id] && <ProgressBar {...progress.byTask[t.id]} />}
                     {t.note && <div className="note">{t.note}</div>}
                     {img && <img className="thumb" src={img} alt="" />}
                   </article>
@@ -106,7 +122,7 @@ export default function Board({
             </section>
           ))}
         </div>
-        {sel && <TaskPanel key={sel.id} task={sel} profiles={profiles} artifacts={artifacts} onClose={() => setSelected("")} />}
+        {sel && <TaskPanel key={sel.id} task={sel} progress={sel.status === "running" ? progress.byTask[sel.id] : undefined} profiles={profiles} artifacts={artifacts} onClose={() => setSelected("")} />}
       </div>
     </div>
   )

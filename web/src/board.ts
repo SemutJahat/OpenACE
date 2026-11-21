@@ -116,3 +116,46 @@ export function latestArtifact<T extends { version: number; createdAt: string }>
   }
   return best
 }
+
+const STAGE: Record<string, string> = { bundling: "Menyiapkan", rendering: "Merender", encoding: "Encode" }
+
+export function progressLabel(stage: string, percent: number): string {
+  return `${STAGE[stage] ?? stage} ${Math.round(percent)}%`
+}
+
+const REMOTION_STATE: Record<string, string> = {
+  absent: "Belum disiapkan",
+  installing: "Sedang disiapkan…",
+  ready: "Siap",
+  failed: "Gagal",
+  outdated: "Perlu disiapkan ulang",
+}
+export const remotionStateLabel = (s: string) => REMOTION_STATE[s] ?? s
+
+export interface ProgressState {
+  /** Progres render per tugas yang sedang berjalan. */
+  byTask: Record<string, { stage: string; percent: number }>
+  /** Status terakhir tiap tugas, untuk mendeteksi perubahan status. */
+  status: Record<string, string>
+}
+export const emptyProgress: ProgressState = { byTask: {}, status: {} }
+
+export type ProgressAction =
+  | { kind: "progress"; taskId: string; stage: string; percent: number }
+  | { kind: "task"; taskId: string; status: string }
+
+/** Progres hilang saat percent 100 dan saat status tugas berubah; event task dengan status sama tidak menghapusnya. */
+export function progressReducer(s: ProgressState, a: ProgressAction): ProgressState {
+  if (a.kind === "progress") {
+    const byTask = { ...s.byTask }
+    if (a.percent >= 100) delete byTask[a.taskId]
+    else byTask[a.taskId] = { stage: a.stage, percent: a.percent }
+    return { ...s, byTask }
+  }
+  const prev = s.status[a.taskId]
+  const status = { ...s.status, [a.taskId]: a.status }
+  if (prev === undefined || prev === a.status || !(a.taskId in s.byTask)) return { ...s, status }
+  const byTask = { ...s.byTask }
+  delete byTask[a.taskId]
+  return { byTask, status }
+}
