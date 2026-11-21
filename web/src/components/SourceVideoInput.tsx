@@ -10,6 +10,8 @@ export interface SourceVideoItem {
   error?: string
 }
 
+export const countable = (items: SourceVideoItem[]) => items.filter((i) => !i.error).length
+
 /** Daftar video referensi: tiap file diunggah sendiri-sendiri. `onChange` melapor token yang siap dan apakah ada unggahan berjalan. */
 export default function SourceVideoInput({ onChange }: { onChange: (tokens: string[], busy: boolean) => void }) {
   const [items, setItems] = useState<SourceVideoItem[]>([])
@@ -17,6 +19,7 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
   const ref = useRef<HTMLInputElement>(null)
   const seq = useRef(0)
   const live = useRef<SourceVideoItem[]>([])
+  const aborts = useRef(new Map<number, AbortController>())
 
   const apply = (next: SourceVideoItem[]) => {
     live.current = next
@@ -32,16 +35,19 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
   function pick(files: FileList | null) {
     setError("")
     for (const f of Array.from(files ?? [])) {
-      const msg = checkSourceVideo(f, live.current.length)
+      const msg = checkSourceVideo(f, countable(live.current))
       if (msg) {
         setError(`${f.name}: ${msg}`)
         continue
       }
       const key = ++seq.current
       apply([...live.current, { key, name: f.name, percent: 0 }])
-      uploadSourceVideo(f, (percent) => patch(key, { percent }))
+      const ac = new AbortController()
+      aborts.current.set(key, ac)
+      uploadSourceVideo(f, (percent) => patch(key, { percent }), ac.signal)
         .then((done) => patch(key, { done, percent: 100 }))
         .catch((e) => patch(key, { error: (e as Error).message }))
+        .finally(() => aborts.current.delete(key))
     }
     if (ref.current) ref.current.value = ""
   }
@@ -55,7 +61,7 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
           type="file"
           multiple
           accept="video/mp4,video/quicktime,video/webm"
-          disabled={items.length >= MAX_SOURCE_VIDEOS}
+          disabled={countable(items) >= MAX_SOURCE_VIDEOS}
           onChange={(e) => pick(e.target.files)}
         />
       </label>
@@ -71,7 +77,10 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
             ) : (
               <span className="muted">mengunggah {i.percent}%</span>
             )}{" "}
-            <button type="button" onClick={() => apply(live.current.filter((x) => x.key !== i.key))}>
+            <button type="button" onClick={() => {
+                aborts.current.get(i.key)?.abort()
+                apply(live.current.filter((x) => x.key !== i.key))
+              }}>
               Hapus
             </button>
           </li>

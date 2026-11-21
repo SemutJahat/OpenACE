@@ -167,3 +167,36 @@ test("progressLabel names fetch and transcribe stages", () => {
   expect(progressLabel("transcribe", 0)).toBe("Transkrip 0%")
   expect(progressLabel("download", 42.4)).toBe("Unduh 42%")
 })
+
+import { RISK_TEXT, safeHref } from "./api"
+
+test("RISK_TEXT is the exact Global Constraints text", () => {
+  expect(RISK_TEXT).toBe(
+    "Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar.",
+  )
+})
+
+test("safeHref allows only http and https", () => {
+  expect(safeHref("https://youtu.be/a")).toBe("https://youtu.be/a")
+  expect(safeHref("http://x.test")).toBe("http://x.test")
+  for (const u of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "not a url", "", null, undefined]) {
+    expect(safeHref(u)).toBeNull()
+  }
+})
+
+test("uploadSourceVideo aborts the XHR when the signal fires", async () => {
+  let aborted = false
+  class FakeXHR {
+    upload = {}
+    onabort?: () => void
+    open() {}
+    send() {}
+    abort() { aborted = true; this.onabort?.() }
+  }
+  vi.stubGlobal("XMLHttpRequest", FakeXHR)
+  const ac = new AbortController()
+  const p = uploadSourceVideo(new File(["x"], "a.mp4"), () => {}, ac.signal)
+  ac.abort()
+  await expect(p).rejects.toThrow("unggahan dibatalkan")
+  expect(aborted).toBe(true)
+})

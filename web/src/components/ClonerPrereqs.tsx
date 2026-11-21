@@ -9,6 +9,9 @@ export default function ClonerPrereqs() {
   const [error, setError] = useState("")
   const [confirming, setConfirming] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
+  // Setelah 202 server bisa baru beralih ke "installing" sebentar kemudian: pantau sampai selesai.
+  const [watching, setWatching] = useState(false)
+  const watch = useRef({ seen: false, polls: 0 })
 
   const load = useCallback(async () => {
     try {
@@ -22,12 +25,23 @@ export default function ClonerPrereqs() {
     load()
   }, [load])
 
-  const installing = st?.ytdlp.state === "installing"
+  const installing = st?.ytdlp.state === "installing" || watching
+  const state = st?.ytdlp.state
   useEffect(() => {
-    if (!installing) return
-    const id = setInterval(load, 2000)
-    return () => clearInterval(id)
-  }, [installing, load])
+    if (!watching) return
+    const w = watch.current
+    if (state === "installing") w.seen = true
+    // selesai: sudah terlihat installing lalu ready/failed, atau 10 polling tanpa pernah installing
+    if ((w.seen && (state === "ready" || state === "failed")) || (!w.seen && w.polls >= 10)) {
+      setWatching(false)
+      return
+    }
+    const id = setTimeout(() => {
+      w.polls++
+      load()
+    }, 1000)
+    return () => clearTimeout(id)
+  }, [watching, state, st, load])
 
   const lines = st?.ytdlp.log ?? []
   useEffect(() => {
@@ -40,6 +54,8 @@ export default function ClonerPrereqs() {
     setError("")
     try {
       await installYtdlp()
+      watch.current = { seen: false, polls: 0 }
+      setWatching(true)
     } catch (e) {
       setError((e as Error).message)
     }

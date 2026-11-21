@@ -4,6 +4,7 @@ import {
   fileURL,
   getTask,
   parseTags,
+  safeHref,
   retryTask,
   saveArtifactAsAsset,
   stopTask,
@@ -118,9 +119,15 @@ function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactIn
           {a.source?.url && (
             <>
               {" "}
-              <a className="badge" href={a.source.url} target="_blank" rel="noopener noreferrer" title={a.source.creator}>
-                dari luar
-              </a>
+              {safeHref(a.source.url) ? (
+                <a className="badge" href={safeHref(a.source.url)!} target="_blank" rel="noopener noreferrer" title={a.source.creator}>
+                  dari luar
+                </a>
+              ) : (
+                <span className="badge" title={a.source.url}>
+                  dari luar
+                </span>
+              )}
             </>
           )}
           {a.origin === "upload" && (

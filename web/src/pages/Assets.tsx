@@ -9,6 +9,7 @@ import {
   createAsset,
   getAsset,
   listAssets,
+  safeHref,
   updateAsset,
   type AssetDetail,
   type AssetInfo,
@@ -144,9 +145,13 @@ function AssetDetailView({ id, onChanged, onClose }: { id: string; onChanged: ()
       {a.origin === "external" && a.sourceUrl && (
         <p className="muted">
           Sumber:{" "}
-          <a href={a.sourceUrl} target="_blank" rel="noopener noreferrer">
-            {a.sourceUrl}
-          </a>
+          {safeHref(a.sourceUrl) ? (
+            <a href={safeHref(a.sourceUrl)!} target="_blank" rel="noopener noreferrer">
+              {a.sourceUrl}
+            </a>
+          ) : (
+            a.sourceUrl
+          )}
         </p>
       )}
       {a.description && <p>{a.description}</p>}

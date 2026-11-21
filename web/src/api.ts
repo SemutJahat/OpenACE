@@ -195,6 +195,17 @@ export interface UploadedVideo {
   size: number
 }
 
+/** href hanya untuk http(s); selain itu null supaya ditampilkan sebagai teks biasa. */
+export function safeHref(u: string | null | undefined): string | null {
+  if (!u) return null
+  try {
+    const p = new URL(u)
+    return p.protocol === "http:" || p.protocol === "https:" ? u : null
+  } catch {
+    return null
+  }
+}
+
 export const MAX_SOURCE_URLS = 5
 export const MAX_SOURCE_VIDEOS = 3
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024
@@ -395,7 +406,7 @@ export const saveArtifactAsAsset = (
 ) => request<AssetInfo>(`/api/productions/${enc(productionId)}/artifacts/save-asset`, json("POST", body))
 
 /** XMLHttpRequest, bukan fetch, supaya ada progres unggah. Same-origin tanpa header khusus. */
-export function uploadSourceVideo(file: File, onProgress: (percent: number) => void): Promise<UploadedVideo> {
+export function uploadSourceVideo(file: File, onProgress: (percent: number) => void, signal?: AbortSignal): Promise<UploadedVideo> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open("POST", "/api/uploads/source-video")
@@ -403,6 +414,11 @@ export function uploadSourceVideo(file: File, onProgress: (percent: number) => v
       if (e.lengthComputable && e.total > 0) onProgress(Math.round((e.loaded / e.total) * 100))
     }
     xhr.onerror = () => reject(new Error("koneksi terputus saat mengunggah"))
+    xhr.onabort = () => reject(new Error("unggahan dibatalkan"))
+    if (signal) {
+      if (signal.aborted) return reject(new Error("unggahan dibatalkan"))
+      signal.addEventListener("abort", () => xhr.abort(), { once: true })
+    }
     xhr.onload = () => {
       let body: unknown
       try {
