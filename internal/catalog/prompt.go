@@ -25,7 +25,7 @@ type PromptInput struct {
 
 const skillCommands = "`\"$OPENACE_BIN\" skill show <nama>` (isi SKILL.md) dan `\"$OPENACE_BIN\" skill path <nama>` (folder skill, untuk file pendukungnya)"
 
-const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit, `\"$OPENACE_BIN\" tts` sampai 2 menit, dan `\"$OPENACE_BIN\" render` beberapa menit. " +
+const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit, `\"$OPENACE_BIN\" tts` sampai 2 menit, `\"$OPENACE_BIN\" fetch` sampai 15 menit, `\"$OPENACE_BIN\" transcribe` sampai 7 menit, dan `\"$OPENACE_BIN\" render` beberapa menit. " +
 	"Jalankan semuanya dengan batas waktu perintah yang panjang (mis. timeout Bash 1020000 ms). " +
 	"Kalau perintahnya terpotong, cek dulu `\"$OPENACE_BIN\" artifact list` atau apakah file output sudah ada sebelum mengulang.\n"
 
@@ -42,15 +42,31 @@ func langLine(p store.Production) string {
 	return fmt.Sprintf("Tulis semua keluaranmu dalam bahasa dengan kode %q.\n\n", p.Language)
 }
 
-// usesLongTools reports whether a role with skills may run tts, image or render.
+// usesLongTools reports whether a role with skills may run tts, image, render, fetch or transcribe.
 func usesLongTools(skills []string) bool {
 	for _, k := range skills {
 		switch k {
-		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition":
+		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint":
 			return true
 		}
 	}
 	return false
+}
+
+// writeSources lists the reference links and uploaded reference videos.
+func writeSources(b *strings.Builder, p store.Production) {
+	if len(p.SourceURLs) > 0 {
+		b.WriteString("Tautan referensi:\n")
+		for _, u := range p.SourceURLs {
+			fmt.Fprintf(b, "- %s\n", u)
+		}
+	}
+	if len(p.SourceVideos) > 0 {
+		b.WriteString("Video referensi (unggahan pemilik):\n")
+		for _, v := range p.SourceVideos {
+			fmt.Fprintf(b, "- %s\n", v)
+		}
+	}
 }
 
 // TaskPrompt builds the first prompt of a task session.
@@ -69,6 +85,7 @@ func TaskPrompt(in PromptInput) string {
 	} else {
 		b.WriteString("Baca brief lengkap di brief.md.\n")
 	}
+	writeSources(&b, p)
 	b.WriteString("\n## File input\n")
 	if len(in.Inputs) == 0 {
 		b.WriteString("(tidak ada)\n")
@@ -128,6 +145,10 @@ func ProductionInstructions(p store.Production) string {
 	fmt.Fprintf(&b, "# Aturan produksi: %s\n\n", title)
 	b.WriteString(langLine(p))
 	b.WriteString("Folder ini adalah satu produksi konten OpenACE. Beberapa tugas bisa berjalan bersamaan di sini.\n\n")
+	if len(p.SourceURLs) > 0 || len(p.SourceVideos) > 0 {
+		writeSources(&b, p)
+		b.WriteString("\n")
+	}
 	b.WriteString("## Aturan umum\n")
 	b.WriteString("- Kerja hanya di dalam folder ini. Jangan membaca atau menulis di luarnya.\n")
 	b.WriteString("- Tulis output ke subfolder yang benar: assets/, source/, research/, script/, design/, audio/, remotion/, renders/, export/.\n")
