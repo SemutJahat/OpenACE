@@ -23,6 +23,7 @@ const (
 	askSent        = "pertanyaan terkirim; jawabannya akan diketik ke sesi ini"
 	callWait       = 30 * time.Second
 	toolWait       = 11 * time.Minute
+	renderWait     = 16 * time.Minute
 	maxResponse    = 1 << 20
 )
 
@@ -132,6 +133,8 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseImage(args, stderr)
 	case "asset":
 		return parseAsset(args, stderr)
+	case "render":
+		return parseRender(args, stderr)
 
 	case "task":
 		if len(args) != 1 || args[0] != "show" {
@@ -268,6 +271,9 @@ func call(sock, action string, body map[string]any) ([]byte, error) {
 func waitFor(action string) time.Duration {
 	if action == "tts" || action == "image" {
 		return toolWait
+	}
+	if strings.HasPrefix(action, "render-") {
+		return renderWait
 	}
 	return callWait
 }
@@ -541,4 +547,129 @@ func parseAsset(args []string, stderr io.Writer) (request, bool) {
 	}
 	usage(stderr, "asset: subperintah tak dikenal %q (list, search, show, use, save)", sub)
 	return request{}, false
+}
+
+// parseProps checks that --props is a JSON object and returns it decoded.
+func parseProps(raw string) (map[string]any, bool) {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil || m == nil {
+		return nil, false
+	}
+	return m, true
+}
+
+func parseRender(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace render video [--composition <id>] [--out <file>] [--props <json>] | " +
+		"render still --composition <id> --out <file> [--frame <n>] [--props <json>] | " +
+		"render frames [--in <video> | --composition <id>] [--at 1,5.5 | --count <n>] [--out <file>]"
+	if len(args) == 0 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	sub, rest := args[0], args[1:]
+	fs := newFlags("render "+sub, stderr)
+	var comp, outF, props, in, at *string
+	var frame, count *int
+	switch sub {
+	case "video", "still":
+		comp = fs.String("composition", "", "id komposisi")
+		outF = fs.String("out", "", "file keluaran")
+		props = fs.String("props", "", "props JSON (objek)")
+		if sub == "still" {
+			frame = fs.Int("frame", 0, "nomor frame")
+		}
+	case "frames":
+		in = fs.String("in", "", "video yang diambil framenya")
+		comp = fs.String("composition", "", "id komposisi")
+		at = fs.String("at", "", "detik, dipisah koma")
+		count = fs.Int("count", 0, "jumlah frame merata")
+		outF = fs.String("out", "", "file keluaran")
+	default:
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	pos, err := parseFlags(fs, rest)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) > 0 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	body := map[string]any{}
+	if set["composition"] {
+		body["composition"] = *comp
+	}
+	if set["out"] {
+		body["out"] = *outF
+	}
+	if set["props"] {
+		m, ok := parseProps(*props)
+		if !ok {
+			usage(stderr, "render: --props harus berupa objek JSON yang valid")
+			return request{}, false
+		}
+		body["props"] = m
+	}
+	switch sub {
+	case "still":
+		if *comp == "" || *outF == "" {
+			usage(stderr, "%s", use)
+			return request{}, false
+		}
+		if set["frame"] {
+			if *frame < 0 {
+				usage(stderr, "render: --frame tidak boleh negatif")
+				return request{}, false
+			}
+			body["frame"] = *frame
+		}
+	case "frames":
+		if set["in"] && set["composition"] {
+			usage(stderr, "render: --in dan --composition tidak boleh dipakai bersamaan")
+			return request{}, false
+		}
+		if set["at"] && set["count"] {
+			usage(stderr, "render: --at dan --count tidak boleh dipakai bersamaan")
+			return request{}, false
+		}
+		if set["in"] {
+			body["in"] = *in
+		}
+		if set["at"] {
+			var secs []float64
+			for _, p := range strings.Split(*at, ",") {
+				v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+				if err != nil || v < 0 {
+					usage(stderr, "render: --at harus daftar detik dipisah koma, mis. 1,5.5,10")
+					return request{}, false
+				}
+				secs = append(secs, v)
+			}
+			body["at"] = secs
+		}
+		if set["count"] {
+			if *count < 1 {
+				usage(stderr, "render: --count harus 1 atau lebih")
+				return request{}, false
+			}
+			body["count"] = *count
+		}
+	}
+	if sub == "video" {
+		return request{"render-video", body, func(data []byte, out io.Writer) error {
+			var r struct {
+				Out     string  `json:"out"`
+				Seconds float64 `json:"seconds"`
+			}
+			if err := json.Unmarshal(data, &r); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintf(out, "%s\t%g\n", r.Out, r.Seconds)
+			return err
+		}}, true
+	}
+	return request{"render-" + sub, body, printField("out")}, true
 }
