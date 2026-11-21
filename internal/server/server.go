@@ -55,6 +55,9 @@ type Config struct {
 	Library *catalog.Library
 	// Skills is the skill library in <home>/skills.
 	Skills *skills.Library
+	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
+	// https://api.elevenlabs.io.
+	TTSBaseURL string
 }
 
 // SessionInfo is a session as the UI sees it.
