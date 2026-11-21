@@ -9,12 +9,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 )
 
 // Claude Code and Antigravity CLI ask "Do you trust this folder?" the
 // first time they start in one, and Antigravity loads a folder's hooks
 // only once it is trusted. OpenACE trusts the session folders it creates
 // itself, never a folder the user picked; the server decides which.
+
+// trustMu serializes the read-modify-write of the agents' config files,
+// so sessions started at once do not drop each other's entries.
+var trustMu sync.Mutex
 
 // TrustClaudeDir marks dir as trusted in Claude Code's config: it sets
 // projects[dir].hasTrustDialogAccepted in <home>/.claude.json, home being
@@ -26,6 +31,8 @@ import (
 // trusted yet. With no config file, Claude Code is not set up, so it does
 // nothing; a file that is not a JSON object is left as it is.
 func TrustClaudeDir(home, dir string) error {
+	trustMu.Lock()
+	defer trustMu.Unlock()
 	path := claudeConfigPath(home)
 	if path == "" {
 		return nil
@@ -100,6 +107,8 @@ func claudeConfigPath(home string) string {
 // Antigravity is not set up, so it does nothing; a file that is not a
 // JSON object is left as it is.
 func TrustAntigravityDir(home, dir string) error {
+	trustMu.Lock()
+	defer trustMu.Unlock()
 	if home == "" {
 		h, err := os.UserHomeDir()
 		if err != nil {

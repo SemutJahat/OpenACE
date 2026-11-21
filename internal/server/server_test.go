@@ -40,6 +40,9 @@ func newEnv(t *testing.T, argv ...string) *testEnv {
 func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	t.Helper()
 	t.Setenv("OPENACE_HOME", t.TempDir())
+	// No test may reach the user's own agent config.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	st, err := store.Open(filepath.Join(t.TempDir(), "openace.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -45,12 +45,23 @@ func (e *testEnv) start(t *testing.T, agentID, dir string) SessionInfo {
 	return s
 }
 
+// resolvedRoot is the sessions root of OPENACE_HOME, absolute and with
+// symlinks resolved, as the agents see their working folder.
+func resolvedRoot(t *testing.T) string {
+	t.Helper()
+	real, err := filepath.EvalSymlinks(home.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(real, "sessions")
+}
+
 func TestClaudeSessionTrustsSessionsRoot(t *testing.T) {
 	e, fake := trustEnv(t)
 	s := e.start(t, "claude", "")
-	root := filepath.Dir(home.SessionDir(s.ID))
-	if s.Dir != home.SessionDir(s.ID) {
-		t.Fatalf("dir %s", s.Dir)
+	root := resolvedRoot(t)
+	if s.Dir != filepath.Join(root, s.ID) {
+		t.Fatalf("dir %s, want under %s", s.Dir, root)
 	}
 	var cfg struct {
 		Theme    string
@@ -79,7 +90,7 @@ func TestAntigravitySessionTrustsItsDir(t *testing.T) {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(settings.TrustedWorkspaces, []string{home.SessionDir(s.ID)}) {
+	if !slices.Equal(settings.TrustedWorkspaces, []string{filepath.Join(resolvedRoot(t), s.ID)}) {
 		t.Fatalf("settings.json:\n%s", data)
 	}
 	if data, _ := os.ReadFile(filepath.Join(fake, ".claude.json")); string(data) != `{"theme":"dark"}` {
@@ -102,6 +113,82 @@ func TestChosenDirNeverTrusted(t *testing.T) {
 		t.Fatalf(".claude.json changed:\n%s", data)
 	}
 	if _, err := os.Stat(filepath.Join(fake, ".gemini", "antigravity-cli", "settings.json")); !os.IsNotExist(err) {
+		t.Fatalf("antigravity settings written: %v", err)
+	}
+}
+
+// TestSymlinkedHomeTrustsResolvedPaths: with OPENACE_HOME behind a symlink
+// the agents see the resolved working folder, so that is what is trusted
+// and where the session runs.
+func TestSymlinkedHomeTrustsResolvedPaths(t *testing.T) {
+	e, fake := trustEnv(t)
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENACE_HOME", link)
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(realTarget, "sessions")
+
+	c := e.start(t, "claude", "")
+	if c.Dir != filepath.Join(root, c.ID) {
+		t.Fatalf("claude dir %s, want under %s", c.Dir, root)
+	}
+	var cfg struct{ Projects map[string]map[string]any }
+	data, _ := os.ReadFile(filepath.Join(fake, ".claude.json"))
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Projects) != 1 || cfg.Projects[root]["hasTrustDialogAccepted"] != true {
+		t.Fatalf(".claude.json:\n%s", data)
+	}
+
+	a := e.start(t, "antigravity", "")
+	if a.Dir != filepath.Join(root, a.ID) {
+		t.Fatalf("antigravity dir %s, want under %s", a.Dir, root)
+	}
+	var settings struct{ TrustedWorkspaces []string }
+	data, _ = os.ReadFile(filepath.Join(fake, ".gemini", "antigravity-cli", "settings.json"))
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(settings.TrustedWorkspaces, []string{filepath.Join(root, a.ID)}) {
+		t.Fatalf("settings.json:\n%s", data)
+	}
+}
+
+// TestNoTrustHomeWritesNothing: tests that replace the launch and give no
+// TrustHome must never write any agent config, even the (here fake) user's.
+func TestNoTrustHomeWritesNothing(t *testing.T) {
+	e := newEnv(t, "sleep", "5")
+	userHome := os.Getenv("HOME")
+	claudeFile := filepath.Join(userHome, ".claude.json")
+	if err := os.WriteFile(claudeFile, []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cliDir := filepath.Join(userHome, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(cliDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", cfgDir)
+	if err := os.WriteFile(filepath.Join(cfgDir, ".claude.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, agentID := range []string{"claude", "antigravity"} {
+		e.start(t, agentID, "")
+	}
+	if data, _ := os.ReadFile(claudeFile); string(data) != `{"theme":"dark"}` {
+		t.Fatalf("~/.claude.json changed:\n%s", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(cfgDir, ".claude.json")); string(data) != `{}` {
+		t.Fatalf("$CLAUDE_CONFIG_DIR/.claude.json changed:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(cliDir, "settings.json")); !os.IsNotExist(err) {
 		t.Fatalf("antigravity settings written: %v", err)
 	}
 }

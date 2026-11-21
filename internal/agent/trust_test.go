@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -320,5 +321,38 @@ func TestTrustAntigravityDirPruneOnly(t *testing.T) {
 	}
 	if got := trusted(t, path); !slices.Equal(got, []string{dir}) {
 		t.Fatalf("trusted %v", got)
+	}
+}
+
+// TestTrustAntigravityDirConcurrent: sessions started at once each keep
+// their entry.
+func TestTrustAntigravityDirConcurrent(t *testing.T) {
+	isolate(t)
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(agySettings(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	var want []string
+	for i := range 16 {
+		d := filepath.Join(root, string(rune('a'+i)))
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, d)
+	}
+	var wg sync.WaitGroup
+	for _, d := range want {
+		wg.Go(func() {
+			if err := TrustAntigravityDir(home, d); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	got := trusted(t, agySettings(home))
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("trusted %v, want %v", got, want)
 	}
 }

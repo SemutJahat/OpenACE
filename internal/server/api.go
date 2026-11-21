@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -166,7 +167,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	ownDir := dir == "" // a folder OpenACE creates, not the user's
 	switch {
 	case ownDir:
-		dir = home.SessionDir(id)
+		dir = ownSessionDir(id)
 	case !filepath.IsAbs(dir):
 		writeError(w, http.StatusBadRequest, "folder harus berupa path absolut")
 		return
@@ -223,6 +224,26 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, info(rec))
+}
+
+// ownSessionDir is the folder of session id that OpenACE creates itself,
+// absolute and with symlinks resolved: agents see their working folder
+// that way (getcwd), so it is the form their trust entries must name. The
+// sessions root is created here so it can be resolved; if that fails the
+// folder is used as configured.
+func ownSessionDir(id string) string {
+	dir := home.SessionDir(id)
+	root, err := filepath.Abs(filepath.Dir(dir))
+	if err != nil {
+		return dir
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return filepath.Join(root, id)
+	}
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	return filepath.Join(root, id)
 }
 
 // trustSessionDir keeps agent agentID from asking whether to trust dir, a
