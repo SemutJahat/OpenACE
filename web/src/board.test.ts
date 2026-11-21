@@ -107,3 +107,9 @@ test("retryProfile sends a profile only when it changed", () => {
   expect(retryProfile(t({ profileId: "p1" }), "")).toBeUndefined()
   expect(retryProfile(t({ profileId: "p1" }), "p2")).toBe("p2")
 })
+
+test("latestArtifact compares timestamps as dates, not strings", () => {
+  const a = (path: string, createdAt: string) => ({ path, kind: "", version: 1, origin: "", taskId: "t", createdAt })
+  // string comparison would pick "x" ("...+07:00" sorts after "...Z" at same prefix), dates pick "y"
+  expect(latestArtifact([a("x", "2026-01-01T10:00:00+07:00"), a("y", "2026-01-01T05:00:00Z")])?.path).toBe("y")
+})

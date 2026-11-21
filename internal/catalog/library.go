@@ -1,0 +1,229 @@
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"openace/internal/store"
+)
+
+var (
+	ErrInUse    = errors.New("peran masih dipakai team")
+	ErrInvalid  = errors.New("data tidak valid")
+	ErrNotFound = errors.New("tidak ditemukan")
+)
+
+var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// Library is the store-backed set of roles and teams.
+type Library struct {
+	st          *store.Store
+	skillExists func(string) bool
+}
+
+// NewLibrary returns a Library. A nil skillExists accepts any skill name.
+func NewLibrary(st *store.Store, skillExists func(string) bool) *Library {
+	return &Library{st: st, skillExists: skillExists}
+}
+
+func invalid(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+}
+
+func notFound(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("%w: %w", ErrNotFound, err)
+	}
+	return err
+}
+
+// Seed inserts built-in roles and teams whose IDs are not present. It never overwrites.
+func (l *Library) Seed(ctx context.Context) error {
+	for _, r := range Roles {
+		if _, err := l.st.GetRole(ctx, r.ID); err == nil {
+			continue
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err := l.putRole(ctx, r); err != nil {
+			return err
+		}
+	}
+	for _, t := range Teams {
+		if _, err := l.st.GetTeam(ctx, t.ID); err == nil {
+			continue
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err := l.putTeam(ctx, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *Library) putRole(ctx context.Context, r Role) error {
+	if r.Outputs == nil {
+		r.Outputs = []string{}
+	}
+	if r.Skills == nil {
+		r.Skills = []string{}
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return l.st.PutRole(ctx, store.Doc{ID: r.ID, Data: b})
+}
+
+func (l *Library) putTeam(ctx context.Context, t Team) error {
+	stages := make([]Stage, len(t.Stages))
+	for i, s := range t.Stages {
+		if s.After == nil {
+			s.After = []string{}
+		}
+		stages[i] = s
+	}
+	t.Stages = stages
+	if t.Roles == nil {
+		t.Roles = map[string]string{}
+	}
+	if t.ImageEngines == nil {
+		t.ImageEngines = map[string]string{}
+	}
+	b, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	return l.st.PutTeam(ctx, store.Doc{ID: t.ID, Data: b})
+}
+
+func decodeRole(d store.Doc) (Role, error) {
+	var r Role
+	if err := json.Unmarshal(d.Data, &r); err != nil {
+		return Role{}, err
+	}
+	return r, nil
+}
+
+func decodeTeam(d store.Doc) (Team, error) {
+	var t Team
+	if err := json.Unmarshal(d.Data, &t); err != nil {
+		return Team{}, err
+	}
+	return t, nil
+}
+
+func (l *Library) Role(ctx context.Context, id string) (Role, error) {
+	d, err := l.st.GetRole(ctx, id)
+	if err != nil {
+		return Role{}, notFound(err)
+	}
+	return decodeRole(d)
+}
+
+func (l *Library) Roles(ctx context.Context) ([]Role, error) {
+	docs, err := l.st.ListRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Role, 0, len(docs))
+	for _, d := range docs {
+		r, err := decodeRole(d)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (l *Library) Team(ctx context.Context, id string) (Team, error) {
+	d, err := l.st.GetTeam(ctx, id)
+	if err != nil {
+		return Team{}, notFound(err)
+	}
+	return decodeTeam(d)
+}
+
+func (l *Library) Teams(ctx context.Context) ([]Team, error) {
+	docs, err := l.st.ListTeams(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Team, 0, len(docs))
+	for _, d := range docs {
+		t, err := decodeTeam(d)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// SaveRole validates and upserts a role.
+func (l *Library) SaveRole(ctx context.Context, r Role) error {
+	if !idPattern.MatchString(r.ID) {
+		return invalid("ID peran harus huruf kecil, angka, atau tanda hubung (maks. 32 karakter, diawali huruf)")
+	}
+	if strings.TrimSpace(r.Name) == "" {
+		return invalid("nama peran wajib diisi")
+	}
+	if l.skillExists != nil {
+		for _, s := range r.Skills {
+			if !l.skillExists(s) {
+				return invalid("skill tidak ada: %s", s)
+			}
+		}
+	}
+	return l.putRole(ctx, r)
+}
+
+// DeleteRole removes a role, or returns ErrInUse when a team stage uses it.
+func (l *Library) DeleteRole(ctx context.Context, id string) error {
+	if _, err := l.st.GetRole(ctx, id); err != nil {
+		return notFound(err)
+	}
+	in, err := l.st.RoleInUse(ctx, id)
+	if err != nil {
+		return err
+	}
+	if in {
+		return ErrInUse
+	}
+	return notFound(l.st.DeleteRole(ctx, id))
+}
+
+// SaveTeam validates and upserts a team. Stage roles must exist in the store.
+func (l *Library) SaveTeam(ctx context.Context, t Team) error {
+	if !idPattern.MatchString(t.ID) {
+		return invalid("ID team harus huruf kecil, angka, atau tanda hubung (maks. 32 karakter, diawali huruf)")
+	}
+	if strings.TrimSpace(t.Name) == "" {
+		return invalid("nama team wajib diisi")
+	}
+	var lookupErr error
+	exists := func(id string) bool {
+		_, err := l.st.GetRole(ctx, id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			lookupErr = err
+		}
+		return err == nil
+	}
+	if err := t.Validate(exists); err != nil {
+		if lookupErr != nil {
+			return lookupErr
+		}
+		return invalid("%s", err.Error())
+	}
+	return l.putTeam(ctx, t)
+}
+
+func (l *Library) DeleteTeam(ctx context.Context, id string) error {
+	return notFound(l.st.DeleteTeam(ctx, id))
+}

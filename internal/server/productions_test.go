@@ -112,7 +112,7 @@ type prodResp struct {
 func (e *testEnv) createProduction(t *testing.T, research, script string) prodResp {
 	t.Helper()
 	code, body := e.do(t, "POST", "/api/productions", map[string]any{
-		"title": "Lebah", "brief": "kenapa lebah menari", "templateId": "riset-naskah",
+		"title": "Lebah", "brief": "kenapa lebah menari", "teamId": "riset-naskah",
 		"platforms": []string{"tiktok"}, "roles": map[string]string{"researcher": research, "scriptwriter": script},
 	})
 	if code != http.StatusCreated {
@@ -318,54 +318,25 @@ echo '[]' > script/storyboard.json
 	}
 }
 
-func TestTemplatesAndRoles(t *testing.T) {
-	e := newEnv(t)
-	code, body := e.do(t, "GET", "/api/templates", nil)
-	var tpls []struct {
-		ID, Name, ContentType string
-		Stages                []struct {
-			ID, Role string
-			After    []string
-		}
-	}
-	if code != 200 || json.Unmarshal(body, &tpls) != nil {
-		t.Fatalf("templates: %d %s", code, body)
-	}
-	if len(tpls) == 0 || tpls[0].ID != "riset-naskah" || tpls[0].ContentType != "video" || len(tpls[0].Stages) != 2 ||
-		tpls[0].Stages[1].Role != "scriptwriter" || !slices.Equal(tpls[0].Stages[1].After, []string{"research"}) {
-		t.Fatalf("templates %s", body)
-	}
-	if !strings.Contains(string(body), `"after":[]`) {
-		t.Fatalf("after must be [] not null: %s", body)
-	}
-
-	code, body = e.do(t, "GET", "/api/roles", nil)
-	var roles []map[string]any
-	if code != 200 || json.Unmarshal(body, &roles) != nil || len(roles) != 9 {
-		t.Fatalf("roles: %d %s", code, body)
-	}
-	for _, r := range roles {
-		if r["id"] == "" || r["name"] == "" || r["goal"] == "" || r["outputs"] == nil {
-			t.Fatalf("role %v", r)
-		}
-	}
-}
-
 func TestCreateProductionValidation(t *testing.T) {
+	oldLock := lockAssets
+	lockAssets = nil
+	t.Cleanup(func() { lockAssets = oldLock })
 	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
 	p := e.profile(t, "claude")
 	roles := map[string]string{"researcher": p, "scriptwriter": p}
 	base := func() map[string]any {
-		return map[string]any{"title": "x", "brief": "b", "templateId": "riset-naskah", "platforms": []string{"instagram"}, "roles": roles}
+		return map[string]any{"title": "x", "brief": "b", "teamId": "riset-naskah", "platforms": []string{"instagram"}, "roles": roles}
 	}
 	for name, edit := range map[string]func(map[string]any){
 		"blank title":  func(m map[string]any) { m["title"] = "  " },
-		"bad template": func(m map[string]any) { m["templateId"] = "nope" },
+		"bad team":     func(m map[string]any) { m["teamId"] = "nope" },
 		"bad platform": func(m map[string]any) { m["platforms"] = []string{"tiktok", "myspace"} },
 		"missing role": func(m map[string]any) { m["roles"] = map[string]string{"researcher": p} },
 		"unknown profile": func(m map[string]any) {
 			m["roles"] = map[string]string{"researcher": p, "scriptwriter": "nope"}
 		},
+		"assets without library": func(m map[string]any) { m["assetIds"] = []string{"a1"} },
 	} {
 		m := base()
 		edit(m)

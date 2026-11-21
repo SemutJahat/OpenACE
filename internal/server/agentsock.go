@@ -5,11 +5,10 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"openace/internal/pipeline"
 	"openace/internal/session"
@@ -27,6 +26,9 @@ type agentBody struct {
 	Question string `json:"question"`
 	Path     string `json:"path"`
 	Kind     string `json:"kind"`
+	// Raw is the whole request body, for the fields of actions in
+	// agentTools.
+	Raw json.RawMessage `json:"-"`
 }
 
 const (
@@ -39,10 +41,12 @@ const (
 // anything else is 403, without telling whether the task exists.
 func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 	var b agentBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&b); err != nil {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil || json.Unmarshal(raw, &b) != nil {
 		writeError(w, http.StatusBadRequest, "JSON tidak valid")
 		return
 	}
+	b.Raw = raw
 	sess, ok := s.cfg.Sessions.Get(b.Session)
 	if !ok || b.Token == "" ||
 		subtle.ConstantTimeCompare([]byte(b.Token), []byte(sess.Token())) != 1 ||
@@ -100,6 +104,13 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 	case "artifact-put":
 		s.artifactPut(w, r, b)
 	default:
+		if tool, ok := agentTools[r.PathValue("action")]; ok {
+			// A slow tool (tts, image) must not make the agent look idle.
+			e.ToolStarted(b.Session)
+			defer e.ToolEnded(b.Session)
+			tool(s, w, r, b)
+			return
+		}
 		writeError(w, http.StatusNotFound, "aksi tidak dikenal")
 	}
 }
@@ -113,11 +124,19 @@ func (e badInput) Error() string { return e.msg }
 // JSON, or 204 when v is nil.
 func (s *Server) agentDone(w http.ResponseWriter, err error, v any) {
 	var bad badInput
+	var forbidden toolForbidden
+	var failed toolFailed
 	switch {
 	case err == nil && v == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case err == nil:
 		writeJSON(w, http.StatusOK, v)
+	case errors.As(err, &forbidden):
+		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, errToolTimeout), errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, errToolTimeout.Error())
+	case errors.As(err, &failed):
+		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, pipeline.ErrForbidden), errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusForbidden, errAgentAuth)
 	case errors.Is(err, pipeline.ErrConflict):
@@ -181,20 +200,10 @@ func (s *Server) artifactPut(w http.ResponseWriter, r *http.Request, b agentBody
 		s.agentDone(w, err, nil)
 		return
 	}
-	a, err := s.cfg.Store.PutArtifact(ctx, store.Artifact{
-		ProductionID: t.ProductionID, TaskID: t.ID, Path: rel, Kind: strings.TrimSpace(b.Kind), Origin: "task:" + t.ID,
-	})
+	a, err := s.recordArtifact(ctx, t, rel, b.Kind, "task:"+t.ID)
 	if err != nil {
 		s.agentDone(w, err, nil)
 		return
 	}
-	text := a.Path + " v" + strconv.Itoa(a.Version)
-	if err := s.cfg.Store.AddTaskEvent(ctx, store.TaskEvent{TaskID: t.ID, Kind: "artifact", Text: text}); err != nil {
-		s.agentDone(w, err, nil)
-		return
-	}
-	// The board reloads its artifacts on a task event.
-	s.taskChanged(t)
-	s.flushProductions()
 	s.agentDone(w, nil, map[string]int{"version": a.Version})
 }

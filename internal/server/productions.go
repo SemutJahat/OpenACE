@@ -21,37 +21,18 @@ var platforms = map[string]bool{"youtube-shorts": true, "instagram": true, "face
 // columns are the kanban columns, each counted in taskCounts.
 var columns = []string{"backlog", "antre", "dikerjakan", "butuh_kamu", "review", "selesai", "gagal"}
 
-type stageJSON struct {
-	ID    string   `json:"id"`
-	Role  string   `json:"role"`
-	After []string `json:"after"`
-}
-
-type templateJSON struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	ContentType string      `json:"contentType"`
-	Stages      []stageJSON `json:"stages"`
-}
-
-type roleJSON struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Goal    string   `json:"goal"`
-	Outputs []string `json:"outputs"`
-}
-
 type productionJSON struct {
-	ID         string            `json:"id"`
-	Title      string            `json:"title"`
-	Brief      string            `json:"brief"`
-	TemplateID string            `json:"templateId"`
-	Language   string            `json:"language"`
-	Platforms  []string          `json:"platforms"`
-	Roles      map[string]string `json:"roles"`
-	Status     string            `json:"status"`
-	CreatedAt  time.Time         `json:"createdAt"`
-	TaskCounts map[string]int    `json:"taskCounts"`
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Brief       string            `json:"brief"`
+	TemplateID  string            `json:"templateId"` // the team's ID
+	ImageEngine string            `json:"imageEngine"`
+	Language    string            `json:"language"`
+	Platforms   []string          `json:"platforms"`
+	Roles       map[string]string `json:"roles"`
+	Status      string            `json:"status"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	TaskCounts  map[string]int    `json:"taskCounts"`
 }
 
 type taskJSON struct {
@@ -99,9 +80,8 @@ func orEmpty[T any](s []T) []T {
 
 func (s *Server) taskJSON(t store.Task) taskJSON {
 	state, _ := s.sessionState(t.SessionID)
-	role, _ := catalog.FindRole(t.RoleID)
 	return taskJSON{
-		ID: t.ID, ProductionID: t.ProductionID, StageID: t.StageID, RoleID: t.RoleID, RoleName: role.Name,
+		ID: t.ID, ProductionID: t.ProductionID, StageID: t.StageID, RoleID: t.RoleID, RoleName: s.roleName(t.RoleID),
 		Status: t.Status, Column: pipeline.Column(t, state), ProfileID: t.ProfileID, SessionID: t.SessionID,
 		SessionState: state, Attempt: t.Attempt, Outcome: t.Outcome, Note: t.Note, Question: t.Question,
 		DependsOn: orEmpty(t.DependsOn), StartedAt: t.StartedAt, EndedAt: t.EndedAt, CreatedAt: t.CreatedAt,
@@ -139,29 +119,9 @@ func (s *Server) productionWithTasks(p store.Production, tasks []store.Task) pro
 		roles = map[string]string{}
 	}
 	return productionJSON{
-		ID: p.ID, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, Language: p.Language,
+		ID: p.ID, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, ImageEngine: p.ImageEngine, Language: p.Language,
 		Platforms: orEmpty(p.Platforms), Roles: roles, Status: p.Status, CreatedAt: p.CreatedAt, TaskCounts: counts,
 	}
-}
-
-func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
-	out := make([]templateJSON, 0, len(catalog.Templates))
-	for _, t := range catalog.Templates {
-		stages := make([]stageJSON, 0, len(t.Stages))
-		for _, st := range t.Stages {
-			stages = append(stages, stageJSON{ID: st.ID, Role: st.Role, After: orEmpty(st.After)})
-		}
-		out = append(out, templateJSON{ID: t.ID, Name: t.Name, ContentType: t.ContentType, Stages: stages})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) {
-	out := make([]roleJSON, 0, len(catalog.Roles))
-	for _, ro := range catalog.Roles {
-		out = append(out, roleJSON{ID: ro.ID, Name: ro.Name, Goal: ro.Goal, Outputs: orEmpty(ro.Outputs)})
-	}
-	writeJSON(w, http.StatusOK, out)
 }
 
 // pipelineOr503 returns the pipeline, or writes 503 when there is none.
@@ -195,13 +155,20 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		return
 	}
+	lib := s.cfg.Library
+	if lib == nil {
+		writeError(w, http.StatusServiceUnavailable, errNoLibrary)
+		return
+	}
 	var req struct {
-		Title      string            `json:"title"`
-		Brief      string            `json:"brief"`
-		TemplateID string            `json:"templateId"`
-		Language   string            `json:"language"`
-		Platforms  []string          `json:"platforms"`
-		Roles      map[string]string `json:"roles"`
+		Title       string            `json:"title"`
+		Brief       string            `json:"brief"`
+		TeamID      string            `json:"teamId"`
+		Language    string            `json:"language"`
+		Platforms   []string          `json:"platforms"`
+		Roles       map[string]string `json:"roles"`
+		ImageEngine string            `json:"imageEngine"`
+		AssetIDs    []string          `json:"assetIds"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -211,9 +178,22 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "judul wajib diisi")
 		return
 	}
-	tpl, ok := catalog.FindTemplate(req.TemplateID)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "template tidak dikenal: "+req.TemplateID)
+	lock := lockAssets
+	if len(req.AssetIDs) > 0 && lock == nil {
+		writeError(w, http.StatusBadRequest, "perpustakaan aset belum tersedia")
+		return
+	}
+	tpl, err := lib.Team(r.Context(), req.TeamID)
+	if errors.Is(err, catalog.ErrNotFound) {
+		writeError(w, http.StatusBadRequest, "team tidak dikenal: "+req.TeamID)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(tpl.Stages) == 0 {
+		writeError(w, http.StatusBadRequest, "team "+tpl.ID+" belum punya tahap")
 		return
 	}
 	var plats []string
@@ -228,13 +208,17 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 			plats = append(plats, p)
 		}
 	}
-	// Only the template's roles are kept, each with a profile that exists.
+	// Only the team's roles are kept, each with a profile that exists: the
+	// request's, else the team's default.
 	roles := map[string]string{}
 	for _, st := range tpl.Stages {
 		if _, done := roles[st.Role]; done {
 			continue
 		}
 		id := strings.TrimSpace(req.Roles[st.Role])
+		if id == "" {
+			id = strings.TrimSpace(tpl.Roles[st.Role])
+		}
 		if id == "" {
 			writeError(w, http.StatusBadRequest, "peran "+st.Role+" belum punya profil")
 			return
@@ -248,6 +232,28 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		}
 		roles[st.Role] = id
 	}
+	// Checked before anything is created: every asset must exist and be
+	// active, and a named image engine must exist.
+	for _, id := range req.AssetIDs {
+		if _, err := s.activeAsset(r.Context(), id); err != nil {
+			var bad badInput
+			if errors.As(err, &bad) {
+				writeError(w, http.StatusBadRequest, err.Error())
+			} else {
+				writeError(w, http.StatusInternalServerError, err.Error())
+			}
+			return
+		}
+	}
+	if eng := strings.TrimSpace(req.ImageEngine); eng != "" {
+		if _, err := s.cfg.Store.GetImageEngine(r.Context(), eng); errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "mesin gambar tidak dikenal: "+eng)
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	lang := strings.TrimSpace(req.Language)
 	if lang == "" {
 		lang = "id"
@@ -257,13 +263,22 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "folder produksi: "+err.Error())
 		return
 	}
-	p, tasks, err := e.NewProduction(r.Context(), pipeline.NewProduction{
-		Title: title, Brief: req.Brief, TemplateID: tpl.ID, Language: lang,
+	in := pipeline.NewProduction{
+		Title: title, Brief: req.Brief, TeamID: tpl.ID, Language: lang, ImageEngine: strings.TrimSpace(req.ImageEngine),
 		Platforms: plats, Roles: roles, Root: root,
-	})
+	}
+	if ids := req.AssetIDs; len(ids) > 0 {
+		in.Prepare = func(ctx context.Context, p store.Production) error { return lock(s, ctx, p, ids) }
+	}
+	p, tasks, err := e.NewProduction(r.Context(), in)
 	defer s.flushProductions()
 	if err != nil && p.ID == "" {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		var bad badInput
+		if errors.As(err, &bad) || errors.Is(err, pipeline.ErrBadInput) {
+			writeError(w, http.StatusBadRequest, err.Error())
+		} else {
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
 		return
 	}
 	// A scheduling error after the production exists is not the request's

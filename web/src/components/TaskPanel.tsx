@@ -3,8 +3,11 @@ import {
   answerTask,
   fileURL,
   getTask,
+  parseTags,
   retryTask,
+  saveArtifactAsAsset,
   stopTask,
+  ASSET_KINDS,
   type ArtifactInfo,
   type Profile,
   type TaskEvent,
@@ -19,13 +22,76 @@ import {
   waitingInTerminal,
   type TaskInfo,
 } from "../board"
+import { kindLabel } from "../labels"
 import Terminal from "./Terminal"
 
 // Batas jawaban di server adalah 8 KiB (byte); batas karakter ini hanya penahan awal.
 const MAX_ANSWER = 8192
 
+function SaveAssetForm({ productionId, a, onDone }: { productionId: string; a: ArtifactInfo; onDone: () => void }) {
+  const base = a.path.split("/").pop() ?? a.path
+  const [kind, setKind] = useState(previewKind(a.path) === "audio" ? "audio" : "character")
+  const [name, setName] = useState(base.replace(/\.[^.]+$/, ""))
+  const [description, setDescription] = useState("")
+  const [tags, setTags] = useState("")
+  const [error, setError] = useState("")
+  const [saved, setSaved] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setError("")
+    try {
+      await saveArtifactAsAsset(productionId, { path: a.path, kind, name: name.trim(), description, tags: parseTags(tags) })
+      setSaved(true)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
+
+  if (saved)
+    return (
+      <p className="ok">
+        Tersimpan ke aset. <button onClick={onDone}>Tutup</button>
+      </p>
+    )
+  return (
+    <form className="form save-asset" onSubmit={submit}>
+      {error && <div className="error">{error}</div>}
+      <label>
+        Jenis
+        <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          {ASSET_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {kindLabel(k)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Nama
+        <input value={name} onChange={(e) => setName(e.target.value)} required />
+      </label>
+      <label>
+        Deskripsi
+        <input value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <label>
+        Tag (pisahkan dengan koma)
+        <input value={tags} onChange={(e) => setTags(e.target.value)} />
+      </label>
+      <div className="row">
+        <button type="submit">Simpan</button>
+        <button type="button" onClick={onDone}>
+          Batal
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactInfo }) {
   const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [text, setText] = useState("")
   const kind = previewKind(a.path)
   const url = fileURL(productionId, a.path, a.version)
@@ -51,11 +117,13 @@ function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactIn
         </span>
         <span>
           {kind !== "none" && <button onClick={() => setOpen((o) => !o)}>{open ? "Tutup" : "Pratinjau"}</button>}{" "}
+          {(kind === "image" || kind === "audio") && <button onClick={() => setSaving((v) => !v)}>Simpan ke aset</button>}{" "}
           <a href={url} target="_blank" rel="noreferrer">
             Buka
           </a>
         </span>
       </div>
+      {saving && <SaveAssetForm productionId={productionId} a={a} onDone={() => setSaving(false)} />}
       {open && kind === "text" && <pre className="preview">{text}</pre>}
       {open && kind === "image" && <img className="preview" src={url} alt={a.path} />}
       {open && kind === "audio" && <audio className="preview" src={url} controls />}

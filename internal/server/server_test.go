@@ -18,8 +18,10 @@ import (
 	"github.com/coder/websocket"
 
 	"openace/internal/agent"
+	"openace/internal/catalog"
 	"openace/internal/pipeline"
 	"openace/internal/session"
+	"openace/internal/skills"
 	"openace/internal/store"
 )
 
@@ -51,7 +53,16 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	e := &testEnv{st: st}
 	e.mgr = session.NewManager(func(s *session.Session) { e.srv.SessionChanged(s) })
 	e.mgr.LogDir = filepath.Join(t.TempDir(), "logs")
-	cfg := Config{Store: st, Sessions: e.mgr, Pipeline: &pipeline.Engine{Store: st}, Web: fstest.MapFS{
+	sk, err := skills.Open(filepath.Join(os.Getenv("OPENACE_HOME"), "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := catalog.NewLibrary(st, SkillExists(sk))
+	if err := lib.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: SkillInfo(sk)}
+	cfg := Config{Store: st, Sessions: e.mgr, Pipeline: engine, Library: lib, Skills: sk, Web: fstest.MapFS{
 		"index.html": {Data: []byte("<h1>openace</h1>")},
 		"app.js":     {Data: []byte("console.log(1)")},
 	}}

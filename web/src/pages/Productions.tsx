@@ -3,16 +3,23 @@ import {
   createProduction,
   listProductions,
   listProfiles,
+  listAssets,
+  listImageEngines,
   listRoles,
-  listTemplates,
+  listTeams,
+  type AssetInfo,
+  type ImageEngine,
   type ProductionInfo,
   type Profile,
   type RoleInfo,
-  type Template,
+  type Team,
 } from "../api"
 import { COLUMNS, productionStatusLabel } from "../board"
 import { useEvents } from "../useEvents"
+import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
+import { AssetThumb } from "./Assets"
 import Board from "./Board"
+import { roleProfile } from "../roleProfile"
 
 const PLATFORMS = [
   { id: "youtube-shorts", label: "YouTube Shorts" },
@@ -22,30 +29,38 @@ const PLATFORMS = [
 ]
 
 function NewProduction({
-  templates,
+  teams,
   profiles,
   roleInfos,
+  engines,
+  assets,
   onCreated,
   onCancel,
 }: {
-  templates: Template[]
+  teams: Team[]
   profiles: Profile[]
   roleInfos: RoleInfo[]
+  engines: ImageEngine[]
+  assets: AssetInfo[]
   onCreated: (id: string) => void
   onCancel: () => void
 }) {
   const [title, setTitle] = useState("")
   const [brief, setBrief] = useState("")
-  const [templateId, setTemplateId] = useState(templates[0]?.id ?? "")
+  const [teamId, setTeamId] = useState(teams[0]?.id ?? "")
+  const [imageEngine, setImageEngine] = useState("")
+  const [assetIds, setAssetIds] = useState<string[]>([])
+  const thumbs = useAssetThumbs(assets)
   const [language, setLanguage] = useState("id")
   const [platforms, setPlatforms] = useState<string[]>([])
   const [roles, setRoles] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
-  const tpl = templates.find((t) => t.id === templateId)
-  const roleIds = Array.from(new Set((tpl?.stages ?? []).map((s) => s.role)))
-  const roleProfile = (r: string) => roles[r] ?? profiles[0]?.id ?? ""
+  const team = teams.find((t) => t.id === teamId)
+  const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
+  // pilihan pemilik, lalu default team, lalu default peran, lalu profil pertama (string kosong dilewati)
+  const profileFor = (r: string) => roleProfile(r, roles, team, roleInfos, profiles)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -53,8 +68,8 @@ function NewProduction({
     setBusy(true)
     try {
       const map: Record<string, string> = {}
-      for (const r of roleIds) map[r] = roleProfile(r)
-      const res = await createProduction({ title, brief, templateId, language, platforms, roles: map })
+      for (const r of roleIds) map[r] = profileFor(r)
+      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds })
       onCreated(res.production.id)
     } catch (err) {
       setError((err as Error).message)
@@ -76,9 +91,16 @@ function NewProduction({
         <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} required />
       </label>
       <label>
-        Template
-        <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} required>
-          {templates.map((t) => (
+        Team
+        <select
+          value={teamId}
+          onChange={(e) => {
+            setTeamId(e.target.value)
+            setRoles({})
+          }}
+          required
+        >
+          {teams.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
             </option>
@@ -105,7 +127,7 @@ function NewProduction({
       {roleIds.map((r) => (
         <label key={r}>
           Profil untuk peran {roleInfos.find((x) => x.id === r)?.name ?? r}
-          <select value={roleProfile(r)} onChange={(e) => setRoles((cur) => ({ ...cur, [r]: e.target.value }))}>
+          <select value={profileFor(r)} onChange={(e) => setRoles((cur) => ({ ...cur, [r]: e.target.value }))}>
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name} ({p.model || "default"})
@@ -114,8 +136,34 @@ function NewProduction({
           </select>
         </label>
       ))}
+      <label>
+        Mesin gambar (opsional)
+        <select value={imageEngine} onChange={(e) => setImageEngine(e.target.value)}>
+          <option value="">(default)</option>
+          {engines.map((en) => (
+            <option key={en.id} value={en.id}>
+              {en.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset className="platforms asset-pick">
+        <legend>Aset (opsional)</legend>
+        {assets.map((a) => (
+          <label key={a.id} className="check asset-option">
+            <input
+              type="checkbox"
+              checked={assetIds.includes(a.id)}
+              onChange={(e) => setAssetIds((cur) => (e.target.checked ? [...cur, a.id] : cur.filter((x) => x !== a.id)))}
+            />
+            <AssetThumb asset={a} file={thumbs[thumbKey(a)]} className="small" />
+            {a.name}
+          </label>
+        ))}
+        {assets.length === 0 && <span className="muted">Belum ada aset aktif.</span>}
+      </fieldset>
       <div className="row">
-        <button type="submit" disabled={busy || !templateId || profiles.length === 0}>
+        <button type="submit" disabled={busy || !teamId || profiles.length === 0}>
           Buat produksi
         </button>
         <button type="button" onClick={onCancel}>
@@ -129,7 +177,9 @@ function NewProduction({
 
 export default function Productions() {
   const [productions, setProductions] = useState<ProductionInfo[]>([])
-  const [templates, setTemplates] = useState<Template[]>([])
+  const [teams, setTeams] = useState<Team[]>([])
+  const [engines, setEngines] = useState<ImageEngine[]>([])
+  const [assets, setAssets] = useState<AssetInfo[]>([])
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [error, setError] = useState("")
   const [creating, setCreating] = useState(false)
@@ -141,9 +191,18 @@ export default function Productions() {
 
   const load = useCallback(async () => {
     try {
-      const [p, t, pr, r] = await Promise.all([listProductions(), listTemplates(), listProfiles(), listRoles()])
+      const [p, t, pr, r, en, as] = await Promise.all([
+        listProductions(),
+        listTeams(),
+        listProfiles(),
+        listRoles(),
+        listImageEngines(),
+        listAssets({ status: "active" }),
+      ])
       setProductions(p ?? [])
-      setTemplates(t ?? [])
+      setTeams(t ?? [])
+      setEngines(en ?? [])
+      setAssets(as ?? [])
       setProfiles(pr ?? [])
       setRoleInfos(r ?? [])
       setError("")
@@ -185,9 +244,11 @@ export default function Productions() {
       {error && <div className="error">{error}</div>}
       {creating && (
         <NewProduction
-          templates={templates}
+          teams={teams}
           profiles={profiles}
           roleInfos={roleInfos}
+          engines={engines}
+          assets={assets}
           onCreated={(id) => {
             setCreating(false)
             setOpen(id)
@@ -197,7 +258,7 @@ export default function Productions() {
       )}
       <ul className="list">
         {productions.map((p) => {
-          const tpl = templates.find((t) => t.id === p.templateId)
+          const tpl = teams.find((t) => t.id === p.templateId)
           return (
             <li key={p.id} onClick={() => setOpen(p.id)} className="prod-item">
               <span>

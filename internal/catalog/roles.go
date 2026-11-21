@@ -3,36 +3,41 @@ package catalog
 
 // Role is one crew role. Outputs are glob patterns relative to the production folder.
 type Role struct {
-	ID, Name, Goal, Instructions string
-	Outputs                      []string
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Goal             string   `json:"goal"`
+	Instructions     string   `json:"instructions"`
+	Outputs          []string `json:"outputs"`
+	Skills           []string `json:"skills"`
+	DefaultProfileID string   `json:"defaultProfileId"`
 }
 
 // Roles lists the nine built-in roles (spec §6.3).
 var Roles = []Role{
 	{ID: "researcher", Name: "Researcher", Goal: "Mencari bahan dari makalah, cerita, berita, dan info terbaru sambil mencatat sumbernya.",
 		Instructions: "Cari bahan yang akurat dan terbaru untuk topik di brief. Utamakan sumber primer seperti makalah, laporan resmi, dan berita tepercaya. Catat setiap sumber lengkap dengan tautan dan tanggal akses. Rangkum temuan terpenting di atas, lalu rinci di bawahnya. Tandai klaim yang belum pasti.",
-		Outputs:      []string{"research/research.md"}},
+		Outputs:      []string{"research/research.md"}, Skills: []string{"research-sources"}},
 	{ID: "cloner", Name: "Cloner", Goal: "Mengambil konten dari tautan referensi lalu merangkum maksud, hook, struktur, tempo, gaya, dan nada.",
 		Instructions: "Ambil video, transkrip, dan metadata dari tautan referensi di brief. Simpan transkrip utuh di source/transcript.md. Tulis blueprint yang memuat maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset apa adanya bila berguna untuk dipakai ulang.",
-		Outputs:      []string{"source/transcript.md", "source/blueprint.md"}},
+		Outputs:      []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
 	{ID: "scriptwriter", Name: "Scriptwriter", Goal: "Menulis naskah, membagi adegan, menentukan durasi per adegan, dan teks layar sesuai batas short-form.",
 		Instructions: "Tulis naskah video pendek vertikal berdasarkan bahan riset atau blueprint. Mulai dengan hook kuat di tiga detik pertama. Bagi naskah menjadi adegan dengan durasi dan teks layar masing-masing. Simpan naskah bersih di script/script.md dan adegannya di script/storyboard.json. Jaga total durasi tetap dalam batas short-form.",
-		Outputs:      []string{"script/script.md", "script/storyboard.json"}},
+		Outputs:      []string{"script/script.md", "script/storyboard.json"}, Skills: []string{"script-short-explainer", "script-short-story", "storyboard-format", "platform-specs"}},
 	{ID: "designer", Name: "Designer", Goal: "Membuat panduan gaya serta karakter dan visual per adegan.",
 		Instructions: "Rancang panduan gaya visual yang konsisten: palet warna, tipografi, suasana, dan tampilan karakter. Jelaskan visual untuk tiap adegan di storyboard. Pakai gambar referensi pemilik bila ada. Simpan panduan di design/style.md.",
-		Outputs:      []string{"design/style.md"}},
+		Outputs:      []string{"design/style.md"}, Skills: []string{"character-sheet", "visual-style", "carousel-design"}},
 	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
 		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard.",
-		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}},
+		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
 		Instructions: "Susun komposisi Remotion di folder remotion dari gambar, audio, dan subtitle yang tersedia. Atur gerak dan transisi agar mengikuti storyboard. Render hasilnya ke folder renders sebagai MP4. Periksa bahwa durasi dan format vertikal sudah benar.",
-		Outputs:      []string{"renders/*.mp4"}},
+		Outputs:      []string{"renders/*.mp4"}, Skills: []string{"platform-specs"}},
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
 		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
-		Outputs:      []string{"export/*/*"}},
+		Outputs:      []string{"export/*/*"}, Skills: []string{"platform-specs"}},
 	{ID: "reviewer", Name: "Reviewer", Goal: "Memeriksa hasil akhir dan mengembalikan pekerjaan ke peran pembuatnya bila perlu.",
 		Instructions: "Periksa hasil produksi terhadap brief, naskah, dan panduan gaya. Nilai kesesuaian isi, konsistensi visual, kualitas audio, dan durasi. Tulis temuan per masalah beserta peran yang harus memperbaikinya di review.json. Beri keputusan akhir yang jelas: lulus atau perlu revisi.",
-		Outputs:      []string{"review.json"}},
+		Outputs:      []string{"review.json"}, Skills: []string{"review-rubric"}},
 	{ID: "director", Name: "Director", Goal: "Mengarahkan produksi secara keseluruhan bersama pemilik (opsional).",
 		Instructions: "Dampingi pemilik mengarahkan produksi ini. Baca brief dan artefak yang sudah ada sebelum memberi saran. Jawab pertanyaan pemilik dan usulkan langkah berikutnya. Kamu tidak wajib menghasilkan file."},
 }

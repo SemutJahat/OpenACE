@@ -17,8 +17,11 @@ import (
 	"time"
 
 	"openace/internal/agent"
+	"openace/internal/catalog"
 	"openace/internal/pipeline"
+	"openace/internal/secrets"
 	"openace/internal/session"
+	"openace/internal/skills"
 	"openace/internal/store"
 )
 
@@ -44,6 +47,28 @@ type Config struct {
 	// action. New sets its Starter and OnChange to this server's when they
 	// are nil. Productions are created in <home>/productions, resolved.
 	Pipeline *pipeline.Engine
+	// Secrets encrypts tool credentials; without it the credential routes
+	// answer 503.
+	Secrets *secrets.Box
+	// Library holds the editable roles and teams (the Pipeline's own);
+	// without it the role, team and production-creating routes answer
+	// 503, and readers that need a role fall back to the built-in catalog.
+	Library *catalog.Library
+	// Skills is the skill library in <home>/skills; without it the skill
+	// routes answer 503.
+	Skills *skills.Library
+	// AssetsRoot is <home>/assets, the asset library's folder; "" makes
+	// the asset routes answer 503.
+	AssetsRoot string
+	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
+	// https://api.elevenlabs.io.
+	TTSBaseURL string
+	// GeminiBaseURL replaces the Gemini API's address (tests); "" is the
+	// real one.
+	GeminiBaseURL string
+	// OpenAIBaseURL replaces https://api.openai.com for openai image
+	// engines without their own base URL (tests).
+	OpenAIBaseURL string
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -130,8 +155,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.killSession)
 	mux.HandleFunc("GET /api/sessions/{id}/term", s.term)
 	mux.HandleFunc("GET /api/events", s.eventStream)
-	mux.HandleFunc("GET /api/templates", s.listTemplates)
-	mux.HandleFunc("GET /api/roles", s.listRoles)
 	mux.HandleFunc("GET /api/productions", s.listProductions)
 	mux.HandleFunc("POST /api/productions", s.createProduction)
 	mux.HandleFunc("GET /api/productions/{id}", s.getProduction)
@@ -140,6 +163,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/retry", s.retryTask)
 	mux.HandleFunc("POST /api/tasks/{id}/stop", s.stopTask)
 	mux.HandleFunc("POST /api/tasks/{id}/answer", s.answerTask)
+	mux.HandleFunc("GET /api/credentials", s.listCredentials)
+	mux.HandleFunc("PUT /api/credentials/{provider}", s.putCredential)
+	mux.HandleFunc("DELETE /api/credentials/{provider}", s.deleteCredential)
+	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/settings", s.putSettings)
+	for _, add := range apiRoutes {
+		add(s, mux)
+	}
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "tidak ditemukan")
 	})

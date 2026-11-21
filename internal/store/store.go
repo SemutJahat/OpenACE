@@ -86,6 +86,79 @@ var migrations = []string{
 		created_at TEXT NOT NULL,
 		UNIQUE (production_id, path, version)
 	);`,
+	`CREATE TABLE credentials (
+		provider TEXT PRIMARY KEY,
+		value BLOB NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE TABLE settings (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
+	`CREATE TABLE roles (
+		id TEXT PRIMARY KEY,
+		data TEXT NOT NULL
+	);
+	CREATE TABLE teams (
+		id TEXT PRIMARY KEY,
+		data TEXT NOT NULL
+	);
+	ALTER TABLE productions ADD COLUMN image_engine TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE assets (
+		id TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		origin TEXT NOT NULL,
+		source_production_id TEXT NOT NULL DEFAULT '',
+		source_url TEXT NOT NULL DEFAULT '',
+		tags TEXT NOT NULL DEFAULT '[]',
+		version INTEGER NOT NULL,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX assets_source ON assets (source_production_id);
+	CREATE TABLE asset_versions (
+		asset_id TEXT NOT NULL,
+		version INTEGER NOT NULL,
+		files TEXT NOT NULL DEFAULT '[]',
+		meta TEXT NOT NULL DEFAULT '{}',
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (asset_id, version)
+	);
+	CREATE TABLE production_assets (
+		production_id TEXT NOT NULL,
+		asset_id TEXT NOT NULL,
+		version INTEGER NOT NULL,
+		PRIMARY KEY (production_id, asset_id)
+	);`,
+	`CREATE TABLE image_engines (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		kind TEXT NOT NULL,
+		provider TEXT NOT NULL DEFAULT '',
+		model TEXT NOT NULL DEFAULT '',
+		base_url TEXT NOT NULL DEFAULT '',
+		command TEXT NOT NULL DEFAULT '',
+		is_default INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL
+	);
+	CREATE UNIQUE INDEX image_engines_one_default ON image_engines (is_default) WHERE is_default = 1;
+	CREATE TABLE image_log (
+		id TEXT PRIMARY KEY,
+		production_id TEXT NOT NULL,
+		task_id TEXT NOT NULL DEFAULT '',
+		engine_id TEXT NOT NULL,
+		model TEXT NOT NULL DEFAULT '',
+		prompt TEXT NOT NULL,
+		refs TEXT NOT NULL DEFAULT '[]',
+		size TEXT NOT NULL DEFAULT '',
+		seed TEXT NOT NULL DEFAULT '',
+		out TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE INDEX image_log_production ON image_log (production_id, created_at, id);`,
 }
 
 type Store struct {

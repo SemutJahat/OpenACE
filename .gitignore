@@ -1,5 +1,5 @@
 enowx-main.zip
-/web/node_modules/
+/web/node_modules
 /web/dist/*
 !/web/dist/.gitkeep
 /spikes/**/node_modules/

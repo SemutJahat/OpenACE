@@ -110,8 +110,9 @@ export const retryProfile = (t: TaskInfo, selected: string) => (selected && sele
 
 export function latestArtifact<T extends { version: number; createdAt: string }>(list: T[]): T | undefined {
   let best: T | undefined
+  const ts = (a: T) => Date.parse(a.createdAt) || 0
   for (const a of list) {
-    if (!best || a.createdAt > best.createdAt || (a.createdAt === best.createdAt && a.version >= best.version)) best = a
+    if (!best || ts(a) > ts(best) || (ts(a) === ts(best) && a.version >= best.version)) best = a
   }
   return best
 }

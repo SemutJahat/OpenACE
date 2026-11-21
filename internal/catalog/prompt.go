@@ -7,13 +7,26 @@ import (
 	"openace/internal/store"
 )
 
+// SkillRef is a skill of the task's role as the prompt lists it.
+type SkillRef struct {
+	Name        string
+	Description string // may be empty
+}
+
 // PromptInput is everything TaskPrompt needs.
 type PromptInput struct {
 	Role       Role
 	Production store.Production
-	Inputs     []string // required outputs from earlier stages
-	Note       string   // owner's retry note, may be empty
+	Inputs     []string   // required outputs from earlier stages
+	Skills     []SkillRef // the role's skills that exist in the library
+	Note       string     // owner's retry note, may be empty
 }
+
+const skillCommands = "`\"$OPENACE_BIN\" skill show <nama>` (isi SKILL.md) dan `\"$OPENACE_BIN\" skill path <nama>` (folder skill, untuk file pendukungnya)"
+
+const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit dan `\"$OPENACE_BIN\" tts` sampai 2 menit. " +
+	"Jalankan keduanya dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). " +
+	"Kalau perintahnya terpotong, cek dulu `\"$OPENACE_BIN\" artifact list` atau apakah file output sudah ada sebelum mengulang.\n"
 
 const outcomes = "done, partly, nothing, blocked, refused, failed"
 
@@ -26,6 +39,17 @@ func langLine(p store.Production) string {
 		return ""
 	}
 	return fmt.Sprintf("Tulis semua keluaranmu dalam bahasa dengan kode %q.\n\n", p.Language)
+}
+
+// usesLongTools reports whether a role with skills may run tts or image.
+func usesLongTools(skills []string) bool {
+	for _, k := range skills {
+		switch k {
+		case "character-sheet", "visual-style", "carousel-design", "narration-tts":
+			return true
+		}
+	}
+	return false
 }
 
 // TaskPrompt builds the first prompt of a task session.
@@ -58,6 +82,17 @@ func TaskPrompt(in PromptInput) string {
 	for _, o := range in.Role.Outputs {
 		fmt.Fprintf(&b, "- %s\n", o)
 	}
+	if len(in.Skills) > 0 {
+		b.WriteString("\n## Skill peran\n")
+		b.WriteString("Skill berisi panduan kerja untuk peranmu. Baca skill yang relevan sebelum mulai lewat " + skillCommands + ".\n")
+		for _, sk := range in.Skills {
+			if sk.Description != "" {
+				fmt.Fprintf(&b, "- %s: %s\n", sk.Name, sk.Description)
+			} else {
+				fmt.Fprintf(&b, "- %s\n", sk.Name)
+			}
+		}
+	}
 	if strings.TrimSpace(in.Note) != "" {
 		fmt.Fprintf(&b, "\n## Catatan ulang dari pemilik\n%s\n", in.Note)
 	}
@@ -71,6 +106,9 @@ func TaskPrompt(in PromptInput) string {
 	fmt.Fprintf(&b, "Outcome yang sah untuk report: %s.\n", outcomes)
 	b.WriteString("Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok, lalu daftarkan tiap file dengan artifact put.\n")
 	b.WriteString(askRules)
+	if usesLongTools(in.Role.Skills) {
+		b.WriteString(longTools)
+	}
 	b.WriteString("Kamu wajib melapor sebelum berhenti, apa pun hasilnya.\n")
 	return b.String()
 }
@@ -92,8 +130,10 @@ func ProductionInstructions(p store.Production) string {
 	b.WriteString("- Selalu lapor lewat `\"$OPENACE_BIN\" report --outcome <outcome> --note \"<ringkasan>\"` sebelum berhenti.\n")
 	fmt.Fprintf(&b, "- Outcome yang sah: %s.\n", outcomes)
 	b.WriteString("- Daftarkan file hasil dengan `\"$OPENACE_BIN\" artifact put <path>`, dan bertanya dengan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`.\n")
+	b.WriteString("- Baca skill peranmu dengan " + skillCommands + ".\n")
 	b.WriteString("- Kalau butuh jawaban pemilik, pakai ask lalu tunggu jawabannya diketik ke sesi ini, lanjutkan, dan tetap lapor di akhir. Kalau tidak bisa lanjut, report blocked, refused, partly, nothing, atau failed sesuai keadaan.\n")
-	b.WriteString("- Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok dan daftarkan tiap file dengan artifact put.\n\n")
+	b.WriteString("- Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok dan daftarkan tiap file dengan artifact put.\n")
+	b.WriteString("- " + longTools + "\n")
 	b.WriteString("## Membaca ulang tugas\n")
 	b.WriteString("Jalankan `\"$OPENACE_BIN\" task show` untuk melihat peran, input, output wajib, dan catatan tugasmu. Brief lengkap ada di brief.md.\n")
 	return b.String()
