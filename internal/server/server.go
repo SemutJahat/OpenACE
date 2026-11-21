@@ -26,6 +26,7 @@ import (
 	"openace/internal/store"
 	"openace/internal/tools/fetch"
 	"openace/internal/tools/stt"
+	"openace/internal/tools/youtube"
 )
 
 // Config is what a Server runs on.
@@ -87,6 +88,9 @@ type Config struct {
 	// production that takes them; "" makes the upload route answer 503 and
 	// productions refuse upload tokens.
 	UploadsRoot string
+	// YouTube talks to Google for the owner's channel connection and
+	// uploads; nil makes the YouTube routes answer 503 "YouTube tidak aktif".
+	YouTube *youtube.Client
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -148,9 +152,10 @@ type Server struct {
 	setupMu      sync.Mutex
 	setupRunning bool
 	renderBusy   int
-	// procs counts renders and setups in flight. Close waits for them, so
-	// their process trees (node, Chrome) are killed before the server exits;
-	// once procsClosed is set, none starts.
+	// procs counts renders, setups and YouTube uploads in flight. Close
+	// waits for them, so their process trees (node, Chrome) are killed and
+	// uploads record their end before the server exits; once procsClosed is
+	// set, none starts.
 	procs       sync.WaitGroup
 	procsClosed bool
 
@@ -161,17 +166,20 @@ type Server struct {
 	// accepted until it ends.
 	ytdlpInstalling bool
 
+	// oauth holds the YouTube OAuth flows started by connect.
+	oauth oauthStates
+
 	// janitorDone is closed once the loop deleting expired uploads has
 	// stopped; nil without UploadsRoot.
 	janitorDone chan struct{}
 }
 
 // procWaitLimit bounds how long Close waits for renders and setups to kill
-// their processes after cancelling them.
+// their processes, and YouTube uploads to stop, after cancelling them.
 var procWaitLimit = 15 * time.Second
 
-// beginProc registers a render or setup for Close to wait on; false once
-// the server is closing. Call with setupMu held.
+// beginProcLocked registers a render, setup or YouTube upload for Close to
+// wait on; false once the server is closing. Call with setupMu held.
 func (s *Server) beginProcLocked() bool {
 	if s.procsClosed {
 		return false
@@ -180,8 +188,9 @@ func (s *Server) beginProcLocked() bool {
 	return true
 }
 
-// waitProcs stops new renders and setups, then waits (bounded) for the
-// ones in flight, already cancelled through s.ctx, to finish.
+// waitProcs stops new renders, Remotion setups and YouTube uploads, then
+// waits (bounded) for the ones in flight, already cancelled through s.ctx, to
+// finish.
 func (s *Server) waitProcs() {
 	s.setupMu.Lock()
 	s.procsClosed = true
@@ -194,7 +203,7 @@ func (s *Server) waitProcs() {
 	select {
 	case <-done:
 	case <-time.After(procWaitLimit):
-		log.Printf("openace: render atau setup Remotion belum berhenti setelah %s", procWaitLimit)
+		log.Printf("openace: render, setup Remotion atau unggahan YouTube belum berhenti setelah %s", procWaitLimit)
 	}
 }
 
@@ -233,8 +242,8 @@ func New(cfg Config) *Server {
 // being started) and the deleting of expired uploads. Call it before ending the sessions on shutdown, so their
 // exits are left to Recover rather than failing their tasks, and every task
 // session is one the Manager knows. It returns once the renders and
-// Remotion setups in flight have killed their processes (bounded by
-// procWaitLimit).
+// Remotion setups in flight have killed their processes and the YouTube
+// uploads in flight have recorded their end (bounded by procWaitLimit).
 func (s *Server) Close() {
 	s.startMu.Lock()
 	s.cancel() // first, so the change in progress ends sooner

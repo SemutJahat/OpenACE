@@ -494,6 +494,64 @@ export const stopTask = (id: string) =>
   request<void>(`/api/tasks/${encodeURIComponent(id)}/stop`, { method: "POST" })
 export const answerTask = (id: string, text: string) =>
   request<void>(`/api/tasks/${encodeURIComponent(id)}/answer`, json("POST", { text }))
+export interface ExportFile {
+  name: string
+  bytes: number
+}
+export interface ExportManifest {
+  platform: string
+  files: ExportFile[] | null
+  seconds?: number
+  srt?: boolean
+  packedAt: string
+}
+export interface ExportPackage {
+  platform: string
+  manifest: ExportManifest | null
+  files: ExportFile[] | null
+}
+export interface UploadInfo {
+  id: string
+  productionId: string
+  privacy: string
+  status: string
+  videoId: string
+  error: string
+  bytesSent: number
+  bytesTotal: number
+  createdAt: string
+  updatedAt: string
+}
+export interface ExportInfo {
+  packages: ExportPackage[] | null
+  uploads: UploadInfo[] | null
+}
+export interface YouTubeStatus {
+  clientSet: boolean
+  clientId: string
+  connected: boolean
+  channel: string
+  channelId: string
+}
+export interface YouTubeUploadOptions {
+  privacy: "private" | "unlisted"
+  madeForKids: boolean
+  syntheticMedia: boolean
+}
+
+export const getExport = (productionId: string) =>
+  request<ExportInfo>(`/api/productions/${encodeURIComponent(productionId)}/export`)
+export const exportZipURL = (productionId: string, platform: string) =>
+  `/api/productions/${encodeURIComponent(productionId)}/export/${encodeURIComponent(platform)}/zip`
+export const getYouTube = () => request<YouTubeStatus>("/api/youtube")
+export const saveYouTubeClient = (clientId: string, clientSecret: string) =>
+  request<void>("/api/youtube/client", json("PUT", { clientId, clientSecret }))
+export const deleteYouTubeClient = () => request<void>("/api/youtube/client", { method: "DELETE" })
+export const connectYouTube = () => request<{ authUrl: string }>("/api/youtube/connect", { method: "POST" })
+export const disconnectYouTube = () => request<void>("/api/youtube/disconnect", { method: "POST" })
+export const uploadYouTube = (productionId: string, o: YouTubeUploadOptions) =>
+  request<UploadInfo>(`/api/productions/${encodeURIComponent(productionId)}/youtube`, json("POST", o))
+
 export const fileURL = (productionId: string, path: string, version?: number) =>
   `/api/productions/${encodeURIComponent(productionId)}/files/${path.split("/").map(encodeURIComponent).join("/")}${version ? `?v=${version}` : ""}`
 
@@ -509,8 +567,10 @@ export type EventMessage =
   | { type: "taskProgress"; data: TaskProgress }
   | { type: "chat"; data: ChatMessage }
   | { type: "director"; data: DirectorEvent }
+  | { type: "youtubeUpload"; data: UploadInfo }
+  | { type: "youtube"; data: YouTubeStatus }
 
-const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director"])
+const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube"])
 
 export function parseEvent(raw: string): EventMessage | null {
   try {

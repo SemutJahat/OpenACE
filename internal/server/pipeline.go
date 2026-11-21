@@ -286,11 +286,17 @@ func (q *changeQueue) close() {
 	<-q.done
 }
 
-// StartPipeline recovers the tasks whose sessions were lost while no server
-// ran, then checks the pipeline every tickEvery until ctx ends or the
-// returned stop is called (stop waits for the loop to end). Without a
-// pipeline it does nothing.
+// StartPipeline first marks the YouTube uploads left unfinished by the
+// previous server as failed and ends the Directors whose sessions did not
+// survive, always, even without a pipeline. With a pipeline it then recovers the tasks whose
+// sessions were lost while no server ran and checks the pipeline every
+// tickEvery until ctx ends or the returned stop is called (stop waits for the
+// loop to end).
 func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
+	// No upload survives a restart: an unfinished one never resumes.
+	if _, err := s.cfg.Store.FailInterruptedUploads(ctx, errYTInterrupted); err != nil {
+		log.Printf("openace: tandai unggahan YouTube terputus: %v", err)
+	}
 	s.recoverDirectors(ctx)
 	e := s.cfg.Pipeline
 	if e == nil {

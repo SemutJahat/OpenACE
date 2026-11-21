@@ -182,6 +182,19 @@ var migrations = []string{
 		at TEXT NOT NULL
 	);
 	CREATE INDEX chat_messages_production ON chat_messages(production_id, at);`,
+	`CREATE TABLE youtube_uploads (
+		id TEXT PRIMARY KEY,
+		production_id TEXT NOT NULL,
+		privacy TEXT NOT NULL,
+		status TEXT NOT NULL,
+		video_id TEXT NOT NULL DEFAULT '',
+		error TEXT NOT NULL DEFAULT '',
+		bytes_sent INTEGER NOT NULL DEFAULT 0,
+		bytes_total INTEGER NOT NULL DEFAULT 0,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX youtube_uploads_production ON youtube_uploads(production_id, created_at);`,
 }
 
 type Store struct {

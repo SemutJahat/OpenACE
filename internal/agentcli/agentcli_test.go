@@ -587,3 +587,56 @@ func TestRenderProbePrintsJSON(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+func TestExportPackRequest(t *testing.T) {
+	resp := `{"platform":"youtube-shorts","files":[{"name":"video.mp4","bytes":3}],"seconds":12.5,"srt":false,"packedAt":"2026-11-22T10:00:00Z","warnings":["alignment tidak ada, subtitles.srt tidak dibuat"]}`
+	f := newFake(t, 200, resp)
+	code, out, e := run("export", []string{"pack", "--platform", "youtube-shorts"}, envFor(f.sock))
+	if code != 0 || f.path != "POST /agent/export-pack" {
+		t.Fatalf("exit %d %q %s", code, e, f.path)
+	}
+	if f.body["platform"] != "youtube-shorts" || f.body["task"] != "t1" {
+		t.Fatalf("body %v", f.body)
+	}
+	for _, k := range []string{"video", "slides", "alignment"} {
+		if _, ok := f.body[k]; ok {
+			t.Errorf("%s sent without its flag: %v", k, f.body)
+		}
+	}
+	if !strings.Contains(out, "\n  \"platform\": \"youtube-shorts\"") || !strings.Contains(out, "alignment tidak ada") || !strings.HasSuffix(out, "}\n") {
+		t.Fatalf("not indented: %q", out)
+	}
+
+	code, _, e = run("export", []string{"pack", "--platform", "instagram", "--video", "renders/v.mp4", "--slides", "carousel/*.png", "--alignment", "audio/a.json"}, envFor(f.sock))
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, e)
+	}
+	if f.body["platform"] != "instagram" || f.body["video"] != "renders/v.mp4" || f.body["slides"] != "carousel/*.png" || f.body["alignment"] != "audio/a.json" {
+		t.Fatalf("body %v", f.body)
+	}
+}
+
+func TestExportPackUsage(t *testing.T) {
+	f := newFake(t, 200, `{}`)
+	for _, a := range [][]string{
+		nil, {"nope"}, {"pack"}, {"pack", "--platform", ""}, {"pack", "--platform", "tiktok", "extra"},
+		{"pack", "--platform", "tiktok", "--bogus"}, {"pack", "--platform", "tiktok", "--video", ""},
+	} {
+		code, _, e := run("export", a, envFor(f.sock))
+		if code != 2 {
+			t.Errorf("%v: exit %d", a, code)
+		}
+		if len(a) < 2 && !strings.Contains(e, "pemakaian: openace export pack --platform <id> [--video <file>] [--slides <glob>] [--alignment <file>]") {
+			t.Errorf("%v: usage %q", a, e)
+		}
+	}
+	if f.path != "" {
+		t.Errorf("request sent: %s", f.path)
+	}
+}
+
+func TestExportPackWaitsLong(t *testing.T) {
+	if waitFor("export-pack") != 16*time.Minute {
+		t.Errorf("%v", waitFor("export-pack"))
+	}
+}
