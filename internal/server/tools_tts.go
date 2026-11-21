@@ -62,7 +62,9 @@ func (s *Server) agentTTS(w http.ResponseWriter, r *http.Request, b agentBody) {
 		s.agentDone(w, err, nil)
 		return
 	}
-	res, err := s.runTTS(ctx, t, p, req.In, req.Out, strings.TrimSpace(req.Voice), req.Alignment)
+	dctx, cancel := s.detachedToolContext(r)
+	defer cancel()
+	res, err := s.runTTS(dctx, t, p, req.In, req.Out, strings.TrimSpace(req.Voice), req.Alignment)
 	s.agentDone(w, err, res)
 }
 
