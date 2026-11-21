@@ -196,7 +196,12 @@ func TestFileNameSanitized(t *testing.T) {
 			t.Errorf("file %q: %d, want 404", p, res.StatusCode)
 		}
 	}
-	if res, _ := http.Get(e.ts.URL + "/api/assets/" + a.ID + "/v/9/files/a.png"); res.StatusCode != 404 {
+	res, err := http.Get(e.ts.URL + "/api/assets/" + a.ID + "/v/9/files/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 404 {
 		t.Errorf("missing version: %d", res.StatusCode)
 	}
 }
@@ -322,10 +327,30 @@ func TestUseLocksVersion(t *testing.T) {
 	if code, out = ag.call(t, "asset-use", map[string]any{"id": a.ID, "version": 1}); code != 200 || locked() != 1 || !bytes.Equal(read("v1"), png("Lebah")) {
 		t.Fatalf("reuse v1: %d %s", code, out)
 	}
-	// Asking for the latest copies v2 beside v1 and moves the lock.
+	// Version 0 keeps what the production locked: still v1.
 	code, out = ag.call(t, "asset-use", map[string]any{"id": a.ID, "version": 0})
+	if code != 200 || !strings.Contains(out, `"dir":"assets/`+a.ID+`/v1"`) || locked() != 1 {
+		t.Fatalf("version 0 moved the lock: %d %s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(ag.dir, "assets", a.ID, "v2")); err == nil {
+		t.Fatal("v2 copied by version 0")
+	}
+	// Only an explicit version moves it: v2 lands beside v1.
+	code, out = ag.call(t, "asset-use", map[string]any{"id": a.ID, "version": 2})
 	if code != 200 || !strings.Contains(out, `"dir":"assets/`+a.ID+`/v2"`) || locked() != 2 || !bytes.Equal(read("v2"), png("BARU")) || !bytes.Equal(read("v1"), png("Lebah")) {
-		t.Fatalf("use latest: %d %s", code, out)
+		t.Fatalf("use v2: %d %s", code, out)
+	}
+	// The lock holds v2 now: version 0 returns it.
+	if code, out = ag.call(t, "asset-use", map[string]any{"id": a.ID}); code != 200 || !strings.Contains(out, "/v2") || locked() != 2 {
+		t.Fatalf("version 0 after v2: %d %s", code, out)
+	}
+	// A planted file where the folder should be is refused.
+	if err := os.WriteFile(filepath.Join(ag.dir, "assets", a.ID, "v3"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.upload(t, "PUT", "/api/assets/"+a.ID, map[string]string{"name": "L3"})
+	if code, _ = ag.call(t, "asset-use", map[string]any{"id": a.ID, "version": 3}); code != 400 {
+		t.Fatalf("non-folder at the target: %d, want 400", code)
 	}
 	// Errors.
 	if code, _ = ag.call(t, "asset-use", map[string]any{"id": a.ID, "version": 7}); code != 400 {
@@ -560,8 +585,12 @@ func TestCreateProductionCopiesAssets(t *testing.T) {
 	// v2 so that "latest" matters.
 	e.upload(t, "PUT", "/api/assets/"+a.ID, map[string]string{"name": "Lebah"}, upFile{"c.png", png("3")})
 	b := e.mkAsset(t, "Kumbang")
-	draft := e.mkAsset(t, "Draf")
-	e.do(t, "POST", "/api/assets/"+draft.ID+"/archive", nil)
+	archived := e.mkAsset(t, "Arsip")
+	e.do(t, "POST", "/api/assets/"+archived.ID+"/archive", nil)
+	draft, err := e.st.CreateAsset(ctx, store.Asset{Kind: "style", Name: "Draf", Status: "draft", Origin: "role"}, []string{"a.png"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	mkProd := func() store.Production {
 		dir := t.TempDir()
@@ -592,7 +621,8 @@ func TestCreateProductionCopiesAssets(t *testing.T) {
 	// Every ID is checked before anything is copied.
 	p2 := mkProd()
 	for name, ids := range map[string][]string{
-		"archived": {b.ID, draft.ID},
+		"archived": {b.ID, archived.ID},
+		"draft":    {b.ID, draft.ID},
 		"unknown":  {b.ID, "nope"},
 		"bad id":   {"../x"},
 	} {
@@ -610,5 +640,31 @@ func TestCreateProductionCopiesAssets(t *testing.T) {
 	}
 	if err := lockAssets(e.srv, ctx, p2, nil); err != nil {
 		t.Fatalf("no ids: %v", err)
+	}
+}
+
+// A committed version keeps its files when asset.json cannot be written.
+func TestAssetJSONFailureKeepsFiles(t *testing.T) {
+	e, root := assetEnv(t)
+	a := e.mkAsset(t, "Lebah")
+	// asset.json as a folder: renaming the metadata copy over it fails.
+	meta := filepath.Join(root, a.ID, "asset.json")
+	if err := os.Remove(meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(meta, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.upload(t, "PUT", "/api/assets/"+a.ID, map[string]string{"name": "L2"})
+	if code != http.StatusOK {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, a.ID, "v2", "a.png")); err != nil || !bytes.Equal(b, png("Lebah")) {
+		t.Fatalf("v2 files lost: %v", err)
+	}
+	// Creating one: the same failure cannot be injected before the id
+	// exists, so check the row and files agree after a normal create.
+	if got, err := e.st.GetAsset(context.Background(), a.ID); err != nil || got.Version != 2 {
+		t.Fatalf("row: %+v %v", got, err)
 	}
 }

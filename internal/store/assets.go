@@ -309,28 +309,38 @@ func (s *Store) SetAssetStatus(ctx context.Context, id, status string) error {
 }
 
 // DeleteDraftsOf removes the draft assets that production productionID
-// saved, with their versions and locks, and returns how many.
-func (s *Store) DeleteDraftsOf(ctx context.Context, productionID string) (int, error) {
+// saved, with their versions and locks, and returns their IDs.
+func (s *Store) DeleteDraftsOf(ctx context.Context, productionID string) ([]string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
-	const ids = `SELECT id FROM assets WHERE status='draft' AND source_production_id=?`
-	for _, q := range []string{
-		`DELETE FROM asset_versions WHERE asset_id IN (` + ids + `)`,
-		`DELETE FROM production_assets WHERE asset_id IN (` + ids + `)`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, productionID); err != nil {
-			return 0, err
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM assets WHERE status='draft' AND source_production_id=?`, productionID)
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		for _, q := range []string{`DELETE FROM asset_versions WHERE asset_id=?`, `DELETE FROM production_assets WHERE asset_id=?`, `DELETE FROM assets WHERE id=?`} {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				return nil, err
+			}
 		}
 	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM assets WHERE status='draft' AND source_production_id=?`, productionID)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return int(n), tx.Commit()
+	return ids, tx.Commit()
 }
 
 // LockProductionAsset records that production productionID uses version of

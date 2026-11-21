@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -262,12 +263,13 @@ func (s *Server) createAssetFiles(ctx context.Context, st *assets.Store, a store
 		return store.Asset{}, err
 	}
 	made, err := s.cfg.Store.CreateAsset(ctx, a, names, metaOf(a))
-	if err == nil {
-		err = st.WriteMeta(made.ID, assetMetaFile(made, names))
-	}
 	if err != nil {
 		_ = st.RemoveAll(a.ID)
 		return store.Asset{}, err
+	}
+	// The row is committed: its files stay, whatever asset.json does.
+	if err := st.WriteMeta(made.ID, assetMetaFile(made, names)); err != nil {
+		log.Printf("aset %s: asset.json tidak tertulis: %v", made.ID, err)
 	}
 	return made, nil
 }
@@ -433,8 +435,13 @@ func (s *Server) updateAsset(w http.ResponseWriter, r *http.Request) {
 	var names []string
 	if files != nil {
 		names, err = st.WriteVersion(id, next, files)
-	} else if err = st.CopyInto(id, cur.Version, st.Dir(id, next)); err == nil {
-		names, err = st.Files(id, next)
+	} else if err = os.MkdirAll(filepath.Dir(st.Dir(id, next)), 0o755); err == nil {
+		// Exclusive, like WriteVersion: an orphan folder is never reused.
+		if err = os.Mkdir(st.Dir(id, next), 0o755); err == nil {
+			if err = st.CopyInto(id, cur.Version, st.Dir(id, next)); err == nil {
+				names, err = st.Files(id, next)
+			}
+		}
 	}
 	if err != nil {
 		_ = st.RemoveVersion(id, next)
@@ -442,13 +449,14 @@ func (s *Server) updateAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updated, err := s.cfg.Store.UpdateAssetMeta(ctx, id, cur.Version, m, names, metaOf(m))
-	if err == nil {
-		err = st.WriteMeta(id, assetMetaFile(updated, names))
-	}
 	if err != nil {
 		_ = st.RemoveVersion(id, next)
 		assetFail(w, err)
 		return
+	}
+	// The row is committed: its files stay, whatever asset.json does.
+	if err := st.WriteMeta(id, assetMetaFile(updated, names)); err != nil {
+		log.Printf("aset %s: asset.json tidak tertulis: %v", id, err)
 	}
 	writeJSON(w, http.StatusOK, toAssetJSON(updated))
 }
@@ -509,25 +517,24 @@ func (s *Server) deleteDraftAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	p, err := s.cfg.Store.GetProduction(ctx, r.PathValue("id"))
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	assetMu.Lock()
 	defer assetMu.Unlock()
-	drafts, err := s.cfg.Store.ListAssets(ctx, store.AssetFilter{Status: "draft", SourceProduction: p.ID})
+	ids, err := s.cfg.Store.DeleteDraftsOf(ctx, p.ID)
 	if err != nil {
 		assetFail(w, err)
 		return
 	}
-	n, err := s.cfg.Store.DeleteDraftsOf(ctx, p.ID)
-	if err != nil {
-		assetFail(w, err)
-		return
+	for _, id := range ids {
+		_ = st.RemoveAll(id)
 	}
-	for _, d := range drafts {
-		_ = st.RemoveAll(d.ID)
-	}
+	n := len(ids)
 	writeJSON(w, http.StatusOK, map[string]int{"deleted": n})
 }
 
@@ -601,8 +608,11 @@ func (s *Server) saveArtifactAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.cfg.Store.GetProduction(r.Context(), r.PathValue("id"))
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if p.Dir == "" {
@@ -641,7 +651,18 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 		return "", err
 	}
 	if version == 0 {
+		// A production keeps the version it locked; only an explicit
+		// version moves the lock.
 		version = a.Version
+		locks, err := s.cfg.Store.ListProductionAssets(ctx, p.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, l := range locks {
+			if l.AssetID == id {
+				version = l.Version
+			}
+		}
 	}
 	if _, err := s.cfg.Store.GetAssetVersion(ctx, id, version); errors.Is(err, store.ErrNotFound) {
 		return "", badInput{"versi aset tidak ada: " + id + " v" + strconv.Itoa(version)}
@@ -653,7 +674,7 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 	if err != nil {
 		return "", badInput{err.Error()}
 	}
-	if _, err := os.Lstat(abs); os.IsNotExist(err) {
+	if fi, err := os.Lstat(abs); os.IsNotExist(err) {
 		if err := os.MkdirAll(abs, 0o755); err != nil {
 			return "", err
 		}
@@ -667,6 +688,8 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 		}
 	} else if err != nil {
 		return "", err
+	} else if !fi.IsDir() {
+		return "", badInput{"assets/" + id + " di folder produksi bukan folder"}
 	}
 	if err := s.cfg.Store.LockProductionAsset(ctx, p.ID, id, version); err != nil {
 		return "", err

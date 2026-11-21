@@ -79,13 +79,13 @@ func TestFileNameSanitized(t *testing.T) {
 
 func TestIsMedia(t *testing.T) {
 	ok := []string{"\x89PNG\r\n\x1a\n....", "\xff\xd8\xff\xe0", "GIF89a..", "RIFF\x00\x00\x00\x00WEBPVP8 ",
-		"ID3\x03", "\xff\xfb\x90\x00", "RIFF\x00\x00\x00\x00WAVEfmt ", "OggS\x00", "\x00\x00\x00\x18ftypM4A ", "fLaC\x00"}
+		"ID3\x03", "\xff\xfb\x90\x00", "RIFF\x00\x00\x00\x00WAVEfmt ", "OggS\x00", "\x00\x00\x00\x18ftypM4A ", "\x00\x00\x00\x18ftypavif", "fLaC\x00"}
 	for _, s := range ok {
 		if !IsMedia([]byte(s)) {
 			t.Errorf("%q not media", s)
 		}
 	}
-	for _, s := range []string{"", "hello world, text", "%PDF-1.4....", "<svg xmlns=", "MZ\x90\x00", "RIFF\x00\x00\x00\x00AVI LIST"} {
+	for _, s := range []string{"", "hello world, text", "%PDF-1.4....", "<svg xmlns=", "MZ\x90\x00", "\x00\x00\x00\x18ftypisom", "\x00\x00\x00\x18ftypmp42", "\x00\x00\x00\x18ftypqt  ", "RIFF\x00\x00\x00\x00AVI LIST"} {
 		if IsMedia([]byte(s)) {
 			t.Errorf("%q is media", s)
 		}

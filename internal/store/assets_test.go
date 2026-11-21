@@ -101,9 +101,9 @@ func TestDeleteDraftsOfProduction(t *testing.T) {
 	if err := s.LockProductionAsset(ctx, "p1", d1.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.DeleteDraftsOf(ctx, "p1")
-	if err != nil || n != 2 {
-		t.Fatalf("deleted %d %v", n, err)
+	ids, err := s.DeleteDraftsOf(ctx, "p1")
+	if err != nil || len(ids) != 2 || !(ids[0] == d1.ID && ids[1] == d2.ID || ids[0] == d2.ID && ids[1] == d1.ID) {
+		t.Fatalf("deleted %v %v", ids, err)
 	}
 	for _, id := range []string{d1.ID, d2.ID} {
 		if _, err := s.GetAsset(ctx, id); !errors.Is(err, store.ErrNotFound) {

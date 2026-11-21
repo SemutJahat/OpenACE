@@ -241,7 +241,14 @@ func IsMedia(head []byte) bool {
 	case len(head) >= 12 && h("RIFF") && (string(head[8:12]) == "WEBP" || string(head[8:12]) == "WAVE"):
 		return true
 	case len(head) >= 12 && string(head[4:8]) == "ftyp":
-		return true
+		return mediaBrands[string(head[8:12])]
 	}
 	return false
+}
+
+// mediaBrands are the ISO media major brands of audio (M4A, M4B) and
+// images (AVIF, HEIC). Video brands (isom, mp42, ...) are not media here.
+var mediaBrands = map[string]bool{
+	"M4A ": true, "M4B ": true,
+	"avif": true, "avis": true, "heic": true, "heix": true, "mif1": true, "msf1": true,
 }
