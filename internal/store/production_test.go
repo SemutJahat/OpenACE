@@ -162,3 +162,73 @@ func TestSetProductionDir(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestArtifactSourceStored(t *testing.T) {
+	s := openTemp(t)
+	p, _ := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active"})
+	src := store.ArtifactSource{URL: "https://youtu.be/x", Creator: "Budi", FetchedAt: "2026-11-21T10:00:00Z"}
+	a, err := s.PutArtifact(ctx, store.Artifact{ProductionID: p.ID, Path: "source/y/meta.json", Origin: "fetch:youtube", Source: src})
+	if err != nil || a.Source != src {
+		t.Fatalf("%v %+v", err, a)
+	}
+	l, err := s.ListArtifacts(ctx, p.ID)
+	if err != nil || len(l) != 1 || l[0].Source != src {
+		t.Fatalf("%v %+v", err, l)
+	}
+	got, err := s.LatestArtifactSource(ctx, p.ID, "source/y/meta.json")
+	if err != nil || got != src {
+		t.Fatalf("%v %+v", err, got)
+	}
+	none, err := s.LatestArtifactSource(ctx, p.ID, "nope")
+	if err != nil || none != (store.ArtifactSource{}) {
+		t.Fatalf("%v %+v", err, none)
+	}
+}
+
+func TestArtifactInheritsSource(t *testing.T) {
+	s := openTemp(t)
+	p, _ := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active"})
+	src := store.ArtifactSource{URL: "https://youtu.be/x", Creator: "Budi", FetchedAt: "t1"}
+	s.PutArtifact(ctx, store.Artifact{ProductionID: p.ID, Path: "a.json", Source: src})
+	a2, err := s.PutArtifact(ctx, store.Artifact{ProductionID: p.ID, Path: "a.json"})
+	if err != nil || a2.Version != 2 || a2.Source != src {
+		t.Fatalf("%v %+v", err, a2)
+	}
+	// a new explicit source replaces the inherited one
+	src3 := store.ArtifactSource{URL: "https://youtu.be/z", Creator: "Ani", FetchedAt: "t3"}
+	a3, _ := s.PutArtifact(ctx, store.Artifact{ProductionID: p.ID, Path: "a.json", Source: src3})
+	if a3.Source != src3 {
+		t.Fatalf("%+v", a3)
+	}
+	// other path / other production do not inherit
+	b, _ := s.PutArtifact(ctx, store.Artifact{ProductionID: p.ID, Path: "b.json"})
+	p2, _ := s.CreateProduction(ctx, store.Production{Title: "T2", Status: "active"})
+	c, _ := s.PutArtifact(ctx, store.Artifact{ProductionID: p2.ID, Path: "a.json"})
+	if b.Source != (store.ArtifactSource{}) || c.Source != (store.ArtifactSource{}) {
+		t.Fatalf("%+v %+v", b, c)
+	}
+}
+
+func TestProductionSourceURLs(t *testing.T) {
+	s := openTemp(t)
+	p, err := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active",
+		SourceURLs: []string{"https://youtu.be/a", "https://www.tiktok.com/@x/video/1"}, SourceVideos: []string{"source/upload/v.mp4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.GetProduction(ctx, p.ID)
+	if err != nil || !reflect.DeepEqual(g.SourceURLs, p.SourceURLs) || !reflect.DeepEqual(g.SourceVideos, []string{"source/upload/v.mp4"}) {
+		t.Fatalf("%v %+v", err, g)
+	}
+	e, _ := s.CreateProduction(ctx, store.Production{Title: "E", Status: "active"})
+	g, _ = s.GetProduction(ctx, e.ID)
+	if g.SourceURLs == nil || len(g.SourceURLs) != 0 || g.SourceVideos == nil || len(g.SourceVideos) != 0 {
+		t.Fatalf("want empty non-nil: %#v %#v", g.SourceURLs, g.SourceVideos)
+	}
+	l, _ := s.ListProductions(ctx)
+	for _, x := range l {
+		if x.SourceURLs == nil || x.SourceVideos == nil {
+			t.Fatalf("list nil: %+v", x)
+		}
+	}
+}
