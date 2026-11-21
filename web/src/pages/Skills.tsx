@@ -37,6 +37,8 @@ export default function Skills() {
   const [loaded, setLoaded] = useState(false)
   const [current, setCurrent] = useState<SkillDetail | null>(null)
   const [isNew, setIsNew] = useState(false)
+  // Separate from `current`/`isNew`, which stay set while the Sheet slides out so it doesn't go blank.
+  const [sheetOpen, setSheetOpen] = useState(false)
   const [content, setContent] = useState("")
   const [dir, setDir] = useState("")
   const [importing, setImporting] = useState(false)
@@ -64,6 +66,7 @@ export default function Skills() {
       setCurrent(d)
       setContent(d.content)
       setIsNew(false)
+      setSheetOpen(true)
     } catch (e) {
       toast.error(`Gagal membuka skill: ${(e as Error).message}`)
     }
@@ -105,12 +108,9 @@ export default function Skills() {
     setCurrent(null)
     setIsNew(true)
     setContent(NEW_TEMPLATE)
+    setSheetOpen(true)
   }
-  const close = () => {
-    setCurrent(null)
-    setIsNew(false)
-  }
-  const sheetOpen = isNew || !!current
+  const close = () => setSheetOpen(false)
 
   return (
     <div data-ui>
@@ -240,7 +240,7 @@ export default function Skills() {
           act(async () => {
             if (!current) return
             await deleteSkill(current.name)
-            setCurrent(null)
+            close()
           }, "Skill dihapus.")
         }
       />

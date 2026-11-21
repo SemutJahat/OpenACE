@@ -176,7 +176,11 @@ export default function Roles() {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [error, setError] = useState("")
   const [loaded, setLoaded] = useState(false)
+  // `editing` stays set while the Sheet slides out, so its content doesn't go blank;
+  // `editSeq` remounts the editor for every open.
   const [editing, setEditing] = useState<RoleInfo | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [editSeq, setEditSeq] = useState(0)
   const [isNew, setIsNew] = useState(false)
 
   const load = useCallback(async () => {
@@ -196,10 +200,13 @@ export default function Roles() {
     load()
   }, [load])
 
-  const startNew = () => {
-    setEditing({ ...EMPTY })
-    setIsNew(true)
+  const openEditor = (r: RoleInfo, fresh: boolean) => {
+    setEditing(r)
+    setIsNew(fresh)
+    setEditSeq((n) => n + 1)
+    setSheetOpen(true)
   }
+  const startNew = () => openEditor({ ...EMPTY }, true)
 
   return (
     <div data-ui>
@@ -243,15 +250,11 @@ export default function Roles() {
               tabIndex={0}
               aria-label={`Ubah peran ${r.name}`}
               className="cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => {
-                setEditing(r)
-                setIsNew(false)
-              }}
+              onClick={() => openEditor(r, false)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault()
-                  setEditing(r)
-                  setIsNew(false)
+                  openEditor(r, false)
                 }
               }}
             >
@@ -277,18 +280,19 @@ export default function Roles() {
           ))}
         </div>
       )}
-      <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent data-ui className="w-[560px] gap-0 sm:max-w-[560px]">
           {editing && (
             <RoleEditor
+              key={editSeq}
               role={editing}
               isNew={isNew}
               skills={skills}
               profiles={profiles}
               existingIds={roles.map((x) => x.id)}
-              onCancel={() => setEditing(null)}
+              onCancel={() => setSheetOpen(false)}
               onSaved={() => {
-                setEditing(null)
+                setSheetOpen(false)
                 load()
               }}
             />

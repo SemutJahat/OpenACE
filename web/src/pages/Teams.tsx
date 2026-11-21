@@ -224,7 +224,11 @@ export default function Teams() {
   const [engines, setEngines] = useState<ImageEngine[]>([])
   const [error, setError] = useState("")
   const [loaded, setLoaded] = useState(false)
+  // `editing` stays set while the Sheet slides out, so its content doesn't go blank;
+  // `editSeq` remounts the editor for every open.
   const [editing, setEditing] = useState<Team | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [editSeq, setEditSeq] = useState(0)
   const [isNew, setIsNew] = useState(false)
 
   const load = useCallback(async () => {
@@ -245,14 +249,14 @@ export default function Teams() {
     load()
   }, [load])
 
-  const startNew = () => {
-    setEditing({ ...EMPTY })
-    setIsNew(true)
-  }
-  const edit = (t: Team) => {
+  const openEditor = (t: Team, fresh: boolean) => {
     setEditing(t)
-    setIsNew(false)
+    setIsNew(fresh)
+    setEditSeq((n) => n + 1)
+    setSheetOpen(true)
   }
+  const startNew = () => openEditor({ ...EMPTY }, true)
+  const edit = (t: Team) => openEditor(t, false)
 
   return (
     <div data-ui>
@@ -324,19 +328,20 @@ export default function Teams() {
           ))}
         </div>
       )}
-      <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent data-ui className="w-[640px] gap-0 sm:max-w-[640px]">
           {editing && (
             <TeamEditor
+              key={editSeq}
               team={editing}
               isNew={isNew}
               roles={roles}
               profiles={profiles}
               engines={engines}
               existingIds={teams.map((x) => x.id)}
-              onCancel={() => setEditing(null)}
+              onCancel={() => setSheetOpen(false)}
               onSaved={() => {
-                setEditing(null)
+                setSheetOpen(false)
                 load()
               }}
             />
