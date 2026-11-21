@@ -67,7 +67,7 @@ func (st starter) StartTask(t store.Task, p store.Production, prompt string) (st
 		return "", err
 	}
 	s.trustOwnDir(prof.AgentID, dir)
-	rec, err := s.run(store.SessionRecord{ID: newSessionID(), ProfileID: prof.ID, AgentID: prof.AgentID, Dir: dir}, launch, t.ID)
+	rec, err := s.run(store.SessionRecord{ID: newSessionID(), ProfileID: prof.ID, AgentID: prof.AgentID, Dir: dir}, launch, runAs{task: t.ID})
 	if err != nil {
 		return "", err
 	}
@@ -171,15 +171,30 @@ func (s *Server) flushProductions() {
 	}
 }
 
-// sessionChange is a task session's stored state change.
+// sessionChange is a task or Director session's stored state change, or
+// (notice set) an engine notice for production director.
 type sessionChange struct {
 	id, task, state string
 	exitCode        *int
+	// director is the production of a Director session's change or of a
+	// notice.
+	director string
+	notice   bool
+	text     string
 }
 
 // forwardChange hands one session change to the pipeline, then announces
-// the task: its column follows the session's state.
+// the task: its column follows the session's state. A Director session's
+// change and an engine notice go to the Director instead.
 func (s *Server) forwardChange(c sessionChange) {
+	switch {
+	case c.notice:
+		s.handleNotice(c.director, c.text)
+		return
+	case c.director != "":
+		s.directorChanged(c)
+		return
+	}
 	e := s.cfg.Pipeline
 	if e == nil {
 		return
@@ -259,6 +274,7 @@ func (q *changeQueue) close() {
 // returned stop is called (stop waits for the loop to end). Without a
 // pipeline it does nothing.
 func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
+	s.recoverDirectors(ctx)
 	e := s.cfg.Pipeline
 	if e == nil {
 		return func() {}

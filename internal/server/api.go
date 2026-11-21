@@ -175,7 +175,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if ownDir {
 		s.trustOwnDir(p.AgentID, dir)
 	}
-	rec, err := s.run(store.SessionRecord{ID: id, ProfileID: p.ID, AgentID: p.AgentID, Dir: dir}, launch, "")
+	rec, err := s.run(store.SessionRecord{ID: id, ProfileID: p.ID, AgentID: p.AgentID, Dir: dir}, launch, runAs{})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -207,20 +207,30 @@ func (s *Server) launchFor(p store.AgentProfile, prompt string) (agent.Launch, e
 	return launch, nil
 }
 
+// runAs is what a session started by run is for: a task (given to the
+// agent as OPENACE_TASK), a production's Director (OPENACE_DIRECTOR, no
+// OPENACE_TASK), or neither.
+type runAs struct {
+	task, director string
+}
+
 // run starts the session rec describes (ID, profile, agent and folder set)
-// with launch, stores and announces it; task, when set, is the task it
-// works on, given to the agent as OPENACE_TASK. It returns the record as
-// stored. Its errors are fit for the user.
-func (s *Server) run(rec store.SessionRecord, launch agent.Launch, task string) (store.SessionRecord, error) {
+// with launch, stores and announces it, as what as says. It returns the
+// record as stored. Its errors are fit for the user.
+func (s *Server) run(rec store.SessionRecord, launch agent.Launch, as runAs) (store.SessionRecord, error) {
 	rec.State = string(session.StateStarting)
 	rec.CreatedAt = time.Now().UTC()
 	var env []string
 	// Known before Start, so a change reported while Start runs is kept.
 	s.mu.Lock()
 	s.live[rec.ID] = rec
-	if task != "" {
-		s.taskOf[rec.ID] = task
-		env = []string{"OPENACE_TASK=" + task}
+	switch {
+	case as.task != "":
+		s.taskOf[rec.ID] = as.task
+		env = []string{"OPENACE_TASK=" + as.task}
+	case as.director != "":
+		s.directorOf[rec.ID] = directorLive{production: as.director}
+		env = []string{"OPENACE_DIRECTOR=" + as.director}
 	}
 	s.mu.Unlock()
 	sess, err := s.cfg.Sessions.Start(session.Spec{ID: rec.ID, Dir: rec.Dir, Launch: launch, Env: env})
@@ -228,6 +238,7 @@ func (s *Server) run(rec store.SessionRecord, launch agent.Launch, task string) 
 		s.mu.Lock()
 		delete(s.live, rec.ID)
 		delete(s.taskOf, rec.ID)
+		delete(s.directorOf, rec.ID)
 		s.mu.Unlock()
 		return store.SessionRecord{}, errors.New(strings.TrimPrefix(err.Error(), "session: "))
 	}

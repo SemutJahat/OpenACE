@@ -228,6 +228,8 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		AssetIDs     []string          `json:"assetIds"`
 		SourceURLs   []string          `json:"sourceUrls"`
 		SourceVideos []string          `json:"sourceVideos"`
+		// DirectorProfileID, when set, starts the production's Director.
+		DirectorProfileID string `json:"directorProfileId"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -392,6 +394,17 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 		}
 		return
+	}
+	// A Director that cannot start does not fail the production: its
+	// chat says why.
+	if id := strings.TrimSpace(req.DirectorProfileID); id != "" {
+		if _, err := s.startDirector(r.Context(), p.ID, id); err != nil {
+			msg := err.Error()
+			if errors.Is(err, store.ErrNotFound) {
+				msg = "produksi tidak ditemukan"
+			}
+			s.addChat(p.ID, "system", "Director gagal dimulai: "+msg)
+		}
 	}
 	// A scheduling error after the production exists is not the request's
 	// fault: the production is there, its tasks show what happened.
