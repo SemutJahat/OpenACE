@@ -72,7 +72,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Agents' hooks run this: it takes its own flags, ignores others
 		// and always succeeds.
 		return hookcli.Run(args[1:], os.Getenv, os.Stdin, stdout)
-	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe", "say", "director":
+	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe", "export", "say", "director":
 		// Agent commands: unlike hooks they report failures.
 		return agentcli.Run(args[0], args[1:], os.Getenv, stdout, stderr)
 	default:
@@ -82,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe|say|director> [flags]")
+	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe|export|say|director> [flags]")
 }
 
 // checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or
