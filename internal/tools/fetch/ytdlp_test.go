@@ -182,6 +182,56 @@ func TestMetaFields(t *testing.T) {
 	}
 }
 
+func TestMetaRejectsPlaylist(t *testing.T) {
+	for _, typ := range []string{"playlist", "multi_video", "url", "url_transparent"} {
+		bin, log := fakeYtDlp(t, writeMeta(t, `{"_type":"`+typ+`","id":"PL1","extractor_key":"YoutubeTab","entries":[]}`))
+		_, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://www.youtube.com/playlist?list=PL1")
+		if !errors.Is(err, ErrNotSingleVideo) || err.Error() != "tautan harus menunjuk ke satu video, bukan playlist atau kanal" {
+			t.Errorf("_type %s: err = %v", typ, err)
+		}
+		if runs := invocations(t, log); len(runs) != 1 || !slices.Contains(runs[0], "--flat-playlist") {
+			t.Errorf("_type %s: args %q", typ, runs)
+		}
+	}
+	for _, body := range []string{`{"_type":"video","id":"a","extractor_key":"Youtube"}`, `{"id":"a","extractor_key":"Youtube"}`} {
+		bin, _ := fakeYtDlp(t, writeMeta(t, body))
+		if _, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://youtu.be/a"); err != nil {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}
+
+func TestCaptionsRejectsBadKey(t *testing.T) {
+	bin, log := fakeYtDlp(t, writeMeta(t, sampleMeta))
+	r := &Runner{Bin: bin}
+	for _, key := range []string{"", "all", "-en", "en,all", "../x", "a/b", ".*", "en.*", "x y", strings.Repeat("a", 33)} {
+		if _, err := r.Captions(context.Background(), "https://youtu.be/x", key, false, t.TempDir()); err == nil {
+			t.Errorf("key %q accepted", key)
+		}
+	}
+	if _, statErr := os.Stat(log); statErr == nil {
+		t.Fatal("yt-dlp ran with a bad key")
+	}
+	// Valid keys work, and only the exact expected file counts.
+	for _, key := range []string{"en", "id-orig", "zh-Hans", "pt_BR", strings.Repeat("a", 32)} {
+		dir := t.TempDir()
+		p, err := r.Captions(context.Background(), "https://youtu.be/x", key, true, dir)
+		if err != nil || p != filepath.Join(dir, "captions."+key+".vtt") {
+			t.Errorf("key %q: %q, %v", key, p, err)
+		}
+	}
+}
+
+func TestCaptionsIgnoresOtherFiles(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "yt-dlp")
+	writeExe(t, bin, `prev=""; for a; do case "$prev" in -o) out="$a";; esac; prev="$a"; done
+d=$(dirname "$out"); printf x > "$d/captions.fr.vtt"
+`)
+	if _, err := (&Runner{Bin: bin}).Captions(context.Background(), "https://youtu.be/x", "en", false, t.TempDir()); err == nil {
+		t.Fatal("returned a caption file for another key")
+	}
+}
+
 func TestMetaBadJSON(t *testing.T) {
 	bin, _ := fakeYtDlp(t, writeMeta(t, `not json`))
 	if _, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://youtu.be/x"); err == nil {

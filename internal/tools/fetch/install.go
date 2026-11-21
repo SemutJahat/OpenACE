@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // DefaultReleaseURL is where the latest yt-dlp release's files are.
@@ -22,6 +23,14 @@ const DefaultReleaseURL = "https://github.com/yt-dlp/yt-dlp/releases/latest/down
 // maxDownload bounds the yt-dlp download (100 MiB). A var so tests can
 // shorten it.
 var maxDownload int64 = 100 << 20
+
+// installTimeout bounds a whole install, so a stalled download cannot
+// leave the state at installing. A var so tests can shorten it.
+var installTimeout = 10 * time.Minute
+
+// responseHeaderTimeout bounds the wait for a response's headers with the
+// default client.
+const responseHeaderTimeout = 30 * time.Second
 
 // maxSums bounds the SHA2-256SUMS download.
 const maxSums = 1 << 20
@@ -58,7 +67,9 @@ type Installer struct {
 	Home string
 	// BaseURL holds the release files; "" is DefaultReleaseURL.
 	BaseURL string
-	// Client is the HTTP client; nil is a plain http.Client.
+	// Client is the HTTP client; nil is one whose transport waits at most
+	// 30 s for response headers. The whole install is bounded by 10 minutes
+	// either way.
 	Client *http.Client
 	// GOOS and GOARCH choose the build; "" is this system's.
 	GOOS, GOARCH string
@@ -133,7 +144,12 @@ func (in *Installer) Install(ctx context.Context) error {
 	in.running, in.failed, in.log = true, false, nil
 	in.mu.Unlock()
 
-	version, err := in.install(ctx, name)
+	ictx, cancel := context.WithTimeout(ctx, installTimeout)
+	version, err := in.install(ictx, name)
+	if err != nil && errors.Is(ictx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		err = fmt.Errorf("pemasangan yt-dlp kehabisan waktu (%v): %w", installTimeout, context.DeadlineExceeded)
+	}
+	cancel()
 
 	in.mu.Lock()
 	in.running = false
@@ -154,7 +170,9 @@ func (in *Installer) install(ctx context.Context, name string) (string, error) {
 	}
 	client := in.Client
 	if client == nil {
-		client = &http.Client{}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.ResponseHeaderTimeout = responseHeaderTimeout
+		client = &http.Client{Transport: tr}
 	}
 
 	in.logf("unduh %s/SHA2-256SUMS", base)

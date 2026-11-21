@@ -118,6 +118,9 @@ func runVersion(ctx context.Context, bin string) (string, error) {
 	cmd := proc.Command(ctx, bin, "--version")
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
 		if msg := strings.TrimSpace(errOut.String()); msg != "" {
 			return "", errors.New(lastNonEmpty(msg))
 		}

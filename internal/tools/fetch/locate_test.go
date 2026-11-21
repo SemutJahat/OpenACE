@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // lookIn returns a LookPath that finds names only in dir.
@@ -46,6 +47,16 @@ func TestYtDlpPrefersManaged(t *testing.T) {
 	none := &Tools{Home: t.TempDir(), LookPath: lookIn("")}
 	if p, v, managed := none.YtDlp(context.Background()); p != "" || v != "" || managed {
 		t.Fatalf("absent: %q %q %v", p, v, managed)
+	}
+}
+
+func TestRunVersionSurfacesTimeout(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "yt-dlp")
+	writeExe(t, bin, "echo noise >&2\nsleep 30\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := runVersion(ctx, bin); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
 	}
 }
 

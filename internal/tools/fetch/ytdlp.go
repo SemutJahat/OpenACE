@@ -22,6 +22,25 @@ import (
 // ErrNoFFmpeg is audio extraction asked for without ffmpeg.
 var ErrNoFFmpeg = errors.New("ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion")
 
+// ErrNotSingleVideo is a link to a playlist, channel or other list rather
+// than one video.
+var ErrNotSingleVideo = errors.New("tautan harus menunjuk ke satu video, bukan playlist atau kanal")
+
+// ErrBadCaptionKey is a caption language key that is not a plain
+// [A-Za-z0-9_-] name (yt-dlp reads --sub-langs as regexes, and the key
+// ends up in the file name).
+var ErrBadCaptionKey = errors.New("kode bahasa subtitle tidak valid")
+
+// captionKeyRe is the shape a caption key must have: no regex syntax, no
+// "-" exclusion prefix, no path parts.
+var captionKeyRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
+
+// validCaptionKey reports whether key is safe for --sub-langs and as part
+// of a file name ("all", which selects every track, is not).
+func validCaptionKey(key string) bool {
+	return captionKeyRe.MatchString(key) && !strings.EqualFold(key, "all")
+}
+
 // Format selections and limits passed to yt-dlp.
 const (
 	videoFormatFFmpeg   = "bv*[ext=mp4][height<=1920]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
@@ -124,7 +143,7 @@ func (r *Runner) run(ctx context.Context, dir string, stdout *bytes.Buffer, onLi
 // raw JSON is returned as well.
 func (r *Runner) Meta(ctx context.Context, url string) (Meta, json.RawMessage, error) {
 	var out bytes.Buffer
-	if err := r.run(ctx, "", &out, nil, r.args(url, "-J")); err != nil {
+	if err := r.run(ctx, "", &out, nil, r.args(url, "-J", "--flat-playlist")); err != nil {
 		return Meta{}, nil, err
 	}
 	raw := json.RawMessage(bytes.TrimSpace(out.Bytes()))
@@ -139,6 +158,7 @@ func (r *Runner) Meta(ctx context.Context, url string) (Meta, json.RawMessage, e
 
 // ytInfo is the part of yt-dlp's -J output that is used.
 type ytInfo struct {
+	Type         string           `json:"_type"`
 	ID           string           `json:"id"`
 	Title        string           `json:"title"`
 	Description  string           `json:"description"`
@@ -164,6 +184,11 @@ func parseMeta(raw []byte) (Meta, error) {
 	var in ytInfo
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return Meta{}, fmt.Errorf("metadata yt-dlp tidak terbaca: %w", err)
+	}
+	// A playlist, channel or redirect (--no-playlist does not stop a
+	// playlist-only link) has no single duration and would download many.
+	if in.Type != "" && in.Type != "video" {
+		return Meta{}, ErrNotSingleVideo
 	}
 	creator := firstNonEmpty(in.Uploader, in.Channel, in.Creator)
 	if creator == "" && len(in.Creators) > 0 {
@@ -283,8 +308,13 @@ func sanitizeName(s string) string {
 }
 
 // Captions downloads one caption track (key from PickCaption; auto picks
-// automatic captions) as VTT into dir and returns its path.
+// automatic captions) as VTT into dir and returns its path,
+// dir/captions.<key>.vtt. A key that is not a plain [A-Za-z0-9_-] name is
+// ErrBadCaptionKey.
 func (r *Runner) Captions(ctx context.Context, url, key string, auto bool, dir string) (string, error) {
+	if !validCaptionKey(key) {
+		return "", ErrBadCaptionKey
+	}
 	write := "--write-subs"
 	if auto {
 		write = "--write-auto-subs"
@@ -294,11 +324,12 @@ func (r *Runner) Captions(ctx context.Context, url, key string, auto bool, dir s
 	if err := r.run(ctx, dir, nil, nil, args); err != nil {
 		return "", err
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, "captions*.vtt"))
-	if len(matches) == 0 {
+	// yt-dlp names a subtitle <output stem>.<key>.<ext>.
+	p := filepath.Join(dir, "captions."+key+".vtt")
+	if !isRegular(p) {
 		return "", errors.New("subtitle tidak terunduh")
 	}
-	return matches[0], nil
+	return p, nil
 }
 
 // Audio downloads the audio as MP3 into dir (for speech to text) and

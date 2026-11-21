@@ -80,6 +80,26 @@ func binLeftovers(t *testing.T, home string) []string {
 	return out
 }
 
+const oldBinary = "#!/bin/sh\necho 2025.01.01\n"
+
+func writeOld(t *testing.T, home string) {
+	t.Helper()
+	writeExe(t, filepath.Join(home, "bin", "yt-dlp"), "echo 2025.01.01\n")
+}
+
+// checkOld asserts the old managed binary is untouched and nothing else
+// was left in <home>/bin.
+func checkOld(t *testing.T, home string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(home, "bin", "yt-dlp"))
+	if err != nil || string(b) != oldBinary {
+		t.Fatalf("old binary = %q, %v", b, err)
+	}
+	if left := binLeftovers(t, home); len(left) != 0 {
+		t.Fatalf("leftovers: %v", left)
+	}
+}
+
 func TestInstallVerifiesChecksum(t *testing.T) {
 	rl := &release{asset: "yt-dlp_linux_aarch64", body: goodBinary}
 	in := newInstaller(t, rl.server(t))
@@ -130,13 +150,12 @@ func TestInstallAssetNames(t *testing.T) {
 func TestInstallRejectsBadChecksum(t *testing.T) {
 	rl := &release{asset: "yt-dlp_linux_aarch64", body: goodBinary, sum: strings.Repeat("ab", 32)}
 	in := newInstaller(t, rl.server(t))
+	writeOld(t, in.Home)
 	err := in.Install(context.Background())
 	if err == nil {
 		t.Fatal("bad checksum accepted")
 	}
-	if _, err := os.Stat(filepath.Join(in.Home, "bin", "yt-dlp")); !os.IsNotExist(err) {
-		t.Fatalf("binary written: %v", err)
-	}
+	checkOld(t, in.Home)
 	if left := binLeftovers(t, in.Home); len(left) != 0 {
 		t.Fatalf("leftovers: %v", left)
 	}
@@ -163,12 +182,11 @@ func TestInstallRejectsTooLarge(t *testing.T) {
 	t.Run("streamed", func(t *testing.T) {
 		rl := &release{asset: "yt-dlp_linux_aarch64", body: big}
 		in := newInstaller(t, rl.server(t))
+		writeOld(t, in.Home)
 		if err := in.Install(context.Background()); err == nil {
 			t.Fatal("too large accepted")
 		}
-		if _, err := os.Stat(filepath.Join(in.Home, "bin", "yt-dlp")); !os.IsNotExist(err) {
-			t.Fatalf("binary written: %v", err)
-		}
+		checkOld(t, in.Home)
 		if left := binLeftovers(t, in.Home); len(left) != 0 {
 			t.Fatalf("leftovers: %v", left)
 		}
@@ -178,12 +196,11 @@ func TestInstallRejectsTooLarge(t *testing.T) {
 		in := newInstaller(t, rl.server(t))
 		maxDownload = old
 		defer func() { maxDownload = 1024 }()
+		writeOld(t, in.Home)
 		if err := in.Install(context.Background()); err == nil {
 			t.Fatal("declared too large accepted")
 		}
-		if _, err := os.Stat(filepath.Join(in.Home, "bin", "yt-dlp")); !os.IsNotExist(err) {
-			t.Fatalf("binary written: %v", err)
-		}
+		checkOld(t, in.Home)
 	})
 }
 
@@ -236,6 +253,45 @@ func TestInstallSingleFlight(t *testing.T) {
 	if err := in.Install(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestInstallTimesOut: a release server that stalls mid-download must not
+// leave the state stuck at installing.
+func TestInstallTimesOut(t *testing.T) {
+	old := installTimeout
+	installTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { installTimeout = old })
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/SHA2-256SUMS" {
+			fmt.Fprintf(w, "%s  yt-dlp_linux_aarch64\n", strings.Repeat("0", 64))
+			return
+		}
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("#!/bin/sh\n"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(stop) })
+	in := &Installer{Home: t.TempDir(), BaseURL: srv.URL, GOOS: "linux", GOARCH: "arm64"} // default client
+	writeOld(t, in.Home)
+	start := time.Now()
+	err := in.Install(context.Background())
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("Install did not stop at its deadline")
+	}
+	s := in.Status()
+	if s.State != "failed" || len(s.Log) == 0 || !strings.Contains(s.Log[len(s.Log)-1], "kehabisan waktu") {
+		t.Fatalf("status = %+v", s)
+	}
+	checkOld(t, in.Home)
 }
 
 func TestInstallUnsupportedOS(t *testing.T) {

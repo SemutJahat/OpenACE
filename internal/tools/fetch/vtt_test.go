@@ -40,6 +40,8 @@ func TestPickCaption(t *testing.T) {
 		{"case insensitive", []string{"ID"}, nil, "id", "ID", false, true},
 		{"live chat ignored", []string{"live_chat"}, nil, "en", "", false, false},
 		{"nothing", []string{"fr"}, []string{"de"}, "id", "", false, false},
+		{"unsafe keys skipped", []string{"id-../../x", "id-a/b", "id-.*"}, []string{"id-orig"}, "id", "id-orig", true, true},
+		{"unsafe en skipped", []string{"en-,all"}, []string{"en"}, "id", "en", true, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -24,8 +24,9 @@ type Segment struct {
 
 // PickCaption chooses the one caption track to download, in this order:
 // subtitles in lang (key lang or lang-*), automatic captions in lang
-// (lang-orig first), subtitles in en, automatic captions in en. ok is false
-// when there is none.
+// (lang-orig first), subtitles in en, automatic captions in en. Keys that
+// are not plain [A-Za-z0-9_-] names are skipped. ok is false when there is
+// none.
 func PickCaption(m Meta, lang string) (key string, auto bool, ok bool) {
 	lang = strings.ToLower(strings.TrimSpace(lang))
 	if lang != "" {
@@ -51,7 +52,7 @@ func matchLang(tracks map[string]bool, lang string, preferOrig bool) string {
 	var exact, orig string
 	var prefixed []string
 	for k, has := range tracks {
-		if !has {
+		if !has || !validCaptionKey(k) {
 			continue
 		}
 		lk := strings.ToLower(k)
