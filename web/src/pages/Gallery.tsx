@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react"
 import { exportZipURL, fileURL, getExport, getProduction, listProductions, listProfiles, type ExportPackage, type ProductionInfo, type Profile } from "../api"
-import { productionStatusLabel } from "../board"
+import { DownloadIcon, ImageIcon } from "@radix-ui/react-icons"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { EmptyState } from "@/components/app/EmptyState"
+import { PageHeader } from "@/components/app/PageHeader"
+import { StatusBadge } from "@/components/app/StatusBadge"
 import { platformLabel } from "../exportView"
 import Board from "./Board"
 
@@ -51,26 +58,53 @@ export default function Gallery() {
   if (open) return <Board productionId={open} profiles={profiles} onBack={() => { setOpen(""); load() }} />
 
   return (
-    <div>
-      <h2>Galeri</h2>
-      {error && <div className="error">{error}</div>}
-      {loading && <p className="muted">Memuat...</p>}
-      {!loading && items.length === 0 && !error && <p className="muted">Belum ada produksi selesai atau berpaket.</p>}
-      <div className="cards">
+    <div data-ui className="mx-auto max-w-6xl">
+      <PageHeader title="Galeri" description="Hasil akhir dan paket ekspor per platform." />
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {loading && (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="aspect-[9/16] rounded-xl" />
+          ))}
+        </div>
+      )}
+      {!loading && items.length === 0 && !error && (
+        <EmptyState icon={ImageIcon} title="Galeri kosong" description="Belum ada produksi selesai atau berpaket." />
+      )}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         {items.map(({ production: p, packages }) => (
-          <div className="card gallery-item" key={p.id}>
-            <h3>{p.title}</h3>
-            <span className={`badge prod-${p.status}`}>{productionStatusLabel(p.status)}</span>
-            <GalleryMedia productionId={p.id} />
-            <div className="row">
-              {packages.map((k) => (
-                <a key={k.platform} href={exportZipURL(p.id, k.platform)} download>
-                  Zip {platformLabel(k.platform)}
-                </a>
-              ))}
+          <Card key={p.id} className="gap-0 overflow-hidden py-0">
+            <div className="aspect-[9/16] bg-muted">
+              <GalleryMedia productionId={p.id} />
             </div>
-            <button onClick={() => setOpen(p.id)}>Buka papan</button>
-          </div>
+            <div className="grid gap-2 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 truncate text-sm font-medium" title={p.title}>
+                  {p.title}
+                </div>
+                <StatusBadge kind="production" status={p.status} />
+              </div>
+              {packages.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {packages.map((k) => (
+                    <Button key={k.platform} asChild variant="outline" size="xs">
+                      <a href={exportZipURL(p.id, k.platform)} download>
+                        <DownloadIcon />
+                        Zip {platformLabel(k.platform)}
+                      </a>
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <Button variant="secondary" size="sm" onClick={() => setOpen(p.id)}>
+                Buka papan
+              </Button>
+            </div>
+          </Card>
         ))}
       </div>
     </div>
@@ -99,6 +133,6 @@ function GalleryMedia({ productionId }: { productionId: string }) {
     }
   }, [productionId])
   if (!media) return null
-  if (media.kind === "video") return <video className="gallery-media" src={fileURL(productionId, media.path)} controls preload="metadata" />
-  return <img className="gallery-media" src={fileURL(productionId, media.path)} alt="" />
+  if (media.kind === "video") return <video className="size-full object-cover" src={fileURL(productionId, media.path)} controls preload="metadata" />
+  return <img className="size-full object-cover" src={fileURL(productionId, media.path)} alt="" />
 }

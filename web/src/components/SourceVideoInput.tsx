@@ -1,4 +1,8 @@
 import { useRef, useState } from "react"
+import { Cross2Icon } from "@radix-ui/react-icons"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { checkSourceVideo, MAX_SOURCE_VIDEOS, uploadSourceVideo, type UploadedVideo } from "../api"
 
 export interface SourceVideoItem {
@@ -53,39 +57,47 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
   }
 
   return (
-    <div className="source-videos">
-      <label>
-        Video referensi (file, maks {MAX_SOURCE_VIDEOS}, ≤ 500 MB)
-        <input
-          ref={ref}
-          type="file"
-          multiple
-          accept="video/mp4,video/quicktime,video/webm"
-          disabled={countable(items) >= MAX_SOURCE_VIDEOS}
-          onChange={(e) => pick(e.target.files)}
-        />
-      </label>
-      {error && <div className="error">{error}</div>}
-      <ul className="list-plain">
-        {items.map((i) => (
-          <li key={i.key}>
-            {i.name}{" "}
-            {i.error ? (
-              <span className="error">{i.error}</span>
-            ) : i.done ? (
-              <span className="ok">siap</span>
-            ) : (
-              <span className="muted">mengunggah {i.percent}%</span>
-            )}{" "}
-            <button type="button" onClick={() => {
-                aborts.current.get(i.key)?.abort()
-                apply(live.current.filter((x) => x.key !== i.key))
-              }}>
-              Hapus
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className="grid gap-2">
+      <Label htmlFor="source-video-file">Video referensi (file, maks {MAX_SOURCE_VIDEOS}, ≤ 500 MB)</Label>
+      <Input
+        id="source-video-file"
+        ref={ref}
+        type="file"
+        multiple
+        accept="video/mp4,video/quicktime,video/webm"
+        disabled={countable(items) >= MAX_SOURCE_VIDEOS}
+        onChange={(e) => pick(e.target.files)}
+      />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {items.length > 0 && (
+        <ul className="grid gap-1.5">
+          {items.map((i) => (
+            <li key={i.key} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
+              <span className="min-w-0 flex-1 truncate">{i.name}</span>
+              {i.error ? (
+                <span className="text-xs text-destructive">{i.error}</span>
+              ) : i.done ? (
+                <span className="text-xs text-emerald-400">siap</span>
+              ) : (
+                <span className="text-xs text-muted-foreground">mengunggah {i.percent}%</span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-label={`Hapus ${i.name}`}
+                onClick={() => {
+                  aborts.current.get(i.key)?.abort()
+                  apply(live.current.filter((x) => x.key !== i.key))
+                }}
+              >
+                <Cross2Icon />
+                Hapus
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
