@@ -58,6 +58,7 @@ var (
 	ErrForbidden  = errors.New("sesi ini bukan sesi aktif tugas tersebut")
 	ErrConflict   = errors.New("status tugas tidak mengizinkan aksi ini")
 	ErrBadOutcome = errors.New("outcome tidak sah")
+	ErrBadInput   = errors.New("input tidak valid")
 )
 
 var validOutcomes = map[string]bool{"done": true, "partly": true, "nothing": true, "blocked": true, "refused": true, "failed": true}
@@ -83,7 +84,8 @@ type Engine struct {
 	Now         func() time.Time // nil means time.Now
 	OnChange    func(store.Task) // called after every stored task change, mutex held
 	mu          sync.Mutex
-	doneSince   map[string]time.Time // session ID -> when it entered "done"
+	doneSince   map[string]time.Time // session ID -> when its turn ended (done, or idle after working)
+	seenWorking map[string]bool      // sessions seen "working"; only then does idle mean turn ended
 }
 
 // NewProduction is the input of Engine.NewProduction.
@@ -447,6 +449,7 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 		return err
 	}
 	if t.Status == StatusDone || t.Status == StatusFailed {
+		e.forget(t.SessionID)
 		e.Starter.StopSession(t.SessionID)
 	}
 	return e.schedule(ctx)
@@ -483,7 +486,7 @@ func (e *Engine) Ask(ctx context.Context, sessionID, taskID, question string) er
 	defer e.mu.Unlock()
 	question = strings.TrimSpace(question)
 	if question == "" {
-		return errors.New("pertanyaan kosong")
+		return fmt.Errorf("%w: pertanyaan kosong", ErrBadInput)
 	}
 	t, err := e.activeTask(ctx, sessionID, taskID)
 	if err != nil {
@@ -500,11 +503,15 @@ func (e *Engine) Ask(ctx context.Context, sessionID, taskID, question string) er
 	return e.schedule(ctx)
 }
 
-// Answer types the owner's answer into the task's session. It needs a pending
-// question and a live session (ErrConflict otherwise).
+// Answer types the owner's answer into the task's session. It needs a
+// non-blank text (ErrBadInput), a pending question and a live session
+// (ErrConflict otherwise).
 func (e *Engine) Answer(ctx context.Context, taskID, text string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%w: jawaban kosong", ErrBadInput)
+	}
 	t, err := e.Store.GetTask(ctx, taskID)
 	if err != nil {
 		return err
@@ -543,28 +550,55 @@ func (e *Engine) clearDone(sessionID string) {
 	delete(e.doneSince, sessionID)
 }
 
+// forget drops everything tracked for a session that ended or was stopped.
+func (e *Engine) forget(sessionID string) {
+	delete(e.doneSince, sessionID)
+	delete(e.seenWorking, sessionID)
+}
+
+// turnEnded starts the turn-done timer of a running task's session, unless it
+// already runs.
+func (e *Engine) turnEnded(t store.Task) {
+	if t.Status != StatusRunning {
+		return
+	}
+	if e.doneSince == nil {
+		e.doneSince = map[string]time.Time{}
+	}
+	if _, seen := e.doneSince[t.SessionID]; !seen {
+		e.doneSince[t.SessionID] = e.now()
+	}
+}
+
 // SessionChanged is called by the server when a session changes state.
-// Sessions that belong to no running/needs_you task are ignored.
+// Sessions that belong to no running/needs_you task are ignored. A turn ends
+// on "done" (hooked agents) or on "idle" after "working" (agents without
+// hooks; hooked sessions are idle only before their first hook).
 func (e *Engine) SessionChanged(ctx context.Context, sessionID, state string, exitCode *int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	t, ok, err := e.taskBySession(ctx, sessionID)
 	if err != nil || !ok {
-		e.clearDone(sessionID)
+		e.forget(sessionID)
 		return
 	}
 	switch state {
 	case "done":
-		if t.Status == StatusRunning {
-			if e.doneSince == nil {
-				e.doneSince = map[string]time.Time{}
-			}
-			if _, seen := e.doneSince[sessionID]; !seen {
-				e.doneSince[sessionID] = e.now()
-			}
+		e.turnEnded(t)
+	case "idle":
+		if e.seenWorking[sessionID] {
+			e.turnEnded(t)
+		} else {
+			e.clearDone(sessionID)
 		}
-	case "exited":
+	case "working":
+		if e.seenWorking == nil {
+			e.seenWorking = map[string]bool{}
+		}
+		e.seenWorking[sessionID] = true
 		e.clearDone(sessionID)
+	case "exited":
+		e.forget(sessionID)
 		code := ""
 		if exitCode != nil {
 			code = fmt.Sprintf(" (kode keluar %d)", *exitCode)
@@ -635,7 +669,7 @@ func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
 	}
 
 	if t.Status == StatusNeedsYou && t.SessionID != "" {
-		e.clearDone(t.SessionID)
+		e.forget(t.SessionID)
 		e.Starter.StopSession(t.SessionID)
 	}
 	t.Status, t.Attempt = StatusQueued, t.Attempt+1
@@ -657,7 +691,7 @@ func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
 			continue
 		}
 		if (d.Status == StatusRunning || d.Status == StatusNeedsYou) && d.SessionID != "" {
-			e.clearDone(d.SessionID)
+			e.forget(d.SessionID)
 			e.Starter.StopSession(d.SessionID)
 		}
 		d.Status, d.Outcome, d.Note, d.Question = StatusBacklog, "", "", ""
@@ -713,7 +747,7 @@ func (e *Engine) Stop(ctx context.Context, taskID string) error {
 		return ErrConflict
 	}
 	if t.SessionID != "" {
-		e.clearDone(t.SessionID)
+		e.forget(t.SessionID)
 		e.Starter.StopSession(t.SessionID)
 	}
 	now := e.now()
