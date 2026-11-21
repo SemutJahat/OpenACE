@@ -26,6 +26,10 @@ var ErrNoFFmpeg = errors.New("ffmpeg dibutuhkan untuk transkripsi audio; pasang 
 // than one video.
 var ErrNotSingleVideo = errors.New("tautan harus menunjuk ke satu video, bukan playlist atau kanal")
 
+// ErrLive is a link to a live stream, or to one that has not started: it
+// has no fixed length to check or download.
+var ErrLive = errors.New("siaran langsung tidak bisa diambil; tunggu sampai selesai")
+
 // ErrBadCaptionKey is a caption language key that is not a plain
 // [A-Za-z0-9_-] name (yt-dlp reads --sub-langs as regexes, and the key
 // ends up in the file name).
@@ -67,6 +71,7 @@ type Meta struct {
 	ViewCount    int64    `json:"viewCount"`
 	LikeCount    int64    `json:"likeCount"`
 	CommentCount int64    `json:"commentCount"`
+	Language     string   `json:"language"`
 	Tags         []string `json:"tags"`
 	Hashtags     []string `json:"hashtags"`
 	FetchedAt    string   `json:"fetchedAt"`
@@ -176,6 +181,9 @@ type ytInfo struct {
 	Tags         []string         `json:"tags"`
 	WebpageURL   string           `json:"webpage_url"`
 	ExtractorKey string           `json:"extractor_key"`
+	Language     string           `json:"language"`
+	IsLive       bool             `json:"is_live"`
+	LiveStatus   string           `json:"live_status"`
 	Subtitles    map[string][]any `json:"subtitles"`
 	AutoCaptions map[string][]any `json:"automatic_captions"`
 }
@@ -189,6 +197,10 @@ func parseMeta(raw []byte) (Meta, error) {
 	// playlist-only link) has no single duration and would download many.
 	if in.Type != "" && in.Type != "video" {
 		return Meta{}, ErrNotSingleVideo
+	}
+	// A live or upcoming stream has no duration to hold to the limit.
+	if in.IsLive || in.LiveStatus == "is_live" || in.LiveStatus == "is_upcoming" {
+		return Meta{}, ErrLive
 	}
 	creator := firstNonEmpty(in.Uploader, in.Channel, in.Creator)
 	if creator == "" && len(in.Creators) > 0 {
@@ -211,6 +223,7 @@ func parseMeta(raw []byte) (Meta, error) {
 		ViewCount:    in.ViewCount,
 		LikeCount:    in.LikeCount,
 		CommentCount: in.CommentCount,
+		Language:     strings.TrimSpace(in.Language),
 		Tags:         tags,
 		Hashtags:     hashtags(in.Description, in.Title),
 		Subtitles:    trackSet(in.Subtitles),

@@ -112,6 +112,7 @@ const sampleMeta = `{
   "tags": ["kopi", "resep"],
   "webpage_url": "https://www.youtube.com/watch?v=abc_DEF-12",
   "extractor_key": "Youtube",
+  "language": "id",
   "subtitles": {"en": [{"ext": "vtt"}], "live_chat": [{"ext": "json"}], "fr": []},
   "automatic_captions": {"id-orig": [{"ext": "vtt"}], "id": [{"ext": "vtt"}]},
   "formats": [{"format_id": "18"}]
@@ -147,6 +148,7 @@ func TestMetaFields(t *testing.T) {
 		ViewCount:    1234,
 		LikeCount:    56,
 		CommentCount: 7,
+		Language:     "id",
 		Tags:         []string{"kopi", "resep"},
 		Hashtags:     []string{"#kopi", "#Pagi", "#kopi_susu", "#Shorts"},
 		Subtitles:    map[string]bool{"en": true, "live_chat": true},
@@ -197,6 +199,26 @@ func TestMetaRejectsPlaylist(t *testing.T) {
 		bin, _ := fakeYtDlp(t, writeMeta(t, body))
 		if _, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://youtu.be/a"); err != nil {
 			t.Errorf("%s: %v", body, err)
+		}
+	}
+}
+
+func TestMetaRejectsLive(t *testing.T) {
+	for _, body := range []string{
+		`{"id":"a","extractor_key":"Youtube","is_live":true}`,
+		`{"id":"a","extractor_key":"Youtube","live_status":"is_live"}`,
+		`{"id":"a","extractor_key":"Youtube","live_status":"is_upcoming","is_live":false}`,
+	} {
+		bin, _ := fakeYtDlp(t, writeMeta(t, body))
+		_, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://youtu.be/a")
+		if !errors.Is(err, ErrLive) || err.Error() != "siaran langsung tidak bisa diambil; tunggu sampai selesai" {
+			t.Errorf("%s: err = %v", body, err)
+		}
+	}
+	for _, status := range []string{"was_live", "not_live", "post_live", ""} {
+		bin, _ := fakeYtDlp(t, writeMeta(t, `{"id":"a","extractor_key":"Youtube","is_live":false,"live_status":"`+status+`"}`))
+		if _, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://youtu.be/a"); err != nil {
+			t.Errorf("live_status %q: %v", status, err)
 		}
 	}
 }

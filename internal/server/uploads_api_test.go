@@ -41,7 +41,10 @@ func newFakeFF(t *testing.T) *fakeFF {
 	t.Helper()
 	dir := t.TempDir()
 	q := func(name string) string { return `"` + filepath.Join(dir, name) + `"` }
-	writeScript(t, filepath.Join(dir, "ffprobe"), `if [ -f `+q("duration")+` ]; then cat `+q("duration")+`; else echo 12.5; fi
+	writeScript(t, filepath.Join(dir, "ffprobe"), `for a; do last="$a"; done
+if [ -f `+q("probefail")+` ]; then echo "noise" >&2; echo "x.mp4: Invalid data found when processing input" >&2; exit 1; fi
+case "$last" in */audio.mp3) if [ -f `+q("duration-mp3")+` ]; then cat `+q("duration-mp3")+`; exit 0; fi ;; esac
+if [ -f `+q("duration")+` ]; then cat `+q("duration")+`; else echo 12.5; fi
 `)
 	writeScript(t, filepath.Join(dir, "ffmpeg"), `echo "$*" >> `+q("args")+`
 env >> `+q("env")+`

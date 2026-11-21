@@ -212,6 +212,7 @@ func fetchEnv(t *testing.T, f *fakeYtDlp, sc *fakeScribe, edit func(*Config)) *p
 
 type fetchResp struct {
 	Dir        string   `json:"dir"`
+	Language   string   `json:"language"`
 	Title      string   `json:"title"`
 	Creator    string   `json:"creator"`
 	Duration   float64  `json:"duration"`
@@ -324,7 +325,8 @@ func TestFetchWritesSourceFolder(t *testing.T) {
 			t.Fatalf("artifact %s: %+v %v", rel, a, ok)
 		}
 	}
-	// The language defaults to the production's (id); the URL comes last, after "--".
+	// With no --lang, no source language and no -orig track, the
+	// production's language (id) picks the track; the URL comes last, after "--".
 	args := f.read("args")
 	if !strings.Contains(args, "--sub-langs id") || !strings.Contains(args, "--write-subs") {
 		t.Fatalf("args %s", args)
@@ -440,8 +442,13 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != elevenKey {
 		t.Fatalf("scribe keys %v", keys)
 	}
-	if sc.model != "scribe_v2" || sc.lang != "id" || sc.file != "fake-mp3" {
+	// No --lang: Scribe detects the language (no language_code, not the
+	// production's id) and the detected one is recorded.
+	if sc.model != "scribe_v2" || sc.lang != "" || sc.file != "fake-mp3" {
 		t.Fatalf("scribe got model %q lang %q file %q", sc.model, sc.lang, sc.file)
+	}
+	if r.Language != "ind" {
+		t.Fatalf("response language %q", r.Language)
 	}
 	dir := filepath.Join(it.dir, "source", "youtube-abc")
 	var tr struct {
@@ -449,7 +456,7 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 		Segments         []fetch.Segment
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "transcript.json"))
-	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "id" || len(tr.Segments) != 2 ||
+	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "ind" || len(tr.Segments) != 2 ||
 		tr.Segments[0] != (fetch.Segment{Start: 0, End: 1, Text: "Halo semua"}) || tr.Segments[1].Text != "lagi" {
 		t.Fatalf("transcript %s", b)
 	}
@@ -464,6 +471,147 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 		t.Fatalf("args %s", f.read("args"))
 	}
 	noFetchTemps(t, it.dir)
+
+	// An explicit --lang is sent to Scribe.
+	if code, body := e.fetchCall(t, it, map[string]any{"video": false, "lang": "en"}); code != http.StatusOK {
+		t.Fatalf("fetch en: %d %s", code, body)
+	}
+	if sc.lang != "en" {
+		t.Fatalf("scribe lang %q", sc.lang)
+	}
+}
+
+// TestFetchPrefersSourceLanguage: without --lang, the video's own
+// language beats the production's, so an English video in an Indonesian
+// production is not read through YouTube's machine translation.
+func TestFetchPrefersSourceLanguage(t *testing.T) {
+	vtt := []any{map[string]any{"ext": "vtt"}}
+	f := newFakeYtDlp(t, false)
+	e := fetchEnv(t, f, nil, nil)
+	it := e.roleTask(t, "cloner")
+	readLang := func() string {
+		var tr struct{ Language string }
+		b, _ := os.ReadFile(filepath.Join(it.dir, "source", "youtube-abc", "transcript.json"))
+		json.Unmarshal(b, &tr)
+		return tr.Language
+	}
+	lastArgs := func() string {
+		lines := strings.Split(strings.TrimSpace(f.read("args")), "\n")
+		return lines[len(lines)-1]
+	}
+
+	// Manual subtitles in the video's language come first.
+	f.setMeta(t, map[string]any{"language": "en", "subtitles": map[string]any{"id": vtt, "en": vtt},
+		"automatic_captions": map[string]any{"id": vtt, "en-orig": vtt}})
+	code, body := e.fetchCall(t, it, map[string]any{"video": false})
+	if code != http.StatusOK || !strings.Contains(body, `"transcript":"captions"`) || !strings.Contains(lastArgs(), "--sub-langs en ") {
+		t.Fatalf("source subs: %d %s / %s", code, body, lastArgs())
+	}
+	if l := readLang(); l != "en" {
+		t.Fatalf("language %q", l)
+	}
+
+	// Then the spoken-language auto track, over the translated "id" one.
+	f.setMeta(t, map[string]any{"language": nil, "subtitles": map[string]any{},
+		"automatic_captions": map[string]any{"id": vtt, "en": vtt, "en-orig": vtt}})
+	code, body = e.fetchCall(t, it, map[string]any{"video": false})
+	if code != http.StatusOK || !strings.Contains(body, `"transcript":"auto-captions"`) || !strings.Contains(lastArgs(), "--sub-langs en-orig ") {
+		t.Fatalf("orig: %d %s / %s", code, body, lastArgs())
+	}
+	if l := readLang(); l != "en" {
+		t.Fatalf("language %q", l)
+	}
+
+	// An explicit --lang keeps the plan's order: the id track.
+	code, body = e.fetchCall(t, it, map[string]any{"video": false, "lang": "id"})
+	if code != http.StatusOK || !strings.Contains(lastArgs(), "--sub-langs id ") {
+		t.Fatalf("explicit: %d %s / %s", code, body, lastArgs())
+	}
+	if l := readLang(); l != "id" {
+		t.Fatalf("language %q", l)
+	}
+}
+
+// TestFetchCaptionFailureFallsBackToSTT: a failed caption download (e.g.
+// throttled) is transcribed from the audio when that is possible, and is
+// otherwise the original yt-dlp error.
+func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
+	f := newFakeYtDlp(t, true)
+	f.touch(t, "fail-subs")
+	sc := newFakeScribe(t)
+	e := fetchEnv(t, f, sc, nil)
+	e.putElevenKey(t)
+	it := e.roleTask(t, "cloner")
+	code, body := e.fetchCall(t, it, map[string]any{"video": false})
+	if code != http.StatusOK || !strings.Contains(body, `"transcript":"stt"`) || !strings.Contains(body, "source/youtube-abc/audio.mp3") {
+		t.Fatalf("fallback: %d %s", code, body)
+	}
+	if keys := sc.sentKeys(); len(keys) != 1 {
+		t.Fatalf("scribe calls %v", keys)
+	}
+	noFetchTemps(t, it.dir)
+
+	// No key: the caption error, as before.
+	g := newFakeYtDlp(t, true)
+	g.touch(t, "fail-subs")
+	e2 := fetchEnv(t, g, nil, nil)
+	it2 := e2.roleTask(t, "cloner")
+	code, body = e2.fetchCall(t, it2, map[string]any{"video": false})
+	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
+		t.Fatalf("no key: %d %s", code, body)
+	}
+	if strings.Contains(g.read("args"), " -x ") {
+		t.Fatalf("audio downloaded: %s", g.read("args"))
+	}
+	if _, err := os.Stat(filepath.Join(it2.dir, "source", "youtube-abc", "meta.json")); err != nil {
+		t.Fatal("meta.json not kept:", err)
+	}
+	noFetchTemps(t, it2.dir)
+
+	// No ffmpeg: the caption error too.
+	h := newFakeYtDlp(t, false)
+	h.touch(t, "fail-subs")
+	e3 := fetchEnv(t, h, nil, nil)
+	e3.putElevenKey(t)
+	it3 := e3.roleTask(t, "cloner")
+	code, body = e3.fetchCall(t, it3, map[string]any{"video": false})
+	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
+		t.Fatalf("no ffmpeg: %d %s", code, body)
+	}
+	noFetchTemps(t, it3.dir)
+
+	// A video too long for STT: the caption error too.
+	k := newFakeYtDlp(t, true)
+	k.touch(t, "fail-subs")
+	k.setMeta(t, map[string]any{"duration": 1500.0})
+	e4 := fetchEnv(t, k, nil, nil)
+	e4.putElevenKey(t)
+	it4 := e4.roleTask(t, "cloner")
+	code, body = e4.fetchCall(t, it4, map[string]any{"video": false})
+	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
+		t.Fatalf("too long: %d %s", code, body)
+	}
+	noFetchTemps(t, it4.dir)
+}
+
+// TestFetchRejectsLive: a live or upcoming stream is refused before any
+// download.
+func TestFetchRejectsLive(t *testing.T) {
+	for _, over := range []map[string]any{{"is_live": true}, {"live_status": "is_live"}, {"live_status": "is_upcoming"}} {
+		f := newFakeYtDlp(t, true)
+		f.setMeta(t, over)
+		e := fetchEnv(t, f, nil, nil)
+		it := e.roleTask(t, "cloner")
+		code, body := e.fetchCall(t, it, nil)
+		if code != http.StatusBadRequest || !strings.Contains(body, "siaran langsung tidak bisa diambil; tunggu sampai selesai") {
+			t.Fatalf("%v: %d %s", over, code, body)
+		}
+		if f.runs() != 1 {
+			t.Fatalf("%v: yt-dlp ran %d times", over, f.runs())
+		}
+		e.noSourceArtifacts(t, it.pid)
+		noFetchTemps(t, it.dir)
+	}
 }
 
 func TestFetchNoCaptionsNoKey(t *testing.T) {

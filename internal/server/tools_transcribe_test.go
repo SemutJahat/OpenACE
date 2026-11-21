@@ -60,7 +60,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		t.Fatalf("transcribe: %d %s", code, body)
 	}
 	r := decode[transcribeResp](t, []byte(body))
-	if r.Dir != "source/lokal-x" || r.Language != "id" ||
+	if r.Dir != "source/lokal-x" || r.Language != "ind" ||
 		strings.Join(r.Files, ",") != "source/lokal-x/transcript.json,source/lokal-x/transcript.txt" {
 		t.Fatalf("response %s", body)
 	}
@@ -70,7 +70,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		Segments         []fetch.Segment
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "transcript.json"))
-	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "id" || len(tr.Segments) != 2 ||
+	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "ind" || len(tr.Segments) != 2 ||
 		tr.Segments[0] != (fetch.Segment{Start: 0, End: 1, Text: "Halo semua"}) {
 		t.Fatalf("transcript.json %s", b)
 	}
@@ -83,7 +83,8 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		t.Fatalf("folder holds %v", ents)
 	}
 	noTempIn(t, it.dir)
-	if sc.file != "fake-mp3" || sc.model != "scribe_v2" || sc.lang != "id" {
+	// No --lang: Scribe detects the language; the production's is not sent.
+	if sc.file != "fake-mp3" || sc.model != "scribe_v2" || sc.lang != "" {
 		t.Fatalf("scribe got file %q model %q lang %q", sc.file, sc.model, sc.lang)
 	}
 	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != elevenKey {
@@ -105,14 +106,15 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		}
 	}
 
-	// An MP3 goes to Scribe as it is, without ffmpeg; --lang wins.
+	// An MP3 goes to Scribe as it is, without ffmpeg; --lang is sent, and
+	// the language Scribe reports is recorded.
 	writeProdFileBytes(t, it.dir, "narasi.mp3", mp3Bytes())
 	code, body = e.transcribe(t, it, "narasi.mp3", "en")
 	if code != http.StatusOK {
 		t.Fatalf("mp3: %d %s", code, body)
 	}
 	r = decode[transcribeResp](t, []byte(body))
-	if r.Dir != "." || r.Language != "en" || strings.Join(r.Files, ",") != "transcript.json,transcript.txt" {
+	if r.Dir != "." || r.Language != "ind" || strings.Join(r.Files, ",") != "transcript.json,transcript.txt" {
 		t.Fatalf("mp3 response %s", body)
 	}
 	if sc.file != string(mp3Bytes()) || sc.lang != "en" {
@@ -275,4 +277,65 @@ func TestTranscribeLimitsAndFailures(t *testing.T) {
 		t.Fatalf("bad lang: %d %s", code, body)
 	}
 	noTranscripts(t, it.dir)
+}
+
+// TestTranscribeUnknownDuration: a file whose duration ffprobe cannot read
+// (a MediaRecorder WebM) has its audio extracted first, and the limit is
+// held to the MP3's duration.
+func TestTranscribeUnknownDuration(t *testing.T) {
+	ff := newFakeFF(t)
+	sc := newFakeScribe(t)
+	e := transcribeEnv(t, ff, sc)
+	e.putElevenKey(t)
+	it := e.roleTask(t, "cloner")
+	writeProdFileBytes(t, it.dir, "source/lokal-rekam/video.webm", []byte("\x1aE\xdf\xa3webm"))
+	ff.set(t, "duration", "N/A\n")
+	ff.set(t, "duration-mp3", "30.0\n")
+
+	code, body := e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
+	if code != http.StatusOK {
+		t.Fatalf("webm: %d %s", code, body)
+	}
+	if sc.file != "fake-mp3" {
+		t.Fatalf("scribe got %q", sc.file)
+	}
+	// The extraction is capped just past the limit.
+	if args := ff.read("args"); !strings.Contains(args, " -t 1201 ") {
+		t.Fatalf("ffmpeg args %q", args)
+	}
+	noTempIn(t, it.dir)
+
+	// Too long once extracted: refused, and the MP3 is gone.
+	ff.set(t, "duration-mp3", "1201.0\n")
+	code, body = e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
+	if code != http.StatusBadRequest || !strings.Contains(body, "video lebih dari 20 menit") {
+		t.Fatalf("long webm: %d %s", code, body)
+	}
+	if n := len(sc.sentKeys()); n != 1 {
+		t.Fatalf("scribe called %d times", n)
+	}
+	noTempIn(t, it.dir)
+
+	// No duration in the MP3 either: a clear failure.
+	ff.set(t, "duration-mp3", "N/A\n")
+	code, body = e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
+	if code != http.StatusBadGateway || !strings.Contains(body, "ffprobe gagal: durasi tidak tercatat di file") {
+		t.Fatalf("mp3 without duration: %d %s", code, body)
+	}
+	noTempIn(t, it.dir)
+
+	// A probe that fails for another reason is still an error, before ffmpeg.
+	os.Remove(filepath.Join(ff.dir, "args"))
+	ff.set(t, "probefail", "")
+	code, body = e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
+	if code != http.StatusBadGateway || !strings.Contains(body, "ffprobe gagal: x.mp4: Invalid data found when processing input") {
+		t.Fatalf("probe failure: %d %s", code, body)
+	}
+	if ff.read("args") != "" {
+		t.Fatal("ffmpeg ran after a failed probe")
+	}
+	if n := len(sc.sentKeys()); n != 1 {
+		t.Fatalf("scribe called %d times", n)
+	}
+	noTempIn(t, it.dir)
 }

@@ -120,6 +120,10 @@ export function latestArtifact<T extends { version: number; createdAt: string }>
 const STAGE: Record<string, string> = { bundling: "Menyiapkan", rendering: "Merender", encoding: "Encode",
   meta: "Metadata", captions: "Subtitle", transcribe: "Transkrip", download: "Unduh" }
 
+/** Tools whose taskProgress events show on the task card. */
+const PROGRESS_TOOLS = new Set(["render", "fetch", "transcribe"])
+export const tracksProgress = (tool: string | undefined) => tool !== undefined && PROGRESS_TOOLS.has(tool)
+
 export function progressLabel(stage: string, percent: number): string {
   return `${STAGE[stage] ?? stage} ${Math.round(percent)}%`
 }
@@ -145,7 +149,7 @@ const ORIGIN: Record<string, string> = { upload: "Unggahan", role: "Buatan peran
 export const originLabel = (o: string) => ORIGIN[o] ?? o
 
 export interface ProgressState {
-  /** Progres render per tugas yang sedang berjalan. */
+  /** Progres alat (render, fetch, transcribe) per tugas yang sedang berjalan. */
   byTask: Record<string, { stage: string; percent: number }>
   /** Status terakhir tiap tugas, untuk mendeteksi perubahan status. */
   status: Record<string, string>

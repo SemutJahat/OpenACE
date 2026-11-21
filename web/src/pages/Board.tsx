@@ -9,6 +9,7 @@ import {
   previewKind,
   productionStatusLabel,
   progressReducer,
+  tracksProgress,
   type TaskInfo,
 } from "../board"
 import ProgressBar from "../components/ProgressBar"
@@ -72,7 +73,7 @@ export default function Board({
       clearTimeout(timer.current)
       timer.current = setTimeout(load, 600)
     } else if (m.type === "taskProgress") {
-      if (m.data.tool === "render") dispatchProgress({ kind: "progress", taskId: m.data.taskId, stage: m.data.stage, percent: m.data.percent })
+      if (tracksProgress(m.data.tool)) dispatchProgress({ kind: "progress", taskId: m.data.taskId, stage: m.data.stage, percent: m.data.percent })
     } else if (m.type === "production" && m.data.id === productionId) {
       setProduction(m.data)
     }

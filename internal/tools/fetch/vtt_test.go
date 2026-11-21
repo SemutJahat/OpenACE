@@ -17,6 +17,7 @@ func TestPickCaption(t *testing.T) {
 		}
 		return m
 	}
+	// With an explicit lang, the plan's order holds; fallback is ignored.
 	cases := []struct {
 		name     string
 		subs     []string
@@ -36,7 +37,6 @@ func TestPickCaption(t *testing.T) {
 		{"subtitle en prefix fallback", []string{"en-US"}, []string{"en-orig"}, "id", "en-US", false, true},
 		{"auto en fallback", []string{"fr"}, []string{"fr-orig", "en", "de"}, "id", "en", true, true},
 		{"auto en-orig fallback", nil, []string{"en", "en-orig"}, "id", "en-orig", true, true},
-		{"empty lang goes to en", []string{"id"}, []string{"en"}, "", "en", true, true},
 		{"case insensitive", []string{"ID"}, nil, "id", "ID", false, true},
 		{"live chat ignored", []string{"live_chat"}, nil, "en", "", false, false},
 		{"nothing", []string{"fr"}, []string{"de"}, "id", "", false, false},
@@ -45,8 +45,45 @@ func TestPickCaption(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			m := Meta{Subtitles: set(c.subs...), AutoCaptions: set(c.auto...)}
-			key, auto, ok := PickCaption(m, c.lang)
+			m := Meta{Language: "fr", Subtitles: set(c.subs...), AutoCaptions: set(c.auto...)}
+			key, auto, ok := PickCaption(m, c.lang, "de")
+			if key != c.wantKey || auto != c.wantAuto || ok != c.wantOK {
+				t.Fatalf("PickCaption = %q, %v, %v; want %q, %v, %v", key, auto, ok, c.wantKey, c.wantAuto, c.wantOK)
+			}
+		})
+	}
+
+	// Without one, the video's own language wins: its manual subtitles,
+	// then any -orig track, then the fallback (production) language, then en.
+	source := []struct {
+		name     string
+		language string
+		subs     []string
+		auto     []string
+		fallback string
+		wantKey  string
+		wantAuto bool
+		wantOK   bool
+	}{
+		{"source manual subtitles", "en", []string{"id", "en"}, []string{"en-orig", "id"}, "id", "en", false, true},
+		{"source manual with region", "en", []string{"id", "en-US"}, []string{"en-orig"}, "id", "en-US", false, true},
+		{"source language with region", "en-US", []string{"id", "en"}, nil, "id", "en", false, true},
+		{"orig beats production manual", "en", []string{"id"}, []string{"id", "en", "en-orig"}, "id", "en-orig", true, true},
+		{"orig without language field", "", []string{"id"}, []string{"id", "fr-orig", "en"}, "id", "fr-orig", true, true},
+		{"orig of source language first", "es", nil, []string{"en-orig", "es-orig"}, "id", "es-orig", true, true},
+		{"orig sorted when none matches", "", nil, []string{"pt-orig", "en-orig"}, "id", "en-orig", true, true},
+		{"production manual without orig", "", []string{"en", "id"}, []string{"id"}, "id", "id", false, true},
+		{"production auto without orig", "", nil, []string{"en", "id"}, "id", "id", true, true},
+		{"en manual last", "ja", []string{"en"}, []string{"fr"}, "id", "en", false, true},
+		{"en auto last", "", []string{"fr"}, []string{"de", "en"}, "id", "en", true, true},
+		{"no fallback goes to en", "", []string{"id"}, []string{"en"}, "", "en", true, true},
+		{"unsafe orig skipped", "", nil, []string{"x.*-orig", "id"}, "id", "id", true, true},
+		{"nothing", "ja", []string{"fr"}, []string{"de"}, "id", "", false, false},
+	}
+	for _, c := range source {
+		t.Run(c.name, func(t *testing.T) {
+			m := Meta{Language: c.language, Subtitles: set(c.subs...), AutoCaptions: set(c.auto...)}
+			key, auto, ok := PickCaption(m, "", c.fallback)
 			if key != c.wantKey || auto != c.wantAuto || ok != c.wantOK {
 				t.Fatalf("PickCaption = %q, %v, %v; want %q, %v, %v", key, auto, ok, c.wantKey, c.wantAuto, c.wantOK)
 			}

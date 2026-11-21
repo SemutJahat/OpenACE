@@ -44,7 +44,9 @@ type Skill struct {
 
 type Library struct{ root string }
 
-// Open membuat root lalu menyalin skill bawaan yang foldernya belum ada.
+// Open membuat root lalu menyalin skill bawaan yang foldernya belum ada,
+// dan memperbarui SKILL.md bawaan yang masih sama persis dengan versi lama
+// (lihat oldBuiltinSkills); skill yang sudah diubah pemilik tidak disentuh.
 func Open(root string) (*Library, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
@@ -62,6 +64,9 @@ func Open(root string) (*Library, error) {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(root, n, skillFile)); !errors.Is(err, fs.ErrNotExist) {
+				if err := l.upgradeBuiltin(n); err != nil {
+					return nil, err
+				}
 				continue
 			}
 		}
