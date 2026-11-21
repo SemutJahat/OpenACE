@@ -89,10 +89,12 @@ Semua itu tanpa agent pernah melihat kunci.
   - Form produksi mengisi default dari team, dan pemilik bisa mengubahnya per produksi. Yang disimpan di produksi tetap `Production.Roles`.
   - Profil kosong di team berarti "pilih saat membuat produksi".
 - **Mesin gambar:**
-  - Tabel `image_engines`: `id, name, kind (api|cli), provider (gemini|openai|""), model, command (template CLI), isDefault`.
+  - Tabel `image_engines`: `id, name, kind (api|cli), provider (gemini|openai|""), model, baseUrl, command (template CLI), isDefault`.
   - Bawaan:
     - `gemini` (api, provider gemini, model `gemini-3.1-flash-image-preview`, default);
-    - `codex-cli` (cli, template di bawah).
+    - `codex-cli` (cli, template di bawah);
+    - `gemini-bridge` (api, provider openai, baseUrl `http://127.0.0.1:20133`, model kosong): server lokal OpenAI-compatible seperti gemini-stealth-bridge yang dijalankan pemilik sendiri. Bukan default.
+  - **Provider `openai` (OpenAI-compatible):** `POST {baseUrl}/v1/images/generations` dengan `{model, prompt, size, response_format: "b64_json"}` dan header `Authorization: Bearer <kunci openai>` (dikirim hanya kalau kunci `openai` diisi). baseUrl kosong berarti `https://api.openai.com`. Ambil `data[0].b64_json`. Kalau hanya ada `data[0].url`, unduh hanya bila host dan port-nya sama dengan baseUrl (selain itu 502). Endpoint ini tidak menerima gambar referensi, jadi permintaan dengan `--ref` ditolak 400 `mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli`.
   - Model bisa diubah di UI.
   - **Template CLI Codex**, sudah diuji: `codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."`
   - Placeholder `{prompt} {size} {out} {dir}`, dan `{refs_flags}` yang diulang `-i <ref>` per referensi.
@@ -379,6 +381,7 @@ Semua itu tanpa agent pernah melihat kunci.
   - `aspectRatio` diturunkan dari Size (1080x1920 → "9:16", 1920x1080 → "16:9", 1080x1080 → "1:1", 1080x1350 → "4:5", 1350x1080 → "5:4", selain itu dibulatkan ke rasio terdekat dari daftar itu);
   - mengambil `inlineData` pertama dari kandidat dan menulisnya ke Out;
   - error API dipetakan tanpa membocorkan kunci.
+- `image.OpenAI{BaseURL, Key string /* boleh kosong */, HTTP}`: sesuai "Provider `openai`" di Global Constraints.
 - `image.CLI{Command string}`:
   - template dipecah dengan aturan kutip shell sederhana;
   - placeholder di dalam sebuah token diganti, dan `{refs_flags}` sebagai token sendiri diperluas jadi `-i <ref>` berulang;
@@ -419,7 +422,9 @@ Semua itu tanpa agent pernah melihat kunci.
   - `TestImageRequiresDesignSkill` (Scriptwriter → 403);
   - `TestEngineSelectionOrder` (flag → produksi → team → default);
   - `TestImageLogged`;
-  - `TestDefaultEngineNotDeletable`.
+  - `TestDefaultEngineNotDeletable`;
+  - `TestOpenAIEngineB64AndSameHostURL`: b64_json ditulis, url dengan host sama diunduh, url host lain ditolak, tanpa kunci tidak ada header Authorization;
+  - `TestOpenAIEngineRejectsRefs`.
 - [ ] Jalankan `go test ./internal/tools/image/ ./internal/server/`. Expected: FAIL.
 - [ ] Implementasikan.
 - [ ] Jalankan `go test -race ./...`. Expected: PASS.
