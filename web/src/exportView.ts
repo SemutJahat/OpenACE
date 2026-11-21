@@ -59,3 +59,11 @@ export function upsertUpload(list: UploadInfo[], u: UploadInfo): UploadInfo[] {
   next[i] = u
   return next
 }
+
+/**
+ * Unggahan terbaru (daftar sudah urut terbaru dulu) tampil di bawah tombol
+ * unggah supaya hasil klik langsung terlihat; sisanya jadi riwayat.
+ */
+export function splitUploads(list: UploadInfo[]): { latest: UploadInfo | null; older: UploadInfo[] } {
+  return { latest: list[0] ?? null, older: list.slice(1) }
+}

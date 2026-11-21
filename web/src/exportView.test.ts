@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { formatBytes, packedLabel, platformLabel, upsertUpload, uploadPercent, uploadStatusLabel, youtubeLink, isUploadActive } from "./exportView"
+import { formatBytes, packedLabel, platformLabel, splitUploads, upsertUpload, uploadPercent, uploadStatusLabel, youtubeLink, isUploadActive } from "./exportView"
 import type { UploadInfo } from "./api"
 
 const up = (o: Partial<UploadInfo> = {}): UploadInfo => ({
@@ -59,4 +59,13 @@ test("packedLabel", () => {
   const at = new Date(2026, 10, 22, 9, 5, 30).toISOString()
   expect(packedLabel({ packedAt: at })).toBe("Dipaketkan 22/11/2026 09.05")
   expect(packedLabel({ packedAt: "bukan tanggal" })).toBe("Dipaketkan")
+})
+
+test("splitUploads: terbaru di dekat tombol, sisanya riwayat", () => {
+  expect(splitUploads([])).toEqual({ latest: null, older: [] })
+  const a = up({ id: "a" })
+  const b = up({ id: "b" })
+  const c = up({ id: "c" })
+  expect(splitUploads([a])).toEqual({ latest: a, older: [] })
+  expect(splitUploads([a, b, c])).toEqual({ latest: a, older: [b, c] })
 })

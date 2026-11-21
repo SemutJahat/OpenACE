@@ -255,6 +255,7 @@ Mengunggah, dari panel Ekspor pada paket `youtube-shorts`:
 - Pilih privasi **Private** atau **Unlisted**, centang "Konten untuk anak" dan "Berisi konten sintetis/AI yang realistis" bila perlu, lalu **Unggah ke YouTube**.
 - Judul, deskripsi, dan tag dibaca dari `title.txt`, `description.txt`, dan `tags.txt` di paket, bukan dari `post.json`. Mengubah `post.json` butuh `export pack` ulang.
 - Unggahan memakai resumable upload dengan progres, dan hanya satu unggahan aktif per produksi (yang kedua dijawab 409).
+- Progres, galat, dan tautan unggahan terbaru tampil di bawah tombol **Unggah ke YouTube**; unggahan lama ada di "Unggahan sebelumnya" di bawah panel.
 - Unggahan yang terputus karena server berhenti ditandai gagal (`server berhenti saat mengunggah`) saat server dinyalakan lagi.
 - Video yang berubah selama unggahan terdeteksi dan unggahannya gagal.
 - Proyek Google yang belum lolos audit hanya bisa mengunggah sebagai Private (catatan ini juga tampil di panel).
@@ -511,7 +512,7 @@ Diuji di Mac dengan server asli dan Claude Code (Haiku) untuk semua peran, mesin
   - Kartu Galeri menampilkan video dan 4 tautan zip.
   - Panel Ekspor menampilkan file, "Dipaketkan 22/11/2026 05.06", judul, Privasi Private/Unlisted, kotak konten AI tercentang, dan tombol unggah nonaktif dengan "Sambungkan YouTube di halaman Agent".
 - **Unggah langsung ke YouTube:** pemilik memasang OAuth client Desktop app miliknya sendiri dan menyambungkan kanalnya dari halaman Agent. Dari panel Ekspor, paket `youtube-shorts` diunggah sebagai Private (konten AI dicentang).
-  - Unggahan selesai dalam sekitar 5 detik (9.711.122 byte), dengan status `done` dan video ID dari YouTube. "Riwayat unggahan" menampilkan `Selesai · Private` dan tautan youtu.be.
+  - Unggahan selesai dalam sekitar 5 detik (9.711.122 byte), dengan status `done` dan video ID dari YouTube. Status unggahan terbaru (progres, galat, atau `Selesai · Private` dengan tautan youtu.be) tampil tepat di bawah tombol unggah. Unggahan yang lebih lama ada di "Unggahan sebelumnya".
   - Halaman videonya di YouTube menampilkan "Private video".
   - Lanjut setelah terputus, revoke, dan izin yang kurang hanya diuji otomatis terhadap Google palsu.
 - **Review akhir:** satu gelombang perbaikan:

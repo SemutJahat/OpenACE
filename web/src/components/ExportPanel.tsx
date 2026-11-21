@@ -9,7 +9,7 @@ import {
   type UploadInfo,
   type YouTubeStatus,
 } from "../api"
-import { formatBytes, isUploadActive, packedLabel, platformLabel, uploadPercent, uploadStatusLabel, upsertUpload, youtubeLink } from "../exportView"
+import { formatBytes, isUploadActive, packedLabel, platformLabel, splitUploads, uploadPercent, uploadStatusLabel, upsertUpload, youtubeLink } from "../exportView"
 import { useEvents } from "../useEvents"
 import ProgressBar from "./ProgressBar"
 
@@ -25,6 +25,7 @@ export default function ExportPanel({ productionId, onClose }: { productionId: s
   const [synthetic, setSynthetic] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [uploadError, setUploadError] = useState("")
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const load = useCallback(async () => {
@@ -89,18 +90,19 @@ export default function ExportPanel({ productionId, onClose }: { productionId: s
 
   async function upload() {
     setBusy(true)
-    setError("")
+    setUploadError("")
     try {
       const u = await uploadYouTube(productionId, { privacy, madeForKids: kids, syntheticMedia: synthetic })
       setUploads((cur) => upsertUpload(cur, u))
     } catch (e) {
-      setError((e as Error).message)
+      setUploadError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
   const packages = info?.packages ?? []
+  const { latest, older } = splitUploads(uploads)
   return (
     <aside className="task-panel export-panel">
       <div className="panel-head">
@@ -152,33 +154,49 @@ export default function ExportPanel({ productionId, onClose }: { productionId: s
               <button onClick={upload} disabled={!connected || active || busy}>
                 Unggah ke YouTube
               </button>
+              {busy && <p className="muted">Memulai unggahan…</p>}
+              {uploadError && <div className="error">{uploadError}</div>}
+              {latest && (
+                <div className="upload-item upload-latest">
+                  <UploadItem u={latest} />
+                </div>
+              )}
               {!connected && <p className="warn">Sambungkan YouTube di halaman Agent</p>}
               <p className="muted">Proyek Google yang belum lolos audit hanya bisa mengunggah sebagai Private.</p>
             </div>
           )}
         </section>
       ))}
-      {uploads.length > 0 && (
+      {older.length > 0 && (
         <section className="export-uploads">
-          <h4>Riwayat unggahan</h4>
+          <h4>Unggahan sebelumnya</h4>
           <ul className="list">
-            {uploads.map((u) => (
+            {older.map((u) => (
               <li key={u.id} className="upload-item">
-                <span>
-                  <b>{uploadStatusLabel(u.status)}</b> · {u.privacy === "unlisted" ? "Unlisted" : "Private"}
-                </span>
-                {isUploadActive(u) && <ProgressBar stage={uploadStatusLabel(u.status)} percent={uploadPercent(u)} />}
-                {u.error && <div className="error">{u.error}</div>}
-                {u.status === "done" && u.videoId && (
-                  <a href={youtubeLink(u.videoId)} target="_blank" rel="noreferrer">
-                    {youtubeLink(u.videoId)}
-                  </a>
-                )}
+                <UploadItem u={u} />
               </li>
             ))}
           </ul>
         </section>
       )}
     </aside>
+  )
+}
+
+/** Status, progres, galat, dan tautan satu unggahan YouTube. */
+function UploadItem({ u }: { u: UploadInfo }) {
+  return (
+    <>
+      <span>
+        <b>{uploadStatusLabel(u.status)}</b> · {u.privacy === "unlisted" ? "Unlisted" : "Private"}
+      </span>
+      {isUploadActive(u) && <ProgressBar stage={uploadStatusLabel(u.status)} percent={uploadPercent(u)} />}
+      {u.error && <div className="error">{u.error}</div>}
+      {u.status === "done" && u.videoId && (
+        <a href={youtubeLink(u.videoId)} target="_blank" rel="noreferrer">
+          {youtubeLink(u.videoId)}
+        </a>
+      )}
+    </>
   )
 }
