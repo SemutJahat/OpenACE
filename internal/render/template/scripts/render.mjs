@@ -1,0 +1,85 @@
+// OpenACE render protocol: one JSON argument, one JSON object per stdout line.
+import path from 'node:path';
+import {bundle} from '@remotion/bundler';
+import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+
+const emit = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+async function main() {
+  const req = JSON.parse(process.argv[2] ?? '');
+  const {mode, entry, publicDir, composition = 'Main', inputProps = {}} = req;
+  if (!['video', 'still', 'stills'].includes(mode)) throw new Error(`mode tidak dikenal: ${mode}`);
+  if (!entry || !publicDir) throw new Error('entry dan publicDir wajib diisi');
+
+  emit({type: 'progress', stage: 'bundling', progress: 0});
+  const serveUrl = await bundle({
+    entryPoint: entry,
+    publicDir,
+    onProgress: (p) => emit({type: 'progress', stage: 'bundling', progress: clamp01(p / 100)}),
+  });
+  const comp = await selectComposition({serveUrl, id: composition, inputProps});
+  const info = {
+    durationInFrames: comp.durationInFrames,
+    fps: comp.fps,
+    width: comp.width,
+    height: comp.height,
+  };
+  const files = [];
+
+  if (mode === 'video') {
+    if (!req.out) throw new Error('out wajib diisi');
+    await renderMedia({
+      composition: comp,
+      serveUrl,
+      codec: 'h264',
+      audioCodec: 'aac',
+      outputLocation: req.out,
+      inputProps,
+      onProgress: (p) => {
+        // Frames render first; once all are rendered the rest is encoding/muxing.
+        const stage = p.renderedFrames >= comp.durationInFrames ? 'encoding' : 'rendering';
+        emit({type: 'progress', stage, progress: clamp01(p.progress)});
+      },
+    });
+    files.push(req.out);
+  } else if (mode === 'still') {
+    if (!req.out) throw new Error('out wajib diisi');
+    emit({type: 'progress', stage: 'rendering', progress: 0});
+    await renderStill({
+      composition: comp,
+      serveUrl,
+      output: req.out,
+      inputProps,
+      frame: req.frame ?? 0,
+      scale: req.scale ?? 1,
+      imageFormat: 'png',
+    });
+    files.push(req.out);
+  } else {
+    if (!req.outDir || !Array.isArray(req.frames) || req.frames.length === 0) {
+      throw new Error('outDir dan frames wajib diisi');
+    }
+    for (let i = 0; i < req.frames.length; i++) {
+      emit({type: 'progress', stage: 'rendering', progress: i / req.frames.length});
+      const out = path.join(req.outDir, `frame-${req.frames[i]}.png`);
+      await renderStill({
+        composition: comp,
+        serveUrl,
+        output: out,
+        inputProps,
+        frame: req.frames[i],
+        scale: req.scale ?? 1,
+        imageFormat: 'png',
+      });
+      files.push(out);
+    }
+  }
+  emit({type: 'progress', stage: mode === 'video' ? 'encoding' : 'rendering', progress: 1});
+  emit({type: 'done', ...info, files});
+}
+
+main().catch((err) => {
+  emit({type: 'error', message: err instanceof Error ? err.message : String(err)});
+  process.exit(1);
+});
