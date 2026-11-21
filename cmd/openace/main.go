@@ -120,6 +120,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := st.SeedImageEngines(ctx, image.Builtins()); err != nil {
 		return err
 	}
+	if err := image.UpgradeBuiltins(ctx, st); err != nil {
+		return err
+	}
 	bin, err := os.Executable()
 	if err != nil {
 		return err

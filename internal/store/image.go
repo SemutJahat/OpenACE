@@ -114,6 +114,13 @@ func (s *Store) SeedImageEngines(ctx context.Context, engines []ImageEngine) err
 	return tx.Commit()
 }
 
+// ReplaceImageEngineCommand sets engine id's command to to, only while it is
+// still exactly from; a missing engine or an edited command is left alone.
+func (s *Store) ReplaceImageEngineCommand(ctx context.Context, id, from, to string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE image_engines SET command=? WHERE id=? AND command=?`, to, id, from)
+	return err
+}
+
 // SetDefaultImageEngine makes id the only default engine.
 func (s *Store) SetDefaultImageEngine(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)

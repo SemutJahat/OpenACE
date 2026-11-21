@@ -65,8 +65,20 @@ var ErrNoOutput error = ProviderError{"mesin gambar tidak menghasilkan file"}
 // DefaultGeminiModel is the Gemini image model used when an engine names none.
 const DefaultGeminiModel = "gemini-3.1-flash-image-preview"
 
-// CodexTemplate is the tested command template for the Codex CLI.
-const CodexTemplate = `codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."`
+// CodexTemplate is the tested command template for the Codex CLI. "--"
+// ends the options: codex's -i takes several files, so without it the
+// prompt after a reference is read as one more image.
+const CodexTemplate = `codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} -- "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."`
+
+// oldCodexTemplate is the Plan 3 seed before "--"; a stored codex-cli
+// command still equal to it is upgraded on start.
+const oldCodexTemplate = `codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."`
+
+// UpgradeBuiltins replaces built-in engine commands the owner never edited
+// with their current versions.
+func UpgradeBuiltins(ctx context.Context, st *store.Store) error {
+	return st.ReplaceImageEngineCommand(ctx, "codex-cli", oldCodexTemplate, CodexTemplate)
+}
 
 // Builtins are the engines seeded on first start; gemini is the default.
 func Builtins() []store.ImageEngine {

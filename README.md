@@ -187,10 +187,10 @@ Mesin gambar dikelola di halaman Agent. Tiga mesin bawaan dibuat saat pertama ja
 | `codex-cli` | Menjalankan Codex CLI yang sudah kamu pasang dan login. **Memakai kuota akun Codex-mu**, bukan kunci API. Mendukung `--ref`. |
 | `gemini-bridge` | Server lokal yang kompatibel dengan OpenAI di `http://127.0.0.1:20133`, misalnya jembatan Gemini web yang kamu pasang dan jalankan sendiri. OpenACE hanya memanggil `/v1/images/generations` dan tidak memasang atau menjalankan jembatan itu. **Tidak mendukung gambar referensi.** |
 
-Template perintah `codex-cli` (tidak lewat shell; `{prompt}`, `{size}`, `{out}`, `{dir}` diganti di dalam tiap argumennya, `{refs_flags}` jadi `-i <ref>` per referensi):
+Template perintah `codex-cli` (tidak lewat shell; `{prompt}`, `{size}`, `{out}`, `{dir}` diganti di dalam tiap argumennya, `{refs_flags}` jadi `-i <ref>` per referensi; `--` perlu karena `-i` Codex menerima banyak file, jadi tanpa itu prompt terbaca sebagai gambar. Perintah bawaan lama yang belum diubah pemilik diperbarui otomatis saat start):
 
 ```
-codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."
+codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} -- "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."
 ```
 
 Kamu bisa menambah mesin sendiri: jenis `api` (provider `gemini` atau `openai`, dengan `baseUrl` dan model) atau jenis `cli` (template seperti di atas). Mesin default tidak bisa dihapus; pindahkan defaultnya dulu.
