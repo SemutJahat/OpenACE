@@ -22,6 +22,7 @@ import (
 
 const (
 	notTaskSession = "openace: bukan sesi tugas OpenACE (OPENACE_TASK kosong)"
+	notDirector    = "openace: perintah ini hanya untuk Director"
 	askSent        = "pertanyaan terkirim; jawabannya akan diketik ke sesi ini"
 	callWait       = 30 * time.Second
 	toolWait       = 11 * time.Minute
@@ -38,12 +39,26 @@ func Run(cmd string, args []string, env func(string) string, stdout, stderr io.W
 	if !ok {
 		return 2
 	}
-	session, token, sock, task := env("OPENACE_SESSION"), env("OPENACE_TOKEN"), env("OPENACE_SOCKET"), env("OPENACE_TASK")
-	if session == "" || token == "" || sock == "" || task == "" {
-		fmt.Fprintln(stderr, notTaskSession)
-		return 1
+	session, token, sock := env("OPENACE_SESSION"), env("OPENACE_TOKEN"), env("OPENACE_SOCKET")
+	if cmd == "say" || cmd == "director" {
+		prod := env("OPENACE_DIRECTOR")
+		if prod == "" {
+			fmt.Fprintln(stderr, notDirector)
+			return 2
+		}
+		if session == "" || token == "" || sock == "" {
+			fmt.Fprintln(stderr, notTaskSession)
+			return 1
+		}
+		req.body["session"], req.body["token"], req.body["production"] = session, token, prod
+	} else {
+		task := env("OPENACE_TASK")
+		if session == "" || token == "" || sock == "" || task == "" {
+			fmt.Fprintln(stderr, notTaskSession)
+			return 1
+		}
+		req.body["session"], req.body["token"], req.body["task"] = session, token, task
 	}
-	req.body["session"], req.body["token"], req.body["task"] = session, token, task
 
 	data, err := call(sock, req.action, req.body)
 	if err != nil {
@@ -141,6 +156,16 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseFetch(args, stderr)
 	case "transcribe":
 		return parseTranscribe(args, stderr)
+
+	case "say":
+		text := strings.TrimSpace(strings.Join(args, " "))
+		if text == "" {
+			usage(stderr, "pesan kosong")
+			return request{}, false
+		}
+		return request{"say", map[string]any{"text": text}, noOutput}, true
+	case "director":
+		return parseDirector(args, stderr)
 
 	case "task":
 		if len(args) != 1 || args[0] != "show" {
@@ -590,6 +615,8 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 		at = fs.String("at", "", "detik, dipisah koma")
 		count = fs.Int("count", 0, "jumlah frame merata")
 		outF = fs.String("out", "", "file keluaran")
+	case "probe":
+		in = fs.String("in", "", "video yang diperiksa")
 	default:
 		usage(stderr, "%s", use)
 		return request{}, false
@@ -601,6 +628,21 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 	if len(pos) > 0 {
 		usage(stderr, "%s", use)
 		return request{}, false
+	}
+	if sub == "probe" {
+		if *in == "" {
+			usage(stderr, "pemakaian: openace render probe --in <file>")
+			return request{}, false
+		}
+		return request{"render-probe", map[string]any{"in": *in}, func(data []byte, out io.Writer) error {
+			var buf bytes.Buffer
+			if err := json.Indent(&buf, bytes.TrimSpace(data), "", "  "); err != nil {
+				return err
+			}
+			buf.WriteByte('\n')
+			_, err := out.Write(buf.Bytes())
+			return err
+		}}, true
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -741,4 +783,69 @@ func parseTranscribe(args []string, stderr io.Writer) (request, bool) {
 		}
 	}
 	return request{"transcribe", map[string]any{"file": f, "lang": *lang}, printField("dir")}, true
+}
+
+func parseDirector(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace director <status | retry <tahap> --note <catatan> | answer <tahap> <jawaban>>"
+	if len(args) == 0 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "status":
+		if len(rest) != 0 {
+			usage(stderr, "%s", use)
+			return request{}, false
+		}
+		return request{"director-status", map[string]any{}, func(data []byte, out io.Writer) error {
+			var r struct {
+				Tasks []struct {
+					Stage    string `json:"stage"`
+					RoleName string `json:"roleName"`
+					Status   string `json:"status"`
+					Note     string `json:"note"`
+				} `json:"tasks"`
+			}
+			if err := json.Unmarshal(data, &r); err != nil {
+				return err
+			}
+			for _, t := range r.Tasks {
+				line := t.Stage + " · " + t.RoleName + " · " + t.Status
+				if t.Note != "" {
+					line += " · " + t.Note
+				}
+				fmt.Fprintln(out, line)
+			}
+			return nil
+		}}, true
+	case "retry":
+		fs := newFlags("director retry", stderr)
+		note := fs.String("note", "", "catatan untuk pengulangan")
+		pos, err := parseFlags(fs, rest)
+		if err != nil {
+			return request{}, false
+		}
+		if len(pos) != 1 {
+			usage(stderr, "pemakaian: openace director retry <tahap> --note <catatan>")
+			return request{}, false
+		}
+		if strings.TrimSpace(*note) == "" {
+			usage(stderr, "--note wajib diisi")
+			return request{}, false
+		}
+		return request{"director-retry", map[string]any{"stage": pos[0], "note": *note}, noOutput}, true
+	case "answer":
+		text := ""
+		if len(rest) >= 2 {
+			text = strings.TrimSpace(strings.Join(rest[1:], " "))
+		}
+		if len(rest) < 2 || text == "" || strings.HasPrefix(rest[0], "-") {
+			usage(stderr, "pemakaian: openace director answer <tahap> <jawaban>")
+			return request{}, false
+		}
+		return request{"director-answer", map[string]any{"stage": rest[0], "text": text}, noOutput}, true
+	}
+	usage(stderr, "director: subperintah tak dikenal %q (status, retry, answer)", sub)
+	return request{}, false
 }
