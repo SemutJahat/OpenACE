@@ -29,11 +29,20 @@ func BuildLaunch(p Preset, model, effort, prompt string, extra []string) Launch 
 		argv = append(argv, prompt)
 	}
 	l := Launch{Argv: argv}
+	if p.ID == "claude" {
+		// `openace image` may take 10 minutes and `openace tts` 2; Claude
+		// Code's Bash default (2 min) would cut them off.
+		l.Env = append(l.Env, ClaudeBashTimeoutEnv...)
+	}
 	if p.ID == "antigravity" {
 		l.Files = map[string][]byte{".agents/hooks.json": AntigravityHooks()}
 	}
 	return l
 }
+
+// ClaudeBashTimeoutEnv raises Claude Code's Bash command timeouts (default
+// 11 minutes, at most 15) so long OpenACE tools finish inside one command.
+var ClaudeBashTimeoutEnv = []string{"BASH_DEFAULT_TIMEOUT_MS=660000", "BASH_MAX_TIMEOUT_MS=900000"}
 
 func fill(flag []string, v string) []string {
 	out := make([]string, len(flag))
