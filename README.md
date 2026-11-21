@@ -458,7 +458,7 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - Plan 7 menyusul: ekspor dan unggah YouTube. Team bawaan belum punya tahap Publisher.
 - Reviewer tidak menonton video langsung; ia menilai dari `render probe`, lembar kontak `render frames`, dan file teks. Agent yang tidak bisa melihat gambar hanya bisa menilai visual dari teks.
 - Director tidak bisa memulai atau membatalkan produksi, mengubah team, atau mengerjakan file produksi. Ia baru menerima pesan di akhir gilirannya, jadi balasannya bisa tertunda selama ia bekerja. Giliran Director yang sangat singkat bisa membuat kiriman berikutnya menunggu batas 10 detik.
-- Director cenderung membalas setiap pemberitahuan dengan `say`, jadi chat bisa ramai.
+- Director cenderung membalas setiap pemberitahuan dengan `say`, jadi chat bisa ramai. Pemberitahuan beruntun yang datang saat Director sedang diam masih memakan dua giliran: yang pertama dikirim sendiri, sisanya digabung di giliran berikutnya.
 - `tts` tidak punya opsi tempo. Narasi yang lebih panjang dari storyboard harus diatasi dengan memangkas naskah (Narrator melapor `partly`), atau diterima dengan Setujui.
 - Memulai Director dari form produksi baru belum ada di UI (hanya lewat API `directorProfileId`, atau tombol Director di papan).
 - Cloner: konten yang butuh login (Instagram sering menolak tanpa login) belum bisa diambil, karena yt-dlp sengaja tidak diberi cookie browser. Memotong klip dari video sumber ke komposisi Remotion belum ada (video sumber tetap ada di `source/` untuk kode React). Whisper lokal belum didukung.

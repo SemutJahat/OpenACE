@@ -99,7 +99,6 @@ func checkLoopbackAddr(addr string) error {
 	return fmt.Errorf("--addr %q ditolak: hanya alamat loopback (127.0.0.1, ::1, localhost) yang diizinkan", addr)
 }
 
-// serve runs the server until ctx ends, then ends every session.
 // listenSocket listens on the Unix socket sock (mode 0600), replacing a
 // socket left by an earlier server. The returned remove deletes sock only
 // while it is still this listener's file: an older server that is still
@@ -130,6 +129,7 @@ func listenSocket(sock string) (net.Listener, func(), error) {
 	return ln, remove, nil
 }
 
+// serve runs the server until ctx ends, then ends every session.
 func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
