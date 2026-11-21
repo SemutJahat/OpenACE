@@ -109,7 +109,7 @@ func TestUsageListsAgentCommands(t *testing.T) {
 }
 
 func TestAgentCommandsDispatch(t *testing.T) {
-	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render"} {
+	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe"} {
 		t.Setenv("OPENACE_TASK", "")
 		var out, errOut bytes.Buffer
 		args := []string{c, "x"}
