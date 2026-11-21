@@ -28,6 +28,9 @@ type Team struct {
 }
 
 // Teams lists the built-in teams. Team IDs match the Plan 2 template IDs.
+// Before a Composer, the design stage must also leave the images it uses:
+// one per storyboard scene for a video, the slide copy and images for a
+// carousel.
 var Teams = []Team{
 	{ID: "riset-naskah", Name: "Riset & Naskah", ContentType: "video", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
@@ -42,20 +45,21 @@ var Teams = []Team{
 	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 		{ID: "narration", Role: "narrator", After: []string{"script"}},
 		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 	}},
 	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
 		{ID: "script", Role: "scriptwriter"},
-		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 		{ID: "narration", Role: "narrator", After: []string{"design"}},
-		{ID: "compose", Role: "composer", After: []string{"narration"}},
+		// design too, so its scene images are among the Composer's inputs.
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 	}},
 	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 	}},
 }

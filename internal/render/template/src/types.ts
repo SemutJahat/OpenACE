@@ -26,7 +26,11 @@ export type MainProps = {
   pages: CaptionPage[];
 };
 
-export type SlideData = {image: string | null; title: string; body: string};
+// background (default): image full-bleed, text on top of it at the top.
+// card: image as a rounded card with the text below.
+export type SlideLayout = 'background' | 'card';
+
+export type SlideData = {image: string | null; title: string; body: string; layout?: SlideLayout};
 
 export type CarouselData = {
   background: string;

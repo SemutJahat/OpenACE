@@ -296,3 +296,54 @@ func TestUpgradeBuiltinComposer(t *testing.T) {
 		t.Fatalf("upgrade tidak boleh membuat peran: %v", err)
 	}
 }
+
+// TestUpgradeEveryOldBuiltinRole: each stored old version (Plan 3 and Plan 4
+// draft Composers, the Designer before scene images) becomes the current
+// version, keeping its default profile; an edited Designer stays.
+func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
+	ids := map[string]bool{}
+	for i, old := range oldBuiltinRoles {
+		ids[old.ID] = true
+		cur, ok := FindRole(old.ID)
+		if !ok {
+			t.Fatalf("%d: peran %s tidak ada", i, old.ID)
+		}
+		if sameRole(old, cur) {
+			t.Fatalf("%d: versi lama %s sama dengan versi sekarang", i, old.ID)
+		}
+		lib, _ := newLib(t, nil)
+		stored := old
+		stored.DefaultProfileID = "p1"
+		if err := lib.putRole(ctx, stored); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := cur
+		want.DefaultProfileID = "p1"
+		if got, _ := lib.Role(ctx, old.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("%d: %s tidak diperbarui: %+v", i, old.ID, got)
+		}
+	}
+	if !ids["designer"] || !ids["composer"] {
+		t.Fatalf("versi lama Designer dan Composer harus terdaftar: %v", ids)
+	}
+	lib, _ := newLib(t, nil)
+	edited, _ := FindRole("designer")
+	for _, old := range oldBuiltinRoles {
+		if old.ID == "designer" {
+			edited = old
+		}
+	}
+	edited.Instructions += " Tambahan pemilik."
+	if err := lib.putRole(ctx, edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := lib.Role(ctx, "designer"); !reflect.DeepEqual(got, edited) {
+		t.Fatalf("editan Designer tertimpa: %+v", got)
+	}
+}

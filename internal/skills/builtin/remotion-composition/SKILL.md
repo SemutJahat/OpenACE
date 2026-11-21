@@ -6,8 +6,8 @@ description: "Pakai saat menyusun video atau carousel dengan Remotion di folder 
 
 ## Struktur remotion/
 ```
-remotion/src/index.ts                  memanggil registerRoot(Root)
-remotion/src/Root.tsx                  mendaftarkan komposisi Main, Slide, SlideSquare
+remotion/src/index.ts                  memanggil registerRoot(RemotionRoot)
+remotion/src/Root.tsx                  RemotionRoot: mendaftarkan komposisi Main, Slide, SlideSquare
 remotion/src/types.ts                  tipe data video.json dan carousel.json
 remotion/src/timing.ts                 menghitung frame dari seconds dan fps
 remotion/src/Main.tsx                  video 9:16 dari data/video.json
@@ -33,12 +33,13 @@ Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×
 ## remotion/src/data/carousel.json
 ```json
 {"background":"#111111","foreground":"#ffffff","accent":"#ffcc00","font":"Poppins, sans-serif",
- "slides":[{"image":"design/s1.png","title":"…","body":"…"}]}
+ "slides":[{"image":"design/slide-1.png","title":"…","body":"…"}]}
 ```
-`image` boleh `null` untuk slide teks saja. Warna dan font diambil dari `design/style.md`.
+- `image` boleh `null` untuk slide teks saja. Warna dan font diambil dari `design/style.md`.
+- `layout` (opsional, per slide): `background` (bawaan) memasang gambar penuh satu bingkai dan menaruh judul serta isi di atasnya, di bagian atas dalam margin 80 px, dengan gradasi warna `background` agar teks terbaca. Ini cocok dengan gambar Designer yang menyisakan ruang kosong di atas. `card` menampilkan gambar sebagai kartu membulat dengan teks di bawahnya.
 
 ## Mengisi data
-1. Baca `script/storyboard.json` dan `design/style.md`. Untuk tiap adegan pilih gambar di `design/` yang paling cocok dengan visual adegan itu; urutan adegan mengikuti storyboard.
+1. Baca `script/storyboard.json` dan `design/style.md`. Designer membuat satu gambar per adegan, `design/s1.png`, `design/s2.png`, dan seterusnya sesuai urutan storyboard. Kalau nama lain, pilih gambar di `design/` yang paling cocok dengan visual adegan itu; urutan adegan mengikuti storyboard. Kalau gambar adegan tidak ada sama sekali, report blocked (Composer tidak bisa membuat gambar).
 2. Hitung `seconds` dari `audio/alignment.json`. Petakan kata ke adegan dengan menghitung jumlah kata `narration` tiap adegan storyboard secara berurutan. Adegan i berlangsung dari `start` kata pertamanya sampai `start` kata pertama adegan berikutnya; adegan pertama mulai di 0; adegan terakhir berakhir di `end` kata terakhir ditambah ekor sekitar 0,5 detik. Dengan begitu jumlah `seconds` otomatis sama dengan panjang audio.
 3. Path media selalu relatif ke root produksi (`design/a.png`, `audio/narration.mp3`), bukan `public/...` dan bukan path absolut.
 
@@ -49,7 +50,8 @@ Di kode, media wajib dirujuk dengan `staticFile("<path dari root produksi>")`, m
 ## Safe zone 9:16
 Subtitle dan teks layar harus berada di antara 250 px dari atas dan 420 px dari bawah, dengan margin kiri-kanan 80 px. Area di luarnya tertutup tombol dan teks aplikasi.
 
-Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan render video).
+## Video atau carousel
+Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan render video). Selain itu, ikuti Langkah video.
 
 ## Langkah video
 1. Isi `remotion/src/data/video.json`.
@@ -60,15 +62,19 @@ Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan rend
 6. Lapor: `"$OPENACE_BIN" report --outcome done --note "video N detik, M adegan"`.
 
 ## Langkah carousel
-1. Isi `remotion/src/data/carousel.json`.
-2. Render tiap slide, `index` mulai dari 0 dan nama file mulai dari 01:
+1. Baca `design/carousel.md` dari Designer (skill carousel-design). Tiap bagian `## Slide N` menjadi satu entri `slides[]` dengan urutan yang sama: `Judul:` → `title`, `Isi:` → `body`, `Gambar:` → `image` (path apa adanya, mis. `design/slide-1.png`; `null` kalau tidak ada). Pakai teks Designer apa adanya, jangan menulis ulang.
+2. Baca baris `Rasio:`. `4:5` (atau tidak ada) berarti komposisi `Slide` (1080×1350), `1:1` berarti `SlideSquare` (1080×1080).
+3. Ambil `background`, `foreground`, `accent`, dan `font` dari palet dan tipografi di `design/style.md`. Pilih `foreground` yang kontras dengan `background`.
+4. Gambar Designer adalah latar penuh dengan ruang kosong di atas untuk teks, jadi biarkan `layout` bawaan (`background`). Pakai `"layout":"card"` hanya kalau gambarnya ilustrasi kecil yang tidak cocok jadi latar.
+5. Isi `remotion/src/data/carousel.json`.
+6. Render tiap slide, `index` mulai dari 0 dan nama file mulai dari 01:
    `"$OPENACE_BIN" render still --composition Slide --props '{"index":0}' --out slides/01.png`
    lalu `{"index":1}` ke `slides/02.png`, dan seterusnya. Pakai `--composition SlideSquare` untuk rasio 1:1.
-3. Buka tiap PNG, pastikan teks tidak terpotong, lalu lapor dengan jumlah slide.
+7. Buka tiap PNG, pastikan teks tidak terpotong dan terbaca di atas gambar, lalu lapor dengan jumlah slide.
 
 ## Waktu dan ulangan
-- Render bisa makan beberapa menit. Jalankan perintah render dengan batas waktu panjang (timeout Bash 660000 ms).
+- Render bisa makan beberapa menit, ditambah waktu antre. Jalankan perintah render dengan batas waktu panjang (timeout Bash 1020000 ms).
 - Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
 - Hanya satu render berjalan sekaligus di server; perintah berikutnya menunggu giliran.
 - File hasil render didaftarkan otomatis sebagai artefak.
-- Kalau render gagal, baca pesan galatnya, perbaiki data atau kode, lalu ulangi. Kalau galat menyebut Remotion belum disiapkan, report blocked.
+- Kalau render gagal, baca pesan galatnya, perbaiki data atau kode, lalu ulangi. Kalau galat menyebut Remotion belum disiapkan, report blocked. Kalau galat menyebut setup Remotion sedang berjalan, tunggu beberapa menit lalu ulangi.
