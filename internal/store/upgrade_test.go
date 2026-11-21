@@ -96,7 +96,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 8 || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 9 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
 	}
 }
