@@ -1,0 +1,7 @@
+{
+  "audio": null,
+  "alignment": null,
+  "transitionSeconds": 0.4,
+  "captions": {"enabled": true, "combineMs": 1200},
+  "scenes": []
+}
