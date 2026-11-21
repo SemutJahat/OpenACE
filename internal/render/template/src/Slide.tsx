@@ -4,7 +4,7 @@ import type {SlideProps} from './types';
 
 export const Slide: React.FC<SlideProps> = ({carousel, index}) => {
   const {height} = useVideoConfig();
-  const slide = carousel.slides[index] ?? carousel.slides[0];
+  const slide = carousel.slides[index];
   const compact = height < 1200;
   if (!slide) return <AbsoluteFill style={{backgroundColor: carousel.background}} />;
 

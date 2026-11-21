@@ -1,9 +1,15 @@
 // OpenACE render protocol: one JSON argument, one JSON object per stdout line.
 import path from 'node:path';
+
+// Only protocol lines may reach stdout; library logging goes to stderr.
+console.log = console.error;
+console.info = console.error;
+
 import {bundle} from '@remotion/bundler';
 import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 
 const emit = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
+const logLevel = 'error';
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 async function main() {
@@ -16,9 +22,10 @@ async function main() {
   const serveUrl = await bundle({
     entryPoint: entry,
     publicDir,
+    logLevel,
     onProgress: (p) => emit({type: 'progress', stage: 'bundling', progress: clamp01(p / 100)}),
   });
-  const comp = await selectComposition({serveUrl, id: composition, inputProps});
+  const comp = await selectComposition({serveUrl, id: composition, inputProps, logLevel});
   const info = {
     durationInFrames: comp.durationInFrames,
     fps: comp.fps,
@@ -36,13 +43,14 @@ async function main() {
       audioCodec: 'aac',
       outputLocation: req.out,
       inputProps,
+      logLevel,
       onProgress: (p) => {
         // Frames render first; once all are rendered the rest is encoding/muxing.
         const stage = p.renderedFrames >= comp.durationInFrames ? 'encoding' : 'rendering';
         emit({type: 'progress', stage, progress: clamp01(p.progress)});
       },
     });
-    files.push(req.out);
+    files.push(path.resolve(req.out));
   } else if (mode === 'still') {
     if (!req.out) throw new Error('out wajib diisi');
     emit({type: 'progress', stage: 'rendering', progress: 0});
@@ -51,11 +59,12 @@ async function main() {
       serveUrl,
       output: req.out,
       inputProps,
+      logLevel,
       frame: req.frame ?? 0,
       scale: req.scale ?? 1,
       imageFormat: 'png',
     });
-    files.push(req.out);
+    files.push(path.resolve(req.out));
   } else {
     if (!req.outDir || !Array.isArray(req.frames) || req.frames.length === 0) {
       throw new Error('outDir dan frames wajib diisi');
@@ -68,18 +77,28 @@ async function main() {
         serveUrl,
         output: out,
         inputProps,
+        logLevel,
+      logLevel,
         frame: req.frames[i],
         scale: req.scale ?? 1,
         imageFormat: 'png',
       });
-      files.push(out);
+      files.push(path.resolve(out));
     }
   }
   emit({type: 'progress', stage: mode === 'video' ? 'encoding' : 'rendering', progress: 1});
   emit({type: 'done', ...info, files});
 }
 
-main().catch((err) => {
+let failed = false;
+const fail = (err) => {
+  if (failed) return;
+  failed = true;
   emit({type: 'error', message: err instanceof Error ? err.message : String(err)});
-  process.exit(1);
-});
+  process.exitCode = 1;
+  // Remotion may leave handles open; exit once stdout has drained.
+  process.stdout.write('', () => setTimeout(() => process.exit(1), 50));
+};
+process.on('unhandledRejection', fail);
+process.on('uncaughtException', fail);
+main().catch(fail);

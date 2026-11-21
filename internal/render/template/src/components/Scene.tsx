@@ -49,6 +49,8 @@ export const Scene: React.FC<Props> = ({scene, durationInFrames, fadeInFrames}) 
             top: SAFE.top,
             left: SAFE.side,
             right: SAFE.side,
+            maxHeight: 700,
+            overflow: 'hidden',
             textAlign: 'center',
             color: 'white',
             fontFamily: 'sans-serif',

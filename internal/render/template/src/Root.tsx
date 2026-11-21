@@ -1,13 +1,13 @@
 import React from 'react';
 import {CalculateMetadataFunction, Composition, staticFile} from 'remotion';
 import {createTikTokStyleCaptions, type Caption} from '@remotion/captions';
+import {FPS, timeline} from './timing';
 import {Main} from './Main';
 import {Slide} from './Slide';
 import videoJson from './data/video.json';
 import carouselJson from './data/carousel.json';
 import type {Alignment, CarouselData, MainProps, SlideProps, VideoData} from './types';
 
-const FPS = 30;
 const video = videoJson as VideoData;
 const carousel = carouselJson as CarouselData;
 
@@ -23,7 +23,6 @@ export const toCaptions = (alignment: Alignment): Caption[] =>
 
 const calculateMain: CalculateMetadataFunction<MainProps> = async ({props}) => {
   const v = props.video;
-  const seconds = v.scenes.reduce((sum, s) => sum + s.seconds, 0);
   let pages: MainProps['pages'] = [];
   if (v.captions.enabled && v.alignment) {
     const res = await fetch(staticFile(v.alignment));
@@ -35,9 +34,18 @@ const calculateMain: CalculateMetadataFunction<MainProps> = async ({props}) => {
     }).pages;
   }
   return {
-    durationInFrames: Math.max(FPS, Math.round(seconds * FPS)),
+    durationInFrames: timeline(v, FPS).total,
     props: {...props, pages},
   };
+};
+
+const calculateSlide: CalculateMetadataFunction<SlideProps> = ({props}) => {
+  const n = props.carousel.slides.length;
+  const i = props.index;
+  if (!Number.isInteger(i) || i < 0 || i >= n) {
+    throw new Error(`slide ke-${i} tidak ada; jumlah slide ${n}`);
+  }
+  return {};
 };
 
 export const RemotionRoot: React.FC = () => (
@@ -60,6 +68,7 @@ export const RemotionRoot: React.FC = () => (
       fps={FPS}
       durationInFrames={1}
       defaultProps={{carousel, index: 0} satisfies SlideProps}
+      calculateMetadata={calculateSlide}
     />
     <Composition
       id="SlideSquare"
@@ -69,6 +78,7 @@ export const RemotionRoot: React.FC = () => (
       fps={FPS}
       durationInFrames={1}
       defaultProps={{carousel, index: 0} satisfies SlideProps}
+      calculateMetadata={calculateSlide}
     />
   </>
 );
