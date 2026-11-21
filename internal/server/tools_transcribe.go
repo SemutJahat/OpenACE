@@ -138,11 +138,15 @@ func (s *Server) transcribeInto(ctx, lctx context.Context, t store.Task, p store
 	defer prog.end()
 	prog.start("transcribe")
 
+	// A file without a recorded duration (a MediaRecorder WebM) is not
+	// refused: its audio is extracted, capped just past the limit, and the
+	// limit is held to the MP3's duration instead.
 	sec, err := fetch.Probe(lctx, j.ffDir, j.abs)
-	if err != nil {
+	unknown := errors.Is(err, fetch.ErrNoDuration)
+	if err != nil && !unknown {
 		return nil, err
 	}
-	if sec > fetchMaxSeconds {
+	if !unknown && sec > fetchMaxSeconds {
 		return nil, badInput{errTranscribeTooLong}
 	}
 	dir := filepath.Dir(j.rel)
@@ -153,10 +157,24 @@ func (s *Server) transcribeInto(ctx, lctx context.Context, t store.Task, p store
 	defer os.RemoveAll(tmpAbs)
 
 	audio := j.abs
-	if j.ext != "mp3" {
+	if j.ext != "mp3" || unknown {
 		audio = filepath.Join(tmpAbs, "audio.mp3")
-		if err := fetch.ExtractAudio(lctx, j.ffDir, j.abs, audio); err != nil {
+		maxSec := 0
+		if unknown {
+			maxSec = fetchMaxSeconds + 1
+		}
+		if err := fetch.ExtractAudio(lctx, j.ffDir, j.abs, audio, maxSec); err != nil {
 			return nil, err
+		}
+		if unknown {
+			sec, err := fetch.Probe(lctx, j.ffDir, audio)
+			if err != nil {
+				return nil, err
+			}
+			if sec > fetchMaxSeconds {
+				_ = os.Remove(audio)
+				return nil, badInput{errTranscribeTooLong}
+			}
 		}
 	}
 	// The key goes only to Scribe; its errors never carry it.

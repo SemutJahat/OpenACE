@@ -62,9 +62,21 @@ func TestProbeReadsDuration(t *testing.T) {
 }
 
 func TestProbeBadOutput(t *testing.T) {
-	dir := fakeFFmpegDir(t, "N/A")
-	if _, err := Probe(context.Background(), dir, "/x.mp4"); err == nil {
-		t.Fatal("N/A accepted")
+	// N/A or nothing (a MediaRecorder WebM has no duration in its header)
+	// is an unknown duration; other text is an unreadable one.
+	for _, out := range []string{"N/A", ""} {
+		dir := fakeFFmpegDir(t, out)
+		_, err := Probe(context.Background(), dir, "/x.webm")
+		if !errors.Is(err, ErrNoDuration) {
+			t.Fatalf("%q: err = %v", out, err)
+		}
+	}
+	for _, out := range []string{"abc", "-3", "NaN"} {
+		dir := fakeFFmpegDir(t, out)
+		_, err := Probe(context.Background(), dir, "/x.mp4")
+		if err == nil || errors.Is(err, ErrNoDuration) {
+			t.Fatalf("%q: err = %v", out, err)
+		}
 	}
 }
 
@@ -87,12 +99,21 @@ func TestExtractAudioArgs(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := ExtractAudio(context.Background(), dir, in, out); err != nil {
+	if err := ExtractAudio(context.Background(), dir, in, out, 0); err != nil {
 		t.Fatal(err)
 	}
 	runs := readArgs(t, dir, "ffmpeg")
 	want := []string{"-nostdin", "-hide_banner", "-y", "-i", in, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k", out}
 	if len(runs) != 1 || !slices.Equal(runs[0], want) {
+		t.Fatalf("args %q", runs)
+	}
+	// A limit stops the output after that many seconds.
+	if err := ExtractAudio(context.Background(), dir, in, out, 1201); err != nil {
+		t.Fatal(err)
+	}
+	runs = readArgs(t, dir, "ffmpeg")
+	want = []string{"-nostdin", "-hide_banner", "-y", "-i", in, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k", "-t", "1201", out}
+	if len(runs) != 2 || !slices.Equal(runs[1], want) {
 		t.Fatalf("args %q", runs)
 	}
 	if b, _ := os.ReadFile(out); string(b) != "mp3" {
@@ -107,7 +128,7 @@ func TestExtractAudioArgs(t *testing.T) {
 func TestExtractAudioFailure(t *testing.T) {
 	dir := fakeFFmpegDir(t, "1")
 	writeExe(t, filepath.Join(dir, "fail"), "")
-	err := ExtractAudio(context.Background(), dir, "/in.mp4", filepath.Join(t.TempDir(), "a.mp3"))
+	err := ExtractAudio(context.Background(), dir, "/in.mp4", filepath.Join(t.TempDir(), "a.mp3"), 0)
 	var te *ToolError
 	if !errors.As(err, &te) || err.Error() != "ffmpeg gagal: ffmpeg: Invalid data found when processing input" {
 		t.Fatalf("err %v", err)
@@ -120,7 +141,7 @@ func TestExtractAudioKilledOnCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	err := ExtractAudio(ctx, dir, "/in.mp4", filepath.Join(t.TempDir(), "a.mp3"))
+	err := ExtractAudio(ctx, dir, "/in.mp4", filepath.Join(t.TempDir(), "a.mp3"), 0)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err %v", err)
 	}
