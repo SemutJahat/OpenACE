@@ -129,7 +129,7 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, MaxParallel: 3}
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box})
+	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box, AssetsRoot: filepath.Join(home.Dir(), "assets")})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.

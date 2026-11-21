@@ -55,6 +55,9 @@ type Config struct {
 	Library *catalog.Library
 	// Skills is the skill library in <home>/skills.
 	Skills *skills.Library
+	// AssetsRoot is <home>/assets, the asset library's folder; "" makes
+	// the asset routes answer 503.
+	AssetsRoot string
 }
 
 // SessionInfo is a session as the UI sees it.

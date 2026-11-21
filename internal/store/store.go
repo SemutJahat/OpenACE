@@ -104,6 +104,35 @@ var migrations = []string{
 		data TEXT NOT NULL
 	);
 	ALTER TABLE productions ADD COLUMN image_engine TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE assets (
+		id TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		name TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		origin TEXT NOT NULL,
+		source_production_id TEXT NOT NULL DEFAULT '',
+		source_url TEXT NOT NULL DEFAULT '',
+		tags TEXT NOT NULL DEFAULT '[]',
+		version INTEGER NOT NULL,
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE INDEX assets_source ON assets (source_production_id);
+	CREATE TABLE asset_versions (
+		asset_id TEXT NOT NULL,
+		version INTEGER NOT NULL,
+		files TEXT NOT NULL DEFAULT '[]',
+		meta TEXT NOT NULL DEFAULT '{}',
+		created_at TEXT NOT NULL,
+		PRIMARY KEY (asset_id, version)
+	);
+	CREATE TABLE production_assets (
+		production_id TEXT NOT NULL,
+		asset_id TEXT NOT NULL,
+		version INTEGER NOT NULL,
+		PRIMARY KEY (production_id, asset_id)
+	);`,
 }
 
 type Store struct {
