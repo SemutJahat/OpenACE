@@ -132,6 +132,11 @@ describe("render progress", () => {
     expect(remotionStateLabel("failed")).toBe("Gagal")
     expect(remotionStateLabel("outdated")).toBe("Perlu disiapkan ulang")
   })
+  test("first event seen being non-running clears progress", () => {
+    let s = progressReducer(emptyProgress, { kind: "progress", taskId: "t1", stage: "rendering", percent: 40 })
+    s = progressReducer(s, { kind: "task", taskId: "t1", status: "needs_you" })
+    expect(s.byTask.t1).toBeUndefined()
+  })
   test("reducer updates, clears at 100, clears on status change", () => {
     let s = progressReducer(emptyProgress, { kind: "task", taskId: "t1", status: "running" })
     s = progressReducer(s, { kind: "progress", taskId: "t1", stage: "rendering", percent: 40 })

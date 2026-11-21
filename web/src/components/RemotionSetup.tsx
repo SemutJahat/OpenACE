@@ -10,6 +10,7 @@ export default function RemotionSetup() {
   const load = useCallback(async () => {
     try {
       setSt(await getRemotion())
+      setError("")
     } catch (e) {
       setError((e as Error).message)
     }

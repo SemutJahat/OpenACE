@@ -144,7 +144,7 @@ export type ProgressAction =
   | { kind: "progress"; taskId: string; stage: string; percent: number }
   | { kind: "task"; taskId: string; status: string }
 
-/** Progres hilang saat percent 100 dan saat status tugas berubah; event task dengan status sama tidak menghapusnya. */
+/** Progres hilang saat percent 100 dan saat event task berstatus bukan running atau status berubah; event running dengan status sama tidak menghapusnya. */
 export function progressReducer(s: ProgressState, a: ProgressAction): ProgressState {
   if (a.kind === "progress") {
     const byTask = { ...s.byTask }
@@ -154,7 +154,7 @@ export function progressReducer(s: ProgressState, a: ProgressAction): ProgressSt
   }
   const prev = s.status[a.taskId]
   const status = { ...s.status, [a.taskId]: a.status }
-  if (prev === undefined || prev === a.status || !(a.taskId in s.byTask)) return { ...s, status }
+  if (!(a.taskId in s.byTask) || (a.status === "running" && (prev === undefined || prev === a.status))) return { ...s, status }
   const byTask = { ...s.byTask }
   delete byTask[a.taskId]
   return { byTask, status }
