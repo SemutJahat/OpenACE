@@ -542,12 +542,17 @@ read x; echo got:$x; sleep 30`, nil)
 		!strings.Contains(out, "tahap tidak dikenal: zz") {
 		t.Fatalf("unknown stage: %d %s", code, out)
 	}
-	if code, out := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "research", "text": "biru"}); code != http.StatusNoContent {
+	if code, _ := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "research", "text": "\x03\r\x1b"}); code != http.StatusBadRequest {
+		t.Fatalf("answer of control characters only: %d", code)
+	}
+	// Control characters are typed as spaces: the answer stays one line
+	// and drives nothing in the worker's terminal.
+	if code, out := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "research", "text": "bi\rru\x1b[0m\x03!"}); code != http.StatusNoContent {
 		t.Fatalf("answer: %d %s", code, out)
 	}
-	readUntil(t, c, "got:biru")
+	readUntil(t, c, "got:bi ru [0m !")
 	code, body := e.do(t, "GET", "/api/tasks/"+tid, nil)
-	if code != http.StatusOK || !strings.Contains(string(body), "Director: biru") {
+	if code != http.StatusOK || !strings.Contains(string(body), "Director: bi ru [0m !") {
 		t.Fatalf("task events: %d %s", code, body)
 	}
 	if code, _ := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "research", "text": "lagi"}); code != http.StatusConflict {

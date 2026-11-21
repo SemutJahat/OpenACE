@@ -114,14 +114,19 @@ func (it directorItem) line() string {
 	if it.owner {
 		prefix = "[Pemilik] "
 	}
-	text := strings.ReplaceAll(it.text, "\r\n", "\n")
-	text = strings.Map(func(r rune) rune {
+	return prefix + oneLine(it.text)
+}
+
+// oneLine is text typed as one line: \r\n, and then every newline or
+// other control character, a space, so it sends no keys to a terminal.
+func oneLine(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
 	}, text)
-	return prefix + text
 }
 
 // directorQueue holds, per production, what waits for its Director. Its
@@ -797,7 +802,8 @@ func (s *Server) directorAnswer(w http.ResponseWriter, r *http.Request, b agentB
 		s.agentDone(w, err, nil)
 		return
 	}
-	err = s.cfg.Pipeline.AnswerAs(r.Context(), t.ID, b.Text, "Director")
+	// An agent's answer must not drive the worker's terminal either.
+	err = s.cfg.Pipeline.AnswerAs(r.Context(), t.ID, oneLine(b.Text), "Director")
 	s.flushProductions()
 	s.agentDone(w, err, nil)
 }
