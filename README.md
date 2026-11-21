@@ -25,15 +25,20 @@ Satu binary Go bernama `openace`:
 | `openace render video [--composition Main] [--out renders/video.mp4] [--props <json>]` | Merender video MP4 dari komposisi Remotion produksi. Mencetak path dan durasi (detik). |
 | `openace render still --composition <id> --out <file.png> [--frame <n>] [--props <json>]` | Merender satu frame jadi PNG, mis. slide carousel (`--props '{"index":0}'`). |
 | `openace render frames [--in <video> \| --composition Main] [--at 1,5.5 \| --count 6] [--out renders/contact.png]` | Lembar kontak beberapa frame (dari video jadi atau langsung dari komposisi) untuk dicek sebelum atau sesudah render penuh. `--count` paling banyak 12. |
+| `openace render probe --in <file>` | Memeriksa video atau gambar di folder produksi lewat ffprobe bawaan Remotion. Mencetak JSON: `seconds`, `width`, `height`, `fps`, `videoCodec`, `audioCodec`, `hasAudio`. |
 | `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]` | Mengambil metadata, transkrip, dan video dari link YouTube, TikTok, atau Instagram ke `source/<platform>-<id>/`. Tanpa flag berarti ketiganya. Mencetak foldernya lalu `transcript: captions\|auto-captions\|stt\|none`. |
 | `openace transcribe <file> [--lang <kode>]` | Mentranskrip video atau audio di folder produksi (mis. video referensi unggahan) ke `transcript.json` dan `transcript.txt` di folder yang sama. Mencetak foldernya. |
 | `openace asset list [--kind <k>]` / `asset search <kueri> [--kind <k>]` | Mencari aset yang aktif di perpustakaan. |
 | `openace asset show <id>` | Detail aset (JSON). |
 | `openace asset use <id> [--version <n>]` | Menyalin aset ke `assets/<id>/v<n>/` di folder produksi, mengunci versinya, dan mencetak foldernya. |
 | `openace asset save --kind <k> --name <n> [--description <d>] [--tags a,b] <file>...` | Menyimpan file produksi sebagai aset **draf**. |
+| `openace say <pesan>` | Director mengirim pesan ke pemilik (tampil di chat Director). |
+| `openace director status` | Director melihat status tiap tugas produksinya: satu baris per tugas, `<tahap> · <Peran> · <status>[ · <note>]`. |
+| `openace director retry <tahap> --note <catatan>` | Director mengulang tugas sebuah tahap dengan catatan (`Catatan dari Director:`). |
+| `openace director answer <tahap> <jawaban>` | Director menjawab pertanyaan pekerja di tahap itu. |
 | `openace version` | Menampilkan versi. |
 
-Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
+Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). `say` dan `director` hanya jalan di dalam sesi Director (lewat `OPENACE_DIRECTOR`, tanpa `OPENACE_TASK`); di luar itu exit 2 `perintah ini hanya untuk Director`. Sesi Director tidak bisa memakai perintah tugas (`report`, `tts`, dan seterusnya), dan sesi tugas tidak bisa memakai `say` atau `director` (403). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
 
 Agent yang didukung:
 
@@ -91,7 +96,10 @@ Klik kartu untuk membuka panel di kanan:
 - **Terminal:** live selagi sesinya hidup. Setelah selesai, yang tampil adalah log tersimpan di `<OPENACE_HOME>/logs/<id>.log`, juga untuk kartu Butuh kamu yang sesinya sudah berakhir.
 - **Laporan:** hasil (Selesai, Sebagian, Tidak ada hasil, Terhambat, Ditolak, Gagal), catatan, dan pertanyaan agent. Kotak jawaban muncul untuk setiap tugas berstatus Butuh kamu yang sesinya masih hidup, ada pertanyaan atau tidak. Jawabanmu diketik ke terminal agent diikuti Enter (paling panjang 8 KiB), lalu kartu kembali ke Dikerjakan. Kalau agent sedang berjalan tetapi menunggu input di terminalnya (kartu tampil di Butuh kamu karena sesinya `waiting`), panel menulis "Agent menunggu di terminal": ketik langsung di terminal.
 - **Artefak:** daftar file tugas dengan preview menurut ekstensi (teks, md, json, gambar, audio, video).
+- **Review** (hanya kartu Reviewer): keputusan, skor isi/visual/teknis, dan masalah per peran dari `review.json`. Tiap peran punya tombol **Minta revisi ke <Peran>** yang membuka catatan berisi masalah dan perbaikannya; kirim untuk mengulang tugas peran itu dengan catatan tersebut. Selagi Reviewer menilai ulang, judulnya menjadi "Review sebelumnya".
 - **Riwayat:** urutan kejadian tugas.
+- **Setujui** (kartu Butuh kamu): menerima hasil apa adanya, mis. Narrator yang melapor `partly`. Output wajib tetap diperiksa; kalau ada yang kurang, muncul `artefak wajib belum ada: <pola>`. Kartu pindah ke Selesai dengan catatan `disetujui pemilik`, sesinya dihentikan, dan tahap berikutnya jalan.
+- **Catatan untuk percobaan berikutnya** (opsional, paling panjang 8 KiB): diisi sebelum **Ulangi**. Catatan disimpan sebagai `Catatan dari pemilik:` dan tampil di prompt tugas di bagian `## Catatan untuk percobaan ini`. Ulangi tanpa catatan mengosongkan catatan lama.
 - **Hentikan** (selagi berjalan) dan **Ulangi** (dengan pilihan profil lain). Hentikan langsung mengirim SIGTERM, lalu SIGKILL kalau sesi belum keluar setelah 3 detik; kartunya masuk Gagal dengan catatan `dihentikan pemilik`. Riwayat Ulangi menyebut nama profil hanya kalau profilnya diganti.
 
 ### Aturan mesin
@@ -104,6 +112,30 @@ Klik kartu untuk membuka panel di kanan:
 - Setelah laporan `done` (diterima) atau `failed`, sesi tugas dihentikan 3 detik kemudian (supaya `openace report` sempat dapat balasan) untuk membebaskan slot. Sesi di Butuh kamu dibiarkan hidup supaya kamu bisa mengetik. Ulangi menghentikan sesi lama dan sesi hilir yang hidup saat itu juga.
 - **Kartu Butuh kamu tetap di sana** sampai agent melapor (laporan dari Butuh kamu tetap diterima) atau kamu menekan Ulangi. Menjawab lewat kotak jawaban mengembalikannya ke Dikerjakan.
 - **Server mati saat produksi jalan:** setelah dinyalakan lagi, tugas yang sesinya hilang masuk Butuh kamu (`sesi hilang saat server mati`) dan tugas yang antre dijadwalkan lagi. Saat server berhenti, socket agent dan HTTP ditutup dulu, dan tidak ada sesi tugas baru yang dimulai; tugas yang belum sempat mulai tetap Antre untuk start berikutnya.
+
+### Reviewer dan persetujuan akhir
+
+Team video bawaan diakhiri tahap `review` (Reviewer, setelah Composer). Reviewer menilai hasil dengan skill `review-rubric`, memeriksa video lewat `render probe` dan `render frames`, lalu menulis `review.json` di root folder produksi (paling besar 256 KiB):
+
+```json
+{"decision": "revisi", "scores": {"isi": 4, "visual": 2, "teknis": 5},
+ "issues": [{"role": "designer", "target": "design/s3.png", "problem": "karakter berbeda dari referensi", "fix": "buat ulang s3 dengan --ref assets/<id>/ref.png"}]}
+```
+
+- `decision` hanya `lolos` atau `revisi`. Skor `isi`, `visual`, dan `teknis` wajib, bilangan bulat 1 sampai 5. Tiap issue wajib punya `role`, `problem`, dan `fix`; `target` opsional.
+- **Revisi** (paling banyak 3 ronde per tugas review): semua tugas dengan peran yang disebut di issue mendapat catatan `Revisi dari Reviewer (revisi ke-<k> dari 3)` berisi masalah dan perbaikannya. Tugas yang disebut paling hulu masuk Antre. Tugas lain yang disebut dan semua tugas hilir masuk Backlog; catatan tugas yang disebut tetap tersimpan sampai tugas itu jalan. Reviewer lalu menilai ulang. Review tiap ronde disalin ke `reviews/round-<n>.json`.
+- **Persetujuan akhir:** kalau review `lolos`, atau ronde ke-3 masih `revisi`, kartu Reviewer masuk Butuh kamu dengan catatan `menunggu persetujuan akhir pemilik`. Tekan **Setujui** untuk menyelesaikannya; aset draf produksi itu (mis. lembar karakter dari Designer) menjadi aktif di perpustakaan. Aset draf juga diaktifkan saat **Setujui** membuat semua tugas produksi selesai, termasuk di team tanpa tahap review. Aset draf produksi lain tidak tersentuh. Ulangi dari pemilik atau Director tidak menambah hitungan ronde.
+- **Review tidak sah** (file tidak ada atau terlalu besar, JSON rusak, field salah, atau `revisi` tanpa peran yang punya tugas di produksi ini): kartu Reviewer masuk Butuh kamu dengan catatan `review.json tidak sah: <alasan>`. Sesinya tetap hidup, jadi Reviewer bisa memperbaiki file lalu melapor lagi.
+
+### Director
+
+Director adalah satu sesi agent per produksi yang memantau produksi dan bisa kamu ajak bicara. Buka lewat tombol **Director** di papan, pilih profil, lalu **Mulai Director** (`POST /api/productions` juga menerima `directorProfileId` untuk memulainya langsung).
+
+- Sesi Director berjalan di folder produksi dan **tidak dihitung** dalam batas 3 agent paralel. Paling banyak satu Director hidup per produksi. **Hentikan Director** membunuh sesinya; **Mulai lagi** memulai sesi baru (boleh dengan profil lain). Server yang dinyalakan ulang menandai Director lama berhenti.
+- **Chat:** pesanmu (paling panjang 8 KiB) diketik ke terminal Director dengan awalan `[Pemilik] `. Director membalas lewat `say`. Pesan dari OpenACE tampil di chat yang sama: laporan pekerja, pertanyaan, tugas yang butuh perhatian, hasil review, dan `Produksi selesai`. Pemberitahuan itu juga dikirim ke Director dengan awalan `[OpenACE] `.
+- **Waktu kirim:** pesan dan pemberitahuan diantre, lalu dikirim sekaligus saat giliran Director selesai (`done`, atau `idle` setelah ia sempat bekerja), tidak pernah saat ia sedang bekerja atau masih memulai. Setelah satu kiriman, kiriman berikutnya menunggu sampai Director terlihat bekerja lalu selesai lagi (paling lama 10 detik), jadi pemberitahuan yang datang beruntun digabung menjadi satu giliran. Teks diketik dulu, lalu Enter menyusul 0,3 detik kemudian supaya teks panjang tidak dianggap tempelan yang belum dikirim. Teks `[Pemilik]` atau `[OpenACE]` di dalam laporan pekerja ditulis `(Pemilik)` / `(OpenACE)` supaya tidak bisa menyamar. Satu kiriman paling besar 8 KiB; kalau lebih, pemberitahuan terlama dilewati dengan penanda `[OpenACE] (<n> pemberitahuan lama dilewati)`.
+- Kalau Director gagal dimulai, alasannya tampil di chat panel Director.
+- **Batasan:** Director hanya bisa `say`, `director status`, `director retry`, dan `director answer` untuk produksinya sendiri. Ia tidak menulis file produksi, tidak melapor, dan tidak memakai alat pekerja (403). Jawaban Director ke pekerja diketik sebagai satu baris (karakter kontrol diganti spasi). Terminalnya bisa dilihat lewat **Lihat terminal**.
 
 ### Folder produksi
 
@@ -140,14 +172,14 @@ Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, da
 |---|---|
 | Riset & Naskah (`riset-naskah`) | Researcher, lalu Scriptwriter. |
 | Riset, Naskah, Visual & Narasi (`riset-visual-narasi`) | Researcher, Scriptwriter, lalu Designer dan Narrator berjalan paralel. |
-| Explainer Pendek (`explainer-pendek`) | Researcher, Scriptwriter, lalu Designer (panduan gaya dan satu gambar per adegan) dan Narrator paralel, lalu Composer merender `renders/*.mp4`. |
-| Cerita Pendek (`cerita-pendek`) | Scriptwriter, Designer (panduan gaya dan gambar adegan), Narrator, lalu Composer merender video. |
-| Carousel (`carousel`) | Researcher, Scriptwriter, Designer (`design/carousel.md` dan gambar slide), lalu Composer merender `slides/*.png`. |
-| Clone & Reproduce (`clone-reproduce`) | Cloner (fetch atau transcribe, lalu `source/blueprint.md`), Scriptwriter, lalu Designer (panduan gaya dan gambar adegan) dan Narrator paralel, lalu Composer merender video. |
+| Explainer Pendek (`explainer-pendek`) | Researcher, Scriptwriter, lalu Designer (panduan gaya dan satu gambar per adegan) dan Narrator paralel, lalu Composer merender `renders/*.mp4`, lalu Reviewer. |
+| Cerita Pendek (`cerita-pendek`) | Scriptwriter, Designer (panduan gaya dan gambar adegan), Narrator, lalu Composer merender video, lalu Reviewer. |
+| Carousel (`carousel`) | Researcher, Scriptwriter, Designer (`design/carousel.md` dan gambar slide), lalu Composer merender `slides/*.png`, lalu Reviewer. |
+| Clone & Reproduce (`clone-reproduce`) | Cloner (fetch atau transcribe, lalu `source/blueprint.md`), Scriptwriter, lalu Designer (panduan gaya dan gambar adegan) dan Narrator paralel, lalu Composer merender video, lalu Reviewer. |
 
 Sebuah tahap bisa punya **output wajib sendiri** yang menggantikan output peran (mis. Designer di Explainer Pendek wajib menghasilkan `design/*.png`, Composer di Carousel wajib `slides/*.png`). Output tahap belum bisa diatur dari halaman Team; editor menyimpannya apa adanya. Output tahap dibaca dari team saat dipakai, jadi mengubah team juga mengubah pemeriksaan selesai pada produksi yang sedang berjalan.
 
-Team bawaan hanya dibuat kalau belum ada. Instruksi peran bawaan yang belum kamu ubah diperbarui otomatis saat start (profil default yang kamu pilih tetap).
+Team bawaan dibuat kalau belum ada. Saat start, team bawaan yang alurnya (nama, jenis konten, dan tahap) masih persis versi bawaan lama diperbarui ke versi terbaru, mis. ditambah tahap review; profil dan mesin gambar per peran yang kamu pilih tetap. Team yang tahapnya sudah kamu ubah tidak disentuh. Tugas review menerima input dari semua tahap hulunya. Instruksi peran bawaan yang belum kamu ubah diperbarui otomatis saat start (profil default yang kamu pilih tetap).
 
 ### Aset
 
@@ -189,7 +221,7 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `image` | salah satu dari `character-sheet`, `visual-style`, `carousel-design` |
 | `asset save` | salah satu dari `character-sheet`, `visual-style` |
 | `render video`, `render still` | `remotion-composition` |
-| `render frames` | salah satu dari `remotion-composition`, `review-rubric` |
+| `render frames`, `render probe` | salah satu dari `remotion-composition`, `review-rubric` |
 | `fetch`, `transcribe` | `content-blueprint` |
 
 `asset list/search/show/use`, `tts voices`, dan `image engines` boleh dipakai semua peran. `skill show/path` boleh dipakai semua peran, tetapi hanya untuk skill milik peran itu sendiri (skill lain ditolak 403). Karena izin mengikuti skill, mencabut skill dari sebuah peran juga mencabut alatnya.
@@ -392,6 +424,23 @@ Belum dicoba langsung, hanya dicakup tes otomatis:
 - WebM yang durasinya tidak tertulis di header;
 - Hentikan atau batas waktu di tengah fetch.
 
+## Hasil verifikasi E2E Plan 6
+
+Diuji di Mac dengan server asli dan Claude Code (Haiku) untuk semua peran, mesin gambar `codex-cli`, dan ElevenLabs:
+
+- **Upgrade team bawaan:** di database lama (user_version 7), start pertama menaikkan skema ke 8 dan menambah tahap `review` ke Explainer Pendek, Cerita Pendek, Carousel, dan Clone & Reproduce. Team Riset & Naskah dan Riset, Naskah, Visual & Narasi tidak berubah.
+- **Setujui pada kartu `partly`:** kartu Narrator lama ("Kenapa kucing suka kotak", audio 32,6 detik vs storyboard 29 detik) disetujui dari panel. Kartunya pindah ke Selesai dengan catatan `disetujui pemilik`, dan produksinya selesai.
+- **Explainer Pendek "Kenapa langit berwarna biru"** (brief 20 detik, 4 adegan), dibuat lewat API dengan `directorProfileId`:
+  - Director menyapa lewat `say`, lalu membalas tiap pemberitahuan (laporan pekerja, review, `Produksi selesai`). Ia juga bertindak sendiri: setelah Narrator melapor `partly` (26,4 detik), ia menjalankan `director retry script` dengan catatan untuk memangkas naskah. Scriptwriter memangkas ke 44 kata, dan narasi berikutnya 21,1 detik.
+  - **Ulangi dengan catatan** dari panel Narrator: catatan tersimpan sebagai `Catatan dari pemilik:` dan tampil di prompt percobaan berikutnya.
+  - **Reviewer ronde 1:** `revisi` (isi 3, visual 2, teknis 5) dengan 6 issue untuk Composer (kontras subtitle, figur adegan 3 terpotong, crossfade yang menumpuk teks, ikon di luar area aman) dan Scriptwriter (hook yang menyesatkan, deskripsi visual s2). Scriptwriter masuk Antre, tahap hilir masuk Backlog dengan catatannya, dan review disalin ke `reviews/round-1.json`.
+  - **Reviewer ronde 2:** `lolos` (isi 4, visual 4, teknis 5), dengan catatan bahwa masalah ronde 1 sudah diperbaiki. Kartu Reviewer menunggu persetujuan akhir, dan panel Review menampilkan keputusan, skor, dan issue per peran.
+  - **Persetujuan akhir** dari UI: produksi selesai. Video akhir: 22,0 detik, H.264 + AAC, 1080x1920 @30fps. Produksi ini tidak menyimpan aset draf; aset draf produksi lain tetap draf (aktivasi draf diuji di tes otomatis).
+  - Dua pesan pemilik yang dikirim berurutan dijawab Director dalam satu balasan.
+- **Ditemukan dan diperbaiki saat E2E:**
+  - Kiriman ke Director yang panjang tertahan di kotak input Claude Code karena dianggap tempelan. Sekarang Enter dikirim terpisah setelah teks (berlaku juga untuk jawaban pemilik ke pekerja).
+  - Restart server yang cepat membuat proses lama menghapus socket milik server baru, sehingga agent tidak bisa menghubungi server (`server OpenACE tidak terjangkau`). Sekarang server hanya menghapus socket miliknya sendiri. Ini diuji lagi dengan restart cepat: socket tetap ada.
+
 ## Perhatian: kepercayaan hook Codex
 
 Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `$CODEX_HOME/config.toml` kalau `CODEX_HOME` diisi, selain itu ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
@@ -406,7 +455,12 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 - Preset OpenCode ada, tetapi tidak dipakai dan tidak diuji.
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
-- Plan 6 dan 7 menyusul: Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan. Reviewer dan Publisher di team video menunggu Plan 6 dan 7.
+- Plan 7 menyusul: ekspor dan unggah YouTube. Team bawaan belum punya tahap Publisher.
+- Reviewer tidak menonton video langsung; ia menilai dari `render probe`, lembar kontak `render frames`, dan file teks. Agent yang tidak bisa melihat gambar hanya bisa menilai visual dari teks.
+- Director tidak bisa memulai atau membatalkan produksi, mengubah team, atau mengerjakan file produksi. Ia baru menerima pesan di akhir gilirannya, jadi balasannya bisa tertunda selama ia bekerja. Giliran Director yang sangat singkat bisa membuat kiriman berikutnya menunggu batas 10 detik.
+- Director cenderung membalas setiap pemberitahuan dengan `say`, jadi chat bisa ramai.
+- `tts` tidak punya opsi tempo. Narasi yang lebih panjang dari storyboard harus diatasi dengan memangkas naskah (Narrator melapor `partly`), atau diterima dengan Setujui.
+- Memulai Director dari form produksi baru belum ada di UI (hanya lewat API `directorProfileId`, atau tombol Director di papan).
 - Cloner: konten yang butuh login (Instagram sering menolak tanpa login) belum bisa diambil, karena yt-dlp sengaja tidak diberi cookie browser. Memotong klip dari video sumber ke komposisi Remotion belum ada (video sumber tetap ada di `source/` untuk kode React). Whisper lokal belum didukung.
 - Video hasil fetch memakai codec yang dipilih YouTube (sering AV1). Chrome dan Remotion bisa memutarnya, tetapi QuickTime di Mac lama mungkin tidak.
 - Mengambil ulang link yang sama bisa meninggalkan file lama yang tidak dipakai lagi (mis. `video.webm` di samping `video.mp4` baru, atau `audio.mp3` saat transkrip kini dari subtitle).
@@ -414,9 +468,8 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - Bahasa transkrip dicatat berbeda menurut sumbernya: kode subtitle yt-dlp (mis. `id`, `en`) atau kode tiga huruf dari Scribe (mis. `ind`).
 - Aset `external` hanya mencatat kreator dan waktu ambil di versi pertamanya; versi berikutnya tetap `external` dengan URL sumbernya.
 - "Simpan ke aset" hanya menerima gambar dan audio, jadi video hasil fetch atau unggahan tidak bisa disimpan ke perpustakaan aset.
-- Kartu Butuh kamu yang laporannya `partly` (mis. Narrator dengan audio sedikit lebih panjang dari storyboard) hanya bisa diulang; belum ada tombol untuk menerima hasilnya apa adanya.
 - Tidak ada batas total ruang disk untuk unggahan video referensi (tiap file tetap paling besar 500 MB dan hilang setelah 24 jam).
-- Output wajib per tahap belum bisa diatur dari halaman Team. Team bawaan juga tidak diperbarui di instalasi yang sudah ada (hanya dibuat kalau belum ada).
+- Output wajib per tahap belum bisa diatur dari halaman Team. Team bawaan yang tahapnya sudah kamu ubah tidak mendapat tahap review otomatis; tambahkan sendiri lewat editor team.
 - Kalau node mati sendiri (bukan karena dibatalkan), Chrome milik Remotion bisa tertinggal. Pembatalan, batas waktu, Hentikan, Ulangi, dan server mati sudah mematikannya.
 - Batas waktu Bash yang lebih panjang hanya diatur untuk Claude Code. Codex dan Antigravity bisa memotong `openace render` yang lama lalu mengulanginya; server tetap menyelesaikan render pertama.
 - Durasi adegan dihitung dari jumlah kata narasi per adegan, jadi bisa sedikit bergeser kalau Narrator mengeja angka (mis. "18" jadi "delapan belas").
