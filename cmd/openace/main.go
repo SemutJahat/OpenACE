@@ -100,6 +100,36 @@ func checkLoopbackAddr(addr string) error {
 }
 
 // serve runs the server until ctx ends, then ends every session.
+// listenSocket listens on the Unix socket sock (mode 0600), replacing a
+// socket left by an earlier server. The returned remove deletes sock only
+// while it is still this listener's file: an older server that is still
+// shutting down when a newer one starts must not delete the newer socket, or
+// the newer server's agents could no longer reach it.
+func listenSocket(sock string) (net.Listener, func(), error) {
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Close would unlink sock by path, whoever owns it by then.
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	own, err := os.Lstat(sock)
+	if err == nil {
+		err = os.Chmod(sock, 0o600)
+	}
+	if err != nil {
+		ln.Close()
+		_ = os.Remove(sock)
+		return nil, nil, err
+	}
+	remove := func() {
+		if cur, err := os.Lstat(sock); err == nil && os.SameFile(own, cur) {
+			_ = os.Remove(sock)
+		}
+	}
+	return ln, remove, nil
+}
+
 func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -175,17 +205,12 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 		UploadsRoot: filepath.Join(home.Dir(), "uploads")})
 	defer srv.Close()
 
-	// A socket left by a server that did not shut down cleanly.
-	_ = os.Remove(sock)
-	hookLn, err := net.Listen("unix", sock)
+	hookLn, removeSock, err := listenSocket(sock)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(sock)
+	defer removeSock()
 	defer hookLn.Close()
-	if err := os.Chmod(sock, 0o600); err != nil {
-		return err
-	}
 	go func() {
 		if err := srv.ServeHooks(hookLn); err != nil {
 			fmt.Fprintf(stderr, "openace: socket hook: %v\n", err)
