@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fake struct {
@@ -156,5 +157,155 @@ func TestTaskShowPrintsPrompt(t *testing.T) {
 	c, o, _ := run("task", []string{"show"}, envFor(f.sock))
 	if c != 0 || o != "tulis naskah\nbaris dua" || f.path != "POST /agent/task" {
 		t.Fatalf("exit %d %q %q", c, o, f.path)
+	}
+}
+
+func TestSkillShowAndPath(t *testing.T) {
+	f := newFake(t, 200, `{"content":"# isi\nbaris"}`)
+	c, o, e := run("skill", []string{"show", "narration-tts"}, envFor(f.sock))
+	if c != 0 || o != "# isi\nbaris" || f.path != "POST /agent/skill-show" || f.body["name"] != "narration-tts" || f.body["task"] != "t1" {
+		t.Fatalf("exit %d %q %q %v %s", c, o, f.path, f.body, e)
+	}
+	f2 := newFake(t, 200, `{"path":"/h/skills/x"}`)
+	c, o, _ = run("skill", []string{"path", "x"}, envFor(f2.sock))
+	if c != 0 || strings.TrimSpace(o) != "/h/skills/x" || f2.path != "POST /agent/skill-path" || f2.body["name"] != "x" {
+		t.Fatalf("exit %d %q %q %v", c, o, f2.path, f2.body)
+	}
+}
+
+func TestTTSBodyAndOutput(t *testing.T) {
+	f := newFake(t, 200, `{"out":"audio/n.mp3","alignment":"audio/n.json","seconds":12.34}`)
+	c, o, e := run("tts", []string{"--in", "script/n.txt", "--out", "audio/n.mp3", "--voice", "v1", "--alignment", "audio/n.json"}, envFor(f.sock))
+	if c != 0 || strings.TrimSpace(o) != "audio/n.mp3 (12.3 dtk)" || f.path != "POST /agent/tts" {
+		t.Fatalf("exit %d %q %q %s", c, o, f.path, e)
+	}
+	for k, v := range map[string]string{"in": "script/n.txt", "out": "audio/n.mp3", "voice": "v1", "alignment": "audio/n.json"} {
+		if f.body[k] != v {
+			t.Errorf("%s = %v, want %s", k, f.body[k], v)
+		}
+	}
+}
+
+func TestTTSVoices(t *testing.T) {
+	f := newFake(t, 200, `[{"id":"v1","name":"Rina","labels":{"gender":"female","accent":"id"}},{"id":"v2","name":"Budi","labels":{}}]`)
+	c, o, e := run("tts", []string{"voices"}, envFor(f.sock))
+	want := "v1\tRina\taccent=id,gender=female\nv2\tBudi\t\n"
+	if c != 0 || o != want || f.path != "POST /agent/tts-voices" {
+		t.Fatalf("exit %d %q %q %s", c, o, f.path, e)
+	}
+}
+
+func TestImageBodyAndOutput(t *testing.T) {
+	f := newFake(t, 200, `{"out":"visual/a.png","engine":"gemini","model":"gm"}`)
+	c, o, e := run("image", []string{"--prompt", "kucing", "--out", "visual/a.png", "--size", "1080x1920", "--engine", "gemini"}, envFor(f.sock))
+	if c != 0 || strings.TrimSpace(o) != "visual/a.png (gemini/gm)" || f.path != "POST /agent/image" {
+		t.Fatalf("exit %d %q %q %s", c, o, f.path, e)
+	}
+	for k, v := range map[string]string{"prompt": "kucing", "out": "visual/a.png", "size": "1080x1920", "engine": "gemini"} {
+		if f.body[k] != v {
+			t.Errorf("%s = %v, want %s", k, f.body[k], v)
+		}
+	}
+}
+
+func TestImageRepeatsRef(t *testing.T) {
+	f := newFake(t, 200, `{"out":"a.png","engine":"e","model":"m"}`)
+	c, _, e := run("image", []string{"--prompt", "p", "--out", "a.png", "--ref", "r1.png", "--ref", "r2.png"}, envFor(f.sock))
+	if c != 0 {
+		t.Fatalf("exit %d %s", c, e)
+	}
+	refs, _ := f.body["refs"].([]any)
+	if len(refs) != 2 || refs[0] != "r1.png" || refs[1] != "r2.png" {
+		t.Fatalf("refs %v", f.body["refs"])
+	}
+}
+
+func TestImageEngines(t *testing.T) {
+	f := newFake(t, 200, `[{"id":"gemini","name":"Gemini","kind":"api","isDefault":true},{"id":"codex-cli","name":"Codex","kind":"cli","isDefault":false}]`)
+	c, o, _ := run("image", []string{"engines"}, envFor(f.sock))
+	want := "gemini\tGemini\tapi *default\ncodex-cli\tCodex\tcli\n"
+	if c != 0 || o != want || f.path != "POST /agent/image-engines" {
+		t.Fatalf("exit %d %q %q", c, o, f.path)
+	}
+}
+
+func TestAssetListAndSearch(t *testing.T) {
+	list := `[{"id":"a1","kind":"character","name":"Rina","description":"d","tags":["x"],"version":2,"status":"active"}]`
+	f := newFake(t, 200, list)
+	c, o, _ := run("asset", []string{"list", "--kind", "character"}, envFor(f.sock))
+	if c != 0 || o != "a1\tcharacter\tRina\tv2\n" || f.path != "POST /agent/asset-list" || f.body["kind"] != "character" {
+		t.Fatalf("exit %d %q %q %v", c, o, f.path, f.body)
+	}
+	f2 := newFake(t, 200, list)
+	c, o, _ = run("asset", []string{"search", "rina", "--kind", "character"}, envFor(f2.sock))
+	if c != 0 || o != "a1\tcharacter\tRina\tv2\n" || f2.path != "POST /agent/asset-search" || f2.body["query"] != "rina" || f2.body["kind"] != "character" {
+		t.Fatalf("exit %d %q %q %v", c, o, f2.path, f2.body)
+	}
+}
+
+func TestAssetShowUseSave(t *testing.T) {
+	f := newFake(t, 200, `{"id":"a1","name":"Rina"}`)
+	c, o, _ := run("asset", []string{"show", "a1"}, envFor(f.sock))
+	if c != 0 || f.path != "POST /agent/asset-show" || f.body["id"] != "a1" || !strings.Contains(o, "\n  \"name\": \"Rina\"") {
+		t.Fatalf("exit %d %q %q %v", c, o, f.path, f.body)
+	}
+	f2 := newFake(t, 200, `{"dir":"assets/a1/v2"}`)
+	c, o, _ = run("asset", []string{"use", "a1", "--version", "2"}, envFor(f2.sock))
+	if c != 0 || strings.TrimSpace(o) != "assets/a1/v2" || f2.path != "POST /agent/asset-use" || f2.body["id"] != "a1" || f2.body["version"] != float64(2) {
+		t.Fatalf("exit %d %q %q %v", c, o, f2.path, f2.body)
+	}
+	f3 := newFake(t, 200, `{"id":"a9","version":1}`)
+	c, o, e := run("asset", []string{"save", "--kind", "character", "--name", "Rina", "--description", "tokoh", "--tags", "a, b,,c", "visual/a.png", "visual/b.png"}, envFor(f3.sock))
+	if c != 0 || strings.TrimSpace(o) != "a9 v1 (draf)" || f3.path != "POST /agent/asset-save" {
+		t.Fatalf("exit %d %q %q %s", c, o, f3.path, e)
+	}
+	if f3.body["kind"] != "character" || f3.body["name"] != "Rina" || f3.body["description"] != "tokoh" {
+		t.Fatalf("%v", f3.body)
+	}
+	if tags, _ := f3.body["tags"].([]any); len(tags) != 3 || tags[0] != "a" || tags[1] != "b" || tags[2] != "c" {
+		t.Fatalf("tags %v", f3.body["tags"])
+	}
+	if files, _ := f3.body["files"].([]any); len(files) != 2 || files[0] != "visual/a.png" {
+		t.Fatalf("files %v", f3.body["files"])
+	}
+	// version omitted -> 0
+	f4 := newFake(t, 200, `{"dir":"d"}`)
+	run("asset", []string{"use", "a1"}, envFor(f4.sock))
+	if f4.body["version"] != float64(0) {
+		t.Fatalf("version %v", f4.body["version"])
+	}
+}
+
+func TestBadFlagsExit2New(t *testing.T) {
+	f := newFake(t, 200, `{}`)
+	env := envFor(f.sock)
+	for _, tc := range []struct {
+		cmd  string
+		args []string
+	}{
+		{"skill", nil}, {"skill", []string{"show"}}, {"skill", []string{"nope", "x"}},
+		{"tts", nil}, {"tts", []string{"--in", "a"}}, {"tts", []string{"--out", "a"}}, {"tts", []string{"--bogus"}}, {"tts", []string{"voices", "x"}},
+		{"image", nil}, {"image", []string{"--prompt", "p"}}, {"image", []string{"--out", "o"}}, {"image", []string{"engines", "x"}}, {"image", []string{"--bogus"}},
+		{"asset", nil}, {"asset", []string{"nope"}}, {"asset", []string{"show"}}, {"asset", []string{"use"}}, {"asset", []string{"search"}},
+		{"asset", []string{"list", "x"}}, {"asset", []string{"use", "a", "--version", "abc"}},
+		{"asset", []string{"save", "--name", "n", "f"}}, {"asset", []string{"save", "--kind", "k", "f"}}, {"asset", []string{"save", "--kind", "k", "--name", "n"}},
+	} {
+		if c, _, _ := run(tc.cmd, tc.args, env); c != 2 {
+			t.Errorf("%s %v: exit %d, want 2", tc.cmd, tc.args, c)
+		}
+	}
+	if f.path != "" {
+		t.Errorf("request sent: %s", f.path)
+	}
+}
+
+func TestLongTimeoutForTools(t *testing.T) {
+	if waitFor("tts") != 11*time.Minute || waitFor("image") != 11*time.Minute {
+		t.Fatalf("tts %v image %v", waitFor("tts"), waitFor("image"))
+	}
+	for _, a := range []string{"report", "ask", "tts-voices", "image-engines", "asset-save", "skill-show"} {
+		if waitFor(a) != 30*time.Second {
+			t.Errorf("%s: %v", a, waitFor(a))
+		}
 	}
 }

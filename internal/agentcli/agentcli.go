@@ -12,6 +12,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +22,7 @@ const (
 	notTaskSession = "openace: bukan sesi tugas OpenACE (OPENACE_TASK kosong)"
 	askSent        = "pertanyaan terkirim; jawabannya akan diketik ke sesi ini"
 	callWait       = 30 * time.Second
+	toolWait       = 11 * time.Minute
 	maxResponse    = 1 << 20
 )
 
@@ -121,6 +124,15 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 	case "artifact":
 		return parseArtifact(args, stderr)
 
+	case "skill":
+		return parseSkill(args, stderr)
+	case "tts":
+		return parseTTS(args, stderr)
+	case "image":
+		return parseImage(args, stderr)
+	case "asset":
+		return parseAsset(args, stderr)
+
 	case "task":
 		if len(args) != 1 || args[0] != "show" {
 			usage(stderr, "pemakaian: openace task show")
@@ -220,7 +232,7 @@ func call(sock, action string, body map[string]any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	ctx, cancel := context.WithTimeout(context.Background(), waitFor(action))
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -249,4 +261,284 @@ func call(sock, action string, body map[string]any) ([]byte, error) {
 		return nil, fmt.Errorf("ditolak server (status %d)", res.StatusCode)
 	}
 	return out, nil
+}
+
+// waitFor is how long a call may take: tts and image run a provider or a
+// CLI on the server, so they get more than the quick calls.
+func waitFor(action string) time.Duration {
+	if action == "tts" || action == "image" {
+		return toolWait
+	}
+	return callWait
+}
+
+// printField prints one string field of the JSON response.
+func printField(field string) func([]byte, io.Writer) error {
+	return func(data []byte, out io.Writer) error {
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			return err
+		}
+		v, _ := m[field].(string)
+		_, err := fmt.Fprintln(out, v)
+		return err
+	}
+}
+
+func parseSkill(args []string, stderr io.Writer) (request, bool) {
+	if len(args) != 2 || (args[0] != "show" && args[0] != "path") || strings.HasPrefix(args[1], "-") {
+		usage(stderr, "pemakaian: openace skill <show|path> <nama>")
+		return request{}, false
+	}
+	body := map[string]any{"name": args[1]}
+	if args[0] == "show" {
+		return request{"skill-show", body, func(data []byte, out io.Writer) error {
+			var r struct {
+				Content string `json:"content"`
+			}
+			if err := json.Unmarshal(data, &r); err != nil {
+				return err
+			}
+			_, err := io.WriteString(out, r.Content)
+			return err
+		}}, true
+	}
+	return request{"skill-path", body, func(data []byte, out io.Writer) error {
+		var r struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(out, r.Path)
+		return err
+	}}, true
+}
+
+func parseTTS(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace tts --in <file> --out <file> [--voice <id>] [--alignment <file>] | openace tts voices"
+	if len(args) == 1 && args[0] == "voices" {
+		return request{"tts-voices", map[string]any{}, func(data []byte, out io.Writer) error {
+			var vs []struct {
+				ID     string            `json:"id"`
+				Name   string            `json:"name"`
+				Labels map[string]string `json:"labels"`
+			}
+			if err := json.Unmarshal(data, &vs); err != nil {
+				return err
+			}
+			for _, v := range vs {
+				keys := make([]string, 0, len(v.Labels))
+				for k := range v.Labels {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				pairs := make([]string, len(keys))
+				for i, k := range keys {
+					pairs[i] = k + "=" + v.Labels[k]
+				}
+				fmt.Fprintf(out, "%s\t%s\t%s\n", v.ID, v.Name, strings.Join(pairs, ","))
+			}
+			return nil
+		}}, true
+	}
+	fs := newFlags("tts", stderr)
+	in := fs.String("in", "", "file teks narasi")
+	outF := fs.String("out", "", "file audio keluaran")
+	voice := fs.String("voice", "", "id suara")
+	align := fs.String("alignment", "", "file alignment keluaran")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) > 0 || *in == "" || *outF == "" {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	return request{"tts", map[string]any{"in": *in, "out": *outF, "voice": *voice, "alignment": *align}, func(data []byte, out io.Writer) error {
+		var r struct {
+			Out     string  `json:"out"`
+			Seconds float64 `json:"seconds"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(out, "%s (%.1f dtk)\n", r.Out, r.Seconds)
+		return err
+	}}, true
+}
+
+type listFlag []string
+
+func (l *listFlag) String() string     { return strings.Join(*l, ",") }
+func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
+
+func parseImage(args []string, stderr io.Writer) (request, bool) {
+	if len(args) == 1 && args[0] == "engines" {
+		return request{"image-engines", map[string]any{}, func(data []byte, out io.Writer) error {
+			var es []struct {
+				ID        string `json:"id"`
+				Name      string `json:"name"`
+				Kind      string `json:"kind"`
+				IsDefault bool   `json:"isDefault"`
+			}
+			if err := json.Unmarshal(data, &es); err != nil {
+				return err
+			}
+			for _, e := range es {
+				line := e.ID + "\t" + e.Name + "\t" + e.Kind
+				if e.IsDefault {
+					line += " *default"
+				}
+				fmt.Fprintln(out, line)
+			}
+			return nil
+		}}, true
+	}
+	fs := newFlags("image", stderr)
+	prompt := fs.String("prompt", "", "deskripsi gambar")
+	outF := fs.String("out", "", "file gambar keluaran")
+	size := fs.String("size", "", "ukuran, mis. 1080x1920")
+	engine := fs.String("engine", "", "id mesin gambar")
+	var refs listFlag
+	fs.Var(&refs, "ref", "gambar referensi (boleh diulang)")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) > 0 || *prompt == "" || *outF == "" {
+		usage(stderr, "pemakaian: openace image --prompt <teks> --out <file> [--ref <file>]... [--size WxH] [--engine <id>] | openace image engines")
+		return request{}, false
+	}
+	if refs == nil {
+		refs = listFlag{}
+	}
+	return request{"image", map[string]any{"prompt": *prompt, "out": *outF, "refs": []string(refs), "size": *size, "engine": *engine}, func(data []byte, out io.Writer) error {
+		var r struct {
+			Out    string `json:"out"`
+			Engine string `json:"engine"`
+			Model  string `json:"model"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(out, "%s (%s/%s)\n", r.Out, r.Engine, r.Model)
+		return err
+	}}, true
+}
+
+func printAssets(data []byte, out io.Writer) error {
+	var items []struct {
+		ID      string `json:"id"`
+		Kind    string `json:"kind"`
+		Name    string `json:"name"`
+		Version int    `json:"version"`
+	}
+	if err := json.Unmarshal(data, &items); err != nil {
+		return err
+	}
+	for _, it := range items {
+		fmt.Fprintf(out, "%s\t%s\t%s\tv%d\n", it.ID, it.Kind, it.Name, it.Version)
+	}
+	return nil
+}
+
+func parseAsset(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace asset <list|search|show|use|save> ..."
+	if len(args) == 0 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "list", "search":
+		fs := newFlags("asset "+sub, stderr)
+		kind := fs.String("kind", "", "jenis aset")
+		pos, err := parseFlags(fs, rest)
+		if err != nil {
+			return request{}, false
+		}
+		body := map[string]any{"kind": *kind}
+		if sub == "list" {
+			if len(pos) != 0 {
+				usage(stderr, "pemakaian: openace asset list [--kind <k>]")
+				return request{}, false
+			}
+			return request{"asset-list", body, printAssets}, true
+		}
+		q := strings.TrimSpace(strings.Join(pos, " "))
+		if q == "" {
+			usage(stderr, "pemakaian: openace asset search <kueri> [--kind <k>]")
+			return request{}, false
+		}
+		body["query"] = q
+		return request{"asset-search", body, printAssets}, true
+	case "show":
+		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
+			usage(stderr, "pemakaian: openace asset show <id>")
+			return request{}, false
+		}
+		return request{"asset-show", map[string]any{"id": rest[0]}, func(data []byte, out io.Writer) error {
+			var buf bytes.Buffer
+			if err := json.Indent(&buf, bytes.TrimSpace(data), "", "  "); err != nil {
+				return err
+			}
+			buf.WriteByte('\n')
+			_, err := out.Write(buf.Bytes())
+			return err
+		}}, true
+	case "use":
+		fs := newFlags("asset use", stderr)
+		ver := fs.String("version", "", "nomor versi (kosong: terbaru)")
+		pos, err := parseFlags(fs, rest)
+		if err != nil {
+			return request{}, false
+		}
+		if len(pos) != 1 {
+			usage(stderr, "pemakaian: openace asset use <id> [--version <n>]")
+			return request{}, false
+		}
+		n := 0
+		if *ver != "" {
+			n, err = strconv.Atoi(*ver)
+			if err != nil || n < 1 {
+				usage(stderr, "asset use: --version harus bilangan bulat positif")
+				return request{}, false
+			}
+		}
+		return request{"asset-use", map[string]any{"id": pos[0], "version": n}, printField("dir")}, true
+	case "save":
+		fs := newFlags("asset save", stderr)
+		kind := fs.String("kind", "", "jenis aset")
+		name := fs.String("name", "", "nama aset")
+		desc := fs.String("description", "", "deskripsi")
+		tagsF := fs.String("tags", "", "tag dipisah koma")
+		files, err := parseFlags(fs, rest)
+		if err != nil {
+			return request{}, false
+		}
+		if *kind == "" || *name == "" || len(files) == 0 {
+			usage(stderr, "pemakaian: openace asset save --kind <k> --name <n> [--description <d>] [--tags a,b] <file>...")
+			return request{}, false
+		}
+		tags := []string{}
+		for _, t := range strings.Split(*tagsF, ",") {
+			if t = strings.TrimSpace(t); t != "" {
+				tags = append(tags, t)
+			}
+		}
+		return request{"asset-save", map[string]any{"kind": *kind, "name": *name, "description": *desc, "tags": tags, "files": files}, func(data []byte, out io.Writer) error {
+			var r struct {
+				ID      string `json:"id"`
+				Version int    `json:"version"`
+			}
+			if err := json.Unmarshal(data, &r); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintf(out, "%s v%d (draf)\n", r.ID, r.Version)
+			return err
+		}}, true
+	}
+	usage(stderr, "asset: subperintah tak dikenal %q (list, search, show, use, save)", sub)
+	return request{}, false
 }
