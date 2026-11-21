@@ -2,7 +2,7 @@
 
 *Open Agentic Creator Environment.* Aplikasi web lokal yang menjalankan agent CLI (Claude Code, Codex, Antigravity CLI, OpenCode) sebagai satu kru untuk membuat konten pendek 9:16. Rancangan lengkap ada di [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
 
-Status: **Plan 5 (Cloner)**. Di atas fondasi Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), dan Plan 4 (render video dan carousel dengan Remotion), sekarang Cloner bisa mengambil video, transkrip, dan metadata dari link YouTube, TikTok, dan Instagram (`openace fetch`), atau memakai video referensi yang kamu unggah (`openace transcribe`), lalu menulis blueprint yang dipakai kru untuk membuat ulang kontennya lewat team Clone & Reproduce. Asal tiap file dari luar dicatat. Ada enam team bawaan. Reviewer dan ekspor belum ada.
+Status: **Plan 7 (ekspor dan unggah YouTube), plan terakhir v1.** Fondasinya: Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), Plan 4 (render video dan carousel dengan Remotion), Plan 5 (Cloner: `openace fetch` dan `openace transcribe`, team Clone & Reproduce), dan Plan 6 (Reviewer dan Director). Plan 7 menambah Publisher: ia menyusun teks dan file per platform di `export/<platform>/`, tiap paket bisa diunduh sebagai zip, ada halaman Galeri, dan paket YouTube Shorts bisa diunggah langsung dari UI. Ada enam team bawaan.
 
 ## Yang dibuat sekarang
 
@@ -28,6 +28,7 @@ Satu binary Go bernama `openace`:
 | `openace render probe --in <file>` | Memeriksa video atau gambar di folder produksi lewat ffprobe bawaan Remotion. Mencetak JSON: `seconds`, `width`, `height`, `fps`, `videoCodec`, `audioCodec`, `hasAudio`. |
 | `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]` | Mengambil metadata, transkrip, dan video dari link YouTube, TikTok, atau Instagram ke `source/<platform>-<id>/`. Tanpa flag berarti ketiganya. Mencetak foldernya lalu `transcript: captions\|auto-captions\|stt\|none`. |
 | `openace transcribe <file> [--lang <kode>]` | Mentranskrip video atau audio di folder produksi (mis. video referensi unggahan) ke `transcript.json` dan `transcript.txt` di folder yang sama. Mencetak foldernya. |
+| `openace export pack --platform <id> [--video <file>] [--slides <pola>] [--alignment <file>]` | Publisher menyusun paket satu platform di `export/<id>/`: memeriksa `post.json` terhadap batas platform dan durasi video, menyalin video atau slide, menulis file teks, `subtitles.srt` (kalau ada alignment), dan `files.json`, lalu mendaftarkan semuanya sebagai artefak. Default: `renders/video.mp4`, `slides/*.png` (paling banyak 20), `audio/alignment.json`. Hanya untuk peran dengan skill `export-package`. |
 | `openace asset list [--kind <k>]` / `asset search <kueri> [--kind <k>]` | Mencari aset yang aktif di perpustakaan. |
 | `openace asset show <id>` | Detail aset (JSON). |
 | `openace asset use <id> [--version <n>]` | Menyalin aset ke `assets/<id>/v<n>/` di folder produksi, mengunci versinya, dan mencetak foldernya. |
@@ -38,7 +39,7 @@ Satu binary Go bernama `openace`:
 | `openace director answer <tahap> <jawaban>` | Director menjawab pertanyaan pekerja di tahap itu. |
 | `openace version` | Menampilkan versi. |
 
-Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). `say` dan `director` hanya jalan di dalam sesi Director (lewat `OPENACE_DIRECTOR`, tanpa `OPENACE_TASK`); di luar itu exit 2 `perintah ini hanya untuk Director`. Sesi Director tidak bisa memakai perintah tugas (`report`, `tts`, dan seterusnya), dan sesi tugas tidak bisa memakai `say` atau `director` (403). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
+Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`, `fetch`, `transcribe`, `export`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). `say` dan `director` hanya jalan di dalam sesi Director (lewat `OPENACE_DIRECTOR`, tanpa `OPENACE_TASK`); di luar itu exit 2 `perintah ini hanya untuk Director`. Sesi Director tidak bisa memakai perintah tugas (`report`, `tts`, dan seterusnya), dan sesi tugas tidak bisa memakai `say` atau `director` (403). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
 
 Agent yang didukung:
 
@@ -137,6 +138,35 @@ Director adalah satu sesi agent per produksi yang memantau produksi dan bisa kam
 - Kalau Director gagal dimulai, alasannya tampil di chat panel Director.
 - **Batasan:** Director hanya bisa `say`, `director status`, `director retry`, dan `director answer` untuk produksinya sendiri. Ia tidak menulis file produksi, tidak melapor, dan tidak memakai alat pekerja (403). Jawaban Director ke pekerja diketik sebagai satu baris (karakter kontrol diganti spasi). Terminalnya bisa dilihat lewat **Lihat terminal**.
 
+### Publisher dan ekspor
+
+Team bawaan Explainer Pendek, Cerita Pendek, Carousel, dan Clone & Reproduce punya tahap `publish` (peran Publisher) setelah `review`. Karena Reviewer berhenti di persetujuan akhir, Publisher baru jalan setelah kamu menekan **Setujui**. Team bawaan yang belum kamu ubah dan peran Publisher di-upgrade otomatis saat server dinyalakan.
+
+Publisher menulis teks tiap platform ke `export/<platform>/post.json` (paling besar 64 KiB, UTF-8, field lain ditolak), lalu menjalankan `openace export pack --platform <id>`. ID platform: `youtube-shorts`, `instagram`, `facebook`, `tiktok`.
+
+| Platform | Field `post.json` | Batas | Durasi video maks. |
+|---|---|---|---|
+| `youtube-shorts` | `title`, `description`, `tags` | `title` wajib, 1-100 karakter; `description` paling besar 5000 byte; `<` dan `>` ditolak di keduanya; tiap tag 1-100 karakter tanpa koma, total tag plus pemisah paling besar 500 | 180 detik |
+| `instagram` | `caption`, `hashtags` | lihat di bawah; paling banyak 30 hashtag | 180 detik |
+| `facebook` | `caption`, `hashtags` | lihat di bawah | 90 detik |
+| `tiktok` | `caption`, `hashtags` | lihat di bawah | 600 detik |
+
+Untuk `caption` dan `hashtags`: `caption` wajib dan tidak kosong; hashtag ditulis tanpa `#`, tiap hashtag 1-100 karakter tanpa spasi, koma, atau `#`; caption, dua baris baru, dan hashtag (masing-masing diberi `#`) paling panjang 2200 karakter. Panjang dihitung dalam karakter, kecuali `description` (byte). Galat menyebut field dan batasnya, mis. `post.json tidak sah: title lebih dari 100 karakter`. Video yang lebih panjang dari batas platform ditolak dengan `video <n> detik melebihi batas <platform> <max> detik`; video tidak dipotong.
+
+- **Platform default** kalau produksi tidak memilih: video ke keempat platform; carousel ke `instagram`, `facebook`, dan `tiktok`. Carousel melewati `youtube-shorts` karena tidak ada video. Ini aturan di skill dan instruksi peran, bukan dipaksa server.
+- **Isi paket** yang ditulis `pack`:
+  - `youtube-shorts`: `video.mp4`, `title.txt`, `description.txt`, `tags.txt` (tag dipisah `, `), `subtitles.srt` (hanya kalau alignment ada), dan `files.json`. Paket ini wajib punya video; slide diabaikan dengan peringatan.
+  - `instagram`, `facebook`, `tiktok`: `video.mp4` dan/atau `slide-01.png`, `slide-02.png`, dan seterusnya, `caption.txt` (caption, baris kosong, hashtag), dan `files.json`.
+  - `post.json` tetap ada di paket dan tercantum di `files.json` (bersama nama dan ukuran file lain, `seconds` kalau ada video, `srt`, dan `packedAt`). File lama yang tidak ditulis ulang dihapus saat paket ulang.
+- Semua file paket terdaftar sebagai artefak dengan kind `export`.
+- **Publisher tidak pernah mengunggah.** Ia tidak punya perintah unggah; unggahan YouTube hanya terjadi kalau kamu mengkliknya di UI.
+
+### Ekspor, zip, dan Galeri
+
+- Tombol **Ekspor** di papan membuka panel Ekspor. Panelnya menampilkan file tiap paket, dan status paket: "Belum dipaketkan" (belum ada `files.json`) atau "Dipaketkan <waktu>".
+- **Unduh zip** memanggil `GET /api/productions/{id}/export/{platform}/zip`. Zip hanya berisi file biasa dengan nama datar yang aman, tanpa subfolder dan tanpa symlink. Platform tidak dikenal dijawab 400, paket kosong atau belum ada 404.
+- Halaman **Galeri** menampilkan produksi yang selesai atau sudah berpaket, dengan video (atau slide pertama) dan tautan zip per platform.
+
 ### Folder produksi
 
 Tiap produksi punya folder `<OPENACE_HOME>/productions/<id>/`:
@@ -195,15 +225,39 @@ Halaman **Aset** adalah perpustakaan karakter, lokasi, dan materi lain yang dipa
 
 ### Halaman Agent
 
-Selain profil agent, halaman Agent punya lima bagian:
+Selain profil agent, halaman Agent punya enam bagian:
 
 - **Kunci layanan:** kunci `gemini`, `elevenlabs`, dan `openai`. Hanya status "terisi" dan waktu ubah yang ditampilkan.
 - **Mesin gambar:** tambah, ubah, hapus, dan pilih mesin default.
 - **Suara narasi:** suara dan model ElevenLabs default (model awal `eleven_multilingual_v2`; `--voice` di `openace tts` menimpa suara default), dan model transkripsi (`stt.model`, awal `scribe_v2`).
 - **Remotion:** versi Node, status (`Belum disiapkan`, `Sedang disiapkan…`, `Siap`, `Gagal`, `Perlu disiapkan ulang`), log setup, dan tombol **Siapkan Remotion** (lihat bagian Render).
 - **Prasyarat Cloner:** status, versi, dan asal yt-dlp (terkelola OpenACE atau dari sistem) dengan tombol **Pasang yt-dlp** / **Perbarui yt-dlp**, serta asal ffmpeg (sistem atau bawaan Remotion). Lihat bagian Cloner.
+- **YouTube:** OAuth client milikmu dan tombol sambung ke kanal (lihat bagian Unggah ke YouTube).
 
 ## Alat untuk agent
+
+### Unggah ke YouTube
+
+Penyiapan sekali saja oleh pemilik:
+
+1. Buat proyek di Google Cloud Console, lalu aktifkan YouTube Data API v3.
+2. Atur OAuth consent screen dan tambahkan akunmu sebagai test user.
+3. Buat OAuth client dengan tipe **Desktop app**.
+4. Di halaman Agent, bagian YouTube, isi Client ID dan Client Secret lalu **Simpan**, kemudian klik **Sambungkan**. Halaman izin Google terbuka; redirect-nya ke loopback `http://127.0.0.1:<port>/api/youtube/callback`.
+
+- Izin yang diminta harus mencakup unggah. Kalau izin itu tidak dicentang, halaman galat menampilkan: `Izin unggah YouTube tidak diberikan. Sambungkan ulang dan centang izin untuk mengelola video YouTube.`
+- Client secret dan refresh token disegel seperti kunci layanan dan tidak pernah dikembalikan ke UI maupun agent.
+- **Putuskan** mencabut token di Google (sebisanya) dan melupakannya di sini. **Hapus** membuang OAuth client.
+- Consent screen dalam mode Testing membuat sambungan kedaluwarsa setelah 7 hari.
+
+Mengunggah, dari panel Ekspor pada paket `youtube-shorts`:
+
+- Pilih privasi **Private** atau **Unlisted**, centang "Konten untuk anak" dan "Berisi konten sintetis/AI yang realistis" bila perlu, lalu **Unggah ke YouTube**.
+- Judul, deskripsi, dan tag dibaca dari `title.txt`, `description.txt`, dan `tags.txt` di paket, bukan dari `post.json`. Mengubah `post.json` butuh `export pack` ulang.
+- Unggahan memakai resumable upload dengan progres, dan hanya satu unggahan aktif per produksi (yang kedua dijawab 409).
+- Unggahan yang terputus karena server berhenti ditandai gagal (`server berhenti saat mengunggah`) saat server dinyalakan lagi.
+- Video yang berubah selama unggahan terdeteksi dan unggahannya gagal.
+- Proyek Google yang belum lolos audit hanya bisa mengunggah sebagai Private (catatan ini juga tampil di panel).
 
 ### Kunci layanan
 
@@ -441,6 +495,31 @@ Diuji di Mac dengan server asli dan Claude Code (Haiku) untuk semua peran, mesin
   - Kiriman ke Director yang panjang tertahan di kotak input Claude Code karena dianggap tempelan. Sekarang Enter dikirim terpisah setelah teks (berlaku juga untuk jawaban pemilik ke pekerja).
   - Restart server yang cepat membuat proses lama menghapus socket milik server baru, sehingga agent tidak bisa menghubungi server (`server OpenACE tidak terjangkau`). Sekarang server hanya menghapus socket miliknya sendiri. Ini diuji lagi dengan restart cepat: socket tetap ada.
 
+## Hasil verifikasi E2E Plan 7
+
+Diuji di Mac dengan server asli dan Claude Code (Haiku) untuk semua peran, mesin gambar `codex-cli`, dan ElevenLabs:
+
+- **Upgrade:** di database lama (user_version 8), start pertama menaikkan skema ke 9. Keempat team bawaan mendapat tahap `publish` dan peran Publisher di-upgrade. `GET /api/youtube` menjawab `clientSet` false.
+- **Explainer Pendek "Kenapa kucing suka kotak"**, keempat platform:
+  - Review ronde 1 `revisi`, ronde 2 `lolos` (isi 4, visual 3, teknis 5).
+  - Setelah persetujuan akhir, tahap publish mulai sendiri dan selesai dalam sekitar 46 detik. Note Publisher: `paket: youtube-shorts, instagram, facebook, tiktok`. Empat paket jadi tanpa peringatan.
+- **Zip:** tiap zip sekitar 9,7 MB, `application/zip`.
+  - `youtube-shorts`: `description.txt`, `files.json`, `post.json`, `subtitles.srt`, `tags.txt`, `title.txt`, `video.mp4`.
+  - `instagram`, `facebook`, `tiktok`: `caption.txt`, `files.json`, `post.json`, `video.mp4`.
+  - Video H.264 + AAC, 1080x1920 @30fps, 19,97 detik. `subtitles.srt` sah (cue pertama 00:00:00,000 → 00:00:01,335), tag dipisah koma, caption berhashtag.
+- **UI:**
+  - Kartu Galeri menampilkan video dan 4 tautan zip.
+  - Panel Ekspor menampilkan file, "Dipaketkan 22/11/2026 05.06", judul, Privasi Private/Unlisted, kotak konten AI tercentang, dan tombol unggah nonaktif dengan "Sambungkan YouTube di halaman Agent".
+- **Unggah langsung ke YouTube tidak diuji** (belum ada OAuth client). Yang diuji otomatis terhadap Google palsu: OAuth PKCE, refresh, resumable upload dengan lanjut setelah terputus, revoke, dan izin yang kurang.
+- **Review akhir:** satu gelombang perbaikan:
+  - nama file aman di zip dan daftar paket;
+  - metadata unggahan dibaca dari file paket;
+  - pemeriksaan izin (scope);
+  - popup sambung;
+  - label "Belum dipaketkan";
+  - video yang berubah saat unggah terdeteksi;
+  - glob slide aman untuk nama folder yang berisi karakter glob.
+
 ## Perhatian: kepercayaan hook Codex
 
 Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `$CODEX_HOME/config.toml` kalau `CODEX_HOME` diisi, selain itu ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
@@ -455,7 +534,11 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 - Preset OpenCode ada, tetapi tidak dipakai dan tidak diuji.
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
-- Plan 7 menyusul: ekspor dan unggah YouTube. Team bawaan belum punya tahap Publisher.
+- Unggah Instagram, Facebook, dan TikTok manual (hanya zip).
+- Unggahan YouTube langsung belum diverifikasi ke API Google asli di E2E karena belum ada OAuth client; baru diuji otomatis terhadap Google palsu.
+- Kesegaran paket: paket bisa basi kalau video berubah setelah dipaketkan. Panel hanya menampilkan waktu paket dibuat.
+- Hasil suntingan tangan pada `title.txt` dikirim apa adanya.
+- Belum ada penjadwalan atau waktu tayang.
 - Reviewer tidak menonton video langsung; ia menilai dari `render probe`, lembar kontak `render frames`, dan file teks. Agent yang tidak bisa melihat gambar hanya bisa menilai visual dari teks.
 - Director tidak bisa memulai atau membatalkan produksi, mengubah team, atau mengerjakan file produksi. Ia baru menerima pesan di akhir gilirannya, jadi balasannya bisa tertunda selama ia bekerja. Giliran Director yang sangat singkat bisa membuat kiriman berikutnya menunggu batas 10 detik.
 - Director cenderung membalas setiap pemberitahuan dengan `say`, jadi chat bisa ramai. Pemberitahuan beruntun yang datang saat Director sedang diam masih memakan dua giliran: yang pertama dikirim sendiri, sisanya digabung di giliran berikutnya.
