@@ -657,3 +657,31 @@ func TestKeyNeverInAgentEnv(t *testing.T) {
 	<-sess.Done()
 	scan(e.mgr.LogDir)
 }
+
+// TestTTSDroppedWhenStoppedMidCall: a result that arrives after the owner
+// stopped the task is thrown away: no file, no artifact, and 409.
+func TestTTSDroppedWhenStoppedMidCall(t *testing.T) {
+	old := stopGrace
+	stopGrace = time.Hour
+	t.Cleanup(func() { stopGrace = old })
+	f := newFakeEleven(t)
+	e := ttsEnv(t, map[string]string{"": sleepScript}, f, true, nil)
+	e.putElevenKey(t)
+	tid, sid, token, dir := e.runningTask(t)
+	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
+	f.mu.Lock()
+	f.during = func() {
+		if code, body := e.do(t, "POST", "/api/tasks/"+tid+"/stop", nil); code != http.StatusNoContent {
+			t.Errorf("stop: %d %s", code, body)
+		}
+	}
+	f.mu.Unlock()
+	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "align", "suara/n.json", "voice", "v1"))
+	if code != http.StatusConflict {
+		t.Fatalf("%d %s, want 409", code, out)
+	}
+	e.assertNothingWritten(t, tid, dir, "suara/n.mp3")
+	if _, err := os.Stat(filepath.Join(dir, "suara/n.json")); !os.IsNotExist(err) {
+		t.Fatalf("alignment written: %v", err)
+	}
+}
