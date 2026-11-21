@@ -13,7 +13,7 @@ import {
 } from "../api"
 import { newId } from "../ids"
 import FlowEditor from "../components/FlowEditor"
-import { validateFlow } from "../flow"
+import { cleanStages, validateFlow } from "../flow"
 
 const CONTENT_TYPES = [
   { id: "video", label: "Video" },
@@ -72,7 +72,7 @@ function TeamEditor({
       if (n.error) return setError(n.error)
       id = n.id!
     }
-    const clean = stages.map((s) => ({ ...s, id: s.id.trim(), after: (s.after ?? []).map((a) => a.trim()) }))
+    const clean = cleanStages(stages)
     try {
       await saveTeam({ ...t, id, stages: clean, roles: keep(t.roles), imageEngines: keep(t.imageEngines) })
       onSaved()

@@ -18,14 +18,15 @@ type PromptInput struct {
 	Role       Role
 	Production store.Production
 	Inputs     []string   // required outputs from earlier stages
+	Outputs    []string   // the stage's required outputs; empty means the role's
 	Skills     []SkillRef // the role's skills that exist in the library
 	Note       string     // owner's retry note, may be empty
 }
 
 const skillCommands = "`\"$OPENACE_BIN\" skill show <nama>` (isi SKILL.md) dan `\"$OPENACE_BIN\" skill path <nama>` (folder skill, untuk file pendukungnya)"
 
-const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit dan `\"$OPENACE_BIN\" tts` sampai 2 menit. " +
-	"Jalankan keduanya dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). " +
+const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit, `\"$OPENACE_BIN\" tts` sampai 2 menit, dan `\"$OPENACE_BIN\" render` beberapa menit. " +
+	"Jalankan semuanya dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). " +
 	"Kalau perintahnya terpotong, cek dulu `\"$OPENACE_BIN\" artifact list` atau apakah file output sudah ada sebelum mengulang.\n"
 
 const outcomes = "done, partly, nothing, blocked, refused, failed"
@@ -41,11 +42,11 @@ func langLine(p store.Production) string {
 	return fmt.Sprintf("Tulis semua keluaranmu dalam bahasa dengan kode %q.\n\n", p.Language)
 }
 
-// usesLongTools reports whether a role with skills may run tts or image.
+// usesLongTools reports whether a role with skills may run tts, image or render.
 func usesLongTools(skills []string) bool {
 	for _, k := range skills {
 		switch k {
-		case "character-sheet", "visual-style", "carousel-design", "narration-tts":
+		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition":
 			return true
 		}
 	}
@@ -76,10 +77,14 @@ func TaskPrompt(in PromptInput) string {
 		fmt.Fprintf(&b, "- %s\n", f)
 	}
 	b.WriteString("\n## Output wajib\n")
-	if len(in.Role.Outputs) == 0 {
+	outputs := in.Outputs
+	if len(outputs) == 0 {
+		outputs = in.Role.Outputs
+	}
+	if len(outputs) == 0 {
 		b.WriteString("(tidak ada)\n")
 	}
-	for _, o := range in.Role.Outputs {
+	for _, o := range outputs {
 		fmt.Fprintf(&b, "- %s\n", o)
 	}
 	if len(in.Skills) > 0 {

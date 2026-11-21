@@ -30,8 +30,11 @@ var Roles = []Role{
 		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard.",
 		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
-		Instructions: "Susun komposisi Remotion di folder remotion dari gambar, audio, dan subtitle yang tersedia. Atur gerak dan transisi agar mengikuti storyboard. Render hasilnya ke folder renders sebagai MP4. Periksa bahwa durasi dan format vertikal sudah benar.",
-		Outputs:      []string{"renders/*.mp4"}, Skills: []string{"platform-specs"}},
+		Instructions: "Baca skill remotion-composition sebelum mulai. Isi remotion/src/data/video.json dari storyboard, gambar di design/, dan narasi di audio/ (durasi adegan mengikuti alignment.json). " +
+			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `\"$OPENACE_BIN\" render frames` dan periksa lembar kontaknya. " +
+			"Lalu render dengan `\"$OPENACE_BIN\" render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `\"$OPENACE_BIN\" render frames --in renders/video.mp4`. " +
+			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `\"$OPENACE_BIN\" render still`.",
+		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
 		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
 		Outputs:      []string{"export/*/*"}, Skills: []string{"platform-specs"}},
@@ -40,6 +43,17 @@ var Roles = []Role{
 		Outputs:      []string{"review.json"}, Skills: []string{"review-rubric"}},
 	{ID: "director", Name: "Director", Goal: "Mengarahkan produksi secara keseluruhan bersama pemilik (opsional).",
 		Instructions: "Dampingi pemilik mengarahkan produksi ini. Baca brief dan artefak yang sudah ada sebelum memberi saran. Jawab pertanyaan pemilik dan usulkan langkah berikutnya. Kamu tidak wajib menghasilkan file."},
+}
+
+// oldBuiltinRoles are earlier versions of built-in roles. A stored role equal
+// to one of them in name, goal, instructions, outputs and skills was never
+// edited (a chosen default profile does not count), and UpgradeBuiltinRoles
+// replaces it with the current version, keeping that default profile.
+var oldBuiltinRoles = []Role{
+	// Plan 3: before remotion-composition.
+	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
+		Instructions: "Susun komposisi Remotion di folder remotion dari gambar, audio, dan subtitle yang tersedia. Atur gerak dan transisi agar mengikuti storyboard. Render hasilnya ke folder renders sebagai MP4. Periksa bahwa durasi dan format vertikal sudah benar.",
+		Outputs:      []string{"renders/*.mp4"}, Skills: []string{"platform-specs"}},
 }
 
 // FindRole returns the role with the given ID.

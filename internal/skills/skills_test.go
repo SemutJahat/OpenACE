@@ -10,7 +10,7 @@ import (
 
 var wantNames = []string{
 	"carousel-design", "character-sheet", "content-blueprint", "narration-tts",
-	"platform-specs", "research-sources", "review-rubric", "script-short-explainer",
+	"platform-specs", "remotion-composition", "research-sources", "review-rubric", "script-short-explainer",
 	"script-short-story", "storyboard-format", "visual-style",
 }
 
@@ -222,7 +222,7 @@ func TestResetRestoresBuiltin(t *testing.T) {
 func TestBuiltinsAllParse(t *testing.T) {
 	lib, _ := openTmp(t)
 	list, _ := lib.List()
-	if len(list) != 11 {
+	if len(list) != len(wantNames) {
 		t.Fatalf("got %d", len(list))
 	}
 	for _, s := range list {
@@ -231,7 +231,11 @@ func TestBuiltinsAllParse(t *testing.T) {
 		}
 		_, c, _ := lib.Get(s.Name)
 		n := len(strings.Split(strings.TrimSpace(c), "\n"))
-		if n < 15 || n > 60 {
+		lo, hi := 15, 60
+		if s.Name == "remotion-composition" {
+			lo, hi = 40, 90
+		}
+		if n < lo || n > hi {
 			t.Errorf("%s: %d baris", s.Name, n)
 		}
 	}
@@ -239,6 +243,31 @@ func TestBuiltinsAllParse(t *testing.T) {
 		_, c, _ := lib.Get(name)
 		if !strings.Contains(c, `"$OPENACE_BIN" asset search`) || !strings.Contains(c, `"$OPENACE_BIN" asset save`) {
 			t.Errorf("%s kurang asset search/save", name)
+		}
+	}
+}
+
+func TestRemotionCompositionSkill(t *testing.T) {
+	lib, _ := openTmp(t)
+	s, c, err := lib.Get("remotion-composition")
+	if err != nil || !s.Builtin || s.Description == "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	fm, err := parseFrontmatter(c)
+	if err != nil || fm["name"] != "remotion-composition" || fm["description"] == "" {
+		t.Fatalf("frontmatter %v %v", fm, err)
+	}
+	for _, w := range []string{
+		"remotion/src/data/video.json", "remotion/src/data/carousel.json", "Main.tsx", "Slide.tsx",
+		`"transitionSeconds"`, `"combineMs"`, `"motion"`, `"accent"`, "design/style.md", "alignment.json",
+		`staticFile("design/`, "250 px", "420 px", "80 px",
+		`"$OPENACE_BIN" render frames --composition Main --count 6`, `"$OPENACE_BIN" render video`,
+		`"$OPENACE_BIN" render frames --in renders/video.mp4`, `--composition Slide --props '{"index":`,
+		"SlideSquare", "660000", "Langkah carousel saja", "slide ke-N tidak ada; jumlah slide M",
+		"timing.ts", "types.ts", "registerRoot", "ekor", `"$OPENACE_BIN" artifact list`, "report",
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("skill kurang %q", w)
 		}
 	}
 }

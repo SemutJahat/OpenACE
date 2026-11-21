@@ -85,7 +85,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/teams", nil)
 	wantCode(t, "list teams", code, body, 200)
 	teams := decode[[]map[string]any](t, body)
-	if len(teams) != 2 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
+	if len(teams) != 5 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
 		t.Fatalf("teams %s", body)
 	}
 	for _, w := range []string{`"after":[]`, `"roles":{}`, `"imageEngines":{}`} {
@@ -131,6 +131,16 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	}
 	code, body = e.do(t, "DELETE", "/api/teams/riset-naskah", nil)
 	wantCode(t, "delete builtin team", code, body, 409)
+	// Stage outputs survive a save and are validated.
+	code, body = e.do(t, "PUT", "/api/teams/tim-slide", map[string]any{"name": "Slide", "contentType": "carousel",
+		"stages": []map[string]any{{"id": "compose", "role": "composer", "outputs": []string{"slides/*.png"}}, {"id": "b", "role": "researcher", "after": []string{"compose"}}}})
+	wantCode(t, "team with stage outputs", code, body, 200)
+	if got := decode[teamJSON](t, body); len(got.Stages) != 2 || len(got.Stages[0].Outputs) != 1 || got.Stages[0].Outputs[0] != "slides/*.png" || got.Stages[1].Outputs != nil {
+		t.Fatalf("stage outputs %s", body)
+	}
+	code, body = e.do(t, "PUT", "/api/teams/tim-slide", map[string]any{"name": "Slide", "contentType": "carousel",
+		"stages": []map[string]any{{"id": "compose", "role": "composer", "outputs": []string{"../luar.png"}}}})
+	wantCode(t, "bad stage outputs", code, body, 400)
 	code, body = e.do(t, "DELETE", "/api/teams/tim-saya", nil)
 	wantCode(t, "delete team", code, body, 204)
 	code, body = e.do(t, "DELETE", "/api/teams/tim-saya", nil)
@@ -144,7 +154,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/skills", nil)
 	wantCode(t, "list skills", code, body, 200)
 	list := decode[[]map[string]any](t, body)
-	if len(list) != 11 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
+	if len(list) != 12 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
 		t.Fatalf("skills %s", body)
 	}
 	for _, sk := range list {

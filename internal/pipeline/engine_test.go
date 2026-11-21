@@ -1363,3 +1363,70 @@ func TestToolCallHoldsTurnDone(t *testing.T) {
 	r.e.Tick(ctx)
 	wantStatus(t, r.task(t, p.ID, "research"), "needs_you")
 }
+
+// finish writes files for a running task and reports it done.
+func (r *rig) finish(t *testing.T, p store.Production, stage string, files ...string) {
+	t.Helper()
+	tk := r.task(t, p.ID, stage)
+	wantStatus(t, tk, "running")
+	for _, f := range files {
+		writeFile(t, p.Dir, f)
+	}
+	if err := r.e.Report(ctx, tk.SessionID, tk.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, stage), "done")
+}
+
+func TestStageOutputsOverrideRole(t *testing.T) {
+	r := newRig(t, 0)
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Carousel", TeamID: "carousel", Language: "id", Root: r.root,
+		Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2", "designer": "p3", "composer": "p4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.finish(t, p, "research", "research/research.md")
+	r.finish(t, p, "script", "script/script.md", "script/storyboard.json")
+	r.finish(t, p, "design", "design/style.md")
+	compose := r.task(t, p.ID, "compose")
+	wantStatus(t, compose, "running")
+	prompt := r.lastPrompt(t)
+	if !strings.Contains(prompt, "- slides/*.png") || strings.Contains(prompt, "- renders/*.mp4") {
+		t.Fatalf("prompt compose tidak memakai output tahap:\n%s", prompt)
+	}
+	if err := r.e.Report(ctx, compose.SessionID, compose.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "compose")
+	wantStatus(t, got, "needs_you")
+	if !strings.Contains(got.Note, "slides/*.png") || strings.Contains(got.Note, "mp4") {
+		t.Fatalf("note %q", got.Note)
+	}
+	writeFile(t, p.Dir, "slides/01.png")
+	if err := r.e.Report(ctx, compose.SessionID, compose.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "compose"), "done")
+}
+
+func TestStageOutputsFeedNextInputs(t *testing.T) {
+	r := newRig(t, 0)
+	r.addTeam(t, catalog.Team{ID: "ringkas", Stages: []catalog.Stage{
+		{ID: "a", Role: "researcher", Outputs: []string{"research/ringkas.md"}},
+		{ID: "b", Role: "scriptwriter", After: []string{"a"}},
+	}})
+	p := r.newProd(t, "ringkas")
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "- research/ringkas.md") || strings.Contains(pr, "- research/research.md") {
+		t.Fatalf("prompt a:\n%s", pr)
+	}
+	r.finish(t, p, "a", "research/ringkas.md")
+	wantStatus(t, r.task(t, p.ID, "b"), "running")
+	pr := r.lastPrompt(t)
+	if !strings.Contains(pr, "- research/ringkas.md") || strings.Contains(pr, "research/research.md") {
+		t.Fatalf("input b harus output tahap a:\n%s", pr)
+	}
+	// Stages without outputs keep the role's.
+	if !strings.Contains(pr, "- script/storyboard.json") {
+		t.Fatalf("output b:\n%s", pr)
+	}
+}
