@@ -62,6 +62,7 @@ function NewProduction({
   const [links, setLinks] = useState("")
   const [videos, setVideos] = useState<string[]>([])
   const [uploading, setUploading] = useState(false)
+  const [directorProfileId, setDirectorProfileId] = useState("")
 
   const team = teams.find((t) => t.id === teamId)
   const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
@@ -80,7 +81,7 @@ function NewProduction({
     try {
       const map: Record<string, string> = {}
       for (const r of roleIds) map[r] = profileFor(r)
-      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, sourceUrls: parsed.urls, sourceVideos: videos })
+      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, sourceUrls: parsed.urls, sourceVideos: videos, ...(directorProfileId ? { directorProfileId } : {}) })
       onCreated(res.production.id)
     } catch (err) {
       setError((err as Error).message)
@@ -154,6 +155,17 @@ function NewProduction({
           {engines.map((en) => (
             <option key={en.id} value={en.id}>
               {en.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Director (opsional)
+        <select value={directorProfileId} onChange={(e) => setDirectorProfileId(e.target.value)}>
+          <option value="">Tanpa Director</option>
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} ({p.model || "default"})
             </option>
           ))}
         </select>

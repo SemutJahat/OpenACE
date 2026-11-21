@@ -10,7 +10,7 @@ func Column(t store.Task, sessionState string) string {
 		return "antre"
 	case StatusRunning:
 		switch {
-		case t.RoleID == "reviewer":
+		case t.RoleID == reviewerRole:
 			return "review"
 		case sessionState == "waiting":
 			return "butuh_kamu"

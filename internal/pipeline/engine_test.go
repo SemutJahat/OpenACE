@@ -122,13 +122,25 @@ func (c *clock) advance(d time.Duration) {
 }
 
 type rig struct {
-	e     *Engine
-	st    *store.Store
-	fake  *fakeStarter
-	clk   *clock
-	root  string
-	mu    sync.Mutex
-	saved []store.Task
+	e       *Engine
+	st      *store.Store
+	fake    *fakeStarter
+	clk     *clock
+	root    string
+	mu      sync.Mutex
+	saved   []store.Task
+	notices [][2]string // production ID, text
+}
+
+// noticeTexts returns the notices' texts in order.
+func (r *rig) noticeTexts() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, n := range r.notices {
+		out = append(out, n[1])
+	}
+	return out
 }
 
 func newRig(t *testing.T, maxParallel int) *rig {
@@ -152,6 +164,11 @@ func newRig(t *testing.T, maxParallel int) *rig {
 		r.saved = append(r.saved, t)
 		r.mu.Unlock()
 	}}
+	r.e.OnNotice = func(productionID, text string) {
+		r.mu.Lock()
+		r.notices = append(r.notices, [2]string{productionID, text})
+		r.mu.Unlock()
+	}
 	return r
 }
 
@@ -1381,7 +1398,7 @@ func (r *rig) finish(t *testing.T, p store.Production, stage string, files ...st
 func TestStageOutputsOverrideRole(t *testing.T) {
 	r := newRig(t, 0)
 	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Carousel", TeamID: "carousel", Language: "id", Root: r.root,
-		Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2", "designer": "p3", "composer": "p4"}})
+		Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2", "designer": "p3", "composer": "p4", "reviewer": "p5"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1434,5 +1451,168 @@ func TestStageOutputsFeedNextInputs(t *testing.T) {
 	// Stages without outputs keep the role's.
 	if !strings.Contains(pr, "- script/storyboard.json") {
 		t.Fatalf("output b:\n%s", pr)
+	}
+}
+
+func TestRetryWithNoteInPrompt(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if strings.Contains(r.lastPrompt(t), "## Catatan untuk percobaan ini") {
+		t.Fatal("first prompt has a note")
+	}
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
+		t.Fatal(err)
+	}
+	note := "Catatan dari pemilik:\npakai sumber 2026"
+	if err := r.e.RetryWithNote(ctx, res.ID, "", note); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.RetryNote != note || got.Attempt != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+note) {
+		t.Fatalf("prompt:\n%s", pr)
+	}
+	if ev := lastEvent(t, r, res.ID, "retry"); ev != "percobaan ke-2" {
+		t.Fatalf("retry event %q", ev)
+	}
+	// a plain Retry clears the note
+	if err := r.e.Report(ctx, got.SessionID, got.ID, "partly", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.task(t, p.ID, "research"); got.RetryNote != "" || got.Attempt != 3 {
+		t.Fatalf("%+v", got)
+	}
+	if pr := r.lastPrompt(t); strings.Contains(pr, "## Catatan untuk percobaan ini") {
+		t.Fatalf("prompt keeps the note:\n%s", pr)
+	}
+}
+
+func lastEvent(t *testing.T, r *rig, taskID, kind string) string {
+	t.Helper()
+	ev, _ := r.st.ListTaskEvents(ctx, taskID)
+	for i := len(ev) - 1; i >= 0; i-- {
+		if ev[i].Kind == kind {
+			return ev[i].Text
+		}
+	}
+	return ""
+}
+
+func TestNoticesEmitted(t *testing.T) {
+	r := newRig(t, 0)
+	r.addTeam(t, catalog.Team{ID: "uji-review", Stages: []catalog.Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "review", Role: "reviewer", After: []string{"design"}},
+	}})
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", TeamID: "uji-review", Roles: reviewRoles, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Sumber mana?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Answer(ctx, res.ID, "Jurnal"); err != nil {
+		t.Fatal(err)
+	}
+	r.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	r.clk.advance(31 * time.Second)
+	if err := r.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, p.Dir, "research/research.md")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	r.finish(t, p, "script", "script/script.md", "script/storyboard.json")
+	r.finish(t, p, "design", "design/style.md")
+	r.reportReview(t, p, reviewJSON("revisi", ReviewIssue{Role: "designer", Problem: "gelap", Fix: "terangkan"}), "revisi")
+	r.finish(t, p, "design")
+	r.reportReview(t, p, reviewJSON("lolos"), "bagus")
+	if err := r.e.Approve(ctx, r.task(t, p.ID, "review").ID); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Researcher (research) bertanya: Sumber mana?",
+		"Researcher (research) butuh perhatian: giliran selesai tanpa laporan",
+		"Researcher (research) melapor Selesai: ok",
+		"Scriptwriter (script) melapor Selesai",
+		"Designer (design) melapor Selesai",
+		"Reviewer (review) melapor Selesai: revisi",
+		"Review: revisi ke-1 untuk Designer",
+		"Designer (design) melapor Selesai",
+		"Reviewer (review) melapor Selesai: bagus",
+		"Review: lolos, menunggu persetujuan akhir",
+		"Produksi selesai",
+	}
+	if got := r.noticeTexts(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notices\n got %q\nwant %q", got, want)
+	}
+	r.mu.Lock()
+	for _, n := range r.notices {
+		if n[0] != p.ID {
+			t.Errorf("notice for %q: %q", n[0], n[1])
+		}
+	}
+	r.notices = nil
+	r.mu.Unlock()
+
+	// the session ending and a failed start need attention too
+	p2 := r.newProd(t, "riset-naskah")
+	res2 := r.task(t, p2.ID, "research")
+	r.fake.kill(res2.SessionID)
+	r.e.SessionChanged(ctx, res2.SessionID, "exited", nil)
+	r.fake.failErr = errors.New("profil hilang")
+	r.newProd(t, "riset-naskah")
+	want = []string{
+		"Researcher (research) butuh perhatian: sesi berakhir tanpa laporan",
+		"Researcher (research) butuh perhatian: gagal memulai sesi: profil hilang",
+	}
+	if got := r.noticeTexts(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("notices\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestAnswerAsRecordsBy(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Bahasa?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.AnswerAs(ctx, res.ID, "Indonesia", "Director"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.fake.injects) != 1 || r.fake.injects[0] != [2]string{res.SessionID, "Indonesia\r"} {
+		t.Fatalf("injects %v", r.fake.injects)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+	if ev := lastEvent(t, r, res.ID, "answer"); ev != "Director: Indonesia" {
+		t.Fatalf("answer event %q", ev)
+	}
+	if err := r.e.AnswerAs(ctx, res.ID, "lagi", "Director"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("answer while running: %v", err)
+	}
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Lagi?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.AnswerAs(ctx, res.ID, " ", "Director"); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("blank answer: %v", err)
+	}
+	r.clk.advance(time.Second)
+	if err := r.e.Answer(ctx, res.ID, "ya"); err != nil {
+		t.Fatal(err)
+	}
+	if ev := lastEvent(t, r, res.ID, "answer"); ev != "ya" {
+		t.Fatalf("owner answer event %q", ev)
 	}
 }

@@ -26,6 +26,11 @@ var injectTimeout = 2 * time.Second
 
 var errNoInput = errors.New("sesi tidak menerima input")
 
+// submitDelay separates a typed line from its closing Enter. Written in one
+// burst, a long line reads as a paste to Claude Code, whose \r then lands in
+// the input box instead of submitting it.
+var submitDelay = 300 * time.Millisecond
+
 // tickEvery is how often the pipeline checks turns that ended unreported.
 var tickEvery = 5 * time.Second
 
@@ -67,7 +72,7 @@ func (st starter) StartTask(t store.Task, p store.Production, prompt string) (st
 		return "", err
 	}
 	s.trustOwnDir(prof.AgentID, dir)
-	rec, err := s.run(store.SessionRecord{ID: newSessionID(), ProfileID: prof.ID, AgentID: prof.AgentID, Dir: dir}, launch, t.ID)
+	rec, err := s.run(store.SessionRecord{ID: newSessionID(), ProfileID: prof.ID, AgentID: prof.AgentID, Dir: dir}, launch, runAs{task: t.ID})
 	if err != nil {
 		return "", err
 	}
@@ -96,11 +101,23 @@ func (st starter) Inject(id, text string) error {
 }
 
 // writeWithin calls write(p), returning errNoInput if it has not returned
-// after d. A write that timed out keeps blocking in its goroutine until the
-// session reads its input or ends (which closes its PTY).
+// after d. A p ending in \r after some text is written in two parts, the
+// text and then the \r after submitDelay (see submitDelay). A write that
+// timed out keeps blocking in its goroutine until the session reads its
+// input or ends (which closes its PTY).
 func writeWithin(write func([]byte) error, p []byte, d time.Duration) error {
 	done := make(chan error, 1)
-	go func() { done <- write(p) }()
+	go func() {
+		if n := len(p) - 1; n > 0 && p[n] == '\r' {
+			if err := write(p[:n]); err != nil {
+				done <- err
+				return
+			}
+			time.Sleep(submitDelay)
+			p = p[n:]
+		}
+		done <- write(p)
+	}()
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
@@ -171,15 +188,30 @@ func (s *Server) flushProductions() {
 	}
 }
 
-// sessionChange is a task session's stored state change.
+// sessionChange is a task or Director session's stored state change, or
+// (notice set) an engine notice for production director.
 type sessionChange struct {
 	id, task, state string
 	exitCode        *int
+	// director is the production of a Director session's change or of a
+	// notice.
+	director string
+	notice   bool
+	text     string
 }
 
 // forwardChange hands one session change to the pipeline, then announces
-// the task: its column follows the session's state.
+// the task: its column follows the session's state. A Director session's
+// change and an engine notice go to the Director instead.
 func (s *Server) forwardChange(c sessionChange) {
+	switch {
+	case c.notice:
+		s.handleNotice(c.director, c.text)
+		return
+	case c.director != "":
+		s.directorChanged(c)
+		return
+	}
 	e := s.cfg.Pipeline
 	if e == nil {
 		return
@@ -259,6 +291,7 @@ func (q *changeQueue) close() {
 // returned stop is called (stop waits for the loop to end). Without a
 // pipeline it does nothing.
 func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
+	s.recoverDirectors(ctx)
 	e := s.cfg.Pipeline
 	if e == nil {
 		return func() {}

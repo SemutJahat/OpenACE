@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
 import {
   canAnswer,
+  canApprove,
+  showDirectorChat,
   COLUMNS,
   duration,
   eventKindLabel,
@@ -23,7 +25,7 @@ import {
 const t = (over: Partial<TaskInfo>): TaskInfo => ({
   id: "t1", productionId: "p1", stageId: "s1", roleId: "researcher", roleName: "Researcher",
   status: "queued", column: "antre", profileId: "", sessionId: "", sessionState: "", attempt: 1,
-  outcome: "", note: "", question: "", dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
+  outcome: "", note: "", question: "", retryNote: "", reviewRounds: 0, awaitingApproval: false, dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
 })
 
 test("groupByColumn keeps all columns in order even when empty", () => {
@@ -175,4 +177,17 @@ describe("render progress", () => {
     s = progressReducer(s, { kind: "progress", taskId: "t2", stage: "encoding", percent: 100 })
     expect(s.byTask.t2).toBeUndefined()
   })
+})
+
+test("canApprove: only needs_you", () => {
+  expect(canApprove(t({ status: "needs_you" }))).toBe(true)
+  for (const s of ["queued", "running", "done", "failed", "backlog"]) expect(canApprove(t({ status: s }))).toBe(false)
+})
+
+test("showDirectorChat: past messages show even without a Director", () => {
+  // "Director gagal dimulai: …" is stored while no Director ever ran
+  expect(showDirectorChat("none", 1)).toBe(true)
+  expect(showDirectorChat("none", 0)).toBe(false)
+  expect(showDirectorChat("running", 0)).toBe(true)
+  expect(showDirectorChat("ended", 0)).toBe(true)
 })

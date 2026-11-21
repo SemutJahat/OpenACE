@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func TestUsageListsAgentCommands(t *testing.T) {
 	if code := run(nil, &out, &errOut); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
-	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe"} {
+	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe", "say", "director"} {
 		if !strings.Contains(errOut.String(), c) {
 			t.Errorf("usage lacks %q: %s", c, errOut.String())
 		}
@@ -109,8 +110,9 @@ func TestUsageListsAgentCommands(t *testing.T) {
 }
 
 func TestAgentCommandsDispatch(t *testing.T) {
-	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe"} {
+	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe", "say", "director"} {
 		t.Setenv("OPENACE_TASK", "")
+		t.Setenv("OPENACE_DIRECTOR", "p1")
 		var out, errOut bytes.Buffer
 		args := []string{c, "x"}
 		switch c {
@@ -134,9 +136,53 @@ func TestAgentCommandsDispatch(t *testing.T) {
 			args = []string{c, "https://example.com/v"}
 		case "transcribe":
 			args = []string{c, "source/x.mp4"}
+		case "director":
+			args = []string{c, "status"}
 		}
-		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") {
+		want := "bukan sesi tugas OpenACE"
+		if c == "say" || c == "director" {
+			want = "bukan sesi Director OpenACE"
+		}
+		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
 			t.Errorf("%s: exit %d stderr %q", c, code, errOut.String())
 		}
 	}
+}
+
+// A server that shuts down after a newer one replaced its socket must leave
+// the newer socket alone: agents of the new server reach it there.
+func TestListenSocketLeavesReplacedSocket(t *testing.T) {
+	sock := filepath.Join(shortTempDir(t), "s.sock")
+	oldLn, removeOld, err := listenSocket(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newLn, removeNew, err := listenSocket(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldLn.Close()
+	removeOld()
+	if _, err := os.Lstat(sock); err != nil {
+		t.Fatalf("old server removed the new socket: %v", err)
+	}
+	if fi, _ := os.Lstat(sock); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("socket mode %v", fi.Mode().Perm())
+	}
+	newLn.Close()
+	removeNew()
+	if _, err := os.Lstat(sock); !os.IsNotExist(err) {
+		t.Fatalf("own socket left behind: %v", err)
+	}
+}
+
+// shortTempDir is a temp dir with a path short enough for a Unix socket.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "oa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
 }

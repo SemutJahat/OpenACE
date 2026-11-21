@@ -421,3 +421,29 @@ func TestValidName(t *testing.T) {
 		}
 	}
 }
+
+// The review-rubric before Plan 6 (approve/revise/reject, six criteria) is
+// replaced when untouched.
+func TestOldReviewRubricRefreshed(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "review-rubric-old.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(oldBuiltinSkills["review-rubric"], sha256Hex(old)) {
+		t.Fatal("review-rubric lama tidak terdaftar")
+	}
+	_, root := openTmp(t)
+	md := filepath.Join(root, "review-rubric", "SKILL.md")
+	if err := os.WriteFile(md, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("review-rubric")
+	emb, _ := builtinSkillMD("review-rubric")
+	if err != nil || content != string(emb) || s.Edited || !s.Builtin || content == string(old) {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+}

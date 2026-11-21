@@ -48,6 +48,46 @@ var Teams = []Team{
 		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 		{ID: "narration", Role: "narrator", After: []string{"script"}},
 		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+		{ID: "review", Role: "reviewer", After: []string{"compose"}},
+	}},
+	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "script", Role: "scriptwriter"},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+		{ID: "narration", Role: "narrator", After: []string{"design"}},
+		// design too, so its scene images are among the Composer's inputs.
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+		{ID: "review", Role: "reviewer", After: []string{"compose"}},
+	}},
+	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
+		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
+		{ID: "review", Role: "reviewer", After: []string{"compose"}},
+	}},
+	{ID: "clone-reproduce", Name: "Clone & Reproduce", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "clone", Role: "cloner"},
+		{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+		{ID: "narration", Role: "narrator", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+		{ID: "review", Role: "reviewer", After: []string{"compose"}},
+	}},
+}
+
+// oldBuiltinTeams are the built-in teams as they were before the review
+// stage was added: the four as of c09480c/1e60bad, then three as first
+// shipped in 45d3d53/f0340a4 (no design outputs, cerita-pendek composing
+// after narration only), stored before any team upgrade existed.
+// UpgradeBuiltinTeams replaces a stored team equal to one of them with the
+// current version.
+var oldBuiltinTeams = []Team{
+	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+		{ID: "narration", Role: "narrator", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 	}},
 	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
 		{ID: "script", Role: "scriptwriter"},
@@ -68,6 +108,25 @@ var Teams = []Team{
 		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 		{ID: "narration", Role: "narrator", After: []string{"script"}},
 		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+	}},
+	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+	}},
+	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "script", Role: "scriptwriter"},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"design"}},
+		{ID: "compose", Role: "composer", After: []string{"narration"}},
+	}},
+	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 	}},
 }
 

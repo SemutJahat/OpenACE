@@ -13,7 +13,9 @@ import (
 type Task struct {
 	ID, ProductionID, StageID, RoleID, ProfileID, Status, SessionID, Outcome, Note, Question string
 	DependsOn                                                                                []string
-	Attempt                                                                                  int
+	Attempt, ReviewRounds                                                                    int
+	RetryNote                                                                                string
+	AwaitingApproval                                                                         bool
 	StartedAt, EndedAt                                                                       *time.Time
 	CreatedAt                                                                                time.Time
 }
@@ -24,16 +26,18 @@ type TaskEvent struct {
 	At                     time.Time
 }
 
-const taskCols = `id, production_id, stage_id, role_id, profile_id, status, session_id, outcome, note, question, depends_on, attempt, started_at, ended_at, created_at`
+const taskCols = `id, production_id, stage_id, role_id, profile_id, status, session_id, outcome, note, question, depends_on, attempt, started_at, ended_at, created_at, retry_note, review_rounds, awaiting_approval`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var deps, created string
+	var awaiting int
 	var started, ended sql.NullString
 	if err := r.Scan(&t.ID, &t.ProductionID, &t.StageID, &t.RoleID, &t.ProfileID, &t.Status, &t.SessionID,
-		&t.Outcome, &t.Note, &t.Question, &deps, &t.Attempt, &started, &ended, &created); err != nil {
+		&t.Outcome, &t.Note, &t.Question, &deps, &t.Attempt, &started, &ended, &created, &t.RetryNote, &t.ReviewRounds, &awaiting); err != nil {
 		return Task{}, err
 	}
+	t.AwaitingApproval = awaiting != 0
 	if err := json.Unmarshal([]byte(deps), &t.DependsOn); err != nil {
 		return Task{}, err
 	}
@@ -56,6 +60,13 @@ func scanTask(r scanner) (Task, error) {
 		t.EndedAt = &v
 	}
 	return t, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func nullTime(t *time.Time) any {
@@ -105,9 +116,10 @@ func (s *Store) CreateTasks(ctx context.Context, in []Task) ([]Task, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks (`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks (`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			t.ID, t.ProductionID, t.StageID, t.RoleID, t.ProfileID, t.Status, t.SessionID, t.Outcome, t.Note, t.Question,
-			string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), formatTime(t.CreatedAt))
+			string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), formatTime(t.CreatedAt),
+			t.RetryNote, t.ReviewRounds, boolInt(t.AwaitingApproval))
 		if err != nil {
 			return nil, err
 		}
@@ -169,9 +181,9 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) error {
 	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET stage_id=?, role_id=?, profile_id=?, status=?, session_id=?, outcome=?, note=?, question=?,
-			depends_on=?, attempt=?, started_at=?, ended_at=? WHERE id=?`,
+			depends_on=?, attempt=?, started_at=?, ended_at=?, retry_note=?, review_rounds=?, awaiting_approval=? WHERE id=?`,
 		t.StageID, t.RoleID, t.ProfileID, t.Status, t.SessionID, t.Outcome, t.Note, t.Question,
-		string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), t.ID)
+		string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), t.RetryNote, t.ReviewRounds, boolInt(t.AwaitingApproval), t.ID)
 	if err != nil {
 		return err
 	}

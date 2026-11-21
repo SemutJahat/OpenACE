@@ -72,7 +72,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Agents' hooks run this: it takes its own flags, ignores others
 		// and always succeeds.
 		return hookcli.Run(args[1:], os.Getenv, os.Stdin, stdout)
-	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe":
+	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe", "say", "director":
 		// Agent commands: unlike hooks they report failures.
 		return agentcli.Run(args[0], args[1:], os.Getenv, stdout, stderr)
 	default:
@@ -82,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe> [flags]")
+	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe|say|director> [flags]")
 }
 
 // checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or
@@ -97,6 +97,36 @@ func checkLoopbackAddr(addr string) error {
 		return nil
 	}
 	return fmt.Errorf("--addr %q ditolak: hanya alamat loopback (127.0.0.1, ::1, localhost) yang diizinkan", addr)
+}
+
+// listenSocket listens on the Unix socket sock (mode 0600), replacing a
+// socket left by an earlier server. The returned remove deletes sock only
+// while it is still this listener's file: an older server that is still
+// shutting down when a newer one starts must not delete the newer socket, or
+// the newer server's agents could no longer reach it.
+func listenSocket(sock string) (net.Listener, func(), error) {
+	_ = os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Close would unlink sock by path, whoever owns it by then.
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	own, err := os.Lstat(sock)
+	if err == nil {
+		err = os.Chmod(sock, 0o600)
+	}
+	if err != nil {
+		ln.Close()
+		_ = os.Remove(sock)
+		return nil, nil, err
+	}
+	remove := func() {
+		if cur, err := os.Lstat(sock); err == nil && os.SameFile(own, cur) {
+			_ = os.Remove(sock)
+		}
+	}
+	return ln, remove, nil
 }
 
 // serve runs the server until ctx ends, then ends every session.
@@ -149,6 +179,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
 		return err
 	}
+	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+		return err
+	}
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
@@ -172,17 +205,12 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 		UploadsRoot: filepath.Join(home.Dir(), "uploads")})
 	defer srv.Close()
 
-	// A socket left by a server that did not shut down cleanly.
-	_ = os.Remove(sock)
-	hookLn, err := net.Listen("unix", sock)
+	hookLn, removeSock, err := listenSocket(sock)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(sock)
+	defer removeSock()
 	defer hookLn.Close()
-	if err := os.Chmod(sock, 0o600); err != nil {
-		return err
-	}
 	go func() {
 		if err := srv.ServeHooks(hookLn); err != nil {
 			fmt.Fprintf(stderr, "openace: socket hook: %v\n", err)

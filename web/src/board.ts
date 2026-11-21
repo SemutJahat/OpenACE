@@ -25,6 +25,9 @@ export interface TaskInfo {
   outcome: string
   note: string
   question: string
+  retryNote: string
+  reviewRounds: number
+  awaitingApproval: boolean
   dependsOn: string[] | null
   startedAt: string
   endedAt: string
@@ -80,6 +83,8 @@ const EVENT_KIND: Record<string, string> = {
   ask: "Pertanyaan",
   answer: "Jawaban",
   retry: "Ulangi",
+  approve: "Disetujui",
+  review: "Review",
   artifact: "Artefak",
 }
 export const eventKindLabel = (k: string) => EVENT_KIND[k] ?? k
@@ -101,6 +106,13 @@ export const sessionLive = (t: TaskInfo) => !!t.sessionId && t.sessionState !== 
 
 /** The answer box shows for a needs_you task whose session still runs, question or not. */
 export const canAnswer = (t: TaskInfo) => t.status === "needs_you" && sessionLive(t)
+
+/** Setujui: hanya untuk tugas Butuh kamu. */
+export const canApprove = (t: TaskInfo) => t.status === "needs_you"
+
+/** The Director chat shows while a Director runs or ran, and without one when
+ * messages exist (such as "Director gagal dimulai: …"). */
+export const showDirectorChat = (state: string, messages: number) => state !== "none" || messages > 0
 
 /** A running agent waits for input in its terminal: the owner types there. */
 export const waitingInTerminal = (t: TaskInfo) => t.status === "running" && sessionLive(t) && t.sessionState === "waiting"

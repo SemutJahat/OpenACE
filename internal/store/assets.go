@@ -396,3 +396,37 @@ func (s *Store) ListAssetUses(ctx context.Context, assetID string) ([]AssetUse, 
 	}
 	return out, rows.Err()
 }
+
+// ActivateDraftsOf turns the draft assets that production productionID saved
+// into active ones and returns their IDs.
+func (s *Store) ActivateDraftsOf(ctx context.Context, productionID string) ([]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM assets WHERE status='draft' AND source_production_id=? ORDER BY id`, productionID)
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	now := formatTime(time.Now())
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `UPDATE assets SET status='active', updated_at=? WHERE id=?`, now, id); err != nil {
+			return nil, err
+		}
+	}
+	return ids, tx.Commit()
+}

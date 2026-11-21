@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,7 +120,7 @@ func TestPromptsWarnAboutLongTools(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "Reviewer", Skills: []string{"review-rubric"}}}), "10 menit") {
+	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "Penulis", Skills: []string{"script-short-story"}}}), "10 menit") {
 		t.Error("peran tanpa alat panjang tidak perlu peringatan")
 	}
 }
@@ -137,18 +138,21 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 			{ID: "narration", Role: "narrator", After: []string{"script"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+			{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		}},
 		"cerita-pendek": {"Cerita Pendek", "video", []Stage{
 			{ID: "script", Role: "scriptwriter"},
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 			{ID: "narration", Role: "narrator", After: []string{"design"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+			{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		}},
 		"carousel": {"Carousel", "carousel", []Stage{
 			{ID: "research", Role: "researcher"},
 			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 			{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
+			{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		}},
 		"clone-reproduce": {"Clone & Reproduce", "video", []Stage{
 			{ID: "clone", Role: "cloner"},
@@ -156,6 +160,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
 			{ID: "narration", Role: "narrator", After: []string{"script"}},
 			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+			{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		}},
 	}
 	if len(Teams) != len(want) {
@@ -292,5 +297,111 @@ func TestClonerPromptMentionsLongFetch(t *testing.T) {
 	const want = "Untuk tiap tautan referensi di brief, jalankan `\"$OPENACE_BIN\" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. Untuk tiap video referensi unggahan pemilik, jalankan `\"$OPENACE_BIN\" transcribe <path video>`. Baca skill content-blueprint. Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya."
 	if r.Instructions != want {
 		t.Errorf("instruksi cloner: %q", r.Instructions)
+	}
+}
+
+func TestBuiltinTeamsEndWithReview(t *testing.T) {
+	n := 0
+	for _, tm := range Teams {
+		var rev *Stage
+		for i := range tm.Stages {
+			if tm.Stages[i].Role == "reviewer" {
+				rev = &tm.Stages[i]
+			}
+		}
+		switch tm.ID {
+		case "explainer-pendek", "cerita-pendek", "carousel", "clone-reproduce":
+			n++
+			if rev == nil || rev.ID != "review" || !reflect.DeepEqual(rev.After, []string{"compose"}) {
+				t.Errorf("%s: tahap review %+v", tm.ID, rev)
+			}
+			if last := tm.Stages[len(tm.Stages)-1]; last.ID != "review" {
+				t.Errorf("%s: tahap terakhir %s", tm.ID, last.ID)
+			}
+		default:
+			if rev != nil {
+				t.Errorf("%s tidak boleh punya reviewer", tm.ID)
+			}
+		}
+		if err := tm.Validate(roleOK); err != nil {
+			t.Errorf("%s: %v", tm.ID, err)
+		}
+	}
+	if n != 4 {
+		t.Fatalf("%d team dengan review", n)
+	}
+	for _, o := range oldBuiltinTeams {
+		for _, s := range o.Stages {
+			if s.Role == "reviewer" {
+				t.Errorf("%s lama punya reviewer", o.ID)
+			}
+		}
+	}
+}
+
+func TestReviewRubricMentionsFormat(t *testing.T) {
+	b, err := os.ReadFile("../skills/builtin/review-rubric/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`"decision"`, "lolos", "revisi", "isi", "visual", "teknis", "render probe", "render frames", "review.json"} {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("skill kurang %q", w)
+		}
+	}
+}
+
+func TestPromptRetryNoteHeading(t *testing.T) {
+	out := TaskPrompt(PromptInput{Role: Role{Name: "X"}, Note: "Catatan dari Director:\nubah hook"})
+	if !strings.Contains(out, "## Catatan untuk percobaan ini\nCatatan dari Director:\nubah hook") {
+		t.Errorf("judul catatan: %s", out)
+	}
+	if strings.Contains(out, "dari pemilik\n") || strings.Contains(out, "## Catatan ulang") {
+		t.Error("judul lama masih ada")
+	}
+	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "X"}}), "Catatan untuk percobaan") {
+		t.Error("tanpa note tidak ada bagian catatan")
+	}
+}
+
+func TestReviewerPromptHasLongTools(t *testing.T) {
+	r, _ := FindRole("reviewer")
+	out := TaskPrompt(PromptInput{Role: r})
+	for _, w := range []string{"10 menit", "1020000"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("prompt reviewer kurang %q", w)
+		}
+	}
+	for _, w := range []string{"review-rubric", `"$OPENACE_BIN" render probe --in`, `"$OPENACE_BIN" render frames --in`, "review.json", "assets/", "design/"} {
+		if !strings.Contains(r.Instructions+out, w) {
+			t.Errorf("reviewer kurang %q", w)
+		}
+	}
+	if !reflect.DeepEqual(r.Skills, []string{"review-rubric", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"review.json"}) {
+		t.Errorf("reviewer %+v", r)
+	}
+}
+
+func TestDirectorPrompt(t *testing.T) {
+	r, _ := FindRole("director")
+	out := DirectorPrompt(DirectorInput{
+		Role:       r,
+		Production: store.Production{Title: "Judul X", Brief: "Brief Y", SourceURLs: []string{"https://contoh.id/v"}},
+		Stages: []StageInfo{
+			{ID: "research", Role: "researcher", RoleName: "Researcher"},
+			{ID: "script", Role: "scriptwriter", RoleName: "Scriptwriter", After: []string{"research"}},
+			{ID: "compose", Role: "composer", RoleName: "Composer", After: []string{"design", "narration"}},
+		},
+	})
+	for _, w := range []string{
+		"Director", r.Goal, r.Instructions, "Judul X", "<brief>\nBrief Y\n</brief>", "https://contoh.id/v",
+		"- research (Researcher)\n", "- script (Scriptwriter) setelah research\n", "- compose (Composer) setelah design, narration\n",
+		"[OpenACE]", "[Pemilik]",
+		`"$OPENACE_BIN" say`, `"$OPENACE_BIN" director status`, `"$OPENACE_BIN" director retry <tahap> --note`, `"$OPENACE_BIN" director answer <tahap>`,
+		"pemilik tidak membaca terminal", "jangan memanggil `report`",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("prompt Director kurang %q", w)
+		}
 	}
 }

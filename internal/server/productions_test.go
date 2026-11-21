@@ -528,6 +528,38 @@ func TestWriteWithinTimesOut(t *testing.T) {
 	}
 }
 
+// A line typed into a TUI goes in two writes, the text and then the Enter
+// after submitDelay: in one burst, Claude Code takes the \r of a long text
+// as part of a paste and never submits it.
+func TestWriteWithinSubmitsSeparately(t *testing.T) {
+	old := submitDelay
+	submitDelay = 10 * time.Millisecond
+	t.Cleanup(func() { submitDelay = old })
+	for _, c := range []struct {
+		in   string
+		want []string
+	}{
+		{"jawaban panjang\r", []string{"jawaban panjang", "\r"}},
+		{"\r", []string{"\r"}},
+		{"x", []string{"x"}},
+	} {
+		var got []string
+		rec := func(p []byte) error { got = append(got, string(p)); return nil }
+		if err := writeWithin(rec, []byte(c.in), time.Second); err != nil {
+			t.Fatalf("%q: %v", c.in, err)
+		}
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Fatalf("%q: writes %q, want %q", c.in, got, c.want)
+		}
+	}
+	want := errors.New("rusak")
+	n := 0
+	fail := func([]byte) error { n++; return want }
+	if err := writeWithin(fail, []byte("teks\r"), time.Second); err != want || n != 1 {
+		t.Fatalf("failed text write: %v after %d writes", err, n)
+	}
+}
+
 func TestFilesRejectsTraversal(t *testing.T) {
 	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
 	p := e.profile(t, "claude")
@@ -697,4 +729,160 @@ func readEvent(t *testing.T, c *websocket.Conn) (string, json.RawMessage) {
 		t.Fatalf("event %s: %v", b, err)
 	}
 	return m.Type, m.Data
+}
+
+const askScript = `"$OPENACE_BIN" ask "lanjut?" || exit 9
+sleep 30`
+
+func TestApproveEndpoint(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": "mkdir -p research && echo x > research/research.md\n" + askScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+
+	if code, body := e.do(t, "POST", "/api/tasks/nope/approve", nil); code != http.StatusNotFound {
+		t.Fatalf("approve unknown: %d %s", code, body)
+	}
+	e.waitStatus(t, tid, "needs_you")
+	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
+	wantCode(t, "approve", code, body, 200)
+	got := decode[map[string]any](t, body)
+	if got["id"] != tid || got["status"] != "done" || !strings.Contains(got["note"].(string), "disetujui pemilik") {
+		t.Fatalf("approved task %v", got)
+	}
+	code, body = e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
+	if code != http.StatusConflict || !strings.Contains(string(body), "status tugas tidak mengizinkan aksi ini") {
+		t.Fatalf("approve done: %d %s", code, body)
+	}
+}
+
+func TestApproveMissingOutputs409(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": askScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+	e.waitStatus(t, tid, "needs_you")
+	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
+	var er struct{ Error string }
+	_ = json.Unmarshal(body, &er)
+	if code != http.StatusConflict || !strings.HasPrefix(er.Error, "artefak wajib belum ada: ") {
+		t.Fatalf("approve without outputs: %d %s", code, body)
+	}
+	if e.task(t, tid)["status"] != "needs_you" {
+		t.Fatal("task changed")
+	}
+}
+
+func TestApproveActivatesDraftsOfThatProduction(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": "mkdir -p research && echo x > research/research.md\n" + askScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+	pid := r.Production["id"].(string)
+	ctx := context.Background()
+	mine, err := e.st.CreateAsset(ctx, store.Asset{Kind: "style", Name: "Milik", Status: "draft", Origin: "role", SourceProductionID: pid}, []string{"a.png"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.st.CreateAsset(ctx, store.Asset{Kind: "style", Name: "Lain", Status: "draft", Origin: "role", SourceProductionID: "lain"}, []string{"a.png"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk := e.waitStatus(t, tid, "needs_you")
+	st, err := e.st.GetTask(ctx, tk["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AwaitingApproval = true
+	if err := e.st.UpdateTask(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.task(t, tid); got["awaitingApproval"] != true {
+		t.Fatalf("awaitingApproval %v", got)
+	}
+	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
+	wantCode(t, "approve", code, body, 200)
+	if a, _ := e.st.GetAsset(ctx, mine.ID); a.Status != "active" {
+		t.Fatalf("own draft is %s", a.Status)
+	}
+	if a, _ := e.st.GetAsset(ctx, other.ID); a.Status != "draft" {
+		t.Fatalf("other production's draft is %s", a.Status)
+	}
+}
+
+func TestRetryWithNote(t *testing.T) {
+	old := stopGrace
+	stopGrace = time.Hour
+	t.Cleanup(func() { stopGrace = old })
+	e := newProdEnv(t, map[string]string{"": askScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+	e.waitStatus(t, tid, "needs_you")
+
+	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": "  perbaiki hook  "})
+	wantCode(t, "retry with note", code, body, 204)
+	tk := e.waitAttempt(t, tid, 2)
+	if tk["retryNote"] != "Catatan dari pemilik:\nperbaiki hook" {
+		t.Fatalf("task %v", tk)
+	}
+	e.waitStatus(t, tid, "needs_you")
+	code, body = e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": "   "})
+	wantCode(t, "retry blank note", code, body, 204)
+	if tk := e.waitAttempt(t, tid, 3); tk["retryNote"] != "" {
+		t.Fatalf("blank note kept %v", tk["retryNote"])
+	}
+}
+
+// waitAttempt waits until task tid is on attempt n. The askScript worker asks
+// at once, so the retried task may pass through running between two polls.
+func (e *prodEnv) waitAttempt(t *testing.T, tid string, n int) map[string]any {
+	t.Helper()
+	var tk map[string]any
+	waitFor(t, fmt.Sprintf("task %s attempt %d", tid, n), func() bool {
+		tk = e.task(t, tid)
+		return tk["attempt"] == float64(n)
+	})
+	return tk
+}
+
+func TestRetryNoteTooLong(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": askScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+	e.waitStatus(t, tid, "needs_you")
+	long := strings.Repeat("a", pipeline.MaxAnswerBytes+1)
+	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": long})
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "catatan terlalu panjang") {
+		t.Fatalf("long note: %d %s", code, body)
+	}
+	if e.task(t, tid)["attempt"] != float64(1) {
+		t.Fatal("task retried")
+	}
+	code, body = e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": strings.Repeat("a", pipeline.MaxAnswerBytes)})
+	wantCode(t, "max note", code, body, 204)
+}
+
+func TestTaskJSONReviewFields(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	tid := r.Tasks[0]["id"].(string)
+	tk := e.task(t, tid)
+	for k, want := range map[string]any{"retryNote": "", "reviewRounds": float64(0), "awaitingApproval": false} {
+		if got, ok := tk[k]; !ok || got != want {
+			t.Fatalf("%s = %v (present %v), want %v", k, got, ok, want)
+		}
+	}
+	ctx := context.Background()
+	st, _ := e.st.GetTask(ctx, tid)
+	st.RetryNote, st.ReviewRounds, st.AwaitingApproval = "n", 2, true
+	if err := e.st.UpdateTask(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	tk = e.task(t, tid)
+	if tk["retryNote"] != "n" || tk["reviewRounds"] != float64(2) || tk["awaitingApproval"] != true {
+		t.Fatalf("task %v", tk)
+	}
 }

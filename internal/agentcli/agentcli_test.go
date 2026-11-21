@@ -481,3 +481,109 @@ func TestTranscribeWaitsLong(t *testing.T) {
 		t.Errorf("%v", waitFor("transcribe"))
 	}
 }
+
+func directorEnv(sock string) func(string) string {
+	base := envFor(sock)
+	return func(k string) string {
+		if k == "OPENACE_DIRECTOR" {
+			return "p1"
+		}
+		return base(k)
+	}
+}
+
+func TestSaySendsProduction(t *testing.T) {
+	f := newFake(t, 204, "")
+	code, _, e := run("say", []string{"halo", "tim"}, directorEnv(f.sock))
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, e)
+	}
+	if f.path != "POST /agent/say" || f.body["production"] != "p1" || f.body["text"] != "halo tim" || f.body["session"] != "s1" || f.body["token"] != "tok" {
+		t.Fatalf("%s %v", f.path, f.body)
+	}
+	if _, has := f.body["task"]; has {
+		t.Fatalf("task must not be sent: %v", f.body)
+	}
+	if code, _, e := run("say", []string{"  "}, directorEnv(f.sock)); code != 2 || !strings.Contains(e, "pesan kosong") {
+		t.Fatalf("exit %d %q", code, e)
+	}
+}
+
+func TestDirectorStatusPrintsLines(t *testing.T) {
+	f := newFake(t, 200, `{"production":{"title":"P","status":"running"},"tasks":[{"stage":"write","role":"writer","roleName":"Penulis","status":"done","note":""},{"stage":"review","role":"reviewer","roleName":"Reviewer","status":"blocked","note":"perlu revisi"}]}`)
+	code, out, e := run("director", []string{"status"}, directorEnv(f.sock))
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, e)
+	}
+	if f.path != "POST /agent/director-status" || f.body["production"] != "p1" {
+		t.Fatalf("%s %v", f.path, f.body)
+	}
+	want := "write · Penulis · done\nreview · Reviewer · blocked · perlu revisi\n"
+	if out != want {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestDirectorRetryNeedsNote(t *testing.T) {
+	f := newFake(t, 204, "")
+	code, _, e := run("director", []string{"retry", "write"}, directorEnv(f.sock))
+	if code != 2 || !strings.Contains(e, "--note wajib diisi") {
+		t.Fatalf("exit %d %q", code, e)
+	}
+	code, _, e = run("director", []string{"retry", "write", "--note", "perpendek"}, directorEnv(f.sock))
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, e)
+	}
+	if f.path != "POST /agent/director-retry" || f.body["stage"] != "write" || f.body["note"] != "perpendek" || f.body["production"] != "p1" {
+		t.Fatalf("%s %v", f.path, f.body)
+	}
+}
+
+func TestDirectorAnswer(t *testing.T) {
+	f := newFake(t, 204, "")
+	code, _, e := run("director", []string{"answer", "write", "pakai", "gaya", "santai"}, directorEnv(f.sock))
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, e)
+	}
+	if f.path != "POST /agent/director-answer" || f.body["stage"] != "write" || f.body["text"] != "pakai gaya santai" {
+		t.Fatalf("%s %v", f.path, f.body)
+	}
+	if code, _, _ := run("director", []string{"answer", "write"}, directorEnv(f.sock)); code != 2 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestDirectorCommandsNeedEnv(t *testing.T) {
+	f := newFake(t, 204, "")
+	for _, c := range [][]string{{"say", "halo"}, {"director", "status"}} {
+		code, _, e := run(c[0], c[1:], envFor(f.sock))
+		if code != 2 || !strings.Contains(e, "perintah ini hanya untuk Director") {
+			t.Errorf("%v: exit %d %q", c, code, e)
+		}
+	}
+}
+
+func TestDirectorServerErrorExit1(t *testing.T) {
+	f := newFake(t, 403, `{"error":"sesi ini tidak berhak atas tugas tersebut"}`)
+	code, _, e := run("director", []string{"status"}, directorEnv(f.sock))
+	if code != 1 || !strings.Contains(e, "tidak berhak") {
+		t.Fatalf("exit %d %q", code, e)
+	}
+}
+
+func TestRenderProbePrintsJSON(t *testing.T) {
+	f := newFake(t, 200, `{"seconds":12.5,"width":1080,"height":1920,"fps":30,"videoCodec":"h264","audioCodec":"aac","hasAudio":true}`)
+	code, out, e := run("render", []string{"probe", "--in", "out/final.mp4"}, envFor(f.sock))
+	if code != 0 {
+		t.Fatalf("exit %d %s", code, e)
+	}
+	if f.path != "POST /agent/render-probe" || f.body["in"] != "out/final.mp4" || f.body["task"] != "t1" {
+		t.Fatalf("%s %v", f.path, f.body)
+	}
+	if !strings.Contains(out, "\n  \"width\": 1080") || !strings.Contains(out, "\"hasAudio\": true") {
+		t.Fatalf("not indented: %q", out)
+	}
+	if code, _, _ := run("render", []string{"probe"}, envFor(f.sock)); code != 2 {
+		t.Fatalf("exit %d", code)
+	}
+}

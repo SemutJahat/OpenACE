@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import {
   answerTask,
+  approveTask,
   fileURL,
   getTask,
   parseTags,
@@ -15,6 +16,7 @@ import {
 } from "../api"
 import {
   canAnswer,
+  canApprove,
   columnLabel,
   eventKindLabel,
   outcomeLabel,
@@ -24,6 +26,7 @@ import {
   type TaskInfo,
 } from "../board"
 import { kindLabel } from "../labels"
+import ReviewView from "./ReviewView"
 import ProgressBar from "./ProgressBar"
 import Terminal from "./Terminal"
 
@@ -158,10 +161,12 @@ export default function TaskPanel({
   task,
   profiles,
   artifacts,
+  tasks,
   progress,
   onClose,
 }: {
   task: TaskInfo
+  tasks: TaskInfo[]
   progress?: { stage: string; percent: number }
   profiles: Profile[]
   artifacts: ArtifactInfo[]
@@ -170,6 +175,7 @@ export default function TaskPanel({
   const [events, setEvents] = useState<TaskEvent[]>([])
   const [error, setError] = useState("")
   const [answer, setAnswer] = useState("")
+  const [retryNote, setRetryNote] = useState("")
   const [profileId, setProfileId] = useState(task.profileId)
 
   useEffect(() => setProfileId(task.profileId), [task.id, task.profileId])
@@ -224,10 +230,27 @@ export default function TaskPanel({
                 </option>
               ))}
             </select>
-            <button onClick={() => act(() => retryTask(task.id, retryProfile(task, profileId)))}>Ulangi</button>
+            <button
+              onClick={() =>
+                act(async () => {
+                  await retryTask(task.id, retryProfile(task, profileId), retryNote.trim() || undefined)
+                  setRetryNote("")
+                })
+              }
+            >
+              Ulangi
+            </button>
           </>
         )}
+        {canApprove(task) && <button onClick={() => act(async () => void (await approveTask(task.id)))}>Setujui</button>}
       </div>
+      {["needs_you", "failed", "done"].includes(task.status) && (
+        <label className="retry-note">
+          Catatan untuk percobaan berikutnya (opsional)
+          <textarea value={retryNote} onChange={(e) => setRetryNote(e.target.value)} rows={2} maxLength={MAX_ANSWER} />
+        </label>
+      )}
+      {task.awaitingApproval && <div className="banner">Menunggu persetujuan akhir</div>}
 
       {task.sessionId ? (
         <div className="panel-term">
@@ -245,6 +268,11 @@ export default function TaskPanel({
       {task.note && (
         <p>
           <b>Catatan:</b> {task.note}
+        </p>
+      )}
+      {task.retryNote && (
+        <p className="retry-note-shown">
+          <b>Catatan percobaan ini:</b> {task.retryNote}
         </p>
       )}
       {task.question && (
@@ -278,6 +306,8 @@ export default function TaskPanel({
           </button>
         </form>
       )}
+
+      {task.roleId === "reviewer" && <ReviewView task={task} tasks={tasks} act={act} />}
 
       <h4>Artefak</h4>
       <ul className="list-plain">

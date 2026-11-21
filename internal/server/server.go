@@ -111,6 +111,19 @@ type Server struct {
 	live map[string]store.SessionRecord
 	// taskOf maps a live task session to its task.
 	taskOf map[string]string
+	// directorOf maps a live Director session to the production it
+	// directs.
+	directorOf map[string]directorLive
+
+	// dirMu serializes starting, stopping and ending Directors; it is
+	// taken before mu and startMu, never while holding them.
+	dirMu sync.Mutex
+	// dirQueue holds what waits for each production's Director. kicks
+	// holds the productions whose delivery goroutine runs (see
+	// kickDirector), true when it must go once more.
+	dirQueue directorQueue
+	kickMu   sync.Mutex
+	kicks    map[string]bool
 
 	// changes carries task sessions' state changes to the pipeline.
 	changes *changeQueue
@@ -190,7 +203,7 @@ func New(cfg Config) *Server {
 		cfg.Sessions.Bin = cfg.Bin
 	}
 	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
-		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1),
+		taskOf: map[string]string{}, directorOf: map[string]directorLive{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1),
 		fetchSlots: make(chan struct{}, fetchSlotCount)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if e := cfg.Pipeline; e != nil {
@@ -200,7 +213,11 @@ func New(cfg Config) *Server {
 		if e.OnChange == nil {
 			e.OnChange = s.taskChanged
 		}
+		if e.OnNotice == nil {
+			e.OnNotice = s.onNotice
+		}
 	}
+	// Before anything can push to it: OnNotice may run from the first call.
 	s.changes = newChangeQueue()
 	go s.changes.run(s.forwardChange)
 	if cfg.UploadsRoot != "" {
@@ -249,6 +266,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/productions/{id}/files/{path...}", s.productionFile)
 	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
 	mux.HandleFunc("POST /api/tasks/{id}/retry", s.retryTask)
+	mux.HandleFunc("POST /api/tasks/{id}/approve", s.approveTask)
 	mux.HandleFunc("POST /api/tasks/{id}/stop", s.stopTask)
 	mux.HandleFunc("POST /api/tasks/{id}/answer", s.answerTask)
 	mux.HandleFunc("GET /api/credentials", s.listCredentials)
@@ -309,14 +327,24 @@ func (s *Server) SessionChanged(sess *session.Session) {
 }
 
 // changedLocked hands a stored session change on: to the pipeline when it
-// is a task's session, and out of live once it exited.
+// is a task's session, to the Director's handling when it is a Director's,
+// and out of live once it exited.
 func (s *Server) changedLocked(rec store.SessionRecord) {
 	if task, ok := s.taskOf[rec.ID]; ok {
 		s.changes.push(sessionChange{id: rec.ID, task: task, state: rec.State, exitCode: rec.ExitCode})
 	}
+	if d, ok := s.directorOf[rec.ID]; ok {
+		if rec.State == string(session.StateWorking) {
+			// It took the last delivery, if any.
+			d.seenWorking, d.deliveredAt = true, time.Time{}
+			s.directorOf[rec.ID] = d
+		}
+		s.changes.push(sessionChange{id: rec.ID, director: d.production, state: rec.State, exitCode: rec.ExitCode})
+	}
 	if rec.State == string(session.StateExited) {
 		delete(s.live, rec.ID)
 		delete(s.taskOf, rec.ID)
+		delete(s.directorOf, rec.ID)
 	}
 }
 

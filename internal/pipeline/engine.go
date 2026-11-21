@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -44,6 +45,10 @@ const (
 	noteStopped          = "dihentikan pemilik"
 	noteLost             = "sesi hilang saat server mati"
 	noteStartFailed      = "gagal memulai sesi: "
+	noteReviewInvalid    = "review.json tidak sah: "
+	noteAwaitApproval    = "menunggu persetujuan akhir pemilik"
+	noteRoundsUsed       = "batas 3 revisi tercapai, menunggu persetujuan akhir pemilik"
+	noteApproved         = "disetujui pemilik"
 )
 
 // MaxAnswerBytes is the longest answer the owner may type into a session.
@@ -107,6 +112,11 @@ type Engine struct {
 	MaxParallel int              // running tasks across all productions; 0 means 3
 	Now         func() time.Time // nil means time.Now
 	OnChange    func(store.Task) // called after every stored task change, mutex held
+	// OnNotice receives the engine's notices for a production's Director
+	// (reports, questions, tasks needing attention, reviews, production
+	// done). It is called with the mutex held and must not call the Engine;
+	// nil means none.
+	OnNotice    func(productionID, text string)
 	mu          sync.Mutex
 	doneSince   map[string]time.Time // session ID -> when its turn ended (done, or idle after working)
 	seenWorking map[string]bool      // sessions seen "working"; only then does idle mean turn ended
@@ -160,6 +170,28 @@ func (e *Engine) changed(t store.Task) {
 	if e.OnChange != nil {
 		e.OnChange(t)
 	}
+}
+
+func (e *Engine) notice(productionID, text string) {
+	if e.OnNotice != nil {
+		e.OnNotice(productionID, text)
+	}
+}
+
+// noticeTask sends "<Peran> (<tahap>) <text>" for task t.
+func (e *Engine) noticeTask(ctx context.Context, t store.Task, text string) {
+	if e.OnNotice == nil {
+		return
+	}
+	e.OnNotice(t.ProductionID, e.roleName(ctx, t.RoleID)+" ("+t.StageID+") "+text)
+}
+
+// roleName is the role's name as the owner reads it, else its ID.
+func (e *Engine) roleName(ctx context.Context, id string) string {
+	if r, err := e.role(ctx, id); err == nil && r.Name != "" {
+		return r.Name
+	}
+	return id
 }
 
 // labelText is label, then ": note" when there is a note.
@@ -400,7 +432,11 @@ func (e *Engine) start(ctx context.Context, t store.Task) (bool, error) {
 	}
 	if err != nil {
 		t.Status, t.SessionID, t.Note = StatusNeedsYou, "", noteStartFailed+err.Error()
-		return false, e.save(ctx, t, "status", statusText(t.Status, t.Note))
+		if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
+			return false, err
+		}
+		e.noticeTask(ctx, t, "butuh perhatian: "+t.Note)
+		return false, nil
 	}
 	now := e.now()
 	t.Status, t.SessionID, t.StartedAt, t.EndedAt = StatusRunning, sid, &now, nil
@@ -449,7 +485,8 @@ func requiredOutputs(stages map[[2]string][]string, t store.Task, role catalog.R
 }
 
 // prompt builds the task's prompt. Inputs are the required outputs of the
-// task's direct upstream tasks.
+// task's direct upstream tasks; a review task gets those of all its upstream
+// tasks, transitively. The task's retry note, if any, is the prompt's note.
 func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (string, error) {
 	role, err := e.role(ctx, t.RoleID)
 	if errors.Is(err, catalog.ErrNotFound) {
@@ -462,9 +499,15 @@ func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (
 	if err != nil {
 		return "", err
 	}
+	ups := t.DependsOn
+	if t.RoleID == reviewerRole {
+		if ups, err = e.upstream(ctx, t); err != nil {
+			return "", err
+		}
+	}
 	var inputs []string
 	seen := map[string]bool{}
-	for _, id := range t.DependsOn {
+	for _, id := range ups {
 		d, err := e.Store.GetTask(ctx, id)
 		if err != nil {
 			return "", err
@@ -483,9 +526,39 @@ func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (
 			}
 		}
 	}
-	// Retry carries no owner note yet; the field stays for later.
 	return catalog.TaskPrompt(catalog.PromptInput{Role: role, Production: p, Inputs: inputs,
-		Outputs: requiredOutputs(stages, t, role), Skills: e.skillRefs(role), Note: ""}), nil
+		Outputs: requiredOutputs(stages, t, role), Skills: e.skillRefs(role), Note: t.RetryNote}), nil
+}
+
+// upstream returns the IDs of the tasks t depends on, directly or
+// transitively, in the production's task order.
+func (e *Engine) upstream(ctx context.Context, t store.Task) ([]string, error) {
+	all, err := e.Store.ListTasks(ctx, t.ProductionID)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]store.Task{}
+	for _, x := range all {
+		byID[x.ID] = x
+	}
+	anc := map[string]bool{}
+	queue := append([]string(nil), t.DependsOn...)
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		if anc[id] {
+			continue
+		}
+		anc[id] = true
+		queue = append(queue, byID[id].DependsOn...)
+	}
+	var out []string
+	for _, x := range all {
+		if anc[x.ID] {
+			out = append(out, x.ID)
+		}
+	}
+	return out, nil
 }
 
 // skillRefs lists role's skills that still exist, with their descriptions.
@@ -527,6 +600,7 @@ func (e *Engine) finishProductions(ctx context.Context) error {
 			if err := e.Store.SetProductionStatus(ctx, p.ID, ProductionDone); err != nil {
 				return err
 			}
+			e.notice(p.ID, "Produksi selesai")
 		}
 	}
 	return nil
@@ -560,8 +634,10 @@ func (e *Engine) activeTask(ctx context.Context, sessionID, taskID string) (stor
 }
 
 // Report applies an agent's report. sessionID must be the task's session
-// (ErrForbidden), the task must be running or needs_you (ErrConflict), and
-// the outcome must be valid (ErrBadOutcome).
+// (ErrForbidden), the task must be running or needs_you and not awaiting the
+// final approval (ErrConflict), and the outcome must be valid (ErrBadOutcome).
+// A review task reporting done with its outputs present goes through the
+// review flow (see review) instead of becoming done.
 func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -569,31 +645,29 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusRunning && t.Status != StatusNeedsYou {
+	if (t.Status != StatusRunning && t.Status != StatusNeedsYou) || t.AwaitingApproval {
 		return ErrConflict
 	}
 	if _, ok := outcomeLabels[outcome]; !ok {
 		return ErrBadOutcome
 	}
 	t.Outcome, t.Note, t.Question = outcome, note, ""
+	attention := false // done, but the task needs the owner: say why
 	switch outcome {
 	case "done":
 		p, err := e.Store.GetProduction(ctx, t.ProductionID)
 		if err != nil {
 			return err
 		}
-		// Outputs are the stage's or the role's as they are now; a role
-		// deleted since the task started adds none.
-		role, err := e.role(ctx, t.RoleID)
-		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-			return err
-		}
-		stages, err := e.stageOutputs(ctx, p)
+		missing, err := e.missingFor(ctx, p, t)
 		if err != nil {
 			return err
 		}
-		if missing := missingOutputs(p.Dir, requiredOutputs(stages, t, role)); len(missing) > 0 {
+		if len(missing) > 0 {
 			t.Status, t.Note = StatusNeedsYou, noteMissingArtifacts+strings.Join(missing, ", ")
+			attention = true
+		} else if t.RoleID == reviewerRole {
+			return e.review(ctx, t, p, note)
 		} else {
 			t.Status = StatusDone
 		}
@@ -610,12 +684,138 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 	if err := e.save(ctx, t, "report", labelText(outcomeLabels[outcome], note)); err != nil {
 		return err
 	}
+	if attention {
+		e.noticeTask(ctx, t, "butuh perhatian: "+t.Note)
+	} else {
+		e.noticeTask(ctx, t, "melapor "+labelText(outcomeLabels[outcome], note))
+	}
 	if t.Status == StatusDone || t.Status == StatusFailed {
 		e.forget(t.SessionID)
 		// Graceful: the agent's `openace report` must get its reply first.
 		e.Starter.StopSession(t.SessionID, true)
 	}
 	return e.schedule(ctx)
+}
+
+// missingFor returns t's required outputs (the stage's or the role's as they
+// are now; a role deleted since the task started adds none) that are missing.
+func (e *Engine) missingFor(ctx context.Context, p store.Production, t store.Task) ([]string, error) {
+	role, err := e.role(ctx, t.RoleID)
+	if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+		return nil, err
+	}
+	stages, err := e.stageOutputs(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return missingOutputs(p.Dir, requiredOutputs(stages, t, role)), nil
+}
+
+// review handles a review task t that reported done (with note) and has its
+// outputs. A valid review.json written since t started is copied to
+// reviews/round-<n>.json; then either the named roles' tasks are revised, or
+// t awaits the owner's final approval. Anything else leaves t needing the
+// owner with its session alive, and Report returns a reviewError.
+func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, note string) error {
+	report := labelText(outcomeLabels["done"], note)
+	e.clearDone(t.SessionID)
+	all, err := e.Store.ListTasks(ctx, t.ProductionID)
+	if err != nil {
+		return err
+	}
+	roles := map[string]bool{}
+	for _, x := range all {
+		if x.RoleID != reviewerRole {
+			roles[x.RoleID] = true
+		}
+	}
+	data, mtime, rerr := readReview(p.Dir)
+	// Filesystems may keep whole seconds only.
+	if rerr == nil && t.StartedAt != nil && mtime.Before(t.StartedAt.Truncate(time.Second)) {
+		rerr = errReviewStale
+	}
+	var rv Review
+	if rerr == nil {
+		rv, rerr = ParseReview(data, roles)
+	}
+	var round string
+	if rerr == nil {
+		round, rerr = saveReviewCopy(p.Dir, t.ReviewRounds+1, data)
+	}
+	if rerr != nil {
+		t.Status, t.Note = StatusNeedsYou, noteReviewInvalid+rerr.Error()
+		if err := e.saveReview(ctx, t, report, "Review tidak sah: "+rerr.Error()); err != nil {
+			return err
+		}
+		if err := e.schedule(ctx); err != nil {
+			return err
+		}
+		return &reviewError{rerr.Error()}
+	}
+
+	if rv.Decision == "lolos" || t.ReviewRounds >= MaxReviewRounds {
+		t.Status, t.AwaitingApproval = StatusNeedsYou, true
+		text := "Review: lolos, menunggu persetujuan akhir"
+		if rv.Decision == "lolos" {
+			t.Note = addNote(note, noteAwaitApproval)
+		} else {
+			t.Note = addNote(note, noteRoundsUsed)
+			text = "Review: batas 3 revisi tercapai, menunggu persetujuan akhir"
+		}
+		if err := e.saveReview(ctx, t, report, text); err != nil {
+			return err
+		}
+		e.forget(t.SessionID)
+		e.Starter.StopSession(t.SessionID, true)
+		return e.schedule(ctx)
+	}
+
+	// revisi: the review itself starts revision k.
+	k := t.ReviewRounds + 1
+	named := revisionRoles(rv, roles)
+	names := make([]string, len(named))
+	for i, r := range named {
+		names[i] = e.roleName(ctx, r)
+	}
+	notes := map[string]string{}
+	for _, x := range all {
+		if slices.Contains(named, x.RoleID) {
+			notes[x.ID] = revisionNote(k, round, rv, x.RoleID)
+		}
+	}
+	if err := e.Store.AddTaskEvent(ctx, store.TaskEvent{TaskID: t.ID, Kind: "report", Text: report, At: e.now()}); err != nil {
+		return err
+	}
+	if err := e.revise(ctx, all, notes, t.ID, func(r *store.Task) string {
+		return fmt.Sprintf("percobaan ke-%d, revisi ke-%d dari Reviewer", r.Attempt, k)
+	}); err != nil {
+		return err
+	}
+	// The review task returns to backlog with its own note, whether or not
+	// it is downstream of a named task, and its session ends after the reply.
+	sid := t.SessionID
+	t.Status, t.Outcome, t.Note, t.Question = StatusBacklog, "", "", ""
+	t.StartedAt, t.EndedAt = nil, nil
+	t.ReviewRounds, t.RetryNote, t.AwaitingApproval = k, reReviewNote(k, round), false
+	if err := e.save(ctx, t, "review", fmt.Sprintf("revisi ke-%d: %s", k, strings.Join(names, ", "))); err != nil {
+		return err
+	}
+	e.forget(sid)
+	e.Starter.StopSession(sid, true)
+	e.noticeTask(ctx, t, "melapor "+report)
+	e.notice(t.ProductionID, fmt.Sprintf("Review: revisi ke-%d untuk %s", k, strings.Join(names, ", ")))
+	return e.schedule(ctx)
+}
+
+// saveReview stores review task t with its report event, then sends its
+// report notice and the review notice text.
+func (e *Engine) saveReview(ctx context.Context, t store.Task, report, text string) error {
+	if err := e.save(ctx, t, "report", report); err != nil {
+		return err
+	}
+	e.noticeTask(ctx, t, "melapor "+report)
+	e.notice(t.ProductionID, text)
+	return nil
 }
 
 // missingOutputs returns the patterns that match no regular file inside dir.
@@ -663,6 +863,7 @@ func (e *Engine) Ask(ctx context.Context, sessionID, taskID, question string) er
 	if err := e.save(ctx, t, "ask", question); err != nil {
 		return err
 	}
+	e.noticeTask(ctx, t, "bertanya: "+question)
 	return e.schedule(ctx)
 }
 
@@ -670,6 +871,12 @@ func (e *Engine) Ask(ctx context.Context, sessionID, taskID, question string) er
 // non-blank text of at most MaxAnswerBytes (ErrBadInput), a needs_you task
 // (with or without a question) and a live session (ErrConflict otherwise).
 func (e *Engine) Answer(ctx context.Context, taskID, text string) error {
+	return e.AnswerAs(ctx, taskID, text, "")
+}
+
+// AnswerAs is Answer on behalf of by (e.g. "Director"): the answer event
+// reads "<by>: <text>"; an empty by records the text alone.
+func (e *Engine) AnswerAs(ctx context.Context, taskID, text, by string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: jawaban kosong", ErrBadInput)
 	}
@@ -682,7 +889,9 @@ func (e *Engine) Answer(ctx context.Context, taskID, text string) error {
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusNeedsYou || t.SessionID == "" {
+	// A task awaiting the final approval takes no answer, even while its
+	// session is still in its stop grace.
+	if t.Status != StatusNeedsYou || t.SessionID == "" || t.AwaitingApproval {
 		return ErrConflict
 	}
 	if _, alive := e.Starter.SessionState(t.SessionID); !alive {
@@ -692,7 +901,11 @@ func (e *Engine) Answer(ctx context.Context, taskID, text string) error {
 		return fmt.Errorf("%w: %v", ErrConflict, err)
 	}
 	t.Status, t.Question = StatusRunning, ""
-	return e.save(ctx, t, "answer", text)
+	event := text
+	if by != "" {
+		event = by + ": " + text
+	}
+	return e.save(ctx, t, "answer", event)
 }
 
 // taskBySession finds the running or needs_you task whose session is sessionID.
@@ -797,20 +1010,25 @@ func (e *Engine) SessionChanged(ctx context.Context, sessionID, state string, ex
 		if exitCode != nil {
 			code = fmt.Sprintf(" (kode keluar %d)", *exitCode)
 		}
+		var attention string
 		if t.Status == StatusRunning {
 			now := e.now()
 			t.Status, t.Note, t.EndedAt = StatusFailed, noteExited, &now
+			attention = t.Note
 		} else {
 			// needs_you: the session ID stays, so its saved log can still be
-			// shown; liveness is checked wherever it matters.
-			if sessionEndNoted(t.Note) {
-				return // already recorded
+			// shown; liveness is checked wherever it matters. A task awaiting
+			// the final approval had its session stopped on purpose.
+			if t.AwaitingApproval || sessionEndNoted(t.Note) {
+				return // nothing to record, or already recorded
 			}
 			t.Note = addNote(t.Note, noteExitedWaiting)
+			attention = noteExitedWaiting
 		}
 		if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)+code); err != nil {
 			return
 		}
+		e.noticeTask(ctx, t, "butuh perhatian: "+attention)
 		e.schedule(ctx)
 	default:
 		e.clearDone(sessionID)
@@ -839,15 +1057,23 @@ func (e *Engine) Tick(ctx context.Context) error {
 		if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
 			return err
 		}
+		e.noticeTask(ctx, t, "butuh perhatian: "+t.Note)
 	}
 	return e.schedule(ctx)
 }
 
-// Retry sends a needs_you, failed or done task back to queued with attempt+1,
-// a cleared report and optionally another profile. Every task after it in the
-// DAG (transitively) returns to backlog and its live session is stopped. The
-// production becomes active again.
+// Retry is RetryWithNote with an empty note.
 func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
+	return e.RetryWithNote(ctx, taskID, profileID, "")
+}
+
+// RetryWithNote sends a needs_you, failed or done task back to queued with
+// attempt+1, a cleared report, note as its retry note (empty clears it) and
+// optionally another profile. Every task after it in the DAG (transitively)
+// returns to backlog with its retry note cleared and its live session
+// stopped. The production becomes active again. Review rounds are not
+// counted nor changed.
+func (e *Engine) RetryWithNote(ctx context.Context, taskID, profileID, note string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	t, err := e.Store.GetTask(ctx, taskID)
@@ -861,45 +1087,93 @@ func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
 	if err != nil {
 		return err
 	}
-
-	if t.Status == StatusNeedsYou && t.SessionID != "" {
-		e.forget(t.SessionID)
-		e.Starter.StopSession(t.SessionID, false)
-	}
-	t.Status, t.Attempt = StatusQueued, t.Attempt+1
-	t.Outcome, t.Note, t.Question = "", "", ""
-	t.StartedAt, t.EndedAt = nil, nil
-	text := fmt.Sprintf("percobaan ke-%d", t.Attempt)
-	if profileID != "" && profileID != t.ProfileID {
-		t.ProfileID = profileID
-		name := profileID
-		if prof, err := e.Store.GetProfile(ctx, profileID); err == nil && prof.Name != "" {
-			name = prof.Name
+	if err := e.revise(ctx, all, map[string]string{t.ID: note}, "", func(r *store.Task) string {
+		text := fmt.Sprintf("percobaan ke-%d", r.Attempt)
+		if profileID != "" && profileID != r.ProfileID {
+			r.ProfileID = profileID
+			name := profileID
+			if prof, err := e.Store.GetProfile(ctx, profileID); err == nil && prof.Name != "" {
+				name = prof.Name
+			}
+			text += ", profil " + name
 		}
-		text += ", profil " + name
-	}
-	if err := e.save(ctx, t, "retry", text); err != nil {
-		return err
-	}
-
-	for _, d := range downstream(all, t.ID) {
-		if d.Status == StatusBacklog {
-			continue
-		}
-		if (d.Status == StatusRunning || d.Status == StatusNeedsYou) && d.SessionID != "" {
-			e.forget(d.SessionID)
-			e.Starter.StopSession(d.SessionID, false)
-		}
-		d.Status, d.Outcome, d.Note, d.Question = StatusBacklog, "", "", ""
-		d.StartedAt, d.EndedAt = nil, nil
-		if err := e.save(ctx, d, "status", statusText(StatusBacklog, "tugas sebelumnya diulang")); err != nil {
-			return err
-		}
-	}
-	if err := e.Store.SetProductionStatus(ctx, t.ProductionID, ProductionActive); err != nil {
+		return text
+	}); err != nil {
 		return err
 	}
 	return e.schedule(ctx)
+}
+
+// revise resets the production's named tasks (notes: task ID -> retry note).
+// Named tasks without a named ancestor get attempt+1, their note and a retry
+// event whose text rootEvent returns (it may also change the task); they go
+// to queued when their dependencies are done, else to backlog. The other named tasks and every task downstream of a named task
+// go to backlog with a cleared report: named ones keep their note, the others
+// lose theirs. Live sessions of reset tasks are killed. Task skip is left to
+// the caller. Every reset task stops awaiting approval, and the production
+// becomes active again. The caller schedules.
+func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]string, skip string, rootEvent func(*store.Task) string) error {
+	below := map[string]bool{}
+	for id := range notes {
+		for _, d := range downstream(all, id) {
+			below[d.ID] = true
+		}
+	}
+	stopLive := func(t store.Task) {
+		if (t.Status == StatusRunning || t.Status == StatusNeedsYou) && t.SessionID != "" {
+			e.forget(t.SessionID)
+			e.Starter.StopSession(t.SessionID, false)
+		}
+	}
+	// Roots first, so their retry events come before the backlog ones.
+	for _, t := range all {
+		note, named := notes[t.ID]
+		if t.ID == skip || !named || below[t.ID] {
+			continue
+		}
+		stopLive(t)
+		t.Status, t.Attempt = StatusQueued, t.Attempt+1
+		t.Outcome, t.Note, t.Question = "", "", ""
+		t.StartedAt, t.EndedAt = nil, nil
+		t.RetryNote, t.AwaitingApproval = note, false
+		ready, err := e.depsDone(ctx, t)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			t.Status = StatusBacklog
+		}
+		text := rootEvent(&t)
+		if err := e.save(ctx, t, "retry", text); err != nil {
+			return err
+		}
+	}
+	for _, t := range all {
+		if t.ID == skip || !below[t.ID] {
+			continue
+		}
+		note := notes[t.ID] // "" when not named
+		if t.Status == StatusBacklog {
+			if t.RetryNote != note || t.AwaitingApproval {
+				t.RetryNote, t.AwaitingApproval = note, false
+				if err := e.save(ctx, t, "", ""); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		stopLive(t)
+		t.Status, t.Outcome, t.Note, t.Question = StatusBacklog, "", "", ""
+		t.StartedAt, t.EndedAt = nil, nil
+		t.RetryNote, t.AwaitingApproval = note, false
+		if err := e.save(ctx, t, "status", statusText(StatusBacklog, "tugas sebelumnya diulang")); err != nil {
+			return err
+		}
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return e.Store.SetProductionStatus(ctx, all[0].ProductionID, ProductionActive)
 }
 
 // downstream returns the tasks that depend on id, directly or transitively.
@@ -948,8 +1222,85 @@ func (e *Engine) Stop(ctx context.Context, taskID string) error {
 	}
 	now := e.now()
 	t.Status, t.Note, t.Question, t.EndedAt = StatusFailed, noteStopped, "", &now
+	t.AwaitingApproval = false
 	if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
 		return err
+	}
+	return e.schedule(ctx)
+}
+
+// missingError is Approve's error for missing outputs: it wraps ErrConflict
+// and reads "artefak wajib belum ada: <pola>, <pola>".
+type missingError struct{ missing []string }
+
+func (m *missingError) Error() string { return noteMissingArtifacts + strings.Join(m.missing, ", ") }
+func (m *missingError) Unwrap() error { return ErrConflict }
+
+// othersDone reports whether every task of t's production but t is done.
+func (e *Engine) othersDone(ctx context.Context, t store.Task) (bool, error) {
+	tasks, err := e.Store.ListTasks(ctx, t.ProductionID)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range tasks {
+		if o.ID != t.ID && o.Status != StatusDone {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// Approve is the owner accepting a needs_you task (ErrConflict otherwise)
+// whose required outputs exist (an error wrapping ErrConflict, reading
+// "artefak wajib belum ada: …", otherwise). The task becomes done with
+// "disetujui pemilik" added to its note, its live session is stopped with
+// grace, and the schedule runs. Approving a task awaiting the final approval,
+// or one that leaves every task of its production done, activates the
+// production's draft assets.
+func (e *Engine) Approve(ctx context.Context, taskID string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, err := e.Store.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t.Status != StatusNeedsYou {
+		return ErrConflict
+	}
+	p, err := e.Store.GetProduction(ctx, t.ProductionID)
+	if err != nil {
+		return err
+	}
+	missing, err := e.missingFor(ctx, p, t)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		return &missingError{missing}
+	}
+	// Drafts first: a failure leaves the task as it was, so approving
+	// again retries (activating is idempotent).
+	finishes, err := e.othersDone(ctx, t)
+	if err != nil {
+		return err
+	}
+	if t.AwaitingApproval || finishes {
+		if _, err := e.Store.ActivateDraftsOf(ctx, p.ID); err != nil {
+			return err
+		}
+	}
+	now := e.now()
+	t.Status, t.Question, t.EndedAt, t.AwaitingApproval = StatusDone, "", &now, false
+	t.Note = addNote(t.Note, noteApproved)
+	e.clearDone(t.SessionID)
+	if err := e.save(ctx, t, "approve", noteApproved); err != nil {
+		return err
+	}
+	if t.SessionID != "" {
+		e.forget(t.SessionID)
+		if _, alive := e.Starter.SessionState(t.SessionID); alive {
+			e.Starter.StopSession(t.SessionID, true)
+		}
 	}
 	return e.schedule(ctx)
 }
@@ -971,8 +1322,8 @@ func (e *Engine) Recover(ctx context.Context) error {
 			continue
 		}
 		if t.Status == StatusNeedsYou {
-			if t.SessionID == "" || sessionEndNoted(t.Note) {
-				continue // never started, or its end is already recorded
+			if t.SessionID == "" || t.AwaitingApproval || sessionEndNoted(t.Note) {
+				continue // never started, stopped on purpose, or its end is already recorded
 			}
 			t.Note = addNote(t.Note, noteLost)
 		} else {

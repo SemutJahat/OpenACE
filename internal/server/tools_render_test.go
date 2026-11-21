@@ -667,3 +667,85 @@ func TestCloseWaitsForRenderKill(t *testing.T) {
 		t.Fatalf("render after Close: %d %s", code, body)
 	}
 }
+
+func TestRenderProbeAllowedForReviewer(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "reviewer")
+	writeProdFile(t, it.dir, "renders/v.mp4", "x")
+
+	code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/v.mp4"}))
+	if code != http.StatusOK {
+		t.Fatalf("probe: %d %s", code, body)
+	}
+	var r struct {
+		Seconds, FPS           float64
+		Width, Height          int
+		VideoCodec, AudioCodec string
+		HasAudio               bool
+	}
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Seconds != 12.5 || r.Width != 1080 || r.Height != 1920 || r.FPS != 30 || r.VideoCodec != "h264" || r.AudioCodec != "" || r.HasAudio {
+		t.Fatalf("response %s", body)
+	}
+
+	// With an audio stream hasAudio is true.
+	writeScript(t, filepath.Join(f.m.Home, "remotion-template", "node_modules", ".bin", "remotion"), `echo '{"streams":[{"codec_type":"video","codec_name":"h264","width":1080,"height":1920,"r_frame_rate":"30/1"},{"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"12.5"}}'
+`)
+	code, body = e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/v.mp4"}))
+	if code != http.StatusOK || !strings.Contains(body, `"hasAudio":true`) || !strings.Contains(body, `"audioCodec":"aac"`) {
+		t.Fatalf("probe with audio: %d %s", code, body)
+	}
+}
+
+func TestRenderProbeForbiddenForNarrator(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "scriptwriter")
+	writeProdFile(t, it.dir, "renders/v.mp4", "x")
+	code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/v.mp4"}))
+	if code != http.StatusForbidden || !strings.Contains(body, "peran ini tidak boleh memakai render") {
+		t.Fatalf("probe: %d %s", code, body)
+	}
+}
+
+func TestRenderProbeRejectsOutsidePath(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "reviewer")
+	for _, in := range []string{"../x.mp4", "/etc/passwd", "renders/none.mp4", "", "renders"} {
+		if code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": in})); code != http.StatusBadRequest {
+			t.Fatalf("%q: %d %s", in, code, body)
+		}
+	}
+}
+
+func TestRenderProbeNeedsRemotion(t *testing.T) {
+	check := func(e *prodEnv) {
+		t.Helper()
+		it := e.roleTask(t, "reviewer")
+		writeProdFile(t, it.dir, "renders/v.mp4", "x")
+		code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/v.mp4"}))
+		if code != http.StatusConflict || !strings.Contains(body, "Remotion belum disiapkan") {
+			t.Fatalf("not ready: %d %s", code, body)
+		}
+	}
+	check(renderEnv(t, newFakeRender(t, fakeNPM, false)))
+	check(renderEnv(t, nil))
+}
+
+func TestRenderProbeUnreadableMedia(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "reviewer")
+	writeProdFile(t, it.dir, "renders/bad.mp4", "bukan video")
+	writeScript(t, filepath.Join(f.m.Home, "remotion-template", "node_modules", ".bin", "remotion"), "echo 'Invalid data found' >&2\nexit 1\n")
+	code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/bad.mp4"}))
+	var r struct{ Error string }
+	_ = json.Unmarshal([]byte(body), &r)
+	if code != http.StatusBadRequest || r.Error != "file media tidak bisa dibaca" {
+		t.Fatalf("unreadable: %d %s", code, body)
+	}
+}
