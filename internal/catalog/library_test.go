@@ -470,6 +470,18 @@ func TestUpgradeBuiltinTeamsSkipsEdited(t *testing.T) {
 	if _, err := lib.Team(ctx, old.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("team terhapus muncul lagi: %v", err)
 	}
+	cur, _ := findTeam(old.ID)
+	cur.Roles = map[string]string{"designer": "p9"}
+	cur.ImageEngines = map[string]string{"designer": "e1"}
+	if err := lib.putTeam(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedTeam(t, lib, old.ID); !sameTeam(got, cur) || got.Roles["designer"] != "p9" || got.ImageEngines["designer"] != "e1" {
+		t.Errorf("team yang sudah terbaru berubah: %+v", got)
+	}
 }
 
 func TestOldReviewerUpgraded(t *testing.T) {

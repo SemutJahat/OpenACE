@@ -398,7 +398,7 @@ func TestDirectorPrompt(t *testing.T) {
 		"- research (Researcher)\n", "- script (Scriptwriter) setelah research\n", "- compose (Composer) setelah design, narration\n",
 		"[OpenACE]", "[Pemilik]",
 		`"$OPENACE_BIN" say`, `"$OPENACE_BIN" director status`, `"$OPENACE_BIN" director retry <tahap> --note`, `"$OPENACE_BIN" director answer <tahap>`,
-		"pemilik tidak membaca terminal", "jangan memanggil", "report",
+		"pemilik tidak membaca terminal", "jangan memanggil `report`",
 	} {
 		if !strings.Contains(out, w) {
 			t.Errorf("prompt Director kurang %q", w)
