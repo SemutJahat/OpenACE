@@ -18,8 +18,11 @@ var Roles = []Role{
 		Instructions: "Cari bahan yang akurat dan terbaru untuk topik di brief. Utamakan sumber primer seperti makalah, laporan resmi, dan berita tepercaya. Catat setiap sumber lengkap dengan tautan dan tanggal akses. Rangkum temuan terpenting di atas, lalu rinci di bawahnya. Tandai klaim yang belum pasti.",
 		Outputs:      []string{"research/research.md"}, Skills: []string{"research-sources"}},
 	{ID: "cloner", Name: "Cloner", Goal: "Mengambil konten dari tautan referensi lalu merangkum maksud, hook, struktur, tempo, gaya, dan nada.",
-		Instructions: "Ambil video, transkrip, dan metadata dari tautan referensi di brief. Simpan transkrip utuh di source/transcript.md. Tulis blueprint yang memuat maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset apa adanya bila berguna untuk dipakai ulang.",
-		Outputs:      []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
+		Instructions: "Untuk tiap tautan referensi di brief, jalankan `\"$OPENACE_BIN\" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. " +
+			"Untuk tiap video referensi unggahan pemilik, jalankan `\"$OPENACE_BIN\" transcribe <path video>`. Baca skill content-blueprint. " +
+			"Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. " +
+			"Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya.",
+		Outputs: []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
 	{ID: "scriptwriter", Name: "Scriptwriter", Goal: "Menulis naskah, membagi adegan, menentukan durasi per adegan, dan teks layar sesuai batas short-form.",
 		Instructions: "Tulis naskah video pendek vertikal berdasarkan bahan riset atau blueprint. Mulai dengan hook kuat di tiga detik pertama. Bagi naskah menjadi adegan dengan durasi dan teks layar masing-masing. Simpan naskah bersih di script/script.md dan adegannya di script/storyboard.json. Jaga total durasi tetap dalam batas short-form.",
 		Outputs:      []string{"script/script.md", "script/storyboard.json"}, Skills: []string{"script-short-explainer", "script-short-story", "storyboard-format", "platform-specs"}},
@@ -70,6 +73,10 @@ var oldBuiltinRoles = []Role{
 			"Lalu render dengan `openace render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `openace render frames --in renders/video.mp4`. " +
 			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `openace render still`.",
 		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
+	// Plan 2–4: before fetch and transcribe.
+	{ID: "cloner", Name: "Cloner", Goal: "Mengambil konten dari tautan referensi lalu merangkum maksud, hook, struktur, tempo, gaya, dan nada.",
+		Instructions: "Ambil video, transkrip, dan metadata dari tautan referensi di brief. Simpan transkrip utuh di source/transcript.md. Tulis blueprint yang memuat maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset apa adanya bila berguna untuk dipakai ulang.",
+		Outputs:      []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
 	// Plan 2–4: before scene images per storyboard scene.
 	{ID: "designer", Name: "Designer", Goal: "Membuat panduan gaya serta karakter dan visual per adegan.",
 		Instructions: "Rancang panduan gaya visual yang konsisten: palet warna, tipografi, suasana, dan tampilan karakter. Jelaskan visual untuk tiap adegan di storyboard. Pakai gambar referensi pemilik bila ada. Simpan panduan di design/style.md.",

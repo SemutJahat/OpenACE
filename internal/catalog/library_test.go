@@ -326,8 +326,8 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 			t.Errorf("%d: %s tidak diperbarui: %+v", i, old.ID, got)
 		}
 	}
-	if !ids["designer"] || !ids["composer"] {
-		t.Fatalf("versi lama Designer dan Composer harus terdaftar: %v", ids)
+	if !ids["designer"] || !ids["composer"] || !ids["cloner"] {
+		t.Fatalf("versi lama Designer, Composer, dan Cloner harus terdaftar: %v", ids)
 	}
 	lib, _ := newLib(t, nil)
 	edited, _ := FindRole("designer")
@@ -345,5 +345,54 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 	}
 	if got, _ := lib.Role(ctx, "designer"); !reflect.DeepEqual(got, edited) {
 		t.Fatalf("editan Designer tertimpa: %+v", got)
+	}
+}
+
+func TestUpgradeBuiltinCloner(t *testing.T) {
+	var old Role
+	for _, o := range oldBuiltinRoles {
+		if o.ID == "cloner" {
+			old = o
+		}
+	}
+	if old.ID == "" {
+		t.Fatal("oldBuiltinRoles tanpa cloner")
+	}
+	cur, _ := FindRole("cloner")
+	lib, _ := newLib(t, nil)
+	if err := lib.putRole(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := lib.Role(ctx, "cloner"); !reflect.DeepEqual(got, cur) {
+		t.Fatalf("cloner tidak diperbarui: %+v", got)
+	}
+	libP, _ := newLib(t, nil)
+	wp := old
+	wp.DefaultProfileID = "p1"
+	if err := libP.putRole(ctx, wp); err != nil {
+		t.Fatal(err)
+	}
+	if err := libP.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := cur
+	want.DefaultProfileID = "p1"
+	if got, _ := libP.Role(ctx, "cloner"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("profil: %+v", got)
+	}
+	libE, _ := newLib(t, nil)
+	ed := old
+	ed.Instructions += " Tambahan."
+	if err := libE.putRole(ctx, ed); err != nil {
+		t.Fatal(err)
+	}
+	if err := libE.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := libE.Role(ctx, "cloner"); !reflect.DeepEqual(got, ed) {
+		t.Fatalf("editan tertimpa: %+v", got)
 	}
 }

@@ -273,6 +273,33 @@ func TestRemotionCompositionSkill(t *testing.T) {
 	}
 }
 
+func TestContentBlueprintSkill(t *testing.T) {
+	lib, _ := openTmp(t)
+	s, c, err := lib.Get("content-blueprint")
+	if err != nil || !s.Builtin || s.Description == "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	fm, err := parseFrontmatter(c)
+	if err != nil || fm["name"] != "content-blueprint" || fm["description"] == "" {
+		t.Fatalf("frontmatter %v %v", fm, err)
+	}
+	for _, w := range []string{
+		`"$OPENACE_BIN" fetch`, `"$OPENACE_BIN" transcribe`, "source/lokal-", "meta.json", "transcript.json",
+		"[m:ss]", "## Asal", "Diambil dari luar: <url>", "yt-dlp", "halaman Agent", "--meta --transcript",
+		"source/transcript.md", "source/blueprint.md",
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("skill kurang %q", w)
+		}
+	}
+	if n := strings.Count(c, "\n") + 1; n < 40 || n > 90 {
+		t.Errorf("skill %d baris, harus 40-90", n)
+	}
+	if strings.Contains(c, "Jangan menyalin naskah") {
+		t.Error("larangan lama masih ada")
+	}
+}
+
 func TestValidName(t *testing.T) {
 	for n, want := range map[string]bool{"a": true, "a-b1": true, "-a": false, "A": false, "a/b": false, "": false, "..": false, strings.Repeat("a", 64): false, strings.Repeat("a", 63): true} {
 		if ValidName(n) != want {
