@@ -151,6 +151,7 @@ func (m *Manager) Run(ctx context.Context, prodDir string, req Request, onProgre
 	outW.fn = handled
 	cmd.Stdout, cmd.Stderr = outW, errW
 	runErr := cmd.Run()
+	killGroup(cmd)
 	outW.Flush()
 	errW.Flush()
 
@@ -161,13 +162,14 @@ func (m *Manager) Run(ctx context.Context, prodDir string, req Request, onProgre
 		return Result{}, RenderError{Msg: errMsg}
 	}
 	if runErr != nil || !done {
-		msg := stderr.String()
-		if msg == "" {
-			if runErr != nil {
-				msg = runErr.Error()
-			} else {
-				msg = "render berakhir tanpa hasil"
-			}
+		msg := "render gagal"
+		if runErr != nil {
+			msg += ": " + runErr.Error()
+		} else {
+			msg += ": render berakhir tanpa hasil"
+		}
+		if tail := stderr.String(); tail != "" {
+			msg = "render gagal: " + tail
 		}
 		return Result{}, RenderError{Msg: msg}
 	}
@@ -187,6 +189,7 @@ func (m *Manager) Probe(ctx context.Context, file string) (Probe, error) {
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, ew
 	err := cmd.Run()
+	killGroup(cmd)
 	ew.Flush()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -268,6 +271,9 @@ func (m *Manager) VideoFrames(ctx context.Context, file string, at []float64, di
 	var outs []string
 	for i, t := range at {
 		out := filepath.Join(dir, "frame-"+strconv.Itoa(i)+".png")
+		if err := os.Remove(out); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
 		stderr := &tailBuf{max: 20}
 		ew := &lineWriter{fn: stderr.add}
 		cmd := m.command(ctx, m.templateDir(), m.remotionBin(), "ffmpeg",
@@ -275,6 +281,7 @@ func (m *Manager) VideoFrames(ctx context.Context, file string, at []float64, di
 			"-frames:v", "1", "-vf", "scale=270:-2", "-y", out)
 		cmd.Stdout, cmd.Stderr = ew, ew
 		err := cmd.Run()
+		killGroup(cmd)
 		ew.Flush()
 		if err != nil {
 			if ctx.Err() != nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 const maxMediaBytes = 200 << 20
@@ -158,8 +159,11 @@ func copyTemplateTree(src, dst string) error {
 }
 
 // SyncPublic copies media from <prod>/{design,audio,assets,slides} into
-// <prod>/remotion/public/<same path>. Symlinks, other extensions and files
-// over 200 MiB are skipped; unchanged files (same size and mtime) are not recopied.
+// <prod>/remotion/public/<same path>. Symlinks (files and source folders), other
+// extensions and files over 200 MiB are skipped; unchanged files (same size and
+// mtime) are not recopied. All writes go through an os.Root on remotion/public,
+// so a symlink planted inside public (e.g. public/design -> /outside) makes
+// SyncPublic return an error instead of writing outside the production.
 func SyncPublic(prodDir string) error {
 	rdir, err := remotionDirOf(prodDir)
 	if err != nil {
@@ -170,6 +174,20 @@ func SyncPublic(prodDir string) error {
 	if l, err := isSymlink(pub); err == nil && l {
 		return errors.New("folder remotion/public tidak boleh berupa symlink")
 	}
+	if err := os.MkdirAll(pub, 0o755); err != nil {
+		return err
+	}
+	dstRoot, err := os.OpenRoot(pub)
+	if err != nil {
+		return err
+	}
+	defer dstRoot.Close()
+	srcRoot, err := os.OpenRoot(realProd)
+	if err != nil {
+		return err
+	}
+	defer srcRoot.Close()
+
 	for _, d := range mediaDirs {
 		root := filepath.Join(realProd, d)
 		if l, err := isSymlink(root); err != nil || l {
@@ -196,19 +214,46 @@ func SyncPublic(prodDir string) error {
 			if err != nil {
 				return err
 			}
-			dst := filepath.Join(pub, rel)
-			if dl, err := os.Lstat(dst); err == nil && dl.Mode().IsRegular() &&
-				dl.Size() == st.Size() && dl.ModTime().Equal(st.ModTime()) {
-				return nil
-			}
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-				return err
-			}
-			return copyFile(p, dst, 0o644, func() error { return os.Chtimes(dst, st.ModTime(), st.ModTime()) })
+			return syncOne(srcRoot, dstRoot, rel, st)
 		})
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func syncOne(srcRoot, dstRoot *os.Root, rel string, st fs.FileInfo) error {
+	if dl, err := dstRoot.Lstat(rel); err == nil {
+		if dl.Mode().IsRegular() && dl.Size() == st.Size() && dl.ModTime().Equal(st.ModTime()) {
+			return nil
+		}
+		if dl.Mode()&os.ModeSymlink != 0 {
+			if err := dstRoot.Remove(rel); err != nil {
+				return err
+			}
+		}
+	}
+	if dir := filepath.Dir(rel); dir != "." {
+		if err := dstRoot.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	in, err := srcRoot.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := dstRoot.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return dstRoot.Chtimes(rel, st.ModTime(), st.ModTime())
 }

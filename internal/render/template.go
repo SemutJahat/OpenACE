@@ -69,6 +69,8 @@ func (m *Manager) templateDir() string { return filepath.Join(m.Home, templateDi
 // Install writes or refreshes <home>/remotion-template/ according to the
 // embedded hash. node_modules is never touched.
 func (m *Manager) Install() error {
+	m.installMu.Lock()
+	defer m.installMu.Unlock()
 	if m.Home == "" {
 		return errors.New("home kosong")
 	}

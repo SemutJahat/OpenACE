@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,10 +29,11 @@ type Manager struct {
 	Home    string
 	NodeBin string // "" = find "node" in PATH
 
-	mu      sync.Mutex
-	running bool
-	failed  bool
-	log     []string
+	installMu sync.Mutex
+	mu        sync.Mutex
+	running   bool
+	failed    bool
+	log       []string
 }
 
 // Status describes the Remotion setup.
@@ -109,13 +111,19 @@ func (m *Manager) command(ctx context.Context, dir, name string, args ...string)
 	cmd.Env = m.env()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		killGroup(cmd)
+		return nil
 	}
 	cmd.WaitDelay = 3 * time.Second
 	return cmd
+}
+
+// killGroup SIGKILLs the command's whole process group (ESRCH ignored), so a
+// crashed process cannot leave children such as Chrome behind.
+func killGroup(cmd *exec.Cmd) {
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 // lineWriter splits written bytes into lines for fn.
@@ -235,20 +243,31 @@ func (m *Manager) doSetup(ctx context.Context) error {
 		m.appendLog("npx tidak ditemukan")
 		return err
 	}
-	steps := [][]string{
-		{npm, "ci", "--no-audit", "--no-fund"},
-		{npx, "remotion", "browser", "ensure"},
+	// A half-finished re-run must never look ready after a restart.
+	if err := os.Remove(filepath.Join(dir, lockFile)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	steps := []struct {
+		label string
+		args  []string
+	}{
+		{"npm ci gagal", []string{npm, "ci", "--no-audit", "--no-fund"}},
+		{"unduh Chrome gagal", []string{npx, "remotion", "browser", "ensure"}},
 	}
 	for _, st := range steps {
-		m.appendLog("$ " + strings.Join(st[1:], " "))
-		cmd := m.command(ctx, dir, st[0], st[1:]...)
+		m.appendLog("$ " + strings.Join(st.args[1:], " "))
+		cmd := m.command(ctx, dir, st.args[0], st.args[1:]...)
 		w := &lineWriter{fn: m.appendLog}
 		cmd.Stdout, cmd.Stderr = w, w
 		err := cmd.Run()
+		killGroup(cmd)
 		w.Flush()
 		if err != nil {
 			m.appendLog("gagal: " + err.Error())
-			return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("%s: %w", st.label, err)
 		}
 	}
 	return os.WriteFile(filepath.Join(dir, lockFile), []byte(lockHash()), 0o644)

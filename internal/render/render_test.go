@@ -53,8 +53,12 @@ func markReady(t *testing.T, m *Manager) {
 		t.Fatal(err)
 	}
 	dir := m.templateDir()
-	os.MkdirAll(filepath.Join(dir, "node_modules"), 0o755)
-	os.WriteFile(filepath.Join(dir, lockFile), []byte(lockHash()), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, lockFile), []byte(lockHash()), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestInstallWritesAndUpdates(t *testing.T) {
@@ -196,13 +200,19 @@ func TestPrepareProductionKeepsEdits(t *testing.T) {
 	if tgt, err := os.Readlink(filepath.Join(r, "node_modules")); err != nil || tgt != filepath.Join(m.templateDir(), "node_modules") {
 		t.Fatalf("symlink = %q, %v", tgt, err)
 	}
-	main := filepath.Join(r, "src", "Main.tsx")
-	os.WriteFile(main, []byte("my edit"), 0o644)
-	os.WriteFile(filepath.Join(m.templateDir(), versionFile), []byte("old"), 0o644)
+	main := filepath.Join(r, "src", "index.ts")
+	if err := os.WriteFile(main, []byte("my edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.templateDir(), versionFile), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Install(); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(r, "node_modules"))
+	if err := os.Remove(filepath.Join(r, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.PrepareProduction(prod); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +359,7 @@ exit 1
 	if !errors.As(err, &re) {
 		t.Fatalf("err = %#v", err)
 	}
-	lines := strings.Split(re.Msg, "\n")
+	lines := strings.Split(strings.TrimPrefix(re.Msg, "render gagal: "), "\n")
 	if len(lines) != 20 || lines[0] != "line 11" || lines[19] != "line 30" {
 		t.Fatalf("msg = %q", re.Msg)
 	}
@@ -405,5 +415,143 @@ esac
 	files, err := m.VideoFrames(context.Background(), "/x/v.mp4", []float64{0, 1.5}, dir)
 	if err != nil || len(files) != 2 || files[1] != filepath.Join(dir, "frame-1.png") {
 		t.Fatalf("files = %v, err = %v", files, err)
+	}
+}
+
+func TestSyncPublicRefusesSymlinkedPublicSubdir(t *testing.T) {
+	prod, outside := t.TempDir(), t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(prod, "design"), 0o755))
+	must(os.MkdirAll(filepath.Join(prod, "remotion", "public"), 0o755))
+	must(os.WriteFile(filepath.Join(prod, "design", "x.json"), []byte("{}"), 0o644))
+	must(os.Symlink(outside, filepath.Join(prod, "remotion", "public", "design")))
+	// SyncPublic returns an error (never writes through the link).
+	if err := SyncPublic(prod); err == nil {
+		t.Fatal("expected error")
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Fatalf("wrote outside production: %v", ents)
+	}
+	// a symlinked destination file is replaced, not followed
+	must(os.Remove(filepath.Join(prod, "remotion", "public", "design")))
+	must(os.MkdirAll(filepath.Join(prod, "remotion", "public", "design"), 0o755))
+	target := filepath.Join(outside, "victim.json")
+	must(os.WriteFile(target, []byte("keep"), 0o644))
+	must(os.Symlink(target, filepath.Join(prod, "remotion", "public", "design", "x.json")))
+	must(SyncPublic(prod))
+	if readFile(t, target) != "keep" {
+		t.Fatal("wrote through destination symlink")
+	}
+	if readFile(t, filepath.Join(prod, "remotion", "public", "design", "x.json")) != "{}" {
+		t.Fatal("destination not replaced")
+	}
+}
+
+func TestSetupFailureRemovesOldLock(t *testing.T) {
+	m, bin := newMgr(t, "mkdir -p node_modules\n")
+	ctx := context.Background()
+	if err := m.Setup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if m.Status(ctx).State != "ready" {
+		t.Fatal("not ready")
+	}
+	writeExe(t, filepath.Join(bin, "npm"), "rm -rf node_modules/.x; exit 1\n")
+	if err := m.Setup(ctx); err == nil {
+		t.Fatal("expected failure")
+	}
+	fresh := &Manager{Home: m.Home, NodeBin: m.NodeBin}
+	if s := fresh.Status(ctx).State; s == "ready" || fresh.Ready() == nil {
+		t.Fatalf("fresh manager state = %s", s)
+	}
+	if _, err := os.Stat(filepath.Join(m.templateDir(), lockFile)); !os.IsNotExist(err) {
+		t.Fatal("old lock left behind")
+	}
+}
+
+func TestSetupCommandLinesAndFailingNpx(t *testing.T) {
+	rec := filepath.Join(t.TempDir(), "rec.txt")
+	m, bin := newMgr(t, `echo "npm $@" >> "`+rec+`"
+mkdir -p node_modules
+`)
+	writeExe(t, filepath.Join(bin, "npx"), `echo "npx $@" >> "`+rec+`"
+exit 1
+`)
+	err := m.Setup(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unduh Chrome gagal") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := readFile(t, rec); got != "npm ci --no-audit --no-fund\nnpx remotion browser ensure\n" {
+		t.Fatalf("commands = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(m.templateDir(), lockFile)); !os.IsNotExist(err) {
+		t.Fatal("lock written despite failing npx")
+	}
+	writeExe(t, filepath.Join(bin, "npm"), "exit 1\n")
+	if err := m.Setup(context.Background()); err == nil || !strings.Contains(err.Error(), "npm ci gagal") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInstallConcurrent(t *testing.T) {
+	m := &Manager{Home: t.TempDir()}
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := m.Install(); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestRunKillsGroupAfterNormalExit(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	m := runMgr(t, `sleep 60 >/dev/null 2>&1 &
+echo $! > "`+pidFile+`"
+echo '{"type":"done","durationInFrames":1,"fps":30,"width":1,"height":1,"files":[]}'
+`)
+	if _, err := m.Run(context.Background(), t.TempDir(), Request{Mode: "still"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(readFile(t, pidFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for pidAlive(pid) {
+		if time.Now().After(deadline) {
+			t.Fatal("leftover child survived")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestRunFailureWrapsInIndonesian(t *testing.T) {
+	m := runMgr(t, "exit 1\n")
+	_, err := m.Run(context.Background(), t.TempDir(), Request{Mode: "still"}, nil)
+	var re RenderError
+	if !errors.As(err, &re) || !strings.HasPrefix(re.Msg, "render gagal") {
+		t.Fatalf("err = %#v", err)
+	}
+}
+
+func TestVideoFramesRejectsStaleFrame(t *testing.T) {
+	m := runMgr(t, "exit 0\n")
+	writeExe(t, filepath.Join(m.templateDir(), "node_modules", ".bin", "remotion"), "exit 0\n")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "frame-0.png"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.VideoFrames(context.Background(), "/x/v.mp4", []float64{0}, dir); err == nil {
+		t.Fatal("stale frame accepted")
 	}
 }
