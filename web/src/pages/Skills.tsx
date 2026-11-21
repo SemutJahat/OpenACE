@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { newId } from "../ids"
 import { deleteSkill, getSkill, importSkill, listSkills, resetSkill, saveSkill, type SkillDetail, type SkillSummary } from "../api"
 
 const NEW_TEMPLATE = `---
@@ -63,6 +64,10 @@ export default function Skills() {
     act(async () => {
       const name = isNew ? content.match(NAME_RE)?.[1]?.trim() : current?.name
       if (!name) throw new Error("Frontmatter harus berisi name.")
+      if (isNew) {
+        const n = newId(name, skills.map((x) => x.name), false)
+        if (n.error) throw new Error(n.error)
+      }
       await saveSkill(name, content)
       if (isNew) {
         setIsNew(false)

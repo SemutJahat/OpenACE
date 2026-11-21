@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { newId } from "../ids"
 import {
   deleteCredential,
   deleteImageEngine,
@@ -83,11 +84,7 @@ function Credentials() {
   )
 }
 
-const NEW_ENGINE: ImageEngine = { id: "", name: "", kind: "api", provider: "gemini", model: "", command: "", isDefault: false }
-
-function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
-}
+const NEW_ENGINE: ImageEngine = { id: "", name: "", kind: "api", provider: "gemini", model: "", command: "", baseUrl: "", isDefault: false }
 
 function ImageEngines() {
   const [engines, setEngines] = useState<ImageEngine[]>([])
@@ -134,7 +131,7 @@ function ImageEngines() {
         {engines.map((en) => (
           <li key={en.id}>
             <span>
-              <b>{en.name}</b> <span className="muted">· {en.kind}{en.provider && ` · ${en.provider}`}{en.model && ` · ${en.model}`}</span>{" "}
+              <b>{en.name}</b> <span className="muted">· {en.kind}{en.provider && ` · ${en.provider}`}{en.model && ` · ${en.model}`}{en.baseUrl && ` · ${en.baseUrl}`}</span>{" "}
               {en.isDefault && <span className="badge state-done">default</span>}
             </span>
             <span className="row">
@@ -161,7 +158,13 @@ function ImageEngines() {
           onSubmit={(e) => {
             e.preventDefault()
             act(async () => {
-              await saveImageEngine({ ...edit, id: isNew ? slug(edit.name) : edit.id })
+              let id = edit.id
+              if (isNew) {
+                const n = newId(edit.name, engines.map((x) => x.id))
+                if (n.error) throw new Error(n.error)
+                id = n.id!
+              }
+              await saveImageEngine({ ...edit, id })
               setEdit(null)
             })
           }}
@@ -173,7 +176,14 @@ function ImageEngines() {
           </label>
           <label>
             Jenis
-            <select value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value as "api" | "cli" })}>
+            <select value={edit.kind} onChange={(e) => {
+                const kind = e.target.value as "api" | "cli"
+                setEdit(
+                  kind === "cli"
+                    ? { ...edit, kind, provider: "", model: "", baseUrl: "" }
+                    : { ...edit, kind, command: "", provider: edit.provider || "gemini" },
+                )
+              }}>
               <option value="api">api</option>
               <option value="cli">cli</option>
             </select>
@@ -182,11 +192,18 @@ function ImageEngines() {
             <>
               <label>
                 Provider
-                <select value={edit.provider} onChange={(e) => setEdit({ ...edit, provider: e.target.value })}>
+                <select value={edit.provider} onChange={(e) => setEdit({ ...edit, provider: e.target.value, baseUrl: e.target.value === "openai" ? edit.baseUrl : "" })}>
                   <option value="gemini">gemini</option>
                   <option value="openai">openai</option>
                 </select>
               </label>
+              {edit.provider === "openai" && (
+                <label>
+                  Base URL
+                  <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="http://127.0.0.1:20133" />
+                  <span className="muted">kosong = https://api.openai.com; untuk bridge lokal mis. http://127.0.0.1:20133</span>
+                </label>
+              )}
               <label>
                 Model
                 <input value={edit.model} onChange={(e) => setEdit({ ...edit, model: e.target.value })} />

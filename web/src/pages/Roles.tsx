@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useState } from "react"
+import { newId } from "../ids"
 import { deleteRole, listProfiles, listRoles, listSkills, saveRole, type Profile, type RoleInfo, type SkillSummary } from "../api"
 
 const EMPTY: RoleInfo = { id: "", name: "", goal: "", instructions: "", outputs: [], skills: [], defaultProfileId: "", inUse: false }
-
-function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
-}
 
 function RoleEditor({
   role,
   isNew,
   skills,
   profiles,
+  existingIds,
   onSaved,
   onCancel,
 }: {
@@ -19,6 +17,7 @@ function RoleEditor({
   isNew: boolean
   skills: SkillSummary[]
   profiles: Profile[]
+  existingIds: string[]
   onSaved: () => void
   onCancel: () => void
 }) {
@@ -36,7 +35,12 @@ function RoleEditor({
     e.preventDefault()
     setError("")
     try {
-      const id = isNew ? slug(r.name) : r.id
+      let id = r.id
+      if (isNew) {
+        const n = newId(r.name, existingIds)
+        if (n.error) return setError(n.error)
+        id = n.id!
+      }
       await saveRole({ ...r, id, outputs: outputs.split("\n").map((x) => x.trim()).filter(Boolean) })
       onSaved()
     } catch (err) {
@@ -175,6 +179,7 @@ export default function Roles() {
           isNew={isNew}
           skills={skills}
           profiles={profiles}
+          existingIds={roles.map((x) => x.id)}
           onCancel={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)

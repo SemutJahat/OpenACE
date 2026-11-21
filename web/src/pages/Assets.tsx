@@ -14,14 +14,9 @@ import {
   type AssetInfo,
 } from "../api"
 import { isAudioFile, isImageFile } from "../assets"
+import { kindLabel, statusLabel } from "../labels"
 import { thumbKey, useAssetThumbs } from "../useAssetThumbs"
 
-const KIND_LABEL: Record<string, string> = {
-  character: "Karakter", location: "Lokasi", object: "Objek", style: "Gaya", logo: "Logo", audio: "Audio", voice: "Suara",
-}
-const STATUS_LABEL: Record<string, string> = { draft: "Draf", active: "Aktif", archived: "Diarsipkan" }
-export const kindLabel = (k: string) => KIND_LABEL[k] ?? k
-export const statusLabel = (s: string) => STATUS_LABEL[s] ?? s
 
 /** Thumbnail aset: dicoba sebagai gambar dari berkas pertama; tersembunyi kalau tidak ada. */
 export function AssetThumb({ asset, file, className }: { asset: AssetInfo; file?: string; className?: string }) {

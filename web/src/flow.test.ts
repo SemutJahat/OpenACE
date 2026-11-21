@@ -28,3 +28,9 @@ test("validateFlow rejects cycles and self-dependency", () => {
   expect(validateFlow([s("a", ["b"]), s("b", ["a"])])).toMatch(/siklus/)
   expect(validateFlow([s("a", ["a"])])).toMatch(/siklus/)
 })
+
+test("validateFlow trims ids consistently", () => {
+  expect(validateFlow([s(" a "), s("b", ["a"])])).toBeNull()
+  expect(validateFlow([s("a"), s(" a ")])).toMatch(/ganda/)
+  expect(validateFlow([s(" a ", ["b"]), s("b", ["a"])])).toMatch(/siklus/)
+})

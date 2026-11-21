@@ -84,6 +84,7 @@ export interface ImageEngine {
   provider: string
   model: string
   command: string
+  baseUrl: string
   isDefault: boolean
 }
 

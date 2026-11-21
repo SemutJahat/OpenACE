@@ -22,6 +22,7 @@ import {
   waitingInTerminal,
   type TaskInfo,
 } from "../board"
+import { kindLabel } from "../labels"
 import Terminal from "./Terminal"
 
 // Batas jawaban di server adalah 8 KiB (byte); batas karakter ini hanya penahan awal.
@@ -61,7 +62,7 @@ function SaveAssetForm({ productionId, a, onDone }: { productionId: string; a: A
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
           {ASSET_KINDS.map((k) => (
             <option key={k} value={k}>
-              {k}
+              {kindLabel(k)}
             </option>
           ))}
         </select>

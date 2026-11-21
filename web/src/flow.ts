@@ -5,31 +5,32 @@ export interface FlowStage {
 }
 
 /** Memvalidasi alur team di klien. Mengembalikan pesan kesalahan, atau null kalau sah. */
-export function validateFlow(stages: FlowStage[]): string | null {
+export function validateFlow(raw: FlowStage[]): string | null {
+  const stages = raw.map((s) => ({ ...s, id: s.id.trim(), after: (s.after ?? []).map((a) => a.trim()) }))
   if (stages.length === 0) return "Alur harus punya minimal satu tahap."
   const ids = new Set<string>()
   for (const s of stages) {
-    const id = s.id.trim()
+    const id = s.id
     if (!id) return "Setiap tahap harus punya id."
     if (!s.role.trim()) return `Tahap "${id}" belum punya peran.`
     if (ids.has(id)) return `Id tahap ganda: "${id}".`
     ids.add(id)
   }
   for (const s of stages) {
-    for (const a of s.after ?? []) {
+    for (const a of s.after) {
       if (!ids.has(a)) return `Tahap "${s.id}" menunggu tahap yang tidak dikenal: "${a}".`
     }
   }
   // deteksi siklus (Kahn)
   const indeg = new Map<string, number>()
-  for (const s of stages) indeg.set(s.id, new Set(s.after ?? []).size)
+  for (const s of stages) indeg.set(s.id, new Set(s.after).size)
   const queue = stages.filter((s) => indeg.get(s.id) === 0).map((s) => s.id)
   let seen = 0
   while (queue.length) {
     const cur = queue.shift()!
     seen++
     for (const s of stages) {
-      if ((s.after ?? []).includes(cur)) {
+      if ((s.after).includes(cur)) {
         const n = (indeg.get(s.id) ?? 0) - 1
         indeg.set(s.id, n)
         if (n === 0) queue.push(s.id)

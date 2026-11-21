@@ -11,6 +11,7 @@ import {
   type RoleInfo,
   type Team,
 } from "../api"
+import { newId } from "../ids"
 import FlowEditor from "../components/FlowEditor"
 import { validateFlow } from "../flow"
 
@@ -21,16 +22,13 @@ const CONTENT_TYPES = [
 
 const EMPTY: Team = { id: "", name: "", contentType: "video", stages: [], roles: {}, imageEngines: {}, builtin: false }
 
-function slug(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
-}
-
 function TeamEditor({
   team,
   isNew,
   roles,
   profiles,
   engines,
+  existingIds,
   onSaved,
   onCancel,
 }: {
@@ -39,6 +37,7 @@ function TeamEditor({
   roles: RoleInfo[]
   profiles: Profile[]
   engines: ImageEngine[]
+  existingIds: string[]
   onSaved: () => void
   onCancel: () => void
 }) {
@@ -67,8 +66,15 @@ function TeamEditor({
     if (problem) return setError(problem)
     // buang pemetaan untuk peran yang tidak ada di alur
     const keep = (m: Record<string, string> | null) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => roleIds.includes(k)))
+    let id = t.id
+    if (isNew) {
+      const n = newId(t.name, existingIds)
+      if (n.error) return setError(n.error)
+      id = n.id!
+    }
+    const clean = stages.map((s) => ({ ...s, id: s.id.trim(), after: (s.after ?? []).map((a) => a.trim()) }))
     try {
-      await saveTeam({ ...t, id: isNew ? slug(t.name) : t.id, roles: keep(t.roles), imageEngines: keep(t.imageEngines) })
+      await saveTeam({ ...t, id, stages: clean, roles: keep(t.roles), imageEngines: keep(t.imageEngines) })
       onSaved()
     } catch (err) {
       setError((err as Error).message)
@@ -212,6 +218,7 @@ export default function Teams() {
           roles={roles}
           profiles={profiles}
           engines={engines}
+          existingIds={teams.map((x) => x.id)}
           onCancel={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
