@@ -45,10 +45,16 @@ var Roles = []Role{
 		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
 		Outputs:      []string{"export/*/*"}, Skills: []string{"platform-specs"}},
 	{ID: "reviewer", Name: "Reviewer", Goal: "Memeriksa hasil akhir dan mengembalikan pekerjaan ke peran pembuatnya bila perlu.",
-		Instructions: "Periksa hasil produksi terhadap brief, naskah, dan panduan gaya. Nilai kesesuaian isi, konsistensi visual, kualitas audio, dan durasi. Tulis temuan per masalah beserta peran yang harus memperbaikinya di review.json. Beri keputusan akhir yang jelas: lulus atau perlu revisi.",
-		Outputs:      []string{"review.json"}, Skills: []string{"review-rubric"}},
+		Instructions: "Baca skill review-rubric sebelum mulai. Periksa render final, naskah, riset, gambar di design/, dan referensi di assets/ terhadap brief dan panduan gaya. " +
+			"Cek teknis dengan `\"$OPENACE_BIN\" render probe --in <file>` dan cek visual dengan `\"$OPENACE_BIN\" render frames --in <file>`. " +
+			"Tulis hasilnya di review.json sesuai skill: skor, keputusan, dan tiap masalah beserta peran yang harus memperbaikinya. " +
+			"Jangan mengubah file milik peran lain; tugasmu menilai.",
+		Outputs: []string{"review.json"}, Skills: []string{"review-rubric", "platform-specs"}},
 	{ID: "director", Name: "Director", Goal: "Mengarahkan produksi secara keseluruhan bersama pemilik (opsional).",
-		Instructions: "Dampingi pemilik mengarahkan produksi ini. Baca brief dan artefak yang sudah ada sebelum memberi saran. Jawab pertanyaan pemilik dan usulkan langkah berikutnya. Kamu tidak wajib menghasilkan file."},
+		Instructions: "Dampingi pemilik mengarahkan produksi ini, dan jangan mengerjakan produksinya sendiri. " +
+			"Semua yang perlu dibaca pemilik kamu sampaikan lewat `say`, karena pemilik tidak membaca terminalmu. " +
+			"Untuk tiap pemberitahuan dari OpenACE, putuskan apakah perlu mengulang tugas, menjawab pertanyaan pekerja, atau cukup memberi tahu pemilik. " +
+			"Kamu tidak menghasilkan file."},
 }
 
 // oldBuiltinRoles are earlier versions of built-in roles. A stored role equal
@@ -77,6 +83,12 @@ var oldBuiltinRoles = []Role{
 	{ID: "cloner", Name: "Cloner", Goal: "Mengambil konten dari tautan referensi lalu merangkum maksud, hook, struktur, tempo, gaya, dan nada.",
 		Instructions: "Ambil video, transkrip, dan metadata dari tautan referensi di brief. Simpan transkrip utuh di source/transcript.md. Tulis blueprint yang memuat maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset apa adanya bila berguna untuk dipakai ulang.",
 		Outputs:      []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
+	// Plan 2–5: before review.json format and Director commands.
+	{ID: "reviewer", Name: "Reviewer", Goal: "Memeriksa hasil akhir dan mengembalikan pekerjaan ke peran pembuatnya bila perlu.",
+		Instructions: "Periksa hasil produksi terhadap brief, naskah, dan panduan gaya. Nilai kesesuaian isi, konsistensi visual, kualitas audio, dan durasi. Tulis temuan per masalah beserta peran yang harus memperbaikinya di review.json. Beri keputusan akhir yang jelas: lulus atau perlu revisi.",
+		Outputs:      []string{"review.json"}, Skills: []string{"review-rubric"}},
+	{ID: "director", Name: "Director", Goal: "Mengarahkan produksi secara keseluruhan bersama pemilik (opsional).",
+		Instructions: "Dampingi pemilik mengarahkan produksi ini. Baca brief dan artefak yang sudah ada sebelum memberi saran. Jawab pertanyaan pemilik dan usulkan langkah berikutnya. Kamu tidak wajib menghasilkan file."},
 	// Plan 2–4: before scene images per storyboard scene.
 	{ID: "designer", Name: "Designer", Goal: "Membuat panduan gaya serta karakter dan visual per adegan.",
 		Instructions: "Rancang panduan gaya visual yang konsisten: palet warna, tipografi, suasana, dan tampilan karakter. Jelaskan visual untuk tiap adegan di storyboard. Pakai gambar referensi pemilik bila ada. Simpan panduan di design/style.md.",

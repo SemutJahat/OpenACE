@@ -322,6 +322,12 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 		}
 		want := cur
 		want.DefaultProfileID = "p1"
+		if want.Skills == nil {
+			want.Skills = []string{}
+		}
+		if want.Outputs == nil {
+			want.Outputs = []string{}
+		}
 		if got, _ := lib.Role(ctx, old.ID); !reflect.DeepEqual(got, want) {
 			t.Errorf("%d: %s tidak diperbarui: %+v", i, old.ID, got)
 		}
@@ -395,4 +401,131 @@ func TestUpgradeBuiltinCloner(t *testing.T) {
 	if got, _ := libE.Role(ctx, "cloner"); !reflect.DeepEqual(got, ed) {
 		t.Fatalf("editan tertimpa: %+v", got)
 	}
+}
+
+func storedTeam(t *testing.T, lib *Library, id string) Team {
+	t.Helper()
+	tm, err := lib.Team(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tm
+}
+
+func TestUpgradeBuiltinTeamsKeepsRolesAndEngines(t *testing.T) {
+	if len(oldBuiltinTeams) != 4 {
+		t.Fatalf("oldBuiltinTeams %d", len(oldBuiltinTeams))
+	}
+	for _, old := range oldBuiltinTeams {
+		cur, ok := findTeam(old.ID)
+		if !ok || reflect.DeepEqual(old.Stages, cur.Stages) {
+			t.Fatalf("%s: versi lama tidak beda dari sekarang", old.ID)
+		}
+		lib, _ := newLib(t, nil)
+		stored := old
+		stored.Roles = map[string]string{"designer": "p9"}
+		stored.ImageEngines = map[string]string{"designer": "e1"}
+		if err := lib.putTeam(ctx, stored); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := storedTeam(t, lib, old.ID)
+			if !sameTeam(got, cur) || got.Roles["designer"] != "p9" || got.ImageEngines["designer"] != "e1" || !got.Builtin {
+				t.Errorf("%s: %+v", old.ID, got)
+			}
+		}
+	}
+}
+
+func TestUpgradeBuiltinTeamsSkipsEdited(t *testing.T) {
+	old := oldBuiltinTeams[0]
+	for name, edit := range map[string]func(*Team){
+		"nama": func(tm *Team) { tm.Name += " saya" },
+		"tipe": func(tm *Team) { tm.ContentType = "carousel" },
+		"tahap": func(tm *Team) {
+			tm.Stages = append(slices.Clone(tm.Stages), Stage{ID: "x", Role: "publisher", After: []string{"compose"}})
+		},
+	} {
+		lib, _ := newLib(t, nil)
+		stored := old
+		edit(&stored)
+		if err := lib.putTeam(ctx, stored); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := storedTeam(t, lib, old.ID); !sameTeam(got, stored) {
+			t.Errorf("%s: editan tertimpa: %+v", name, got)
+		}
+	}
+	// A deleted team stays deleted; a team already current is untouched.
+	lib, _ := newLib(t, nil)
+	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Team(ctx, old.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("team terhapus muncul lagi: %v", err)
+	}
+	cur, _ := findTeam(old.ID)
+	cur.Roles = map[string]string{"designer": "p9"}
+	cur.ImageEngines = map[string]string{"designer": "e1"}
+	if err := lib.putTeam(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedTeam(t, lib, old.ID); !sameTeam(got, cur) || got.Roles["designer"] != "p9" || got.ImageEngines["designer"] != "e1" {
+		t.Errorf("team yang sudah terbaru berubah: %+v", got)
+	}
+}
+
+func TestOldReviewerUpgraded(t *testing.T) {
+	ids := map[string]bool{}
+	for _, old := range oldBuiltinRoles {
+		ids[old.ID] = true
+	}
+	if !ids["reviewer"] || !ids["director"] {
+		t.Fatalf("versi lama Reviewer dan Director harus terdaftar: %v", ids)
+	}
+	for _, id := range []string{"reviewer", "director"} {
+		for _, old := range oldBuiltinRoles {
+			if old.ID != id {
+				continue
+			}
+			lib, _ := newLib(t, nil)
+			stored := old
+			stored.DefaultProfileID = "p1"
+			if err := lib.putRole(ctx, stored); err != nil {
+				t.Fatal(err)
+			}
+			if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+				t.Fatal(err)
+			}
+			cur, _ := FindRole(id)
+			cur.DefaultProfileID = "p1"
+			if cur.Skills == nil {
+				cur.Skills = []string{}
+			}
+			if cur.Outputs == nil {
+				cur.Outputs = []string{}
+			}
+			if got, _ := lib.Role(ctx, id); !reflect.DeepEqual(got, cur) {
+				t.Errorf("%s tidak diperbarui: %+v", id, got)
+			}
+		}
+	}
+}
+
+func findTeam(id string) (Team, bool) {
+	for _, tm := range Teams {
+		if tm.ID == id {
+			return tm, true
+		}
+	}
+	return Team{}, false
 }

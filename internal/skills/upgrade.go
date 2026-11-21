@@ -43,6 +43,10 @@ var oldBuiltinSkills = map[string][]string{
 		"3475e5da985e4208778ec99f29d3e562644f69c60fcb876888cf3b87e7f01ee1", // f0340a4
 		"a7b485201b2ba4ee52bf23e0269eaadd69a18d4146bae04e836216a0225aeaff", // 45d3d53
 	},
+	// review-rubric before Plan 6: approve/revise/reject with six criteria.
+	"review-rubric": {
+		"d9250e1f0ebf59bb54374f1d7b49591e7b682cd8b41489e6c0665d29cd1b440a", // 22e37a7
+	},
 	// visual-style: earlier versions.
 	"visual-style": {
 		"61b184114aff27183bff5f5ea43ccb6d45567bdb7c552e79e2d7807622c350be", // ddccbe8

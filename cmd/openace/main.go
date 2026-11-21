@@ -149,6 +149,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
 		return err
 	}
+	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
+		return err
+	}
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock

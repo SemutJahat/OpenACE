@@ -20,7 +20,7 @@ type PromptInput struct {
 	Inputs     []string   // required outputs from earlier stages
 	Outputs    []string   // the stage's required outputs; empty means the role's
 	Skills     []SkillRef // the role's skills that exist in the library
-	Note       string     // owner's retry note, may be empty
+	Note       string     // retry note (owner, Director or Reviewer), may be empty
 }
 
 const skillCommands = "`\"$OPENACE_BIN\" skill show <nama>` (isi SKILL.md) dan `\"$OPENACE_BIN\" skill path <nama>` (folder skill, untuk file pendukungnya)"
@@ -46,7 +46,7 @@ func langLine(p store.Production) string {
 func usesLongTools(skills []string) bool {
 	for _, k := range skills {
 		switch k {
-		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint":
+		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint", "review-rubric":
 			return true
 		}
 	}
@@ -116,7 +116,7 @@ func TaskPrompt(in PromptInput) string {
 		}
 	}
 	if strings.TrimSpace(in.Note) != "" {
-		fmt.Fprintf(&b, "\n## Catatan ulang dari pemilik\n%s\n", in.Note)
+		fmt.Fprintf(&b, "\n## Catatan untuk percobaan ini\n%s\n", in.Note)
 	}
 	b.WriteString("\n## Aturan lapor\n")
 	b.WriteString("Semua path relatif ke folder ini. Setelah menulis setiap file output, daftarkan:\n")
@@ -162,5 +162,59 @@ func ProductionInstructions(p store.Production) string {
 	b.WriteString("- " + longTools + "\n")
 	b.WriteString("## Membaca ulang tugas\n")
 	b.WriteString("Jalankan `\"$OPENACE_BIN\" task show` untuk melihat peran, input, output wajib, dan catatan tugasmu. Brief lengkap ada di brief.md.\n")
+	return b.String()
+}
+
+// StageInfo is one stage of the production's flow as the Director prompt lists it.
+type StageInfo struct {
+	ID, Role, RoleName string
+	After              []string
+}
+
+// DirectorInput is everything DirectorPrompt needs.
+type DirectorInput struct {
+	Role       Role
+	Production store.Production
+	Stages     []StageInfo
+}
+
+// DirectorPrompt builds the first prompt of a production's Director session.
+func DirectorPrompt(in DirectorInput) string {
+	var b strings.Builder
+	p := in.Production
+	fmt.Fprintf(&b, "Kamu berperan sebagai %s dalam produksi konten ini.\nTujuanmu: %s\n\n", in.Role.Name, in.Role.Goal)
+	b.WriteString(langLine(p))
+	fmt.Fprintf(&b, "## Instruksi peran\n%s\n\n", in.Role.Instructions)
+	b.WriteString("## Produksi\n")
+	if p.Title != "" {
+		fmt.Fprintf(&b, "Judul: %s\n", p.Title)
+	}
+	if strings.TrimSpace(p.Brief) != "" {
+		fmt.Fprintf(&b, "Brief (isi di antara tanda <brief> dan </brief>):\n<brief>\n%s\n</brief>\n", p.Brief)
+	} else {
+		b.WriteString("Baca brief lengkap di brief.md.\n")
+	}
+	writeSources(&b, p)
+	b.WriteString("\n## Alur tahap\n")
+	for _, s := range in.Stages {
+		fmt.Fprintf(&b, "- %s (%s)", s.ID, s.RoleName)
+		if len(s.After) > 0 {
+			fmt.Fprintf(&b, " setelah %s", strings.Join(s.After, ", "))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\n## Cara kerja\n")
+	b.WriteString("Pemberitahuan dari OpenACE (laporan pekerja, pertanyaan, tugas yang butuh perhatian, hasil review) datang ke sesi ini sebagai baris berawalan `[OpenACE] `. " +
+		"Pesan dari pemilik datang sebagai baris berawalan `[Pemilik] `. Tunggu di sela pesan; kamu tidak perlu memantau terus-menerus.\n")
+	b.WriteString("\n## Perintah\n")
+	b.WriteString("- `\"$OPENACE_BIN\" say \"<pesan>\"`: kirim pesan ke pemilik.\n")
+	b.WriteString("- `\"$OPENACE_BIN\" director status`: lihat status tiap tugas.\n")
+	b.WriteString("- `\"$OPENACE_BIN\" director retry <tahap> --note \"<catatan>\"`: ulangi tugas tahap itu dengan catatan.\n")
+	b.WriteString("- `\"$OPENACE_BIN\" director answer <tahap> \"<jawaban>\"`: jawab pertanyaan pekerja di tahap itu.\n")
+	b.WriteString("\n## Aturan\n")
+	b.WriteString("- Tulis jawaban ke pemilik hanya lewat `say`; pemilik tidak membaca terminal.\n")
+	b.WriteString("- Jangan menulis file produksi dan jangan memanggil `report`; itu tugas para pekerja.\n")
+	b.WriteString("- Pertanyaan pekerja boleh kamu jawab sendiri dengan `director answer`, atau serahkan ke pemilik lewat `say`.\n")
+	b.WriteString("- Buka dengan satu `say` singkat bahwa kamu siap.\n")
 	return b.String()
 }
