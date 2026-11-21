@@ -95,6 +95,8 @@ export default function Board({
         {production && <span className={`badge prod-${production.status}`}>{productionStatusLabel(production.status)}</span>}
       </div>
       {error && <div className="error">{error}</div>}
+      {!production && !error && <p className="muted">Memuat...</p>}
+      {production && (
       <div className="board-body">
         <div className="board">
           {COLUMNS.map((c) => (
@@ -125,6 +127,7 @@ export default function Board({
         </div>
         {sel && <TaskPanel key={sel.id} task={sel} progress={sel.status === "running" ? progress.byTask[sel.id] : undefined} profiles={profiles} artifacts={artifacts} onClose={() => setSelected("")} />}
       </div>
+      )}
     </div>
   )
 }
