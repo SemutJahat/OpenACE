@@ -237,6 +237,7 @@ function ImageEngines() {
 function Voice() {
   const [voice, setVoice] = useState("")
   const [model, setModel] = useState("")
+  const [sttModel, setSttModel] = useState("")
   const [error, setError] = useState("")
   const [info, setInfo] = useState("")
   useEffect(() => {
@@ -244,6 +245,7 @@ function Voice() {
       .then((s) => {
         setVoice(s["tts.voice"] ?? "")
         setModel(s["tts.model"] ?? "")
+        setSttModel(s["stt.model"] ?? "")
       })
       .catch((e) => setError((e as Error).message))
   }, [])
@@ -253,7 +255,7 @@ function Voice() {
     setError("")
     setInfo("")
     try {
-      await saveSettings({ "tts.voice": voice.trim(), "tts.model": model.trim() })
+      await saveSettings({ "tts.voice": voice.trim(), "tts.model": model.trim(), "stt.model": sttModel.trim() })
       setInfo("Pengaturan disimpan.")
     } catch (err) {
       setError((err as Error).message)
@@ -273,6 +275,10 @@ function Voice() {
         <label>
           Model TTS
           <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="eleven_multilingual_v2" />
+        </label>
+        <label>
+          Model transkripsi
+          <input value={sttModel} onChange={(e) => setSttModel(e.target.value)} placeholder="scribe_v2" />
         </label>
         <button type="submit">Simpan</button>
       </form>
