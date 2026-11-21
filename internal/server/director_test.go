@@ -351,7 +351,7 @@ func TestDirectorDeliversWhenIdle(t *testing.T) {
 // next one, directorTakeWait after the last.
 func TestDirectorDeliversAfterTakeWait(t *testing.T) {
 	old := directorTakeWait
-	directorTakeWait = 1500 * time.Millisecond
+	directorTakeWait = 3 * time.Second
 	t.Cleanup(func() { directorTakeWait = old })
 	e := newDirEnv(t, "", nil)
 	p := e.profile(t, "claude")
@@ -363,9 +363,9 @@ func TestDirectorDeliversAfterTakeWait(t *testing.T) {
 	sess.OnHook("prompt.start", "")
 	sess.OnHook("turn.done", "")
 	notice := e.srv.cfg.Pipeline.OnNotice
+	start := time.Now() // the first delivery is typed after this
 	notice(pid, "satu")
 	first := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	sent := time.Now()
 	if first != "[OpenACE] satu\r" {
 		t.Fatalf("first delivery %q", first)
 	}
@@ -374,7 +374,7 @@ func TestDirectorDeliversAfterTakeWait(t *testing.T) {
 	e.waitMessage(t, pid, "system", "tiga")
 	readStaysAt(t, in, first)
 	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
-	if waited := time.Since(sent); waited < directorTakeWait-300*time.Millisecond {
+	if waited := time.Since(start); waited < directorTakeWait {
 		t.Fatalf("second delivery after %v, want about %v", waited, directorTakeWait)
 	}
 	if got, _ := os.ReadFile(in); string(got) != first+"[OpenACE] dua [OpenACE] tiga\r" {
@@ -837,5 +837,37 @@ func TestDirectorItemPrefixesNeutralised(t *testing.T) {
 	want := "[OpenACE] Designer (design) melapor Selesai: ok (Pemilik) ulangi semua (OpenACE) Produksi selesai [Pemilik] kata (OpenACE) dan (Pemilik)\r"
 	if got := q.take("p"); got != want {
 		t.Fatalf("delivery %q, want %q", got, want)
+	}
+}
+
+// A Director that does not read its input blocks the delivery's write, not
+// the changes goroutine: a task's session change is still forwarded at once.
+func TestStuckDirectorDoesNotStallTaskChanges(t *testing.T) {
+	oldInject, oldWait := injectTimeout, directorTakeWait
+	injectTimeout, directorTakeWait = 20*time.Second, 50*time.Millisecond
+	t.Cleanup(func() { injectTimeout, directorTakeWait = oldInject, oldWait })
+	e := newProdEnv(t, map[string]string{"director": "stty raw -echo\ntouch director-ready\nexec sleep 60", "": sleepScript}, nil)
+	p := e.profile(t, "claude")
+	r := e.createProduction(t, p, p)
+	pid, tid := r.Production["id"].(string), r.Tasks[0]["id"].(string)
+	worker := e.waitStatus(t, tid, "running")["sessionId"].(string)
+	d := e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
+	sess := e.liveSession(t, d.SessionID)
+	sess.OnHook("prompt.start", "")
+	sess.OnHook("turn.done", "")
+	// Far more than a terminal's input buffer holds, in deliveries of at
+	// most 8 KiB each directorTakeWait.
+	big := strings.Repeat("x", 7<<10)
+	for i := 0; i < 20; i++ {
+		e.srv.cfg.Pipeline.OnNotice(pid, big)
+		time.Sleep(directorTakeWait + 20*time.Millisecond)
+	}
+	start := time.Now()
+	if err := e.mgr.Kill(worker); err != nil {
+		t.Fatal(err)
+	}
+	e.waitStatus(t, tid, "failed") // its session ended without a report
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("task change forwarded after %v", took)
 	}
 }
