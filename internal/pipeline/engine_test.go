@@ -190,11 +190,11 @@ func writeFile(t *testing.T, dir, rel string) {
 }
 
 // addTemplate registers a test template for the duration of the test.
-func addTemplate(t *testing.T, tpl catalog.Template) {
+func addTemplate(t *testing.T, tpl catalog.Team) {
 	t.Helper()
-	old := catalog.Templates
-	catalog.Templates = append(append([]catalog.Template{}, old...), tpl)
-	t.Cleanup(func() { catalog.Templates = old })
+	old := catalog.Teams
+	catalog.Teams = append(append([]catalog.Team{}, old...), tpl)
+	t.Cleanup(func() { catalog.Teams = old })
 }
 
 func wantStatus(t *testing.T, tk store.Task, status string) {
@@ -278,7 +278,7 @@ func TestNewProductionRejects(t *testing.T) {
 }
 
 func TestScheduleRespectsDepsAndLimit(t *testing.T) {
-	addTemplate(t, catalog.Template{ID: "uji-paralel", Stages: []catalog.Stage{
+	addTemplate(t, catalog.Team{ID: "uji-paralel", Stages: []catalog.Stage{
 		{ID: "a", Role: "researcher"},
 		{ID: "b", Role: "cloner"},
 		{ID: "c", Role: "scriptwriter", After: []string{"a", "b"}},
@@ -539,7 +539,7 @@ func TestExitWithoutReportFails(t *testing.T) {
 }
 
 func TestRetryResetsDownstream(t *testing.T) {
-	addTemplate(t, catalog.Template{ID: "uji-rantai", Stages: []catalog.Stage{
+	addTemplate(t, catalog.Team{ID: "uji-rantai", Stages: []catalog.Stage{
 		{ID: "a", Role: "researcher"},
 		{ID: "b", Role: "scriptwriter", After: []string{"a"}},
 		{ID: "c", Role: "designer", After: []string{"b"}},
@@ -853,7 +853,7 @@ func TestBadInput(t *testing.T) {
 }
 
 func TestGlobOutputNeedsRegularFile(t *testing.T) {
-	addTemplate(t, catalog.Template{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
+	addTemplate(t, catalog.Team{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
 	r := newRig(t, 0)
 	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "uji-narasi",
 		Roles: map[string]string{"narrator": "p5"}, Root: r.root})

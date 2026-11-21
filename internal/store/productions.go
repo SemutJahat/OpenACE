@@ -11,17 +11,18 @@ import (
 // Production is one video production. Roles maps role ID to profile ID.
 type Production struct {
 	ID, Title, Brief, TemplateID, Language, Dir, Status string
+	ImageEngine                                         string `json:"imageEngine"`
 	Platforms                                           []string
 	Roles                                               map[string]string
 	CreatedAt                                           time.Time
 }
 
-const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at`
+const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine`
 
 func scanProduction(r scanner) (Production, error) {
 	var p Production
 	var platforms, roles, created string
-	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created); err != nil {
+	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine); err != nil {
 		return Production{}, err
 	}
 	if err := json.Unmarshal([]byte(platforms), &p.Platforms); err != nil {
@@ -51,8 +52,8 @@ func (s *Store) CreateProduction(ctx context.Context, p Production) (Production,
 		return Production{}, err
 	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt))
+		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine)
 	if err != nil {
 		return Production{}, err
 	}

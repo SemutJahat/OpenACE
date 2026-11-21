@@ -145,8 +145,8 @@ func (s *Server) productionWithTasks(p store.Production, tasks []store.Task) pro
 }
 
 func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
-	out := make([]templateJSON, 0, len(catalog.Templates))
-	for _, t := range catalog.Templates {
+	out := make([]templateJSON, 0, len(catalog.Teams))
+	for _, t := range catalog.Teams {
 		stages := make([]stageJSON, 0, len(t.Stages))
 		for _, st := range t.Stages {
 			stages = append(stages, stageJSON{ID: st.ID, Role: st.Role, After: orEmpty(st.After)})
@@ -211,7 +211,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "judul wajib diisi")
 		return
 	}
-	tpl, ok := catalog.FindTemplate(req.TemplateID)
+	tpl, ok := catalog.FindTeam(req.TemplateID)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "template tidak dikenal: "+req.TemplateID)
 		return

@@ -7,46 +7,48 @@ import (
 	"openace/internal/store"
 )
 
-func TestAllTemplatesValid(t *testing.T) {
-	for _, tpl := range Templates {
-		if err := tpl.Validate(); err != nil {
+func roleOK(id string) bool { _, ok := FindRole(id); return ok }
+
+func TestAllTeamsValid(t *testing.T) {
+	for _, tpl := range Teams {
+		if err := tpl.Validate(roleOK); err != nil {
 			t.Errorf("template %s: %v", tpl.ID, err)
 		}
 	}
-	if _, ok := FindTemplate("riset-naskah"); !ok {
+	if _, ok := FindTeam("riset-naskah"); !ok {
 		t.Fatal("riset-naskah tidak ada")
 	}
 }
 
 func TestValidateRejectsCycle(t *testing.T) {
-	tpl := Template{ID: "x", Stages: []Stage{
+	tpl := Team{ID: "x", Stages: []Stage{
 		{ID: "a", Role: "researcher", After: []string{"b"}},
 		{ID: "b", Role: "scriptwriter", After: []string{"a"}},
 	}}
-	if err := tpl.Validate(); err == nil {
+	if err := tpl.Validate(roleOK); err == nil {
 		t.Fatal("siklus harus ditolak")
 	}
 }
 
 func TestValidateRejectsSelfLoop(t *testing.T) {
-	tpl := Template{ID: "x", Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"a"}}}}
-	if err := tpl.Validate(); err == nil {
+	tpl := Team{ID: "x", Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"a"}}}}
+	if err := tpl.Validate(roleOK); err == nil {
 		t.Fatal("self-loop harus ditolak")
 	}
 }
 
 func TestValidateRejectsUnknownRole(t *testing.T) {
-	tpl := Template{ID: "x", Stages: []Stage{{ID: "a", Role: "tukang-sulap"}}}
-	if err := tpl.Validate(); err == nil {
+	tpl := Team{ID: "x", Stages: []Stage{{ID: "a", Role: "tukang-sulap"}}}
+	if err := tpl.Validate(roleOK); err == nil {
 		t.Fatal("role tidak dikenal harus ditolak")
 	}
 }
 
 func TestValidateRejectsMissingAfterAndDuplicate(t *testing.T) {
-	if err := (Template{Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"z"}}}}).Validate(); err == nil {
+	if err := (Team{Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"z"}}}}).Validate(roleOK); err == nil {
 		t.Error("After tak ada harus ditolak")
 	}
-	if err := (Template{Stages: []Stage{{ID: "a", Role: "researcher"}, {ID: "a", Role: "researcher"}}}).Validate(); err == nil {
+	if err := (Team{Stages: []Stage{{ID: "a", Role: "researcher"}, {ID: "a", Role: "researcher"}}}).Validate(roleOK); err == nil {
 		t.Error("ID ganda harus ditolak")
 	}
 }
