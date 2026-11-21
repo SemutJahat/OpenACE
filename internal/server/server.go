@@ -55,6 +55,12 @@ type Config struct {
 	Library *catalog.Library
 	// Skills is the skill library in <home>/skills.
 	Skills *skills.Library
+	// GeminiBaseURL replaces the Gemini API's address (tests); "" is the
+	// real one.
+	GeminiBaseURL string
+	// OpenAIBaseURL replaces https://api.openai.com for openai image
+	// engines without their own base URL (tests).
+	OpenAIBaseURL string
 }
 
 // SessionInfo is a session as the UI sees it.

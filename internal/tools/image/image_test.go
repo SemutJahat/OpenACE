@@ -1,0 +1,553 @@
+package image
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	stdimage "image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// pngBytes is a small valid PNG.
+func pngBytes(t *testing.T) []byte {
+	t.Helper()
+	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestAspectRatioFromSize(t *testing.T) {
+	for size, want := range map[string]string{
+		"1080x1920": "9:16", "1920x1080": "16:9", "1080x1080": "1:1", "1080x1350": "4:5", "1350x1080": "5:4",
+		"720x1280": "9:16", "512x512": "1:1", "1000x1300": "4:5", "1200x1000": "5:4", "1100x1000": "1:1", "3000x1000": "16:9", "100x900": "9:16",
+	} {
+		if got := AspectRatio(size); got != want {
+			t.Errorf("AspectRatio(%q) = %q, want %q", size, got, want)
+		}
+	}
+}
+
+func TestSniff(t *testing.T) {
+	for _, c := range []struct {
+		b    []byte
+		want string
+	}{
+		{pngBytes(t), "image/png"},
+		{[]byte("\xFF\xD8\xFF\xE0rest"), "image/jpeg"},
+		{[]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), "image/webp"},
+		{[]byte("RIFF\x00\x00\x00\x00WAVEfmt "), ""},
+		{[]byte("hello"), ""},
+		{nil, ""},
+	} {
+		if got := Sniff(c.b); got != c.want {
+			t.Errorf("Sniff(%q) = %q, want %q", c.b, got, c.want)
+		}
+	}
+}
+
+// geminiServer answers generateContent with resp, recording the request.
+type captured struct {
+	path, key string
+	body      map[string]any
+}
+
+func geminiServer(t *testing.T, status int, resp string) (*httptest.Server, *captured) {
+	t.Helper()
+	c := &captured{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.path = r.Method + " " + r.URL.Path
+		c.key = r.Header.Get("x-goog-api-key")
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &c.body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		io.WriteString(w, resp)
+	}))
+	t.Cleanup(ts.Close)
+	return ts, c
+}
+
+func imageResp(t *testing.T, field string, img []byte) string {
+	t.Helper()
+	mime := "mimeType"
+	if field == "inline_data" {
+		mime = "mime_type"
+	}
+	return fmt.Sprintf(`{"candidates":[{"content":{"parts":[{"text":"ini gambarnya"},{%q:{%q:"image/png","data":%q}}]}}]}`,
+		field, mime, base64.StdEncoding.EncodeToString(img))
+}
+
+func TestGeminiRequestShape(t *testing.T) {
+	img := pngBytes(t)
+	ts, c := geminiServer(t, 200, imageResp(t, "inlineData", img))
+	dir := t.TempDir()
+	ref := filepath.Join(dir, "ref.png")
+	os.WriteFile(ref, img, 0o644)
+	g := Gemini{BaseURL: ts.URL, Key: "kunci-rahasia"}
+	res, err := g.Generate(context.Background(), Request{Prompt: "kucing oranye", Refs: []string{ref}, Size: "1080x1920",
+		Out: filepath.Join(dir, "out.png"), Dir: dir, Model: "gemini-x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Model != "gemini-x" {
+		t.Fatalf("model %q", res.Model)
+	}
+	if c.path != "POST /v1beta/models/gemini-x:generateContent" || c.key != "kunci-rahasia" {
+		t.Fatalf("path %q key %q", c.path, c.key)
+	}
+	parts := c.body["contents"].([]any)[0].(map[string]any)["parts"].([]any)
+	if len(parts) != 2 || parts[0].(map[string]any)["text"] != "kucing oranye" {
+		t.Fatalf("parts %v", parts)
+	}
+	inline := parts[1].(map[string]any)["inline_data"].(map[string]any)
+	if inline["mime_type"] != "image/png" || inline["data"] != base64.StdEncoding.EncodeToString(img) {
+		t.Fatalf("inline %v", inline)
+	}
+	gc := c.body["generationConfig"].(map[string]any)
+	if !reflect.DeepEqual(gc["responseModalities"], []any{"IMAGE"}) ||
+		gc["imageConfig"].(map[string]any)["aspectRatio"] != "9:16" {
+		t.Fatalf("generationConfig %v", gc)
+	}
+}
+
+func TestGeminiDefaultModel(t *testing.T) {
+	ts, c := geminiServer(t, 200, imageResp(t, "inlineData", pngBytes(t)))
+	dir := t.TempDir()
+	res, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1080", Out: filepath.Join(dir, "o.png")})
+	if err != nil || res.Model != DefaultGeminiModel || c.path != "POST /v1beta/models/"+DefaultGeminiModel+":generateContent" {
+		t.Fatalf("res %+v err %v path %q", res, err, c.path)
+	}
+}
+
+func TestGeminiWritesImage(t *testing.T) {
+	img := pngBytes(t)
+	for _, field := range []string{"inlineData", "inline_data"} {
+		ts, _ := geminiServer(t, 200, imageResp(t, field, img))
+		out := filepath.Join(t.TempDir(), "o.png")
+		if _, err := (Gemini{BaseURL: ts.URL, Key: "k"}).Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out}); err != nil {
+			t.Fatalf("%s: %v", field, err)
+		}
+		got, err := os.ReadFile(out)
+		if err != nil || !bytes.Equal(got, img) {
+			t.Fatalf("%s: wrote %d bytes, %v", field, len(got), err)
+		}
+	}
+}
+
+func TestGeminiNoImage(t *testing.T) {
+	long := strings.Repeat("x", 500)
+	ts, _ := geminiServer(t, 200, `{"candidates":[{"content":{"parts":[{"text":"maaf tidak bisa `+long+`"}]}}]}`)
+	out := filepath.Join(t.TempDir(), "o.png")
+	_, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out})
+	var pe ProviderError
+	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "Gemini tidak mengembalikan gambar") ||
+		!strings.Contains(err.Error(), "maaf tidak bisa") || len(err.Error()) > 300 {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("out written")
+	}
+}
+
+func TestGeminiErrorsHideKey(t *testing.T) {
+	const key = "AIza-very-secret"
+	ts, _ := geminiServer(t, 403, `{"error":{"code":403,"message":"forbidden `+key+`"}}`)
+	_, err := Gemini{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
+	var pe ProviderError
+	if !errors.As(err, &pe) || err.Error() != "kunci Gemini ditolak" {
+		t.Fatalf("err %v", err)
+	}
+	ts, _ = geminiServer(t, 400, `{"error":{"code":400,"message":"API key `+key+` not valid `+strings.Repeat("y", 400)+`"}}`)
+	_, err = Gemini{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
+	if !errors.As(err, &pe) || strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "400") ||
+		!strings.Contains(err.Error(), "not valid") || len(err.Error()) > 300 {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestGeminiNoRedirectWithKey(t *testing.T) {
+	var leaked string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = r.Header.Get("x-goog-api-key")
+	}))
+	defer other.Close()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/x", http.StatusTemporaryRedirect)
+	}))
+	defer ts.Close()
+	_, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
+	if err == nil || leaked != "" {
+		t.Fatalf("err %v leaked %q", err, leaked)
+	}
+}
+
+func TestOpenAIEngineB64AndSameHostURL(t *testing.T) {
+	img := pngBytes(t)
+	var auth []string
+	var body map[string]any
+	mode := "b64"
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/files/x.png" {
+			w.Write(img)
+			return
+		}
+		if r.Method != "POST" || r.URL.Path != "/v1/images/generations" {
+			http.Error(w, "nope", 404)
+			return
+		}
+		auth = append(auth, r.Header.Get("Authorization"))
+		b, _ := io.ReadAll(r.Body)
+		body = nil
+		_ = json.Unmarshal(b, &body)
+		switch mode {
+		case "b64":
+			fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, base64.StdEncoding.EncodeToString(img))
+		case "url":
+			fmt.Fprintf(w, `{"data":[{"url":%q}]}`, ts.URL+"/files/x.png")
+		case "relurl":
+			fmt.Fprint(w, `{"data":[{"url":"/files/x.png"}]}`)
+		case "foreign":
+			fmt.Fprint(w, `{"data":[{"url":"http://example.invalid/x.png"}]}`)
+		}
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	gen := func(key, model string) error {
+		os.Remove(filepath.Join(dir, "o.png"))
+		_, err := OpenAI{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "anjing", Size: "1024x1024", Out: filepath.Join(dir, "o.png"), Model: model})
+		return err
+	}
+	check := func(what string) {
+		t.Helper()
+		got, err := os.ReadFile(filepath.Join(dir, "o.png"))
+		if err != nil || !bytes.Equal(got, img) {
+			t.Fatalf("%s: wrote %d bytes, %v", what, len(got), err)
+		}
+	}
+	if err := gen("sk-test", "gpt-image-1"); err != nil {
+		t.Fatal(err)
+	}
+	check("b64")
+	if auth[0] != "Bearer sk-test" || body["model"] != "gpt-image-1" || body["prompt"] != "anjing" ||
+		body["size"] != "1024x1024" || body["response_format"] != "b64_json" {
+		t.Fatalf("auth %q body %v", auth, body)
+	}
+	if err := gen("", ""); err != nil {
+		t.Fatal(err)
+	}
+	if auth[1] != "" {
+		t.Fatalf("Authorization without key: %q", auth[1])
+	}
+	if _, ok := body["model"]; ok {
+		t.Fatalf("empty model sent: %v", body)
+	}
+	mode = "url"
+	if err := gen("", ""); err != nil {
+		t.Fatal(err)
+	}
+	check("url")
+	mode = "relurl"
+	if err := gen("", ""); err != nil {
+		t.Fatal(err)
+	}
+	check("relurl")
+	mode = "foreign"
+	err := gen("", "")
+	var pe ProviderError
+	if !errors.As(err, &pe) {
+		t.Fatalf("foreign url: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "o.png")); err == nil {
+		t.Fatal("foreign url written")
+	}
+}
+
+func TestOpenAIErrorStatus(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(401)
+		io.WriteString(w, `{"error":{"message":"Incorrect API key provided: sk-abc"}}`)
+	}))
+	defer ts.Close()
+	_, err := OpenAI{BaseURL: ts.URL, Key: "sk-abc"}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024", Out: filepath.Join(t.TempDir(), "o.png")})
+	if err == nil || err.Error() != "kunci OpenAI ditolak" {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestOpenAIEngineRejectsRefs(t *testing.T) {
+	called := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+	defer ts.Close()
+	_, err := OpenAI{BaseURL: ts.URL}.Generate(context.Background(), Request{Prompt: "p", Refs: []string{"/x/ref.png"}, Size: "1024x1024", Out: filepath.Join(t.TempDir(), "o.png")})
+	var ie InputError
+	if !errors.As(err, &ie) || err.Error() != "mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli" || called {
+		t.Fatalf("err %v called %v", err, called)
+	}
+}
+
+func TestTokenize(t *testing.T) {
+	for in, want := range map[string][]string{
+		`a b  c`:                {"a", "b", "c"},
+		`a "b c" 'd e'`:         {"a", "b c", "d e"},
+		`x"y z"w`:               {"xy zw"},
+		`a\ b`:                  {"a b"},
+		`"a \"q\" b"`:           {`a "q" b`},
+		`'a \ b'`:               {`a \ b`},
+		`'' ""`:                 {"", ""},
+		"  lead\ttab\nnl  ":     {"lead", "tab", "nl"},
+		`-C {dir} {refs_flags}`: {"-C", "{dir}", "{refs_flags}"},
+	} {
+		got, err := Tokenize(in)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Tokenize(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{`a "b`, `a 'b`, `a \`} {
+		if _, err := Tokenize(bad); err == nil {
+			t.Errorf("Tokenize(%q) accepted", bad)
+		}
+	}
+}
+
+func TestCLITemplateExpandsRefs(t *testing.T) {
+	req := Request{Prompt: `kucing "lucu"; $(rm -rf /)`, Refs: []string{"/p/a b.png", "/p/c.png"}, Size: "1080x1920", Out: "/p/visual/o.png", Dir: "/p"}
+	got, err := Expand(CodexTemplate, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "workspace-write", "-C", "/p",
+		"-i", "/p/a b.png", "-i", "/p/c.png",
+		`Buat gambar dengan alat pembuat gambarmu: kucing "lucu"; $(rm -rf /). Ukuran/rasio 1080x1920. Simpan hasilnya sebagai file PNG di /p/visual/o.png. Jawab hanya dengan path file.`}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	req.Refs = nil
+	got, _ = Expand(CodexTemplate, req)
+	if len(got) != len(want)-4 || got[8] != want[12] {
+		t.Fatalf("no refs: %q", got)
+	}
+	// A value that looks like a placeholder is not expanded again.
+	got, _ = Expand(`gen {prompt} {out}`, Request{Prompt: "{out}", Out: "/o.png"})
+	if !reflect.DeepEqual(got, []string{"gen", "{out}", "/o.png"}) {
+		t.Fatalf("double expansion: %q", got)
+	}
+	// The program itself never comes from a placeholder.
+	if _, err := Expand(`{prompt} x`, Request{Prompt: "rm"}); err == nil {
+		t.Fatal("placeholder program accepted")
+	}
+}
+
+// fakeTool writes a script that records its argv (one per line) in
+// <dir>/argv and, unless mode says otherwise, copies a PNG to the path after
+// --out.
+func fakeTool(t *testing.T, mode string) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "fixture.png"), pngBytes(t), 0o644)
+	script := filepath.Join(dir, "gen.sh")
+	body := `#!/bin/sh
+for a in "$@"; do printf '%s\n' "$a" >> "` + dir + `/argv"; done
+env > "` + dir + `/env"
+out=""
+while [ $# -gt 0 ]; do if [ "$1" = "--out" ]; then out="$2"; fi; shift; done
+`
+	switch mode {
+	case "png":
+		body += `cp "` + dir + `/fixture.png" "$out"` + "\n"
+	case "text":
+		body += `echo "bukan gambar" > "$out"` + "\n"
+	case "fail":
+		body += "echo 'kuota habis' >&2\nexit 3\n"
+	}
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return script, dir
+}
+
+func TestCLITemplateNoInjection(t *testing.T) {
+	script, dir := fakeTool(t, "png")
+	pwned := filepath.Join(dir, "pwned")
+	prompt := `a"; touch ` + pwned + `; echo "` + " $(touch " + pwned + "2) `touch " + pwned + "3`\nline2 'q'"
+	work := t.TempDir()
+	out := filepath.Join(work, "o.png")
+	_, err := CLI{Command: script + ` --prompt {prompt} --size {size} --out {out}`}.Generate(context.Background(),
+		Request{Prompt: prompt, Size: "1080x1920", Out: out, Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{pwned, pwned + "2", pwned + "3"} {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("%s created", p)
+		}
+	}
+	argv, _ := os.ReadFile(filepath.Join(dir, "argv"))
+	want := "--prompt\n" + prompt + "\n--size\n1080x1920\n--out\n" + out + "\n"
+	if string(argv) != want {
+		t.Fatalf("argv\n%q\nwant\n%q", argv, want)
+	}
+}
+
+func TestCLIEnvDropsOpenace(t *testing.T) {
+	t.Setenv("OPENACE_TOKEN", "tok")
+	t.Setenv("OPENACE_SESSION", "s")
+	t.Setenv("KEEP_ME", "yes")
+	script, dir := fakeTool(t, "png")
+	work := t.TempDir()
+	if _, err := (CLI{Command: script + " --out {out}"}).Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work}); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := os.ReadFile(filepath.Join(dir, "env"))
+	if strings.Contains(string(env), "OPENACE_") || !strings.Contains(string(env), "KEEP_ME=yes") {
+		t.Fatalf("env %s", env)
+	}
+}
+
+func TestCLIRunsInDir(t *testing.T) {
+	work := t.TempDir()
+	_, err := CLI{Command: `/bin/sh -c 'pwd > where; cp "$0" o.png' ` + writeFixture(t)}.Generate(context.Background(),
+		Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	where, _ := os.ReadFile(filepath.Join(work, "where"))
+	real, _ := filepath.EvalSymlinks(work)
+	if got := strings.TrimSpace(string(where)); got != work && got != real {
+		t.Fatalf("pwd %q", got)
+	}
+}
+
+func writeFixture(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "f.png")
+	os.WriteFile(p, pngBytes(t), 0o644)
+	return p
+}
+
+func TestCLIOutputMissing(t *testing.T) {
+	script, _ := fakeTool(t, "none")
+	work := t.TempDir()
+	_, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if !errors.Is(err, ErrNoOutput) || err.Error() != "mesin gambar tidak menghasilkan file" {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestCLIRejectsNonImage(t *testing.T) {
+	script, _ := fakeTool(t, "text")
+	work := t.TempDir()
+	_, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if !errors.Is(err, ErrNoOutput) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestCLIExitFailure(t *testing.T) {
+	script, _ := fakeTool(t, "fail")
+	work := t.TempDir()
+	_, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	var pe ProviderError
+	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "kuota habis") {
+		t.Fatalf("err %v", err)
+	}
+	_, err = CLI{Command: "/no/such/tool {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if !errors.As(err, &pe) {
+		t.Fatalf("missing tool: %v", err)
+	}
+}
+
+func TestCLITimeoutKillsGroup(t *testing.T) {
+	work := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := CLI{Command: `/bin/sh -c 'sleep 30 & echo $! > child; wait' {out}`}.Generate(ctx, Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err %v", err)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatalf("took %v", time.Since(start))
+	}
+	b, err := os.ReadFile(filepath.Join(work, "child"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	fmt.Sscan(string(b), &pid)
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("child %d still alive", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestCheckFile(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "g.png")
+	os.WriteFile(good, pngBytes(t), 0o644)
+	if err := CheckFile(good); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "b.png")
+	os.WriteFile(bad, []byte("no"), 0o644)
+	link := filepath.Join(dir, "l.png")
+	os.Symlink(good, link)
+	for _, p := range []string{bad, link, filepath.Join(dir, "missing.png"), dir} {
+		if err := CheckFile(p); !errors.Is(err, ErrNoOutput) {
+			t.Errorf("CheckFile(%s) = %v", p, err)
+		}
+	}
+}
+
+func TestBuiltins(t *testing.T) {
+	b := Builtins()
+	ids := map[string]bool{}
+	defaults := 0
+	for _, e := range b {
+		ids[e.ID] = true
+		if e.IsDefault {
+			defaults++
+		}
+	}
+	if len(b) != 3 || !ids["gemini"] || !ids["codex-cli"] || !ids["gemini-bridge"] || defaults != 1 || !b[0].IsDefault || b[0].ID != "gemini" {
+		t.Fatalf("builtins %+v", b)
+	}
+	for _, e := range b {
+		switch e.ID {
+		case "gemini":
+			if e.Kind != "api" || e.Provider != "gemini" || e.Model != "gemini-3.1-flash-image-preview" {
+				t.Fatalf("%+v", e)
+			}
+		case "codex-cli":
+			if e.Kind != "cli" || e.Command != CodexTemplate {
+				t.Fatalf("%+v", e)
+			}
+		case "gemini-bridge":
+			if e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "http://127.0.0.1:20133" || e.Model != "" {
+				t.Fatalf("%+v", e)
+			}
+		}
+	}
+}

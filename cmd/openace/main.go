@@ -24,6 +24,7 @@ import (
 	"openace/internal/server"
 	"openace/internal/session"
 	"openace/internal/store"
+	"openace/internal/tools/image"
 	"openace/web"
 )
 
@@ -112,6 +113,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	}
 	defer st.Close()
 	if _, err := st.MarkOrphansExited(ctx); err != nil {
+		return err
+	}
+	if err := st.SeedImageEngines(ctx, image.Builtins()); err != nil {
 		return err
 	}
 	bin, err := os.Executable()
