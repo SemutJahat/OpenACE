@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import {
   canAnswer,
   COLUMNS,
@@ -6,7 +6,11 @@ import {
   eventKindLabel,
   groupByColumn,
   latestArtifact,
+  emptyProgress,
   outcomeLabel,
+  progressLabel,
+  progressReducer,
+  remotionStateLabel,
   previewKind,
   productionStatusLabel,
   retryProfile,
@@ -112,4 +116,38 @@ test("latestArtifact compares timestamps as dates, not strings", () => {
   const a = (path: string, createdAt: string) => ({ path, kind: "", version: 1, origin: "", taskId: "t", createdAt })
   // string comparison would pick "x" ("...+07:00" sorts after "...Z" at same prefix), dates pick "y"
   expect(latestArtifact([a("x", "2026-01-01T10:00:00+07:00"), a("y", "2026-01-01T05:00:00Z")])?.path).toBe("y")
+})
+
+describe("render progress", () => {
+  test("progressLabel names the stage", () => {
+    expect(progressLabel("bundling", 10)).toBe("Menyiapkan 10%")
+    expect(progressLabel("rendering", 42)).toBe("Merender 42%")
+    expect(progressLabel("encoding", 99)).toBe("Encode 99%")
+    expect(progressLabel("lain", 5)).toBe("lain 5%")
+  })
+  test("remotionStateLabel", () => {
+    expect(remotionStateLabel("absent")).toBe("Belum disiapkan")
+    expect(remotionStateLabel("installing")).toBe("Sedang disiapkan…")
+    expect(remotionStateLabel("ready")).toBe("Siap")
+    expect(remotionStateLabel("failed")).toBe("Gagal")
+    expect(remotionStateLabel("outdated")).toBe("Perlu disiapkan ulang")
+  })
+  test("first event seen being non-running clears progress", () => {
+    let s = progressReducer(emptyProgress, { kind: "progress", taskId: "t1", stage: "rendering", percent: 40 })
+    s = progressReducer(s, { kind: "task", taskId: "t1", status: "needs_you" })
+    expect(s.byTask.t1).toBeUndefined()
+  })
+  test("reducer updates, clears at 100, clears on status change", () => {
+    let s = progressReducer(emptyProgress, { kind: "task", taskId: "t1", status: "running" })
+    s = progressReducer(s, { kind: "progress", taskId: "t1", stage: "rendering", percent: 40 })
+    expect(s.byTask.t1).toEqual({ stage: "rendering", percent: 40 })
+    s = progressReducer(s, { kind: "progress", taskId: "t1", stage: "rendering", percent: 60 })
+    expect(s.byTask.t1.percent).toBe(60)
+    s = progressReducer(s, { kind: "task", taskId: "t1", status: "running" })
+    expect(s.byTask.t1).toBeDefined()
+    s = progressReducer(s, { kind: "task", taskId: "t1", status: "needs_you" })
+    expect(s.byTask.t1).toBeUndefined()
+    s = progressReducer(s, { kind: "progress", taskId: "t2", stage: "encoding", percent: 100 })
+    expect(s.byTask.t2).toBeUndefined()
+  })
 })

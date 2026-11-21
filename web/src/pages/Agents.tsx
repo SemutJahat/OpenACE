@@ -7,6 +7,7 @@ import {
   type AgentInfo,
   type Profile,
 } from "../api"
+import RemotionSetup from "../components/RemotionSetup"
 import ToolSettings from "../components/ToolSettings"
 
 export default function Agents() {
@@ -135,6 +136,7 @@ export default function Agents() {
       </form>
 
       <ToolSettings />
+      <RemotionSetup />
     </div>
   )
 }

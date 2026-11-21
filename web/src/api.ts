@@ -168,6 +168,19 @@ export interface TaskEvent {
   at: string
 }
 
+export interface TaskProgress {
+  taskId: string
+  tool: string
+  stage: string
+  percent: number
+}
+
+export interface RemotionStatus {
+  node: string
+  state: string
+  log: string[] | null
+}
+
 export interface NewSession {
   profileId: string
   dir?: string
@@ -244,6 +257,9 @@ export const listSessions = () => request<SessionInfo[]>("/api/sessions")
 export const createSession = (s: NewSession) => request<SessionInfo>("/api/sessions", json("POST", s))
 export const killSession = (id: string) =>
   request<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" })
+
+export const getRemotion = () => request<RemotionStatus>("/api/remotion")
+export const setupRemotion = () => request<void>("/api/remotion/setup", { method: "POST" })
 
 export const listTeams = () => request<Team[]>("/api/teams")
 export const listRoles = () => request<RoleInfo[]>("/api/roles")
@@ -327,12 +343,13 @@ export type EventMessage =
   | { type: "session"; data: SessionInfo }
   | { type: "task"; data: TaskInfo }
   | { type: "production"; data: ProductionInfo }
+  | { type: "taskProgress"; data: TaskProgress }
 
 export function parseEvent(raw: string): EventMessage | null {
   try {
     const m = JSON.parse(raw)
     if (!m || typeof m !== "object" || m.data == null || typeof m.data !== "object") return null
-    if (m.type !== "session" && m.type !== "task" && m.type !== "production") return null
+    if (m.type !== "session" && m.type !== "task" && m.type !== "production" && m.type !== "taskProgress") return null
     return m as EventMessage
   } catch {
     return null
