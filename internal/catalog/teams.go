@@ -35,16 +35,6 @@ var Teams = []Team{
 	}},
 }
 
-// FindTeam returns the built-in team with the given ID.
-func FindTeam(id string) (Team, bool) {
-	for _, t := range Teams {
-		if t.ID == id {
-			return t, true
-		}
-	}
-	return Team{}, false
-}
-
 // Validate rejects unknown roles (checked through roleExists; nil accepts any), missing After targets, duplicate IDs and cycles.
 func (t Team) Validate(roleExists func(string) bool) error {
 	seen := map[string]bool{}

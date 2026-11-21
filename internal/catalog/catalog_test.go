@@ -15,7 +15,7 @@ func TestAllTeamsValid(t *testing.T) {
 			t.Errorf("template %s: %v", tpl.ID, err)
 		}
 	}
-	if _, ok := FindTeam("riset-naskah"); !ok {
+	if len(Teams) == 0 || Teams[0].ID != "riset-naskah" {
 		t.Fatal("riset-naskah tidak ada")
 	}
 }

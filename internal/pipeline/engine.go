@@ -96,7 +96,13 @@ type Starter interface {
 // Engine runs productions. All public methods are safe for concurrent use;
 // they share one mutex.
 type Engine struct {
-	Store       *store.Store
+	Store *store.Store
+	// Library holds the roles and teams; required. Tasks read their role
+	// from it when they start, so an edited role applies to the next start.
+	Library *catalog.Library
+	// SkillInfo returns a skill's description, ok false when the skill no
+	// longer exists; nil lists the role's skill names without descriptions.
+	SkillInfo   func(name string) (description string, ok bool)
 	Starter     Starter
 	MaxParallel int              // running tasks across all productions; 0 means 3
 	Now         func() time.Time // nil means time.Now
@@ -108,10 +114,15 @@ type Engine struct {
 
 // NewProduction is the input of Engine.NewProduction.
 type NewProduction struct {
-	Title, Brief, TemplateID, Language string
-	Platforms                          []string
-	Roles                              map[string]string // role ID -> profile ID
-	Root                               string            // <home>/productions, absolute and symlink-resolved
+	Title, Brief, TeamID, Language string
+	ImageEngine                    string // image engine for the whole production; "" picks per role
+	Platforms                      []string
+	Roles                          map[string]string // role ID -> profile ID
+	Root                           string            // <home>/productions, absolute and symlink-resolved
+	// Prepare, when set, runs once the production's folder and record
+	// exist and before its tasks are created, with the engine's lock held:
+	// it must not call the Engine. An error fails the production.
+	Prepare func(ctx context.Context, p store.Production) error
 }
 
 func (e *Engine) now() time.Time {
@@ -179,22 +190,54 @@ func addNote(note, extra string) string {
 	return note + "; " + extra
 }
 
-// NewProduction creates the production folder and record, derives one task
-// per template stage, and schedules. It rejects unknown templates and roles
-// without a profile before touching disk or the database.
+// role returns role id from the Library.
+func (e *Engine) role(ctx context.Context, id string) (catalog.Role, error) {
+	if e.Library == nil {
+		return catalog.Role{}, errNoLibrary
+	}
+	return e.Library.Role(ctx, id)
+}
+
+var errNoLibrary = errors.New("perpustakaan peran belum dipasang")
+
+// NewProduction creates the production folder and record, runs in.Prepare,
+// derives one task per stage of the team as it is now, and schedules. Later
+// edits to the team never touch the production. It rejects unknown teams,
+// teams without stages and roles without a profile before touching disk or
+// the database.
 func (e *Engine) NewProduction(ctx context.Context, in NewProduction) (store.Production, []store.Task, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	tpl, ok := catalog.FindTeam(in.TemplateID)
-	if !ok {
-		return store.Production{}, nil, fmt.Errorf("template tidak dikenal: %s", in.TemplateID)
+	if e.Library == nil {
+		return store.Production{}, nil, errNoLibrary
 	}
-	if err := tpl.Validate(func(id string) bool { _, ok := catalog.FindRole(id); return ok }); err != nil {
+	tpl, err := e.Library.Team(ctx, in.TeamID)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return store.Production{}, nil, fmt.Errorf("%w: team tidak dikenal: %s", ErrBadInput, in.TeamID)
+	}
+	if err != nil {
 		return store.Production{}, nil, err
+	}
+	if len(tpl.Stages) == 0 {
+		return store.Production{}, nil, fmt.Errorf("%w: team %s belum punya tahap", ErrBadInput, tpl.ID)
+	}
+	var lookupErr error
+	roleExists := func(id string) bool {
+		_, err := e.Library.Role(ctx, id)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			lookupErr = err
+		}
+		return err == nil
+	}
+	if err := tpl.Validate(roleExists); err != nil {
+		if lookupErr != nil {
+			return store.Production{}, nil, lookupErr
+		}
+		return store.Production{}, nil, fmt.Errorf("%w: %v", ErrBadInput, err)
 	}
 	for _, s := range tpl.Stages {
 		if in.Roles[s.Role] == "" {
-			return store.Production{}, nil, fmt.Errorf("peran %s belum punya profil", s.Role)
+			return store.Production{}, nil, fmt.Errorf("%w: peran %s belum punya profil", ErrBadInput, s.Role)
 		}
 	}
 	if in.Root == "" || !filepath.IsAbs(in.Root) {
@@ -204,8 +247,9 @@ func (e *Engine) NewProduction(ctx context.Context, in NewProduction) (store.Pro
 		return store.Production{}, nil, err
 	}
 
-	p, err := e.Store.CreateProduction(ctx, store.Production{Title: in.Title, Brief: in.Brief, TemplateID: in.TemplateID,
-		Language: in.Language, Status: ProductionActive, Platforms: in.Platforms, Roles: in.Roles})
+	// TemplateID keeps the team's ID: team IDs match the Plan 2 templates.
+	p, err := e.Store.CreateProduction(ctx, store.Production{Title: in.Title, Brief: in.Brief, TemplateID: tpl.ID,
+		Language: in.Language, Status: ProductionActive, Platforms: in.Platforms, Roles: in.Roles, ImageEngine: in.ImageEngine})
 	if err != nil {
 		return store.Production{}, nil, err
 	}
@@ -221,6 +265,11 @@ func (e *Engine) NewProduction(ctx context.Context, in NewProduction) (store.Pro
 	}
 	if err := e.Store.SetProductionDir(ctx, p.ID, p.Dir); err != nil {
 		return fail(err)
+	}
+	if in.Prepare != nil {
+		if err := in.Prepare(ctx, p); err != nil {
+			return fail(err)
+		}
 	}
 
 	in2 := make([]store.Task, len(tpl.Stages))
@@ -370,9 +419,12 @@ func (e *Engine) launch(ctx context.Context, t store.Task) (string, error) {
 // prompt builds the task's prompt. Inputs are the required outputs of the
 // roles of the task's direct upstream tasks.
 func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (string, error) {
-	role, ok := catalog.FindRole(t.RoleID)
-	if !ok {
+	role, err := e.role(ctx, t.RoleID)
+	if errors.Is(err, catalog.ErrNotFound) {
 		return "", fmt.Errorf("peran tidak dikenal: %s", t.RoleID)
+	}
+	if err != nil {
+		return "", err
 	}
 	var inputs []string
 	seen := map[string]bool{}
@@ -381,9 +433,12 @@ func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (
 		if err != nil {
 			return "", err
 		}
-		r, ok := catalog.FindRole(d.RoleID)
-		if !ok {
+		r, err := e.role(ctx, d.RoleID)
+		if errors.Is(err, catalog.ErrNotFound) {
 			continue
+		}
+		if err != nil {
+			return "", err
 		}
 		for _, o := range r.Outputs {
 			if !seen[o] {
@@ -393,7 +448,22 @@ func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (
 		}
 	}
 	// Retry carries no owner note yet; the field stays for later.
-	return catalog.TaskPrompt(catalog.PromptInput{Role: role, Production: p, Inputs: inputs, Note: ""}), nil
+	return catalog.TaskPrompt(catalog.PromptInput{Role: role, Production: p, Inputs: inputs, Skills: e.skillRefs(role), Note: ""}), nil
+}
+
+// skillRefs lists role's skills that still exist, with their descriptions.
+func (e *Engine) skillRefs(role catalog.Role) []catalog.SkillRef {
+	var out []catalog.SkillRef
+	for _, name := range role.Skills {
+		if e.SkillInfo == nil {
+			out = append(out, catalog.SkillRef{Name: name})
+			continue
+		}
+		if desc, ok := e.SkillInfo(name); ok {
+			out = append(out, catalog.SkillRef{Name: name, Description: desc})
+		}
+	}
+	return out
 }
 
 func (e *Engine) finishProductions(ctx context.Context) error {
@@ -475,7 +545,11 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 		if err != nil {
 			return err
 		}
-		role, _ := catalog.FindRole(t.RoleID)
+		// A role deleted since the task started requires no outputs.
+		role, err := e.role(ctx, t.RoleID)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			return err
+		}
 		if missing := missingOutputs(p.Dir, role.Outputs); len(missing) > 0 {
 			t.Status, t.Note = StatusNeedsYou, noteMissingArtifacts+strings.Join(missing, ", ")
 		} else {
