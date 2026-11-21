@@ -26,6 +26,10 @@ type agentBody struct {
 	Question string `json:"question"`
 	Path     string `json:"path"`
 	Kind     string `json:"kind"`
+	// Production, Text and Stage are a Director's (say, director-*).
+	Production string `json:"production"`
+	Text       string `json:"text"`
+	Stage      string `json:"stage"`
 	// Raw is the whole request body, for the fields of actions in
 	// agentTools.
 	Raw json.RawMessage `json:"-"`
@@ -37,8 +41,9 @@ const (
 )
 
 // agentAction serves POST /agent/{action}. The caller must be a running
-// session with its own token, and the active session of the task it names;
-// anything else is 403, without telling whether the task exists.
+// session with its own token, and the active session of the task it names
+// (or, for a Director's action, the live Director of the production it
+// names); anything else is 403, without telling whether the task exists.
 func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 	var b agentBody
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
@@ -57,6 +62,9 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 	e := s.cfg.Pipeline
 	if e == nil {
 		writeError(w, http.StatusForbidden, errAgentAuth)
+		return
+	}
+	if s.directorAction(w, r, b) {
 		return
 	}
 	ctx := r.Context()
