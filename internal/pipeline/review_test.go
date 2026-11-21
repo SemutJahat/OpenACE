@@ -353,60 +353,237 @@ func TestOwnerRetryDoesNotCountRound(t *testing.T) {
 	}
 }
 
+// wantReviewRejected checks Report's error for an unusable review and the
+// review task left needing the owner with its session alive.
+func (r *rig) wantReviewRejected(t *testing.T, p store.Production, rv store.Task, err error, reason string) {
+	t.Helper()
+	if !errors.Is(err, ErrBadInput) || err.Error() != "review.json tidak sah: "+reason+"; perbaiki lalu laporkan lagi" {
+		t.Fatalf("report error: %v", err)
+	}
+	got := r.task(t, p.ID, "review")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "review.json tidak sah: "+reason || got.AwaitingApproval || got.ReviewRounds != 0 || got.Outcome != "done" {
+		t.Fatalf("%+v", got)
+	}
+	if r.fake.stopped(rv.SessionID) {
+		t.Fatal("session must stay alive")
+	}
+	if n := r.noticeTexts(); len(n) < 2 || n[len(n)-2] != "Reviewer (review) melapor Selesai: selesai" || n[len(n)-1] != "Review tidak sah: "+reason {
+		t.Fatalf("notices %q", n)
+	}
+	if ev := r.events(t, rv.ID, "report"); len(ev) == 0 || ev[len(ev)-1] != "Selesai: selesai" {
+		t.Fatalf("report events %q", ev)
+	}
+	for _, s := range []string{"design", "script"} {
+		if tk := r.task(t, p.ID, s); tk.Status != "done" {
+			t.Fatalf("%+v", tk)
+		}
+	}
+}
+
+// fixReview rewrites review.json as a valid lolos and reports again.
+func (r *rig) fixReview(t *testing.T, p store.Production, rv store.Task) {
+	t.Helper()
+	writeReview(t, p.Dir, reviewJSON("lolos"))
+	if err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "diperbaiki"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.task(t, p.ID, "review"); !got.AwaitingApproval || got.Note != "diperbaiki; menunggu persetujuan akhir pemilik" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestReviewInvalidNeedsOwner(t *testing.T) {
 	cases := []struct {
-		name, content, note string
+		name, content, reason string
 	}{
-		{"tidak ada", "", "artefak wajib belum ada: review.json"},
-		{"terlalu besar", reviewJSON("lolos") + strings.Repeat(" ", MaxReviewBytes), "review.json tidak sah: "},
-		{"json rusak", `{"decision":`, "review.json tidak sah: JSON rusak"},
-		{"field salah", `{"decision":"bagus","scores":{"isi":4,"visual":3,"teknis":5}}`, "review.json tidak sah: "},
-		{"skor kurang", `{"decision":"lolos","scores":{"isi":4,"visual":3}}`, "review.json tidak sah: "},
-		{"revisi tanpa peran sah", reviewJSON("revisi", ReviewIssue{Role: "editor", Problem: "p", Fix: "f"}), "review.json tidak sah: "},
+		{"terlalu besar", reviewJSON("lolos") + strings.Repeat(" ", MaxReviewBytes), "file lebih dari 256 KiB"},
+		{"json rusak", `{"decision":`, "JSON rusak"},
+		{"field salah", `{"decision":"bagus","scores":{"isi":4,"visual":3,"teknis":5}}`, `decision harus "lolos" atau "revisi"`},
+		{"jenis salah", `{"decision":"lolos","scores":{"isi":4,"visual":3,"teknis":5},"issues":"x"}`, "field issues salah jenis"},
+		{"skor kurang", `{"decision":"lolos","scores":{"isi":4,"visual":3}}`, "skor teknis harus bilangan bulat 1–5"},
+		{"issue kosong", reviewJSON("lolos", ReviewIssue{Role: "designer", Problem: "p"}), "issue ke-1: role, problem, dan fix wajib diisi"},
+		{"revisi tanpa peran sah", reviewJSON("revisi", ReviewIssue{Role: "editor", Problem: "p", Fix: "f"}),
+			"revisi tanpa issue untuk peran yang punya tugas di produksi ini"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t, 0)
 			p := r.reviewProd(t)
 			rv := r.task(t, p.ID, "review")
-			if c.content != "" {
-				writeReview(t, p.Dir, c.content)
-			}
-			if err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai"); err != nil {
-				t.Fatal(err)
-			}
-			got := r.task(t, p.ID, "review")
-			wantStatus(t, got, "needs_you")
-			if !strings.HasPrefix(got.Note, c.note) || got.AwaitingApproval || got.ReviewRounds != 0 {
-				t.Fatalf("%+v", got)
-			}
-			if r.fake.stopped(rv.SessionID) {
-				t.Fatal("session must stay alive")
-			}
+			writeReview(t, p.Dir, c.content)
+			err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai")
+			r.wantReviewRejected(t, p, rv, err, c.reason)
 			if _, err := os.Stat(filepath.Join(p.Dir, "reviews", "round-1.json")); err == nil {
 				t.Fatal("invalid review copied")
 			}
-			if c.content != "" {
-				want := "Review tidak sah: " + strings.TrimPrefix(got.Note, "review.json tidak sah: ")
-				if n := r.noticeTexts(); len(n) == 0 || n[len(n)-1] != want {
-					t.Fatalf("notices %q, want last %q", n, want)
-				}
-			}
-			for _, s := range []string{"design", "script"} {
-				if tk := r.task(t, p.ID, s); tk.Status != "done" {
-					t.Fatalf("%+v", tk)
-				}
-			}
-			// the reviewer fixes the file and reports again
-			writeReview(t, p.Dir, reviewJSON("lolos"))
-			if err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "diperbaiki"); err != nil {
-				t.Fatal(err)
-			}
-			got = r.task(t, p.ID, "review")
-			if !got.AwaitingApproval || got.Note != "diperbaiki; menunggu persetujuan akhir pemilik" {
-				t.Fatalf("%+v", got)
-			}
+			r.fixReview(t, p, rv)
 		})
+	}
+	// A missing file is caught by the required outputs check first.
+	t.Run("tidak ada", func(t *testing.T) {
+		r := newRig(t, 0)
+		p := r.reviewProd(t)
+		rv := r.task(t, p.ID, "review")
+		if err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai"); err != nil {
+			t.Fatal(err)
+		}
+		got := r.task(t, p.ID, "review")
+		wantStatus(t, got, "needs_you")
+		if got.Note != "artefak wajib belum ada: review.json" || r.fake.stopped(rv.SessionID) {
+			t.Fatalf("%+v", got)
+		}
+		if n := r.noticeTexts(); n[len(n)-1] != "Reviewer (review) butuh perhatian: artefak wajib belum ada: review.json" {
+			t.Fatalf("notices %q", n)
+		}
+		r.fixReview(t, p, rv)
+	})
+}
+
+func TestReviewStaleFileRejected(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.reviewProd(t)
+	rv := r.task(t, p.ID, "review")
+	writeReview(t, p.Dir, reviewJSON("lolos"))
+	old := rv.StartedAt.Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(p.Dir, "review.json"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai")
+	r.wantReviewRejected(t, p, rv, err, "review.json belum diperbarui untuk review ini")
+	r.fixReview(t, p, rv)
+}
+
+func TestReviewCopyFollowsNoSymlink(t *testing.T) {
+	t.Run("folder reviews", func(t *testing.T) {
+		r := newRig(t, 0)
+		p := r.reviewProd(t)
+		rv := r.task(t, p.ID, "review")
+		// a symlink to a folder inside the production is not followed either
+		if err := os.Symlink("design", filepath.Join(p.Dir, "reviews")); err != nil {
+			t.Fatal(err)
+		}
+		writeReview(t, p.Dir, reviewJSON("lolos"))
+		err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai")
+		r.wantReviewRejected(t, p, rv, err, "salinan review tidak bisa disimpan")
+		if _, err := os.Lstat(filepath.Join(p.Dir, "design", "round-1.json")); err == nil {
+			t.Fatal("copy written through the symlink")
+		}
+		os.Remove(filepath.Join(p.Dir, "reviews"))
+		r.fixReview(t, p, rv)
+	})
+	t.Run("file salinan", func(t *testing.T) {
+		r := newRig(t, 0)
+		p := r.reviewProd(t)
+		if err := os.Mkdir(filepath.Join(p.Dir, "reviews"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../script/script.md", filepath.Join(p.Dir, "reviews", "round-1.json")); err != nil {
+			t.Fatal(err)
+		}
+		content := reviewJSON("lolos")
+		r.reportReview(t, p, content, "")
+		if got := r.task(t, p.ID, "review"); !got.AwaitingApproval {
+			t.Fatalf("%+v", got)
+		}
+		if b, _ := os.ReadFile(filepath.Join(p.Dir, "script", "script.md")); string(b) != "isi" {
+			t.Fatalf("symlink target overwritten: %q", b)
+		}
+		fi, err := os.Lstat(filepath.Join(p.Dir, "reviews", "round-1.json"))
+		if err != nil || !fi.Mode().IsRegular() {
+			t.Fatalf("copy %v %v", fi, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(p.Dir, "reviews", "round-1.json")); string(b) != content {
+			t.Fatalf("copy %q", b)
+		}
+	})
+}
+
+func TestReviewRevisiStopsRunningNamedTask(t *testing.T) {
+	r := newRig(t, 0)
+	r.addTeam(t, catalog.Team{ID: "uji-cabang", Stages: []catalog.Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "narration", Role: "narrator"}, // a parallel branch still at work
+		{ID: "review", Role: "reviewer", After: []string{"research"}},
+	}})
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "uji-cabang", Root: r.root,
+		Roles: map[string]string{"researcher": "p1", "narrator": "p6", "reviewer": "p5"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nar := r.task(t, p.ID, "narration")
+	wantStatus(t, nar, "running")
+	r.finish(t, p, "research", "research/research.md")
+	r.reportReview(t, p, reviewJSON("revisi", ReviewIssue{Role: "narrator", Problem: "terlalu cepat", Fix: "pelankan"}), "")
+	if !r.fake.stopped(nar.SessionID) || !r.fake.stoppedNow(nar.SessionID) {
+		t.Fatal("the named task's running session must be killed")
+	}
+	got := r.task(t, p.ID, "narration")
+	wantStatus(t, got, "running")
+	if got.SessionID == nar.SessionID || got.Attempt != 2 ||
+		got.RetryNote != "Revisi dari Reviewer (revisi ke-1 dari 3). Review lengkap: reviews/round-1.json\n- terlalu cepat → pelankan" {
+		t.Fatalf("%+v", got)
+	}
+	// the review task is not downstream of it, so it reviews again at once
+	if rv := r.task(t, p.ID, "review"); rv.Status != "running" || rv.ReviewRounds != 1 {
+		t.Fatalf("%+v", rv)
+	}
+}
+
+func TestReviseRootWithUndoneDepsToBacklog(t *testing.T) {
+	r := newRig(t, 0)
+	r.addTeam(t, catalog.Team{ID: "uji-hilir", Stages: []catalog.Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "review", Role: "reviewer", After: []string{"research"}},
+		{ID: "script", Role: "scriptwriter", After: []string{"review"}},
+	}})
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "uji-hilir", Root: r.root,
+		Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2", "reviewer": "p5"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.finish(t, p, "research", "research/research.md")
+	r.reportReview(t, p, reviewJSON("revisi", ReviewIssue{Role: "scriptwriter", Problem: "kaku", Fix: "lebih santai"}), "")
+	note := "Revisi dari Reviewer (revisi ke-1 dari 3). Review lengkap: reviews/round-1.json\n- kaku → lebih santai"
+	scr := r.task(t, p.ID, "script")
+	wantStatus(t, scr, "backlog")
+	if scr.Attempt != 2 || scr.RetryNote != note || scr.SessionID != "" {
+		t.Fatalf("%+v", scr)
+	}
+	if ev := r.events(t, scr.ID, "retry"); len(ev) != 1 {
+		t.Fatalf("retry events %q", ev)
+	}
+	// it waits for the review, then starts with its note
+	r.reportReview(t, p, reviewJSON("lolos"), "")
+	wantStatus(t, r.task(t, p.ID, "script"), "backlog")
+	if err := r.e.Approve(ctx, r.task(t, p.ID, "review").ID); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "script"), "running")
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+note) {
+		t.Fatalf("script prompt:\n%s", pr)
+	}
+}
+
+func TestAnswerRejectsAwaitingApproval(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.reviewProd(t)
+	rv := r.reportReview(t, p, reviewJSON("lolos"), "")
+	// the session is still in its stop grace
+	r.fake.mu.Lock()
+	r.fake.state[rv.SessionID], r.fake.alive[rv.SessionID] = "done", true
+	r.fake.mu.Unlock()
+	if err := r.e.AnswerAs(ctx, rv.ID, "lanjutkan", "Director"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("director answer: %v", err)
+	}
+	if err := r.e.Answer(ctx, rv.ID, "lanjutkan"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("owner answer: %v", err)
+	}
+	if len(r.fake.injects) != 0 {
+		t.Fatalf("injects %v", r.fake.injects)
+	}
+	if got := r.task(t, p.ID, "review"); got.Status != "needs_you" || !got.AwaitingApproval {
+		t.Fatalf("%+v", got)
 	}
 }
 

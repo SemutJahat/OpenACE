@@ -652,6 +652,7 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 		return ErrBadOutcome
 	}
 	t.Outcome, t.Note, t.Question = outcome, note, ""
+	attention := false // done, but the task needs the owner: say why
 	switch outcome {
 	case "done":
 		p, err := e.Store.GetProduction(ctx, t.ProductionID)
@@ -664,6 +665,7 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 		}
 		if len(missing) > 0 {
 			t.Status, t.Note = StatusNeedsYou, noteMissingArtifacts+strings.Join(missing, ", ")
+			attention = true
 		} else if t.RoleID == reviewerRole {
 			return e.review(ctx, t, p, note)
 		} else {
@@ -682,7 +684,11 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 	if err := e.save(ctx, t, "report", labelText(outcomeLabels[outcome], note)); err != nil {
 		return err
 	}
-	e.noticeTask(ctx, t, "melapor "+labelText(outcomeLabels[outcome], note))
+	if attention {
+		e.noticeTask(ctx, t, "butuh perhatian: "+t.Note)
+	} else {
+		e.noticeTask(ctx, t, "melapor "+labelText(outcomeLabels[outcome], note))
+	}
 	if t.Status == StatusDone || t.Status == StatusFailed {
 		e.forget(t.SessionID)
 		// Graceful: the agent's `openace report` must get its reply first.
@@ -706,10 +712,10 @@ func (e *Engine) missingFor(ctx context.Context, p store.Production, t store.Tas
 }
 
 // review handles a review task t that reported done (with note) and has its
-// outputs. An invalid review.json leaves it needing the owner with its
-// session alive. A valid one is copied to reviews/round-<n>.json; then
-// either the named roles' tasks are revised, or t awaits the owner's final
-// approval.
+// outputs. A valid review.json written since t started is copied to
+// reviews/round-<n>.json; then either the named roles' tasks are revised, or
+// t awaits the owner's final approval. Anything else leaves t needing the
+// owner with its session alive, and Report returns a reviewError.
 func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, note string) error {
 	report := labelText(outcomeLabels["done"], note)
 	e.clearDone(t.SessionID)
@@ -723,23 +729,28 @@ func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, n
 			roles[x.RoleID] = true
 		}
 	}
-	data, rerr := readReview(p.Dir)
+	data, mtime, rerr := readReview(p.Dir)
+	// Filesystems may keep whole seconds only.
+	if rerr == nil && t.StartedAt != nil && mtime.Before(t.StartedAt.Truncate(time.Second)) {
+		rerr = errReviewStale
+	}
 	var rv Review
 	if rerr == nil {
 		rv, rerr = ParseReview(data, roles)
 	}
+	var round string
+	if rerr == nil {
+		round, rerr = saveReviewCopy(p.Dir, t.ReviewRounds+1, data)
+	}
 	if rerr != nil {
 		t.Status, t.Note = StatusNeedsYou, noteReviewInvalid+rerr.Error()
-		if err := e.save(ctx, t, "report", report); err != nil {
+		if err := e.saveReview(ctx, t, report, "Review tidak sah: "+rerr.Error()); err != nil {
 			return err
 		}
-		e.noticeTask(ctx, t, "melapor "+report)
-		e.notice(t.ProductionID, "Review tidak sah: "+rerr.Error())
-		return e.schedule(ctx)
-	}
-	round, err := saveReviewCopy(p.Dir, t.ReviewRounds+1, data)
-	if err != nil {
-		return err
+		if err := e.schedule(ctx); err != nil {
+			return err
+		}
+		return &reviewError{rerr.Error()}
 	}
 
 	if rv.Decision == "lolos" || t.ReviewRounds >= MaxReviewRounds {
@@ -751,11 +762,9 @@ func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, n
 			t.Note = addNote(note, noteRoundsUsed)
 			text = "Review: batas 3 revisi tercapai, menunggu persetujuan akhir"
 		}
-		if err := e.save(ctx, t, "report", report); err != nil {
+		if err := e.saveReview(ctx, t, report, text); err != nil {
 			return err
 		}
-		e.noticeTask(ctx, t, "melapor "+report)
-		e.notice(t.ProductionID, text)
 		e.forget(t.SessionID)
 		e.Starter.StopSession(t.SessionID, true)
 		return e.schedule(ctx)
@@ -796,6 +805,17 @@ func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, n
 	e.noticeTask(ctx, t, "melapor "+report)
 	e.notice(t.ProductionID, fmt.Sprintf("Review: revisi ke-%d untuk %s", k, strings.Join(names, ", ")))
 	return e.schedule(ctx)
+}
+
+// saveReview stores review task t with its report event, then sends its
+// report notice and the review notice text.
+func (e *Engine) saveReview(ctx context.Context, t store.Task, report, text string) error {
+	if err := e.save(ctx, t, "report", report); err != nil {
+		return err
+	}
+	e.noticeTask(ctx, t, "melapor "+report)
+	e.notice(t.ProductionID, text)
+	return nil
 }
 
 // missingOutputs returns the patterns that match no regular file inside dir.
@@ -869,7 +889,9 @@ func (e *Engine) AnswerAs(ctx context.Context, taskID, text, by string) error {
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusNeedsYou || t.SessionID == "" {
+	// A task awaiting the final approval takes no answer, even while its
+	// session is still in its stop grace.
+	if t.Status != StatusNeedsYou || t.SessionID == "" || t.AwaitingApproval {
 		return ErrConflict
 	}
 	if _, alive := e.Starter.SessionState(t.SessionID); !alive {
@@ -1083,9 +1105,9 @@ func (e *Engine) RetryWithNote(ctx context.Context, taskID, profileID, note stri
 }
 
 // revise resets the production's named tasks (notes: task ID -> retry note).
-// Named tasks without a named ancestor go to queued with attempt+1, their
-// note and a retry event whose text rootEvent returns (it may also change
-// the task). The other named tasks and every task downstream of a named task
+// Named tasks without a named ancestor get attempt+1, their note and a retry
+// event whose text rootEvent returns (it may also change the task); they go
+// to queued when their dependencies are done, else to backlog. The other named tasks and every task downstream of a named task
 // go to backlog with a cleared report: named ones keep their note, the others
 // lose theirs. Live sessions of reset tasks are killed. Task skip is left to
 // the caller. Every reset task stops awaiting approval, and the production
@@ -1114,6 +1136,13 @@ func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]
 		t.Outcome, t.Note, t.Question = "", "", ""
 		t.StartedAt, t.EndedAt = nil, nil
 		t.RetryNote, t.AwaitingApproval = note, false
+		ready, err := e.depsDone(ctx, t)
+		if err != nil {
+			return err
+		}
+		if !ready {
+			t.Status = StatusBacklog
+		}
 		text := rootEvent(&t)
 		if err := e.save(ctx, t, "retry", text); err != nil {
 			return err

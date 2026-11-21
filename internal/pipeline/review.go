@@ -5,10 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"openace/internal/store"
 )
@@ -102,53 +103,117 @@ func revisionRoles(rv Review, roles map[string]bool) []string {
 	return out
 }
 
+// Reasons for a review the engine cannot use, read after "review.json tidak sah: ".
+var (
+	errReviewMissing   = errors.New("file tidak ada")
+	errReviewUnread    = errors.New("file tidak bisa dibaca")
+	errReviewIrregular = errors.New("bukan file biasa")
+	errReviewStale     = errors.New("review.json belum diperbarui untuk review ini")
+	errReviewCopy      = errors.New("salinan review tidak bisa disimpan")
+)
+
+// reviewError is Report's error for an unusable review.json: it wraps
+// ErrBadInput, so the reporting agent is told to fix the file.
+type reviewError struct{ reason string }
+
+func (r *reviewError) Error() string {
+	return noteReviewInvalid + r.reason + "; perbaiki lalu laporkan lagi"
+}
+func (r *reviewError) Unwrap() error { return ErrBadInput }
+
 // readReview reads the production's review.json: a regular file inside dir
 // of at most MaxReviewBytes (one byte more is read, so ParseReview rejects
-// larger files).
-func readReview(dir string) ([]byte, error) {
+// larger files), with its modification time. Errors are reasons for the
+// owner (see reviewError).
+func readReview(dir string) ([]byte, time.Time, error) {
 	path, err := store.SafeJoin(dir, reviewFile)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err // SafeJoin's reasons are the owner's language
 	}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, errors.New("file tidak ada")
+		return nil, time.Time{}, errReviewMissing
 	}
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, errReviewUnread
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, errReviewUnread
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, errors.New("bukan file biasa")
+		return nil, time.Time{}, errReviewIrregular
 	}
-	return io.ReadAll(io.LimitReader(f, MaxReviewBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, MaxReviewBytes+1))
+	if err != nil {
+		return nil, time.Time{}, errReviewUnread
+	}
+	return data, fi.ModTime(), nil
 }
 
-// saveReviewCopy writes data to reviews/round-<n>.json in the production folder.
+// saveReviewCopy writes data to reviews/round-<n>.json in the production
+// folder without following symlinks: reviews/ must be a real directory
+// (created when missing), and whatever sits at the file's name is removed
+// first, then the file is created exclusively. Any failure is errReviewCopy.
 func saveReviewCopy(dir string, n int, data []byte) (string, error) {
-	rel := fmt.Sprintf("reviews/round-%d.json", n)
-	sub, err := store.SafeJoin(dir, "reviews")
+	name := fmt.Sprintf("round-%d.json", n)
+	if err := writeReviewCopy(dir, name, data); err != nil {
+		return "", errReviewCopy
+	}
+	return "reviews/" + name, nil
+}
+
+func writeReviewCopy(dir, name string, data []byte) error {
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		return "", err
+	defer root.Close()
+	fi, err := root.Lstat("reviews")
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := root.Mkdir("reviews", 0o755); err != nil {
+			return err
+		}
+		fi, err = root.Lstat("reviews")
 	}
-	path, err := store.SafeJoin(dir, filepath.FromSlash(rel))
 	if err != nil {
-		return "", err
+		return err
 	}
-	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
-		return "", fmt.Errorf("%s bukan file biasa", rel)
+	if !fi.IsDir() { // a symlink is not a directory here
+		return errReviewIrregular
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return "", err
+	sub, err := root.OpenRoot("reviews")
+	if err != nil {
+		return err
 	}
-	return rel, nil
+	defer sub.Close()
+	// The opened directory must be the real reviews/ entry, even if it was
+	// swapped for a symlink while it was being opened.
+	opened, err := sub.Stat(".")
+	if err != nil {
+		return err
+	}
+	after, err := root.Lstat("reviews")
+	if err != nil {
+		return err
+	}
+	if !after.IsDir() || !os.SameFile(fi, opened) || !os.SameFile(after, opened) {
+		return errReviewIrregular
+	}
+	if err := sub.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// O_EXCL never follows a symlink, even one created since the removal.
+	f, err := sub.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // revisionNote is the retry note of a task whose role the review names.
