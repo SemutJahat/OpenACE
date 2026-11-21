@@ -134,7 +134,7 @@ func TestSRT(t *testing.T) {
 		}
 	})
 	t.Run("gap 0.6 keeps", func(t *testing.T) {
-		out, _ := SRT(al([3]any{"a", 0.0, 0.5}, [3]any{"b", 1.0, 1.5}))
+		out, _ := SRT(al([3]any{"a", 0.0, 0.3}, [3]any{"b", 0.9, 1.2}))
 		if strings.Count(string(out), "-->") != 1 {
 			t.Fatalf("got %q", out)
 		}
@@ -153,6 +153,12 @@ func TestSRT(t *testing.T) {
 		s := string(out)
 		if strings.Count(s, "-->") != 2 || !strings.Contains(s, "00:00:00,000 --> 00:00:03,000\na b\n") {
 			t.Fatalf("got %q", s)
+		}
+	})
+	t.Run("exact 3.0s and 0.6s gap keep", func(t *testing.T) {
+		out, _ := SRT(al([3]any{"a", 0.7, 1.2}, [3]any{"b", 1.8, 3.7}))
+		if strings.Count(string(out), "-->") != 1 || !strings.Contains(string(out), "00:00:00,700 --> 00:00:03,700") {
+			t.Fatalf("got %q", out)
 		}
 	})
 	t.Run("hours format", func(t *testing.T) {

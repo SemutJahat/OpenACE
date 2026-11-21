@@ -14,8 +14,8 @@ var ErrBadAlignment = errors.New("alignment tidak sah")
 
 const (
 	srtMaxRunes = 42
-	srtMaxDur   = 3.0
-	srtMaxGap   = 0.6
+	srtMaxDurMs = 3000
+	srtMaxGapMs = 600
 )
 
 type alignWord struct {
@@ -59,7 +59,7 @@ func SRT(alignmentJSON []byte) ([]byte, error) {
 			continue
 		}
 		if utf8.RuneCountInString(cue)+1+utf8.RuneCountInString(w.Text) > srtMaxRunes ||
-			w.End-start > srtMaxDur || w.Start-end > srtMaxGap {
+			ms(w.End)-ms(start) > srtMaxDurMs || ms(w.Start)-ms(end) > srtMaxGapMs {
 			flush(cue, start, end)
 			cue, start, end = w.Text, w.Start, w.End
 			continue
@@ -73,7 +73,10 @@ func SRT(alignmentJSON []byte) ([]byte, error) {
 	return []byte(out.String()), nil
 }
 
+// ms converts seconds to whole milliseconds so limits compare exactly.
+func ms(s float64) int64 { return int64(math.Round(s * 1000)) }
+
 func srtTime(s float64) string {
-	ms := int64(math.Round(s * 1000))
+	ms := ms(s)
 	return fmt.Sprintf("%02d:%02d:%02d,%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 }
