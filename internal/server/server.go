@@ -24,6 +24,8 @@ import (
 	"openace/internal/session"
 	"openace/internal/skills"
 	"openace/internal/store"
+	"openace/internal/tools/fetch"
+	"openace/internal/tools/stt"
 )
 
 // Config is what a Server runs on.
@@ -74,6 +76,17 @@ type Config struct {
 	// actions and the Remotion setup answer 400, and new productions get
 	// no remotion/ project.
 	Render *render.Manager
+	// Fetch finds yt-dlp and ffmpeg for the fetch action; nil answers 400
+	// "yt-dlp belum terpasang" and reports nothing installed.
+	Fetch *fetch.Tools
+	// Installer installs the managed yt-dlp; nil refuses the install route.
+	Installer *fetch.Installer
+	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
+	STT *stt.Client
+	// UploadsRoot is <home>/uploads, where reference videos wait for the
+	// production that takes them; "" makes the upload route answer 503 and
+	// productions refuse upload tokens.
+	UploadsRoot string
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -127,6 +140,17 @@ type Server struct {
 	// once procsClosed is set, none starts.
 	procs       sync.WaitGroup
 	procsClosed bool
+
+	// fetchSlots holds the fetch and transcribe calls running server-wide
+	// (at most fetchSlotCount).
+	fetchSlots chan struct{}
+	// ytdlpInstalling is set, under setupMu, from the moment an install is
+	// accepted until it ends.
+	ytdlpInstalling bool
+
+	// janitorDone is closed once the loop deleting expired uploads has
+	// stopped; nil without UploadsRoot.
+	janitorDone chan struct{}
 }
 
 // procWaitLimit bounds how long Close waits for renders and setups to kill
@@ -166,7 +190,8 @@ func New(cfg Config) *Server {
 		cfg.Sessions.Bin = cfg.Bin
 	}
 	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
-		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1)}
+		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1),
+		fetchSlots: make(chan struct{}, fetchSlotCount)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if e := cfg.Pipeline; e != nil {
 		if e.Starter == nil {
@@ -178,12 +203,17 @@ func New(cfg Config) *Server {
 	}
 	s.changes = newChangeQueue()
 	go s.changes.run(s.forwardChange)
+	if cfg.UploadsRoot != "" {
+		s.cleanUploads(time.Now())
+		s.janitorDone = make(chan struct{})
+		go s.uploadJanitor()
+	}
 	return s
 }
 
 // Close stops forwarding session changes to the pipeline, cancels the
 // pipeline calls in flight and stops starting task sessions (waiting for one
-// being started). Call it before ending the sessions on shutdown, so their
+// being started) and the deleting of expired uploads. Call it before ending the sessions on shutdown, so their
 // exits are left to Recover rather than failing their tasks, and every task
 // session is one the Manager knows. It returns once the renders and
 // Remotion setups in flight have killed their processes (bounded by
@@ -194,6 +224,9 @@ func (s *Server) Close() {
 	s.startMu.Unlock()
 	s.changes.close()
 	s.waitProcs()
+	if s.janitorDone != nil {
+		<-s.janitorDone
+	}
 }
 
 // Handler serves the API and the UI. Requests naming a host other than this

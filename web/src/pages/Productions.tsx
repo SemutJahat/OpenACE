@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   createProduction,
+  parseSourceUrls,
+  RISK_TEXT,
   listProductions,
   listProfiles,
   listAssets,
@@ -19,6 +21,7 @@ import { useEvents } from "../useEvents"
 import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
 import { AssetThumb } from "./Assets"
 import Board from "./Board"
+import SourceVideoInput from "../components/SourceVideoInput"
 import { roleProfile } from "../roleProfile"
 
 const PLATFORMS = [
@@ -56,6 +59,9 @@ function NewProduction({
   const [roles, setRoles] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [links, setLinks] = useState("")
+  const [videos, setVideos] = useState<string[]>([])
+  const [uploading, setUploading] = useState(false)
 
   const team = teams.find((t) => t.id === teamId)
   const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
@@ -65,11 +71,16 @@ function NewProduction({
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError("")
+    const parsed = parseSourceUrls(links)
+    if (parsed.error) {
+      setError(parsed.error)
+      return
+    }
     setBusy(true)
     try {
       const map: Record<string, string> = {}
       for (const r of roleIds) map[r] = profileFor(r)
-      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds })
+      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, sourceUrls: parsed.urls, sourceVideos: videos })
       onCreated(res.production.id)
     } catch (err) {
       setError((err as Error).message)
@@ -147,6 +158,22 @@ function NewProduction({
           ))}
         </select>
       </label>
+      <label>
+        Tautan referensi (satu per baris, maks 5)
+        <textarea
+          value={links}
+          onChange={(e) => setLinks(e.target.value)}
+          rows={3}
+          placeholder="https://www.youtube.com/watch?v=..."
+        />
+      </label>
+      {links.trim() && <p className="warn">{RISK_TEXT}</p>}
+      <SourceVideoInput
+        onChange={(tokens, busyNow) => {
+          setVideos(tokens)
+          setUploading(busyNow)
+        }}
+      />
       <fieldset className="platforms asset-pick">
         <legend>Aset (opsional)</legend>
         {assets.map((a) => (
@@ -163,7 +190,7 @@ function NewProduction({
         {assets.length === 0 && <span className="muted">Belum ada aset aktif.</span>}
       </fieldset>
       <div className="row">
-        <button type="submit" disabled={busy || !teamId || profiles.length === 0}>
+        <button type="submit" disabled={busy || uploading || !teamId || profiles.length === 0}>
           Buat produksi
         </button>
         <button type="button" onClick={onCancel}>

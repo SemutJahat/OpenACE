@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"openace/internal/catalog"
 	"openace/internal/pipeline"
 	"openace/internal/store"
+	"openace/internal/tools/fetch"
 )
 
 // platforms are the publishing targets a production may name.
@@ -24,17 +26,19 @@ var platforms = map[string]bool{"youtube-shorts": true, "instagram": true, "face
 var columns = []string{"backlog", "antre", "dikerjakan", "butuh_kamu", "review", "selesai", "gagal"}
 
 type productionJSON struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Brief       string            `json:"brief"`
-	TemplateID  string            `json:"templateId"` // the team's ID
-	ImageEngine string            `json:"imageEngine"`
-	Language    string            `json:"language"`
-	Platforms   []string          `json:"platforms"`
-	Roles       map[string]string `json:"roles"`
-	Status      string            `json:"status"`
-	CreatedAt   time.Time         `json:"createdAt"`
-	TaskCounts  map[string]int    `json:"taskCounts"`
+	ID           string            `json:"id"`
+	Title        string            `json:"title"`
+	Brief        string            `json:"brief"`
+	TemplateID   string            `json:"templateId"` // the team's ID
+	ImageEngine  string            `json:"imageEngine"`
+	Language     string            `json:"language"`
+	Platforms    []string          `json:"platforms"`
+	SourceURLs   []string          `json:"sourceUrls"`
+	SourceVideos []string          `json:"sourceVideos"`
+	Roles        map[string]string `json:"roles"`
+	Status       string            `json:"status"`
+	CreatedAt    time.Time         `json:"createdAt"`
+	TaskCounts   map[string]int    `json:"taskCounts"`
 }
 
 type taskJSON struct {
@@ -59,12 +63,58 @@ type taskJSON struct {
 }
 
 type artifactJSON struct {
-	Path      string    `json:"path"`
-	Kind      string    `json:"kind"`
-	Version   int       `json:"version"`
-	Origin    string    `json:"origin"`
-	TaskID    string    `json:"taskId"`
-	CreatedAt time.Time `json:"createdAt"`
+	Path      string              `json:"path"`
+	Kind      string              `json:"kind"`
+	Version   int                 `json:"version"`
+	Origin    string              `json:"origin"`
+	TaskID    string              `json:"taskId"`
+	CreatedAt time.Time           `json:"createdAt"`
+	Source    *artifactSourceJSON `json:"source"`
+}
+
+// artifactSourceJSON is where an artifact's content came from: a fetched
+// link, its creator and when it was fetched.
+type artifactSourceJSON struct {
+	URL       string `json:"url"`
+	Creator   string `json:"creator"`
+	FetchedAt string `json:"fetchedAt"`
+}
+
+func toArtifactJSON(a store.Artifact) artifactJSON {
+	j := artifactJSON{Path: a.Path, Kind: a.Kind, Version: a.Version, Origin: a.Origin, TaskID: a.TaskID, CreatedAt: a.CreatedAt}
+	if a.Source.URL != "" {
+		j.Source = &artifactSourceJSON{URL: a.Source.URL, Creator: a.Source.Creator, FetchedAt: a.Source.FetchedAt}
+	}
+	return j
+}
+
+// maxSourceURLs is how many reference links a production may have.
+const maxSourceURLs = 5
+
+// cleanSourceURLs checks a production's reference links: each from an
+// accepted host, none repeated, at most maxSourceURLs. Spaces are trimmed
+// and empty entries dropped.
+func cleanSourceURLs(in []string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, raw := range in {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		u, err := fetch.AllowedURL(raw)
+		if err != nil {
+			return nil, badInput{err.Error()}
+		}
+		if seen[u] {
+			return nil, badInput{"tautan referensi ganda: " + u}
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	if len(out) > maxSourceURLs {
+		return nil, badInput{fmt.Sprintf("paling banyak %d tautan referensi", maxSourceURLs)}
+	}
+	return out, nil
 }
 
 type taskEventJSON struct {
@@ -122,7 +172,7 @@ func (s *Server) productionWithTasks(p store.Production, tasks []store.Task) pro
 	}
 	return productionJSON{
 		ID: p.ID, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, ImageEngine: p.ImageEngine, Language: p.Language,
-		Platforms: orEmpty(p.Platforms), Roles: roles, Status: p.Status, CreatedAt: p.CreatedAt, TaskCounts: counts,
+		Platforms: orEmpty(p.Platforms), SourceURLs: orEmpty(p.SourceURLs), SourceVideos: orEmpty(p.SourceVideos), Roles: roles, Status: p.Status, CreatedAt: p.CreatedAt, TaskCounts: counts,
 	}
 }
 
@@ -163,14 +213,16 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Title       string            `json:"title"`
-		Brief       string            `json:"brief"`
-		TeamID      string            `json:"teamId"`
-		Language    string            `json:"language"`
-		Platforms   []string          `json:"platforms"`
-		Roles       map[string]string `json:"roles"`
-		ImageEngine string            `json:"imageEngine"`
-		AssetIDs    []string          `json:"assetIds"`
+		Title        string            `json:"title"`
+		Brief        string            `json:"brief"`
+		TeamID       string            `json:"teamId"`
+		Language     string            `json:"language"`
+		Platforms    []string          `json:"platforms"`
+		Roles        map[string]string `json:"roles"`
+		ImageEngine  string            `json:"imageEngine"`
+		AssetIDs     []string          `json:"assetIds"`
+		SourceURLs   []string          `json:"sourceUrls"`
+		SourceVideos []string          `json:"sourceVideos"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -178,6 +230,22 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		writeError(w, http.StatusBadRequest, "judul wajib diisi")
+		return
+	}
+	sourceURLs, err := cleanSourceURLs(req.SourceURLs)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Every upload token is checked before anything is written.
+	tokens, err := cleanSourceVideoTokens(req.SourceVideos)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	vids, err := s.loadUploads(tokens)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	lock := lockAssets
@@ -267,7 +335,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	in := pipeline.NewProduction{
 		Title: title, Brief: req.Brief, TeamID: tpl.ID, Language: lang, ImageEngine: strings.TrimSpace(req.ImageEngine),
-		Platforms: plats, Roles: roles, Root: root,
+		Platforms: plats, SourceURLs: sourceURLs, SourceVideos: s.planSourceVideos(r.Context(), vids), Roles: roles, Root: root,
 	}
 	remotion, err := s.teamUsesRemotion(r.Context(), tpl)
 	if err != nil {
@@ -279,10 +347,21 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		remotion = false
 	}
 	ids := req.AssetIDs
-	if len(ids) > 0 || remotion {
+	if len(ids) > 0 || remotion || len(vids) > 0 {
 		in.Prepare = func(ctx context.Context, p store.Production) error {
+			// The uploaded videos are in place before any task exists. A
+			// failure moves them back, so their tokens can be used again.
+			undo := func() {}
+			if len(vids) > 0 {
+				u, err := s.placeSourceVideos(ctx, p, vids)
+				if err != nil {
+					return err
+				}
+				undo = u
+			}
 			if len(ids) > 0 {
 				if err := lock(s, ctx, p, ids); err != nil {
+					undo()
 					return err
 				}
 			}
@@ -294,6 +373,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 					log.Printf("openace: folder remotion produksi %s belum bisa disiapkan: %v", p.ID, err)
 				}
 			}
+			dropUploads(vids)
 			return nil
 		}
 	}
@@ -345,7 +425,7 @@ func (s *Server) getProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	aj := make([]artifactJSON, 0, len(arts))
 	for _, a := range arts {
-		aj = append(aj, artifactJSON{Path: a.Path, Kind: a.Kind, Version: a.Version, Origin: a.Origin, TaskID: a.TaskID, CreatedAt: a.CreatedAt})
+		aj = append(aj, toArtifactJSON(a))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"production": s.productionWithTasks(p, tasks),

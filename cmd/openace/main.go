@@ -27,7 +27,9 @@ import (
 	"openace/internal/session"
 	"openace/internal/skills"
 	"openace/internal/store"
+	"openace/internal/tools/fetch"
 	"openace/internal/tools/image"
+	"openace/internal/tools/stt"
 	"openace/web"
 )
 
@@ -70,7 +72,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Agents' hooks run this: it takes its own flags, ignores others
 		// and always succeeds.
 		return hookcli.Run(args[1:], os.Getenv, os.Stdin, stdout)
-	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render":
+	case "report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe":
 		// Agent commands: unlike hooks they report failures.
 		return agentcli.Run(args[0], args[1:], os.Getenv, stdout, stderr)
 	default:
@@ -80,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render> [flags]")
+	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe> [flags]")
 }
 
 // checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or
@@ -161,8 +163,13 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := rm.Install(); err != nil {
 		fmt.Fprintf(stderr, "openace: template Remotion: %v\n", err)
 	}
+	// The Cloner's fetch finds yt-dlp (managed in <home>/bin first) and
+	// ffmpeg; the managed yt-dlp is installed only when the owner asks.
+	// Reference videos wait in <home>/uploads until a production takes them.
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
-		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm})
+		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm,
+		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
+		UploadsRoot: filepath.Join(home.Dir(), "uploads")})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.

@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,6 +137,10 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseAsset(args, stderr)
 	case "render":
 		return parseRender(args, stderr)
+	case "fetch":
+		return parseFetch(args, stderr)
+	case "transcribe":
+		return parseTranscribe(args, stderr)
 
 	case "task":
 		if len(args) != 1 || args[0] != "show" {
@@ -273,7 +278,7 @@ func waitFor(action string) time.Duration {
 	if action == "tts" || action == "image" {
 		return toolWait
 	}
-	if strings.HasPrefix(action, "render-") {
+	if action == "fetch" || action == "transcribe" || strings.HasPrefix(action, "render-") {
 		return renderWait
 	}
 	return callWait
@@ -673,4 +678,67 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	}
 	return request{"render-" + sub, body, printField("out")}, true
+}
+
+func parseFetch(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]"
+	fs := newFlags("fetch", stderr)
+	meta := fs.Bool("meta", false, "ambil metadata")
+	transcript := fs.Bool("transcript", false, "ambil transkrip")
+	video := fs.Bool("video", false, "unduh video")
+	lang := fs.String("lang", "", "bahasa transkrip")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) != 1 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	if u := strings.ToLower(pos[0]); !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		usage(stderr, "fetch: URL harus diawali http:// atau https://")
+		return request{}, false
+	}
+	m, t, v := *meta, *transcript, *video
+	if !m && !t && !v {
+		m, t, v = true, true, true
+	}
+	body := map[string]any{"url": pos[0], "meta": m, "transcript": t, "video": v, "lang": *lang}
+	return request{"fetch", body, func(data []byte, out io.Writer) error {
+		var r struct {
+			Dir        string `json:"dir"`
+			Transcript string `json:"transcript"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(out, "%s\ntranscript: %s\n", r.Dir, r.Transcript)
+		return err
+	}}, true
+}
+
+func parseTranscribe(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace transcribe <file> [--lang <kode>]"
+	fs := newFlags("transcribe", stderr)
+	lang := fs.String("lang", "", "bahasa transkrip")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) != 1 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	f := pos[0]
+	if f == "" || strings.HasPrefix(f, "/") || strings.HasPrefix(f, "\\") || filepath.IsAbs(f) {
+		usage(stderr, "transcribe: path harus relatif terhadap folder produksi")
+		return request{}, false
+	}
+	for _, seg := range strings.FieldsFunc(f, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			usage(stderr, "transcribe: path tidak boleh berisi ..")
+			return request{}, false
+		}
+	}
+	return request{"transcribe", map[string]any{"file": f, "lang": *lang}, printField("dir")}, true
 }

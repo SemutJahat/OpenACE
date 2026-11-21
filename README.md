@@ -2,7 +2,7 @@
 
 *Open Agentic Creator Environment.* Aplikasi web lokal yang menjalankan agent CLI (Claude Code, Codex, Antigravity CLI, OpenCode) sebagai satu kru untuk membuat konten pendek 9:16. Rancangan lengkap ada di [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
 
-Status: **Plan 4 (render dengan Remotion)**. Di atas fondasi Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), dan Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), sekarang Composer bisa menyusun dan merender video 9:16 dan slide carousel lewat template Remotion, dengan progres render di kartu. Ada lima team bawaan, termasuk Explainer Pendek, Cerita Pendek, dan Carousel. Cloner, Reviewer, dan ekspor belum ada.
+Status: **Plan 5 (Cloner)**. Di atas fondasi Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), dan Plan 4 (render video dan carousel dengan Remotion), sekarang Cloner bisa mengambil video, transkrip, dan metadata dari link YouTube, TikTok, dan Instagram (`openace fetch`), atau memakai video referensi yang kamu unggah (`openace transcribe`), lalu menulis blueprint yang dipakai kru untuk membuat ulang kontennya lewat team Clone & Reproduce. Asal tiap file dari luar dicatat. Ada enam team bawaan. Reviewer dan ekspor belum ada.
 
 ## Yang dibuat sekarang
 
@@ -25,6 +25,8 @@ Satu binary Go bernama `openace`:
 | `openace render video [--composition Main] [--out renders/video.mp4] [--props <json>]` | Merender video MP4 dari komposisi Remotion produksi. Mencetak path dan durasi (detik). |
 | `openace render still --composition <id> --out <file.png> [--frame <n>] [--props <json>]` | Merender satu frame jadi PNG, mis. slide carousel (`--props '{"index":0}'`). |
 | `openace render frames [--in <video> \| --composition Main] [--at 1,5.5 \| --count 6] [--out renders/contact.png]` | Lembar kontak beberapa frame (dari video jadi atau langsung dari komposisi) untuk dicek sebelum atau sesudah render penuh. `--count` paling banyak 12. |
+| `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]` | Mengambil metadata, transkrip, dan video dari link YouTube, TikTok, atau Instagram ke `source/<platform>-<id>/`. Tanpa flag berarti ketiganya. Mencetak foldernya lalu `transcript: captions\|auto-captions\|stt\|none`. |
+| `openace transcribe <file> [--lang <kode>]` | Mentranskrip video atau audio di folder produksi (mis. video referensi unggahan) ke `transcript.json` dan `transcript.txt` di folder yang sama. Mencetak foldernya. |
 | `openace asset list [--kind <k>]` / `asset search <kueri> [--kind <k>]` | Mencari aset yang aktif di perpustakaan. |
 | `openace asset show <id>` | Detail aset (JSON). |
 | `openace asset use <id> [--version <n>]` | Menyalin aset ke `assets/<id>/v<n>/` di folder produksi, mengunci versinya, dan mencetak foldernya. |
@@ -61,8 +63,10 @@ Tombol **Produksi baru** membuka form:
 | Profil per peran | Satu dropdown profil agent untuk tiap peran di team. Isian awalnya dari pemetaan team, lalu profil default peran, lalu profil pertama. Pemetaan disimpan per produksi. |
 | Mesin gambar | Pilihan mesin gambar untuk produksi ini (kosong: ikut team atau default). |
 | Aset | Pilih aset aktif dari perpustakaan. Versi terbarunya disalin ke `assets/<id>/v<n>/` dan dikunci untuk produksi ini. |
+| Tautan referensi | Satu link per baris, paling banyak 5, hanya YouTube, TikTok, atau Instagram. Prompt tugas menampilkannya di bawah `Tautan referensi:`. Saat terisi, form menampilkan peringatan risiko hak cipta (lihat bagian Cloner). |
+| Video referensi | File MP4, MOV, atau WebM dari komputermu, paling banyak 3, masing-masing paling besar 500 MB. Tiap file langsung diunggah dengan progres; tombol Buat menunggu unggahan selesai. Lihat bagian Cloner. |
 
-Setelah dibuat, papan produksi itu langsung terbuka dan tugas yang siap langsung antre. Sembilan peran bawaan (Researcher, Cloner, Scriptwriter, Designer, Narrator, Composer, Publisher, Reviewer, Director) ada di halaman Peran. Team lain, misalnya dengan Composer atau Cloner, baru ditambahkan oleh plan yang membawa alatnya; sementara itu kamu bisa membuatnya sendiri di halaman Team.
+Setelah dibuat, papan produksi itu langsung terbuka dan tugas yang siap langsung antre. Sembilan peran bawaan (Researcher, Cloner, Scriptwriter, Designer, Narrator, Composer, Publisher, Reviewer, Director) ada di halaman Peran. Team dengan Reviewer atau Publisher baru ditambahkan oleh plan yang membawa alatnya; sementara itu kamu bisa membuatnya sendiri di halaman Team.
 
 ### Kolom papan
 
@@ -125,12 +129,12 @@ Halaman **Peran** mengelola sembilan peran bawaan dan peran buatanmu: nama, inst
 Halaman **Skill** mengelola perpustakaan skill (format Claude: folder berisi `SKILL.md` dengan frontmatter `name` dan `description`). Kamu bisa menambah, mengubah, mengimpor folder skill, dan menghapus skill buatanmu.
 
 - Skill disimpan di `<OPENACE_HOME>/skills/<nama>/`. Agent membacanya lewat `"$OPENACE_BIN" skill show <nama>` atau `skill path <nama>`.
-- Skill bawaan disalin ke folder itu hanya kalau foldernya belum ada, jadi **editanmu tidak pernah ditimpa**. Skill bawaan tidak bisa dihapus, tetapi tombol **Kembalikan ke bawaan** menimpanya dengan versi yang tertanam di binary.
+- Skill bawaan disalin ke folder itu kalau foldernya belum ada. Saat start, skill bawaan yang isinya masih persis salah satu versi bawaan lama diperbarui ke versi terbaru; skill yang sudah kamu ubah **tidak pernah ditimpa**. Skill bawaan tidak bisa dihapus, tetapi tombol **Kembalikan ke bawaan** menimpanya dengan versi yang tertanam di binary.
 - Skill bawaan: `research-sources`, `content-blueprint`, `script-short-explainer`, `script-short-story`, `storyboard-format`, `character-sheet`, `visual-style`, `carousel-design`, `narration-tts`, `platform-specs`, `review-rubric`, `remotion-composition`.
 
 ### Team
 
-Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, dan mesin gambar per peran. Lima team bawaan:
+Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, dan mesin gambar per peran. Enam team bawaan:
 
 | Team | Alur |
 |---|---|
@@ -139,6 +143,7 @@ Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, da
 | Explainer Pendek (`explainer-pendek`) | Researcher, Scriptwriter, lalu Designer (panduan gaya dan satu gambar per adegan) dan Narrator paralel, lalu Composer merender `renders/*.mp4`. |
 | Cerita Pendek (`cerita-pendek`) | Scriptwriter, Designer (panduan gaya dan gambar adegan), Narrator, lalu Composer merender video. |
 | Carousel (`carousel`) | Researcher, Scriptwriter, Designer (`design/carousel.md` dan gambar slide), lalu Composer merender `slides/*.png`. |
+| Clone & Reproduce (`clone-reproduce`) | Cloner (fetch atau transcribe, lalu `source/blueprint.md`), Scriptwriter, lalu Designer (panduan gaya dan gambar adegan) dan Narrator paralel, lalu Composer merender video. |
 
 Sebuah tahap bisa punya **output wajib sendiri** yang menggantikan output peran (mis. Designer di Explainer Pendek wajib menghasilkan `design/*.png`, Composer di Carousel wajib `slides/*.png`). Output tahap belum bisa diatur dari halaman Team; editor menyimpannya apa adanya. Output tahap dibaca dari team saat dipakai, jadi mengubah team juga mengubah pemeriksaan selesai pada produksi yang sedang berjalan.
 
@@ -153,23 +158,25 @@ Halaman **Aset** adalah perpustakaan karakter, lokasi, dan materi lain yang dipa
 - **Versi:** tiap perubahan file menambah versi baru; versi lama tetap tersimpan.
 - **Produksi mengunci versi.** Aset yang dipilih di form produksi (atau dipakai agent lewat `asset use`) disalin ke `assets/<id>/v<n>/` di folder produksi dan versinya dikunci. Perubahan aset sesudahnya tidak mengubah produksi yang berjalan; hanya `asset use --version <n>` yang menggeser kunci.
 - **Batas unggah:** hanya file gambar atau audio, paling besar 25 MiB per file dan 100 MiB per permintaan.
+- **Asal (origin):** `upload` (Unggahan), `role` (Buatan peran), atau `external` (Dari luar). Menyimpan file yang diambil Cloner dari luar (lewat "Simpan ke aset" maupun `openace asset save`) membuat aset `external` dengan URL sumbernya; kreator dan waktu ambil disimpan di meta versi itu.
 - Draf yang disimpan peran di sebuah produksi bisa dihapus sekaligus lewat API `DELETE /api/productions/<id>/draft-assets` (belum ada tombolnya di UI).
 
 ### Halaman Agent
 
-Selain profil agent, halaman Agent punya empat bagian:
+Selain profil agent, halaman Agent punya lima bagian:
 
 - **Kunci layanan:** kunci `gemini`, `elevenlabs`, dan `openai`. Hanya status "terisi" dan waktu ubah yang ditampilkan.
 - **Mesin gambar:** tambah, ubah, hapus, dan pilih mesin default.
-- **Suara narasi:** suara dan model ElevenLabs default (model awal `eleven_multilingual_v2`; `--voice` di `openace tts` menimpa suara default).
+- **Suara narasi:** suara dan model ElevenLabs default (model awal `eleven_multilingual_v2`; `--voice` di `openace tts` menimpa suara default), dan model transkripsi (`stt.model`, awal `scribe_v2`).
 - **Remotion:** versi Node, status (`Belum disiapkan`, `Sedang disiapkan…`, `Siap`, `Gagal`, `Perlu disiapkan ulang`), log setup, dan tombol **Siapkan Remotion** (lihat bagian Render).
+- **Prasyarat Cloner:** status, versi, dan asal yt-dlp (terkelola OpenACE atau dari sistem) dengan tombol **Pasang yt-dlp** / **Perbarui yt-dlp**, serta asal ffmpeg (sistem atau bawaan Remotion). Lihat bagian Cloner.
 
 ## Alat untuk agent
 
 ### Kunci layanan
 
 - Kunci disimpan terenkripsi (AES-256-GCM) di database. Kunci enkripsinya ada di `<OPENACE_HOME>/secret.key`: 32 byte acak, mode 0600, dibuat saat pertama dipakai. File dengan izin lebih longgar ditolak. Siapa pun yang bisa membaca file itu beserta database bisa membuka kuncinya, jadi jaga `<OPENACE_HOME>`.
-- **Agent tidak pernah melihat kunci.** Kunci tidak ada di variabel lingkungan, file produksi, prompt, log, respons API, maupun event. API hanya mengembalikan `{provider, set, updatedAt}`. Kunci dipakai server sendiri saat agent menjalankan `openace tts` atau `openace image`, dan hanya dikirim ke penyedianya lewat header permintaan.
+- **Agent tidak pernah melihat kunci.** Kunci tidak ada di variabel lingkungan, file produksi, prompt, log, respons API, maupun event. API hanya mengembalikan `{provider, set, updatedAt}`. Kunci dipakai server sendiri saat agent menjalankan `openace tts`, `openace image`, `openace fetch` (transkripsi), atau `openace transcribe`, dan hanya dikirim ke penyedianya lewat header permintaan.
 - `openai` bisa disimpan, tetapi hanya dikirim ke `https://api.openai.com`. Mesin berprovider `openai` dengan `baseUrl` lain (mis. `gemini-bridge` lokal) tidak pernah menerima kunci itu.
 
 ### Izin alat per peran
@@ -183,6 +190,7 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `asset save` | salah satu dari `character-sheet`, `visual-style` |
 | `render video`, `render still` | `remotion-composition` |
 | `render frames` | salah satu dari `remotion-composition`, `review-rubric` |
+| `fetch`, `transcribe` | `content-blueprint` |
 
 `asset list/search/show/use`, `tts voices`, dan `image engines` boleh dipakai semua peran. `skill show/path` boleh dipakai semua peran, tetapi hanya untuk skill milik peran itu sendiri (skill lain ditolak 403). Karena izin mengikuti skill, mencabut skill dari sebuah peran juga mencabut alatnya.
 
@@ -231,11 +239,37 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 - **Hentikan atau Ulangi** di tengah render membatalkan render itu dalam sekitar satu detik (proses node, Chrome, dan anak-anaknya dimatikan) dan panggilannya dijawab 409.
 - Remotion belum siap → 400 `Remotion belum disiapkan; tekan "Siapkan Remotion" di halaman Agent`. Render gagal → 502 dengan pesan galatnya.
 
+### Cloner (fetch dan video referensi lokal)
+
+**Risiko yang perlu kamu ketahui.** Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar.
+
+**Prasyarat.**
+
+- **yt-dlp:** dipakai `openace fetch`. OpenACE memakai `<OPENACE_HOME>/bin/yt-dlp` (terkelola) kalau ada, selain itu `yt-dlp` di PATH. Tombol **Pasang yt-dlp** di halaman Agent (setelah dialog konfirmasi) mengunduh binary rilis resmi terbaru dari GitHub (`yt-dlp_macos`, `yt-dlp_linux`, atau `yt-dlp_linux_aarch64`, sekitar 35 MB) beserta `SHA2-256SUMS`, mencocokkan SHA-256, menjalankan `--version`, baru menggantikan binary lama. Unduhan paling besar 100 MiB dan paling lama 10 menit; kalau gagal, binary lama tetap dipakai. Tombol yang sama memperbarui ke rilis terbaru. OS lain: pasang sendiri.
+- **ffmpeg:** dari PATH (`ffmpeg` dan `ffprobe`), atau bawaan Remotion kalau Remotion sudah disiapkan. Tanpa ffmpeg, fetch tetap bisa mengambil meta dan subtitle, tetapi video terbaik (gabungan stream) dan transkripsi audio butuh ffmpeg (mis. `brew install ffmpeg`).
+- **Kunci `elevenlabs`:** untuk transkripsi audio (ElevenLabs Scribe, model `stt.model`, awal `scribe_v2`), dipakai kalau video tidak punya subtitle dan untuk `openace transcribe`.
+
+**`openace fetch <url>`** (hanya peran ber-skill `content-blueprint`, mis. Cloner):
+
+- **Link** harus `http(s)` dengan host persis `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtu.be`, `tiktok.com`, `www.tiktok.com`, `m.tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com`, `instagram.com`, atau `www.instagram.com`. Port, user info, playlist, kanal, dan siaran langsung ditolak.
+- **Hasil** di `source/<platform>-<id>/`: `meta.json` (judul, deskripsi, kreator, tanggal unggah, durasi, statistik, tag, hashtag, waktu ambil), `transcript.json` dan `transcript.txt` (`[m:ss] teks` per segmen), `video.mp4`, dan `audio.mp3` kalau transkripsi audio dipakai. Mengambil ulang menimpa file dan menaikkan versi artefaknya.
+- **Transkrip:** subtitle platform lebih dulu. Tanpa `--lang`, bahasa asli video yang diutamakan (subtitle manual berbahasa video, lalu auto-caption `*-orig`, lalu bahasa produksi, lalu `en`); dengan `--lang`, bahasa itu dulu lalu `en`. Kalau tidak ada subtitle (atau unduhannya gagal), audio ditranskrip lewat ElevenLabs Scribe; tanpa `--lang`, Scribe mendeteksi bahasanya sendiri.
+- **Batas:** video lebih dari 20 menit hanya boleh `--meta --transcript` (tanpa video dan tanpa transkripsi audio). Waktu per langkah: meta 60 detik, subtitle 120 detik, audio dan transkripsi 420 detik, video 600 detik; seluruh panggilan paling lama 900 detik termasuk antre (504). Video paling besar 500 MB. Paling banyak 2 fetch atau transcribe berjalan bersamaan.
+- **Keamanan:** yt-dlp dijalankan dengan `--ignore-config --no-playlist --no-cookies-from-browser`, tanpa cookie browser, dan URL selalu sesudah `--`. Semua unduhan masuk folder sementara `source/.fetch-<acak>/` dulu, lalu dipindah; folder sementara dihapus di semua jalur. Hentikan atau Ulangi mematikan yt-dlp beserta anak-anaknya.
+- **Progres** tampil di kartu: Metadata, Subtitle, Transkrip, Unduh (dengan persen).
+
+**Video referensi lokal.** File dari form produksi diunggah ke `<OPENACE_HOME>/uploads/<token>/` dulu (isi file dicek: MP4/MOV harus punya `ftyp`, WebM harus berawalan EBML). Saat produksi dibuat, file dipindah ke `source/lokal-<nama>/video.<ext>` beserta `meta.json`, sebelum tugas pertama mulai, dan prompt tugas menampilkannya di bawah `Video referensi (unggahan pemilik):`. Tiap token hanya bisa dipakai sekali; unggahan yang tidak dipakai dihapus setelah 24 jam. Agent tidak pernah melihat disk-mu di luar folder produksi.
+
+**`openace transcribe <file>`** mentranskrip file `mp4`, `mov`, `webm`, `mp3`, `wav`, atau `m4a` di dalam folder produksi: ffmpeg mengambil audionya ke folder sementara, ElevenLabs Scribe mentranskrip, lalu `transcript.json` dan `transcript.txt` ditulis di samping file itu. Batas 20 menit dan 420 detik. Kalau file itu hasil fetch, transkripnya ikut tercatat dari luar.
+
+**Asal file.** File hasil fetch didaftarkan dengan origin `fetch:<platform>` dan sumber (URL, kreator, waktu ambil); panel tugas memberi tanda **dari luar** yang menaut ke URL-nya. Versi baru yang didaftarkan ulang agent tetap membawa sumber itu. Video unggahanmu bertanda **unggahan**.
+
 ## Prasyarat
 
 - Go 1.27
 - Node 22 atau lebih baru
 - CLI agent yang mau dipakai, dipasang dan sudah login sendiri oleh pengguna. OpenACE tidak memasang atau me-login-kan agent.
+- Untuk Cloner: yt-dlp (bisa dipasang dari halaman Agent) dan ffmpeg (atau Remotion yang sudah disiapkan).
 
 ## Build dan jalan
 
@@ -330,6 +364,34 @@ Diuji langsung di browser (macOS, Node 26.8.2, Remotion 4.0.545) dengan Claude C
 
 Belum dicoba langsung, hanya dicakup tes otomatis: Hentikan di tengah render (Chrome ikut dimatikan; diuji dengan probe Remotion asli oleh implementer), batas waktu render yang sebenarnya, render bersamaan dari dua produksi, dan setup ulang saat status **Perlu disiapkan ulang**.
 
+## Hasil verifikasi E2E Plan 5
+
+Diuji langsung di browser (macOS, yt-dlp 2026.10.26 terkelola, ffmpeg sistem dari Homebrew) dengan Claude Code (model Claude Haiku) untuk semua peran dan mesin gambar `codex-cli`, memakai team Clone & Reproduce:
+
+- **Pasang yt-dlp dari UI:** bagian "Prasyarat Cloner" di halaman Agent memasang yt-dlp 2026.10.26 ke `~/.openace/bin/yt-dlp` (37 MB, SHA-256 cocok dengan rilis resmi), lalu status berubah jadi Siap. ffmpeg terdeteksi dari sistem.
+- **Clone dari link** ("Clone: Shorts referensi", satu link YouTube Shorts): teks risiko muncul di form begitu link diisi. Cloner menjalankan `openace fetch` dan menulis `source/youtube-<id>/`, berisi:
+  - `meta.json`: judul, kreator, durasi 66 detik, dan 10 hashtag;
+  - transkrip dari subtitle otomatis bahasa Indonesia (28 segmen);
+  - `video.mp4`: AV1 + AAC, 1080×1920, 5 MB.
+
+  Blueprint selesai dalam 30 detik. Scriptwriter, Designer (14 gambar adegan dan satu karakter), Narrator, lalu Composer menghasilkan `renders/video.mp4` (H.264 + AAC, 1080×1920, 57,5 detik), sekitar 8 menit dari awal. Artefak hasil fetch tercatat sebagai `fetch:youtube` dengan URL sumbernya, dan panel tugas menampilkan lencana "dari luar".
+- **Clone dari video lokal** ("Clone: video Borobudur (lokal)", WebM VP9/Opus 70 detik, 46 MB):
+  - Unggahan lewat `POST /api/uploads/source-video` (endpoint yang sama dengan form) mengembalikan token. File palsu berekstensi `.mp4` ditolak dengan `file harus video MP4, MOV, atau WebM`.
+  - Saat produksi dibuat, file dipindah ke `source/lokal-borobudur/video.webm` dengan `meta.json` (asal `upload`, durasi 70,1 detik), dan folder unggahan dikosongkan. Memakai token yang sama lagi ditolak (`video unggahan tidak ditemukan; unggah ulang`).
+  - Cloner menjalankan `openace transcribe`: Scribe mendeteksi bahasa `ind`, 14 segmen, dengan artefak `tool:transcribe` dan video berlencana "unggahan".
+  - `blueprint.md` lengkap: asal, maksud, hook, struktur, tempo (potongan adegan terdeteksi), gaya visual, nada, serta bagian yang dipakai ulang dan yang dibuat baru.
+  - Narrator melapor `partly` karena audionya 12% lebih panjang dari storyboard (sama seperti di Plan 3), jadi kartunya masuk Butuh kamu sampai diulang. Setelah diulang, Narrator selesai (62,7 detik, 128 kata) dan Composer merender `renders/video.mp4` (H.264 + AAC, 1080×1920 @30fps, 63,2 detik, 12 adegan dengan teks layar dan subtitle per kata, durasi adegan dari `alignment.json`).
+- **Bug yang ditemukan saat E2E dan sudah diperbaiki:**
+  - Instalasi yang sudah ada masih memakai salinan lama skill `content-blueprint`, karena seed versi itu belum ada di daftar versi bawaan lama. Daftar itu sekarang memuat semua versi bawaan sebelumnya, dan setelah server dinyalakan ulang skillnya diperbarui.
+  - Board menggambar kolom kosong berjudul "Produksi" selagi data dimuat, sehingga produksi terlihat kosong. Sekarang tertulis "Memuat..." dulu.
+
+Belum dicoba langsung, hanya dicakup tes otomatis:
+- transkrip lewat STT untuk link yang tidak punya subtitle;
+- "Simpan ke aset" dari file hasil fetch (asal `external`);
+- memilih file di form (diuji dengan vitest);
+- WebM yang durasinya tidak tertulis di header;
+- Hentikan atau batas waktu di tengah fetch.
+
 ## Perhatian: kepercayaan hook Codex
 
 Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `$CODEX_HOME/config.toml` kalau `CODEX_HOME` diisi, selain itu ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
@@ -344,7 +406,16 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 - Preset OpenCode ada, tetapi tidak dipakai dan tidak diuji.
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
-- Plan 5 sampai 7 menyusul: Cloner; Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan. Team Clone menunggu Plan 5; Reviewer dan Publisher di team video menunggu Plan 6 dan 7.
+- Plan 6 dan 7 menyusul: Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan. Reviewer dan Publisher di team video menunggu Plan 6 dan 7.
+- Cloner: konten yang butuh login (Instagram sering menolak tanpa login) belum bisa diambil, karena yt-dlp sengaja tidak diberi cookie browser. Memotong klip dari video sumber ke komposisi Remotion belum ada (video sumber tetap ada di `source/` untuk kode React). Whisper lokal belum didukung.
+- Video hasil fetch memakai codec yang dipilih YouTube (sering AV1). Chrome dan Remotion bisa memutarnya, tetapi QuickTime di Mac lama mungkin tidak.
+- Mengambil ulang link yang sama bisa meninggalkan file lama yang tidak dipakai lagi (mis. `video.webm` di samping `video.mp4` baru, atau `audio.mp3` saat transkrip kini dari subtitle).
+- Video yang durasinya tidak diketahui (0 di metadata) tidak terkena batas 20 menit saat fetch; ukuran video tetap dibatasi 500 MB.
+- Bahasa transkrip dicatat berbeda menurut sumbernya: kode subtitle yt-dlp (mis. `id`, `en`) atau kode tiga huruf dari Scribe (mis. `ind`).
+- Aset `external` hanya mencatat kreator dan waktu ambil di versi pertamanya; versi berikutnya tetap `external` dengan URL sumbernya.
+- "Simpan ke aset" hanya menerima gambar dan audio, jadi video hasil fetch atau unggahan tidak bisa disimpan ke perpustakaan aset.
+- Kartu Butuh kamu yang laporannya `partly` (mis. Narrator dengan audio sedikit lebih panjang dari storyboard) hanya bisa diulang; belum ada tombol untuk menerima hasilnya apa adanya.
+- Tidak ada batas total ruang disk untuk unggahan video referensi (tiap file tetap paling besar 500 MB dan hilang setelah 24 jam).
 - Output wajib per tahap belum bisa diatur dari halaman Team. Team bawaan juga tidak diperbarui di instalasi yang sudah ada (hanya dibuat kalau belum ada).
 - Kalau node mati sendiri (bukan karena dibatalkan), Chrome milik Remotion bisa tertinggal. Pembatalan, batas waktu, Hentikan, Ulangi, dan server mati sudah mematikannya.
 - Batas waktu Bash yang lebih panjang hanya diatur untuk Claude Code. Codex dan Antigravity bisa memotong `openace render` yang lama lalu mengulanginya; server tetap menyelesaikan render pertama.

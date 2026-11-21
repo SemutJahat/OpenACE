@@ -62,6 +62,13 @@ var Teams = []Team{
 		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 	}},
+	{ID: "clone-reproduce", Name: "Clone & Reproduce", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "clone", Role: "cloner"},
+		{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
+		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+		{ID: "narration", Role: "narrator", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+	}},
 }
 
 // validOutput accepts a non-empty, well-formed glob relative to the

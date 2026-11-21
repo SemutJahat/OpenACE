@@ -150,6 +150,13 @@ func TestBuiltinTeamsValid(t *testing.T) {
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 			{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 		}},
+		"clone-reproduce": {"Clone & Reproduce", "video", []Stage{
+			{ID: "clone", Role: "cloner"},
+			{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
+			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
+			{ID: "narration", Role: "narrator", After: []string{"script"}},
+			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+		}},
 	}
 	if len(Teams) != len(want) {
 		t.Fatalf("want %d teams, got %d", len(want), len(Teams))
@@ -241,5 +248,49 @@ func TestDesignerAndComposerHandoff(t *testing.T) {
 		if !strings.Contains(composer.Instructions, w) {
 			t.Errorf("instruksi Composer kurang %q", w)
 		}
+	}
+}
+
+func TestPromptShowsSourceURLs(t *testing.T) {
+	p := store.Production{Title: "T", Brief: "b",
+		SourceURLs:   []string{"https://youtu.be/abc", "https://www.tiktok.com/@a/video/1"},
+		SourceVideos: []string{"source/lokal-iklan/video.mp4"}}
+	for name, s := range map[string]string{
+		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Cloner"}, Production: p}),
+		"instruksi": ProductionInstructions(p),
+	} {
+		for _, w := range []string{"Tautan referensi:", "- https://youtu.be/abc", "- https://www.tiktok.com/@a/video/1",
+			"Video referensi (unggahan pemilik):", "- source/lokal-iklan/video.mp4"} {
+			if !strings.Contains(s, w) {
+				t.Errorf("%s kurang %q", name, w)
+			}
+		}
+	}
+	for name, s := range map[string]string{
+		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "X"}, Production: store.Production{Title: "T"}}),
+		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
+	} {
+		if strings.Contains(s, "Tautan referensi:") || strings.Contains(s, "Video referensi") {
+			t.Errorf("%s: tanpa sumber tidak boleh ada bagian referensi", name)
+		}
+	}
+}
+
+func TestClonerPromptMentionsLongFetch(t *testing.T) {
+	r, _ := FindRole("cloner")
+	s := TaskPrompt(PromptInput{Role: r})
+	for _, w := range []string{"fetch", "15 menit", "transcribe", "7 menit", "1020000"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("prompt cloner kurang %q", w)
+		}
+	}
+	for _, w := range []string{"fetch", "15 menit", "7 menit"} {
+		if !strings.Contains(ProductionInstructions(store.Production{}), w) {
+			t.Errorf("instruksi kurang %q", w)
+		}
+	}
+	const want = "Untuk tiap tautan referensi di brief, jalankan `\"$OPENACE_BIN\" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. Untuk tiap video referensi unggahan pemilik, jalankan `\"$OPENACE_BIN\" transcribe <path video>`. Baca skill content-blueprint. Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya."
+	if r.Instructions != want {
+		t.Errorf("instruksi cloner: %q", r.Instructions)
 	}
 }

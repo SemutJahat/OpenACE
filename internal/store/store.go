@@ -159,6 +159,11 @@ var migrations = []string{
 		created_at TEXT NOT NULL
 	);
 	CREATE INDEX image_log_production ON image_log (production_id, created_at, id);`,
+	`ALTER TABLE artifacts ADD COLUMN source_url TEXT NOT NULL DEFAULT '';
+	ALTER TABLE artifacts ADD COLUMN source_creator TEXT NOT NULL DEFAULT '';
+	ALTER TABLE artifacts ADD COLUMN source_fetched_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE productions ADD COLUMN source_urls TEXT NOT NULL DEFAULT '[]';
+	ALTER TABLE productions ADD COLUMN source_videos TEXT NOT NULL DEFAULT '[]';`,
 }
 
 type Store struct {

@@ -13,22 +13,31 @@ type Production struct {
 	ID, Title, Brief, TemplateID, Language, Dir, Status string
 	ImageEngine                                         string `json:"imageEngine"`
 	Platforms                                           []string
+	SourceURLs                                          []string
+	SourceVideos                                        []string
 	Roles                                               map[string]string
 	CreatedAt                                           time.Time
 }
 
-const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine`
+const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine, source_urls, source_videos`
 
 func scanProduction(r scanner) (Production, error) {
 	var p Production
-	var platforms, roles, created string
-	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine); err != nil {
+	var platforms, roles, created, urls, videos string
+	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine, &urls, &videos); err != nil {
 		return Production{}, err
 	}
-	if err := json.Unmarshal([]byte(platforms), &p.Platforms); err != nil {
+	var err error
+	if err = json.Unmarshal([]byte(platforms), &p.Platforms); err != nil {
 		return Production{}, err
 	}
 	if err := json.Unmarshal([]byte(roles), &p.Roles); err != nil {
+		return Production{}, err
+	}
+	if p.SourceURLs, err = unmarshalList(urls); err != nil {
+		return Production{}, err
+	}
+	if p.SourceVideos, err = unmarshalList(videos); err != nil {
 		return Production{}, err
 	}
 	t, err := parseTime(created)
@@ -37,6 +46,27 @@ func scanProduction(r scanner) (Production, error) {
 	}
 	p.CreatedAt = t
 	return p, nil
+}
+
+// unmarshalList decodes a JSON string array, returning an empty non-nil slice
+// for "[]" or null so the API emits [] rather than null.
+func unmarshalList(s string) ([]string, error) {
+	var l []string
+	if err := json.Unmarshal([]byte(s), &l); err != nil {
+		return nil, err
+	}
+	if l == nil {
+		l = []string{}
+	}
+	return l, nil
+}
+
+func marshalList(l []string) (string, error) {
+	if l == nil {
+		l = []string{}
+	}
+	b, err := json.Marshal(l)
+	return string(b), err
 }
 
 // CreateProduction stores p, filling ID and CreatedAt.
@@ -51,11 +81,25 @@ func (s *Store) CreateProduction(ctx context.Context, p Production) (Production,
 	if err != nil {
 		return Production{}, err
 	}
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine)
+	urls, err := marshalList(p.SourceURLs)
 	if err != nil {
 		return Production{}, err
+	}
+	videos, err := marshalList(p.SourceVideos)
+	if err != nil {
+		return Production{}, err
+	}
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine, urls, videos)
+	if err != nil {
+		return Production{}, err
+	}
+	if p.SourceURLs == nil {
+		p.SourceURLs = []string{}
+	}
+	if p.SourceVideos == nil {
+		p.SourceVideos = []string{}
 	}
 	return p, nil
 }

@@ -9,6 +9,7 @@ import {
   previewKind,
   productionStatusLabel,
   progressReducer,
+  tracksProgress,
   type TaskInfo,
 } from "../board"
 import ProgressBar from "../components/ProgressBar"
@@ -72,7 +73,7 @@ export default function Board({
       clearTimeout(timer.current)
       timer.current = setTimeout(load, 600)
     } else if (m.type === "taskProgress") {
-      if (m.data.tool === "render") dispatchProgress({ kind: "progress", taskId: m.data.taskId, stage: m.data.stage, percent: m.data.percent })
+      if (tracksProgress(m.data.tool)) dispatchProgress({ kind: "progress", taskId: m.data.taskId, stage: m.data.stage, percent: m.data.percent })
     } else if (m.type === "production" && m.data.id === productionId) {
       setProduction(m.data)
     }
@@ -94,6 +95,8 @@ export default function Board({
         {production && <span className={`badge prod-${production.status}`}>{productionStatusLabel(production.status)}</span>}
       </div>
       {error && <div className="error">{error}</div>}
+      {!production && !error && <p className="muted">Memuat...</p>}
+      {production && (
       <div className="board-body">
         <div className="board">
           {COLUMNS.map((c) => (
@@ -124,6 +127,7 @@ export default function Board({
         </div>
         {sel && <TaskPanel key={sel.id} task={sel} progress={sel.status === "running" ? progress.byTask[sel.id] : undefined} profiles={profiles} artifacts={artifacts} onClose={() => setSelected("")} />}
       </div>
+      )}
     </div>
   )
 }

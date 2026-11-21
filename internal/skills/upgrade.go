@@ -1,0 +1,89 @@
+package skills
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+// oldBuiltinSkills are the SHA-256 sums of earlier versions of built-in
+// SKILL.md files, by skill name. An on-disk SKILL.md byte-equal to one of
+// them was never edited by the owner, and Open replaces it with the
+// current embedded version; anything else is the owner's and is kept.
+// When a built-in SKILL.md changes, add the sum of the version it replaces.
+var oldBuiltinSkills = map[string][]string{
+	// carousel-design: earlier versions.
+	"carousel-design": {
+		"dde530915830882d816c5a68eb8062333c904a2f8fc3221855ee02835bc13732", // ddccbe8
+		"43d976cb1d6e8a01053284d1733238690739e06c8f0bb1a6e8d76b83d94a4129", // 3d03f1c
+	},
+	// character-sheet: earlier versions.
+	"character-sheet": {
+		"43ebcf52b1207dc69f707c1fd20a335e956de11c91b2eed1d337c39a9dc754fe", // ddccbe8
+		"a49900ca0bf856289d8d50d3efc8a3e917aafeea06b270b77798935f79468731", // 3d03f1c
+	},
+	// content-blueprint before Plan 5 (be1ae26, same text as ddccbe8):
+	// no fetch/transcribe steps, and it forbade copying a reference's script.
+	// 3d03f1c is the first version.
+	"content-blueprint": {
+		"b0fc5a0ecb2d1e31189f85be14dba687676d73d36ce1701a75e672c382ef297f", // ddccbe8, be1ae26
+		"e9589d7efd9b1649e1aadbc7a32384db424ae2ade110217791db4208157f79d7", // 3d03f1c
+	},
+	// narration-tts: earlier versions.
+	"narration-tts": {
+		"a990ed8d839d98044fc1b2970843d5ab56552d09649035c82008e6bd6b55024c", // ddccbe8
+		"b52ef77dabd7ac40144b2fcfbff3e911acde0b94c649ee313409b8d47b382178", // 3d03f1c
+	},
+	// remotion-composition: earlier versions.
+	"remotion-composition": {
+		"3475e5da985e4208778ec99f29d3e562644f69c60fcb876888cf3b87e7f01ee1", // f0340a4
+		"a7b485201b2ba4ee52bf23e0269eaadd69a18d4146bae04e836216a0225aeaff", // 45d3d53
+	},
+	// visual-style: earlier versions.
+	"visual-style": {
+		"61b184114aff27183bff5f5ea43ccb6d45567bdb7c552e79e2d7807622c350be", // ddccbe8
+		"0bd9da140aaf68fc5d0ce5baa496f17aeeafd9b01ed7560c4ed41210e7634381", // 3d03f1c
+	},
+}
+
+// upgradeBuiltin replaces root/name/SKILL.md with the embedded version
+// when it is a regular file equal to a known old version. A symlink or
+// any other content is left alone.
+func (l *Library) upgradeBuiltin(name string) error {
+	sums := oldBuiltinSkills[name]
+	if len(sums) == 0 {
+		return nil
+	}
+	md := filepath.Join(l.root, name, skillFile)
+	fi, err := os.Lstat(md)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil
+	}
+	b, err := os.ReadFile(md)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(sums, sha256Hex(b)) {
+		return nil
+	}
+	emb, ok := builtinSkillMD(name)
+	if !ok {
+		return nil
+	}
+	return writeAtomic(md, emb)
+}
+
+func sha256Hex(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}

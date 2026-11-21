@@ -85,7 +85,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/teams", nil)
 	wantCode(t, "list teams", code, body, 200)
 	teams := decode[[]map[string]any](t, body)
-	if len(teams) != 5 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
+	if len(teams) != 6 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
 		t.Fatalf("teams %s", body)
 	}
 	for _, w := range []string{`"after":[]`, `"roles":{}`, `"imageEngines":{}`} {

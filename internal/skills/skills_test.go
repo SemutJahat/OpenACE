@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -84,6 +85,119 @@ func TestSeedKeepsEdits(t *testing.T) {
 	s, _, _ := lib2.Get("research-sources")
 	if !s.Edited || !s.Builtin {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// An untouched copy of an old built-in SKILL.md is replaced with the
+// current one at start, and then counts as not edited.
+func TestSeedUpgradesOldBuiltin(t *testing.T) {
+	for _, file := range []string{"content-blueprint-be1ae26.md", "content-blueprint-3d03f1c.md"} {
+		t.Run(file, func(t *testing.T) {
+			old, err := os.ReadFile(filepath.Join("testdata", file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, root := openTmp(t)
+			md := filepath.Join(root, "content-blueprint", "SKILL.md")
+			if err := os.WriteFile(md, old, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lib, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, content, err := lib.Get("content-blueprint")
+			emb, _ := builtinSkillMD("content-blueprint")
+			if err != nil || content != string(emb) || s.Edited || !s.Builtin {
+				t.Fatalf("skill %+v err %v; upgraded = %v", s, err, content == string(emb))
+			}
+		})
+	}
+}
+
+// An edited copy of an old built-in is the owner's and stays, even when
+// only one byte differs from the old version.
+func TestSeedKeepsEditedOldBuiltin(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "content-blueprint-be1ae26.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := append(append([]byte{}, old...), '\n')
+	_, root := openTmp(t)
+	md := filepath.Join(root, "content-blueprint", "SKILL.md")
+	if err := os.WriteFile(md, edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("content-blueprint")
+	if err != nil || content != string(edited) || !s.Edited {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+}
+
+// A missing built-in is seeded as before, and the old-version list only
+// names built-ins.
+func TestSeedMissingBuiltinAndOldList(t *testing.T) {
+	_, root := openTmp(t)
+	if err := os.RemoveAll(filepath.Join(root, "content-blueprint")); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("content-blueprint")
+	emb, _ := builtinSkillMD("content-blueprint")
+	if err != nil || content != string(emb) || s.Edited {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+	for name, sums := range oldBuiltinSkills {
+		emb, ok := builtinSkillMD(name)
+		if !ok || len(sums) == 0 {
+			t.Fatalf("old versions for %q: builtin %v, %d sums", name, ok, len(sums))
+		}
+		for _, sum := range sums {
+			if sum == sha256Hex(emb) {
+				t.Fatalf("%s: the current version is listed as old", name)
+			}
+		}
+	}
+	old, _ := os.ReadFile(filepath.Join("testdata", "content-blueprint-be1ae26.md"))
+	if !slices.Contains(oldBuiltinSkills["content-blueprint"], sha256Hex(old)) {
+		t.Fatal("content-blueprint at be1ae26 is not listed")
+	}
+}
+
+// A symlinked SKILL.md is never upgraded through, even when its target
+// holds an old version.
+func TestSeedSkipsSymlinkedOldBuiltin(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "content-blueprint-be1ae26.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, root := openTmp(t)
+	target := filepath.Join(t.TempDir(), "elsewhere.md")
+	if err := os.WriteFile(target, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(root, "content-blueprint", "SKILL.md")
+	if err := os.Remove(md); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, md); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(root); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(md); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink replaced: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != string(old) {
+		t.Fatal("target rewritten")
 	}
 }
 
@@ -270,6 +384,33 @@ func TestRemotionCompositionSkill(t *testing.T) {
 		if !strings.Contains(c, w) {
 			t.Errorf("skill kurang %q", w)
 		}
+	}
+}
+
+func TestContentBlueprintSkill(t *testing.T) {
+	lib, _ := openTmp(t)
+	s, c, err := lib.Get("content-blueprint")
+	if err != nil || !s.Builtin || s.Description == "" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	fm, err := parseFrontmatter(c)
+	if err != nil || fm["name"] != "content-blueprint" || fm["description"] == "" {
+		t.Fatalf("frontmatter %v %v", fm, err)
+	}
+	for _, w := range []string{
+		`"$OPENACE_BIN" fetch`, `"$OPENACE_BIN" transcribe`, "source/lokal-", "meta.json", "transcript.json",
+		"[m:ss]", "## Asal", "Diambil dari luar: <url>", "yt-dlp", "halaman Agent", "--meta --transcript",
+		"source/transcript.md", "source/blueprint.md",
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("skill kurang %q", w)
+		}
+	}
+	if n := strings.Count(c, "\n") + 1; n < 40 || n > 90 {
+		t.Errorf("skill %d baris, harus 40-90", n)
+	}
+	if strings.Contains(c, "Jangan menyalin naskah") {
+		t.Error("larangan lama masih ada")
 	}
 }
 
