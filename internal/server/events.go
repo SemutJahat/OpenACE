@@ -32,8 +32,9 @@ func (h *hub) subscribe() (<-chan []byte, func()) {
 	}
 }
 
-// event is one /api/events message: Type is "session", "task" or
-// "production", Data a SessionInfo, taskJSON or productionJSON.
+// event is one /api/events message: Type is "session", "task",
+// "production" or "taskProgress", Data a SessionInfo, taskJSON,
+// productionJSON or taskProgressJSON.
 type event struct {
 	Type string `json:"type"`
 	Data any    `json:"data"`

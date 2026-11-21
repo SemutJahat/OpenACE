@@ -21,6 +21,7 @@ import (
 	"openace/internal/home"
 	"openace/internal/hookcli"
 	"openace/internal/pipeline"
+	"openace/internal/render"
 	"openace/internal/secrets"
 	"openace/internal/server"
 	"openace/internal/session"
@@ -152,8 +153,15 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: server.SkillInfo(sk), MaxParallel: 3}
+	// The shared Remotion template is refreshed when OpenACE's copy changed;
+	// rendering then waits for the owner's setup, so a failure here only
+	// makes render refuse until it is fixed.
+	rm := &render.Manager{Home: home.Dir()}
+	if err := rm.Install(); err != nil {
+		fmt.Fprintf(stderr, "openace: template Remotion: %v\n", err)
+	}
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
-		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets")})
+		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.
