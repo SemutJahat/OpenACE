@@ -63,6 +63,12 @@ type Config struct {
 	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
 	// https://api.elevenlabs.io.
 	TTSBaseURL string
+	// GeminiBaseURL replaces the Gemini API's address (tests); "" is the
+	// real one.
+	GeminiBaseURL string
+	// OpenAIBaseURL replaces https://api.openai.com for openai image
+	// engines without their own base URL (tests).
+	OpenAIBaseURL string
 }
 
 // SessionInfo is a session as the UI sees it.
