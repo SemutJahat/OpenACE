@@ -304,6 +304,15 @@ func TestInstallUnsupportedOS(t *testing.T) {
 		if s := in.Status(); s.State != "absent" {
 			t.Errorf("%v: state = %q", c, s.State)
 		}
+		if err := in.Supported(); !errors.Is(err, ErrUnsupportedOS) {
+			t.Errorf("%v: Supported = %v", c, err)
+		}
+	}
+	for _, c := range [][2]string{{"darwin", "arm64"}, {"darwin", "amd64"}, {"linux", "amd64"}, {"linux", "arm64"}} {
+		in := &Installer{GOOS: c[0], GOARCH: c[1]}
+		if err := in.Supported(); err != nil {
+			t.Errorf("%v: Supported = %v", c, err)
+		}
 	}
 }
 

@@ -93,6 +93,25 @@ func asset(goos, goarch string) (string, error) {
 	return "", ErrUnsupportedOS
 }
 
+// system is the GOOS and GOARCH the installer picks a build for.
+func (in *Installer) system() (goos, goarch string) {
+	goos, goarch = in.GOOS, in.GOARCH
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goarch == "" {
+		goarch = runtime.GOARCH
+	}
+	return goos, goarch
+}
+
+// Supported is ErrUnsupportedOS when there is no yt-dlp build for the
+// installer's system, so a caller can refuse before starting Install.
+func (in *Installer) Supported() error {
+	_, err := asset(in.system())
+	return err
+}
+
 // Status reports the state: installing while Install runs, failed if the
 // latest Install failed, ready if <home>/bin/yt-dlp exists, else absent.
 func (in *Installer) Status() InstallStatus {
@@ -125,14 +144,7 @@ func (in *Installer) logf(format string, args ...any) {
 // runs at a time: another one gets ErrInstallRunning. A system without a
 // build gets ErrUnsupportedOS.
 func (in *Installer) Install(ctx context.Context) error {
-	goos, goarch := in.GOOS, in.GOARCH
-	if goos == "" {
-		goos = runtime.GOOS
-	}
-	if goarch == "" {
-		goarch = runtime.GOARCH
-	}
-	name, err := asset(goos, goarch)
+	name, err := asset(in.system())
 	if err != nil {
 		return err
 	}

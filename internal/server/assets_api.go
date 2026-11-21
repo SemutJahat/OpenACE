@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -251,9 +252,10 @@ func formValue(f *multipart.Form, key string) (string, bool) {
 	return strings.TrimSpace(v[0]), true
 }
 
-// createAssetFiles stores a as version 1 holding files: the folder first,
-// then the row; a failure leaves neither.
-func (s *Server) createAssetFiles(ctx context.Context, st *assets.Store, a store.Asset, files map[string]io.Reader) (store.Asset, error) {
+// createAssetFiles stores a as version 1 holding files, its metadata plus
+// extra in the version's meta: the folder first, then the row; a failure
+// leaves neither.
+func (s *Server) createAssetFiles(ctx context.Context, st *assets.Store, a store.Asset, files map[string]io.Reader, extra map[string]string) (store.Asset, error) {
 	assetMu.Lock()
 	defer assetMu.Unlock()
 	a.ID = store.NewID()
@@ -262,7 +264,9 @@ func (s *Server) createAssetFiles(ctx context.Context, st *assets.Store, a store
 		_ = st.RemoveAll(a.ID)
 		return store.Asset{}, err
 	}
-	made, err := s.cfg.Store.CreateAsset(ctx, a, names, metaOf(a))
+	meta := metaOf(a)
+	maps.Copy(meta, extra)
+	made, err := s.cfg.Store.CreateAsset(ctx, a, names, meta)
 	if err != nil {
 		_ = st.RemoveAll(a.ID)
 		return store.Asset{}, err
@@ -365,7 +369,7 @@ func (s *Server) createAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeAll()
 	a, err := s.createAssetFiles(r.Context(), st, store.Asset{Kind: kind, Name: name, Description: desc, Tags: parseTags(tags),
-		Status: "active", Origin: "upload"}, files)
+		Status: "active", Origin: "upload"}, files, nil)
 	if err != nil {
 		assetFail(w, err)
 		return
@@ -587,8 +591,22 @@ func (s *Server) assetFromProduction(ctx context.Context, st *assets.Store, p st
 		}
 		files[name] = f
 	}
+	// A file whose latest artifact came from a fetched link makes the
+	// asset external, with that link; the rest stay the role's.
 	base.Origin, base.SourceProductionID = "role", p.ID
-	return s.createAssetFiles(ctx, st, base, files)
+	var extra map[string]string
+	for _, rel := range rels {
+		src, err := s.cfg.Store.LatestArtifactSource(ctx, p.ID, filepath.ToSlash(filepath.Clean(rel)))
+		if err != nil {
+			return store.Asset{}, err
+		}
+		if src.URL != "" {
+			base.Origin, base.SourceURL = "external", src.URL
+			extra = map[string]string{"creator": src.Creator, "fetchedAt": src.FetchedAt}
+			break
+		}
+	}
+	return s.createAssetFiles(ctx, st, base, files, extra)
 }
 
 // saveArtifactAsset turns a file of a production into an active asset.
