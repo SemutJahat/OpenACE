@@ -249,6 +249,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/productions/{id}/files/{path...}", s.productionFile)
 	mux.HandleFunc("GET /api/tasks/{id}", s.getTask)
 	mux.HandleFunc("POST /api/tasks/{id}/retry", s.retryTask)
+	mux.HandleFunc("POST /api/tasks/{id}/approve", s.approveTask)
 	mux.HandleFunc("POST /api/tasks/{id}/stop", s.stopTask)
 	mux.HandleFunc("POST /api/tasks/{id}/answer", s.answerTask)
 	mux.HandleFunc("GET /api/credentials", s.listCredentials)
