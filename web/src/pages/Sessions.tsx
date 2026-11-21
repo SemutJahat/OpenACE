@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useState } from "react"
 import {
   createSession,
   killSession,
   listProfiles,
   listSessions,
-  openEvents,
   type Profile,
   type SessionInfo,
 } from "../api"
 import Terminal from "../components/Terminal"
+import { useEvents } from "../useEvents"
 
 export default function Sessions() {
   const [profiles, setProfiles] = useState<Profile[]>([])
@@ -30,45 +30,20 @@ export default function Sessions() {
     }
   }, [])
 
-  useEffect(() => {
-    load()
-  }, [load])
-
-  useEffect(() => {
-    let ws: WebSocket | null = null
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let closed = false
-    let first = true
-    const connect = () => {
-      ws = openEvents((s) =>
-        setSessions((cur) => {
-          const i = cur.findIndex((x) => x.id === s.id)
-          if (i < 0) return [s, ...cur]
-          const next = cur.slice()
-          next[i] = s
-          return next
-        }),
-      )
-      ws.onopen = () => {
-        if (first) {
-          first = false
-          return
-        }
-        listSessions()
-          .then((s) => setSessions(s ?? []))
-          .catch((e) => setError((e as Error).message))
-      }
-      ws.onclose = () => {
-        if (!closed) timer = setTimeout(connect, 2000)
-      }
-    }
-    connect()
-    return () => {
-      closed = true
-      clearTimeout(timer)
-      ws?.close()
-    }
-  }, [])
+  useEvents(
+    (m) => {
+      if (m.type !== "session") return
+      const s = m.data
+      setSessions((cur) => {
+        const i = cur.findIndex((x) => x.id === s.id)
+        if (i < 0) return [s, ...cur]
+        const next = cur.slice()
+        next[i] = s
+        return next
+      })
+    },
+    load, // dimuat setelah WS terbuka: menutup celah snapshot
+  )
 
   async function start(e: React.FormEvent) {
     e.preventDefault()
