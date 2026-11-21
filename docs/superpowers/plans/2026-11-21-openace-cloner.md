@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Cloner bisa mengambil video, transkrip, dan metadata dari link YouTube, TikTok, dan Instagram dengan `openace fetch`, lalu menulis blueprint yang dipakai kru untuk membuat ulang kontennya lewat team "Clone & Reproduce". Asal tiap file dari luar dicatat sampai ke perpustakaan aset.
+**Goal:** Cloner bisa mengambil video, transkrip, dan metadata dari link YouTube, TikTok, dan Instagram dengan `openace fetch`, atau memakai video referensi yang pemilik unggah dari komputernya (ditranskrip dengan `openace transcribe`). Lalu Cloner menulis blueprint yang dipakai kru untuk membuat ulang kontennya lewat team "Clone & Reproduce". Asal tiap file dari luar dicatat sampai ke perpustakaan aset.
 
 **Architecture:**
 - **Paket `internal/tools/fetch`** menjalankan yt-dlp:
@@ -16,6 +16,10 @@
   - Versi artefak baru tanpa sumber mewarisi sumber versi sebelumnya.
   - Menyimpan file ber-sumber ke perpustakaan aset membuat aset ber-origin `external` dengan URL-nya.
 - **Produksi** menyimpan `sourceUrls` (link referensi dari form). Prompt tugas menampilkannya.
+- **Video referensi lokal:**
+  - Pemilik memilih file di form produksi. Browser mengunggahnya ke area unggahan sementara (`<home>/uploads/<token>/`) sebelum produksi dibuat.
+  - Saat produksi dibuat, file dipindah ke `source/lokal-<nama>/` sebelum tugas mana pun mulai.
+  - Agent tidak pernah diberi akses ke disk pemilik. Ia hanya melihat file yang sudah ada di folder produksi, dan mentranskripnya dengan `openace transcribe` (ffmpeg → audio → Scribe).
 - **Team bawaan baru** `clone-reproduce`. Peran Cloner bawaan dan skill `content-blueprint` diperbarui untuk memakai `openace fetch`.
 
 **Tech Stack:**
@@ -104,6 +108,29 @@
   - Menyimpan file ke aset, baik "Simpan ke aset" pemilik maupun `openace asset save` agent, menghasilkan `origin:"external"` dan `sourceUrl` kalau salah satu file punya artefak terbaru ber-sumber.
   - `creator` dan `fetchedAt` disimpan di `meta` versi aset.
   - Status tetap mengikuti aturan lama: pemilik → aktif, agent → draf.
+- **Unggah video referensi (pemilik):**
+  - `POST /api/uploads/source-video`: multipart, satu field `file` per permintaan.
+    - Ekstensi `.mp4`, `.mov`, atau `.webm` (huruf kecil/besar), dan isinya harus cocok: `ftyp` di byte 4–7 untuk MP4/MOV, atau `1A 45 DF A3` di awal untuk WebM. Kalau tidak → 400 `file harus video MP4, MOV, atau WebM`.
+    - Maksimal 500 MiB (`http.MaxBytesReader`). Lebih → 413 `video lebih dari 500 MiB`.
+    - Disimpan ke `<home>/uploads/<token>/video.<ext>` beserta `upload.json` `{"fileName","size","uploadedAt"}`. `token` 16 byte acak dalam hex.
+    - Respons `{"token","fileName","size"}`.
+  - Unggahan yang lebih tua dari 24 jam dihapus saat server start dan sekali per jam.
+  - `POST /api/productions` mendapat `sourceVideos: [token]` (maksimal 3, tanpa duplikat).
+    - Sebelum tugas dibuat, tiap token dipindah ke `source/lokal-<nama>/video.<ext>`, ditambah `meta.json` `{"origin":"upload","fileName","size","duration","uploadedAt"}`. `duration` dari ffprobe kalau ada, selain itu 0.
+    - `<nama>` dari nama file asli: huruf kecil, selain `[a-z0-9]` jadi `-`, `-` ganda dirapatkan, maksimal 40 karakter, kosong jadi `video`. Nama kembar diberi akhiran `-2`, `-3`, dst.
+    - Token yang tidak ada atau sudah dipakai → 400 `video unggahan tidak ditemukan; unggah ulang`. Token terhapus setelah dipindah, jadi tidak bisa dipakai dua kali.
+    - Kalau pembuatan produksi gagal, token yang belum dipindah tetap ada sampai kedaluwarsa.
+  - File didaftarkan sebagai artefak origin `upload` tanpa sumber. `store.Production.SourceVideos` menyimpan path relatifnya, mis. `source/lokal-iklan-kopi/video.mp4`.
+- **Perintah agent `openace transcribe <file> [--lang <kode>]`:**
+  - Aksi `transcribe` dengan body `{file, lang}`, izin skill `content-blueprint` (403 `peran ini tidak boleh memakai transcribe`).
+  - `file` relatif ke produksi lewat `store.SafeJoin`, harus file biasa berekstensi `mp4 mov webm mp3 wav m4a`. Selain itu → 400.
+  - Durasi dari ffprobe di atas 1200 detik → 400 `video lebih dari 20 menit`.
+  - Audio diambil dengan `ffmpeg -nostdin -hide_banner -y -i <abs> -vn -ac 1 -ar 44100 -b:a 128k <dir>/audio.mp3`, kecuali file sudah MP3. Tanpa ffmpeg → 400 `ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion`.
+  - Lalu Scribe dan `Segments`. Hasilnya `transcript.json` (`source:"stt"`) dan `transcript.txt` di folder yang sama dengan `file`.
+  - Batas 420 detik, berbagi semaphore 2 slot dengan fetch.
+  - Respons `{dir, language, files}`. CLI mencetak `dir`. Waktu tunggu socket 16 menit.
+  - Artefak origin `tool:transcribe`. Sumber diwarisi dari artefak `file` kalau ada (transkrip dari video fetch tetap "dari luar").
+- **Prompt tugas** juga menampilkan `Video referensi (unggahan pemilik):` (satu path per baris) kalau `SourceVideos` tidak kosong.
 - **Teks risiko** (form produksi saat ada link, dan dialog pasang yt-dlp), persis: `Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar.`
 - **Team bawaan baru** `clone-reproduce` "Clone & Reproduce", video:
   - `clone` (cloner);
@@ -118,7 +145,8 @@
 2. **yt-dlp palsu atau rusak saat dipasang.** SHA-256 yang tidak cocok, unduhan terlalu besar, atau binary yang gagal `--version` tidak boleh menggantikan binary lama. Diuji di Task 1 (`TestInstallRejectsBadChecksum`, `TestInstallKeepsOldOnFailure`).
 3. **Video tanpa subtitle, tanpa kunci, atau tanpa ffmpeg.** Fetch memberi pesan yang menunjuk apa yang kurang, tetap menyimpan meta yang sudah didapat, dan tidak meninggalkan folder sementara. Diuji di Task 6 (`TestFetchNoCaptionsNoKey`, `TestFetchCleansTempDir`).
 4. **Video panjang atau unduhan macet.** Durasi di atas 20 menit ditolak sebelum mengunduh. yt-dlp yang macet dibunuh beserta anak-anaknya saat batas waktu, Hentikan, atau Ulangi. Diuji di Task 1 (`TestRunKillsTreeOnTimeout`) dan Task 6 (`TestFetchRejectsLongVideo`, `TestFetchDroppedWhenStopped`).
-5. **Asal file hilang di tengah jalan.** File dari fetch yang didaftarkan ulang agent lewat `artifact put`, atau disimpan ke aset, tetap tercatat dari luar beserta URL-nya. Diuji di Task 3 (`TestArtifactInheritsSource`) dan Task 6 (`TestSaveAssetFromFetchedIsExternal`).
+5. **Unggahan yang bukan video atau berbahaya.** File `.mp4` yang isinya bukan video, file lebih dari 500 MiB, nama file berisi `../`, token milik produksi lain atau yang sudah dipakai, dan `openace transcribe ../../x.mp4` semuanya ditolak tanpa menulis apa pun di luar produksi. Diuji di Task 7 (`TestUploadRejectsFakeVideo`, `TestUploadTooLarge`, `TestUploadNameSanitized`, `TestUploadTokenSingleUse`, `TestTranscribeRejectsOutsidePath`).
+6. **Asal file hilang di tengah jalan.** File dari fetch yang didaftarkan ulang agent lewat `artifact put`, atau disimpan ke aset, tetap tercatat dari luar beserta URL-nya. Diuji di Task 3 (`TestArtifactInheritsSource`) dan Task 6 (`TestSaveAssetFromFetchedIsExternal`).
 
 ---
 
@@ -194,6 +222,7 @@
   ALTER TABLE artifacts ADD COLUMN source_creator TEXT NOT NULL DEFAULT '';
   ALTER TABLE artifacts ADD COLUMN source_fetched_at TEXT NOT NULL DEFAULT '';
   ALTER TABLE productions ADD COLUMN source_urls TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE productions ADD COLUMN source_videos TEXT NOT NULL DEFAULT '[]';
   ```
 
 - Produces:
@@ -202,9 +231,9 @@
     - Versi baru dengan `Source.URL` kosong mewarisi sumber versi terbaru path yang sama.
     - Semua fungsi baca artefak mengembalikannya.
   - `func (s *Store) LatestArtifactSource(ctx, productionID, path string) (ArtifactSource, error)`.
-  - `store.Production` mendapat `SourceURLs []string`. Create dan Get menyimpan serta membacanya (JSON di kolom `source_urls`).
+  - `store.Production` mendapat `SourceURLs []string` dan `SourceVideos []string`. Create dan Get menyimpan serta membacanya (JSON di kolom `source_urls` dan `source_videos`).
 
-- [ ] Tes gagal: `TestArtifactSourceStored`, `TestArtifactInheritsSource`, `TestProductionSourceURLs`, dan perluasan `TestUpgradeFromPlan2` sampai `user_version` 7.
+- [ ] Tes gagal: `TestArtifactSourceStored`, `TestArtifactInheritsSource`, `TestProductionSourceURLs` (termasuk `SourceVideos`), dan perluasan `TestUpgradeFromPlan2` sampai `user_version` 7.
 - [ ] Jalankan `go test ./internal/store/`. Expected: FAIL.
 - [ ] Implementasikan.
 - [ ] Jalankan `go test -race ./...`. Expected: PASS.
@@ -219,11 +248,11 @@
 - Consumes: `store.Production.SourceURLs` (Task 3).
 - Instruksi Cloner baru, persis:
 
-  > Untuk tiap tautan referensi di brief, jalankan `"$OPENACE_BIN" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. Baca skill content-blueprint. Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya.
+  > Untuk tiap tautan referensi di brief, jalankan `"$OPENACE_BIN" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. Untuk tiap video referensi unggahan pemilik, jalankan `"$OPENACE_BIN" transcribe <path video>`. Baca skill content-blueprint. Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya.
 
   Instruksi lama masuk daftar versi lama untuk upgrade.
 - `content-blueprint` SKILL.md (40–90 baris):
-  - Langkah memakai `"$OPENACE_BIN" fetch` untuk tiap link.
+  - Langkah memakai `"$OPENACE_BIN" fetch` untuk tiap link dan `"$OPENACE_BIN" transcribe` untuk tiap video unggahan pemilik (`source/lokal-*/`). Unggahan pemilik tidak perlu ditandai "dari luar".
   - Membaca `meta.json` dan `transcript.json`.
   - Format `transcript.md` (`[m:ss] teks` per segmen, dengan judul, kreator, dan URL di atasnya).
   - Format blueprint lama, ditambah bagian `## Asal` (URL, kreator, tanggal ambil).
@@ -232,13 +261,13 @@
   - Kalau video panjang → ambil meta dan subtitle saja (`--meta --transcript`).
 - Team `clone-reproduce` sesuai Global Constraints.
 - `prompt.go`:
-  - `TaskPrompt` dan `ProductionInstructions` menampilkan `Tautan referensi:` kalau `Production.SourceURLs` tidak kosong.
-  - `longTools` menyebut `fetch` sampai 15 menit, dan `usesLongTools` mencakup `content-blueprint`.
+  - `TaskPrompt` dan `ProductionInstructions` menampilkan `Tautan referensi:` kalau `Production.SourceURLs` tidak kosong, dan `Video referensi (unggahan pemilik):` kalau `Production.SourceVideos` tidak kosong.
+  - `longTools` menyebut `fetch` sampai 15 menit dan `transcribe` sampai 7 menit. `usesLongTools` mencakup `content-blueprint`.
 
 - [ ] Tes gagal:
   - `TestUpgradeBuiltinCloner`: Cloner lama tanpa perubahan diperbarui. Kalau punya `defaultProfileId` "p1", tetap diperbarui dan p1 dipertahankan. Cloner yang diubah dibiarkan.
   - `TestBuiltinTeamsValid` diperluas dengan `clone-reproduce`.
-  - `TestPromptShowsSourceURLs`.
+  - `TestPromptShowsSourceURLs` (termasuk video unggahan).
   - `TestClonerPromptMentionsLongFetch`.
   - Tes skill: frontmatter valid, menyebut `"$OPENACE_BIN" fetch`.
 - [ ] Jalankan `go test ./internal/catalog/ ./internal/skills/`. Expected: FAIL.
@@ -246,19 +275,22 @@
 - [ ] Jalankan `go test -race ./...`. Expected: PASS.
 - [ ] Commit `feat: Cloner fetch instructions, Clone & Reproduce team, source links in prompts`.
 
-### Task 5: Agent CLI `openace fetch`
+### Task 5: Agent CLI `openace fetch` dan `openace transcribe`
 
 **Files:**
 - Modify: `internal/agentcli/agentcli.go`, `agentcli_test.go`
 
 **Interfaces:**
-- Produces: `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]` → aksi `fetch` dengan body sesuai Global Constraints. Kalau ketiga flag tidak ada, ketiganya `true`. Mencetak `dir`, lalu `transcript: <nilai>`. Waktu tunggu socket untuk `fetch` 16 menit.
+- Produces:
+  - `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]` → aksi `fetch` dengan body sesuai Global Constraints. Kalau ketiga flag tidak ada, ketiganya `true`. Mencetak `dir`, lalu `transcript: <nilai>`.
+  - `openace transcribe <file> [--lang <kode>]` → aksi `transcribe` `{file, lang}`. Mencetak `dir`. Path absolut atau berisi `..` ditolak di CLI (exit 2); server tetap memeriksa ulang.
+  - Waktu tunggu socket untuk keduanya 16 menit.
 
-- [ ] Tes gagal: `TestFetchRequestDefaultsAll`, `TestFetchOnlyMeta`, `TestFetchRejectsNonHTTP` (exit 2), `TestFetchWaitsLong`, `TestFetchPrintsDirAndTranscript`.
+- [ ] Tes gagal: `TestFetchRequestDefaultsAll`, `TestFetchOnlyMeta`, `TestFetchRejectsNonHTTP` (exit 2), `TestFetchWaitsLong`, `TestFetchPrintsDirAndTranscript`, `TestTranscribeRequest`, `TestTranscribeRejectsAbsoluteAndDotDot`, `TestTranscribeWaitsLong`.
 - [ ] Jalankan `go test ./internal/agentcli/`. Expected: FAIL.
 - [ ] Implementasikan.
 - [ ] Jalankan `go test -race ./...`. Expected: PASS.
-- [ ] Commit `feat: openace fetch agent command`.
+- [ ] Commit `feat: openace fetch and transcribe agent commands`.
 
 ### Task 6: Server — aksi fetch, prasyarat, link produksi, dan aset dari luar
 
@@ -305,17 +337,61 @@
 - [ ] Jalankan `go test -race ./...`. Expected: PASS.
 - [ ] Commit `feat: openace fetch on the server with prerequisites and external asset provenance`.
 
-### Task 7: UI — prasyarat, link produksi, dan tanda "dari luar"
+### Task 7: Server — unggah video referensi dan transcribe
 
 **Files:**
-- Create: `web/src/components/ClonerPrereqs.tsx`
+- Create: `internal/server/uploads_api.go`, `tools_transcribe.go` (aksi `transcribe` didaftarkan di `agentTools` lewat `init`, seperti `tools_render.go`), `uploads_api_test.go`, `tools_transcribe_test.go`
+- Modify:
+  - `server.go`: rute `POST /api/uploads/source-video`, pembersihan unggahan saat start dan tiap jam (berhenti saat `Close`).
+  - `productions.go`: `sourceVideos` di body dan `Production.SourceVideos` di JSON.
+
+**Interfaces:**
+- Consumes: Task 1 (`Tools.FFmpegDir`, `WriteTranscript`), Task 2 (`Client.Transcribe`, `Segments`), Task 3 (`Production.SourceVideos`, sumber artefak dan pewarisannya), Task 6 (semaphore fetch 2 slot, `STT` di Config, `toolStillCurrent`).
+- Unggah:
+  - Body dibaca lewat `http.MaxBytesReader` 500 MiB + 1 MiB.
+  - File ditulis dulu ke `<home>/uploads/<token>/video.part`, lalu magic-nya dicek dan di-rename ke `video.<ext>`.
+  - Magic yang gagal, atau ekstensi yang tidak cocok dengan magic, menghapus folder token.
+  - `upload.json` berisi `{fileName, size, ext, createdAt}`. `fileName` asli disimpan apa adanya hanya di JSON, tidak pernah dipakai sebagai path.
+- `createProduction` dengan `sourceVideos`:
+  1. Validasi semua token sebelum menulis apa pun.
+  2. Buat produksi.
+  3. Pindahkan tiap video lewat `os.Root` produksi ke `source/lokal-<nama>/`.
+  4. Probe durasi (ffprobe dari ffmpeg dir; kalau tidak ada, `duration` = 0).
+  5. Tulis `meta.json` dan daftarkan artefak origin `upload`.
+  6. Hapus folder token.
+  7. Baru buat tugas.
+  - Kalau pemindahan gagal, produksi dihapus dan 500 dijawab, sehingga token tetap bisa dipakai ulang.
+- Aksi `transcribe`: alur sesuai Global Constraints. Galat ffmpeg → 502 dengan baris terakhir stderr. ffmpeg tidak ada → 400 `ffmpeg tidak ditemukan; pasang ffmpeg atau siapkan Remotion`.
+
+- [ ] Tes gagal:
+  - `TestUploadRejectsFakeVideo`: teks bernama `.mp4` → 400, tidak ada folder tersisa.
+  - `TestUploadTooLarge`: `MaxBytesReader` diturunkan lewat variabel paket di tes → 413.
+  - `TestUploadNameSanitized`: `../../Klip Saya!.MP4` → `source/lokal-klip-saya/`; dua file bernama sama → `-2`.
+  - `TestUploadTokenSingleUse`: token kedua kali → 400 `video unggahan tidak ditemukan; unggah ulang`.
+  - `TestUploadsExpire`: folder dengan `createdAt` lebih dari 24 jam dihapus, yang baru tetap.
+  - `TestProductionMovesSourceVideos`: file ada sebelum tugas pertama dibuat, `meta.json` sesuai, artefak `upload`, dan prompt tugas memuat path-nya.
+  - `TestTranscribeWritesTranscript`: ffmpeg palsu + Scribe `httptest` → `transcript.json`/`.txt` di folder yang sama, respons sesuai.
+  - `TestTranscribeRejectsOutsidePath`: `../../x.mp4` dan path absolut → 400, tidak ada file tertulis.
+  - `TestTranscribeInheritsSource`: transkrip dari video `fetch:youtube` mewarisi sumber URL-nya.
+  - `TestTranscribeNeedsFFmpeg`, `TestTranscribeRequiresSkill`, `TestTranscribeNoKey`.
+- [ ] Jalankan `go test ./internal/server/`. Expected: FAIL.
+- [ ] Implementasikan.
+- [ ] Jalankan `go test -race ./...`. Expected: PASS.
+- [ ] Commit `feat: upload local reference videos and transcribe them`.
+
+### Task 8: UI — prasyarat, link dan video referensi, dan tanda "dari luar"
+
+**Files:**
+- Create: `web/src/components/ClonerPrereqs.tsx`, `web/src/components/SourceVideoInput.tsx`
 - Modify:
   - `web/src/pages/Agents.tsx`: bagian prasyarat, dan field "Model transkripsi" (`stt.model`) di Suara narasi.
-  - Form produksi: textarea "Tautan referensi (satu per baris, maks 5)", dengan teks risiko yang tampil saat terisi.
-  - `TaskPanel.tsx`: artefak ber-`source` memakai badge "dari luar" yang menaut ke URL dengan `target=_blank rel="noopener noreferrer"`.
+  - Form produksi:
+    - textarea "Tautan referensi (satu per baris, maks 5)", dengan teks risiko yang tampil saat terisi;
+    - input file "Video referensi (file, maks 3, ≤ 500 MB)" (`accept="video/mp4,video/quicktime,video/webm"`). Tiap file diunggah ke `/api/uploads/source-video` dengan progres (`XMLHttpRequest.upload.onprogress`), bisa dihapus dari daftar sebelum dikirim. Tombol Buat nonaktif selama unggahan berjalan, lalu produksi dibuat dengan `sourceVideos: [token]`.
+  - `TaskPanel.tsx`: artefak ber-`source` memakai badge "dari luar" yang menaut ke URL dengan `target=_blank rel="noopener noreferrer"`. Artefak origin `upload` memakai badge "unggahan".
   - `pages/Assets.tsx`: label origin `upload` "Unggahan", `role` "Buatan peran", `external` "Dari luar" + tautan sumber.
   - `board.ts`: label progres `meta` "Metadata", `captions` "Subtitle", `transcribe` "Transkrip", `download` "Unduh".
-  - `api.ts`: tipe baru. Tes vitest.
+  - `api.ts`: tipe baru dan `uploadSourceVideo(file, onProgress)`. Tes vitest.
 
 **Interfaces:**
 - Consumes: kontrak API di Global Constraints. Belum ada server, jadi tes memakai data palsu.
@@ -326,19 +402,21 @@
 - [ ] Tes gagal (vitest):
   - `prereqLabel` untuk tiap state;
   - `parseSourceUrls` (baris kosong, spasi, duplikat, maksimal 5, dan pesan host salah sama dengan server);
+  - `checkSourceVideo` (ekstensi, ukuran di atas 500 MiB, lebih dari 3 file; pesan sama dengan server);
   - `originLabel`;
-  - label progres fetch.
+  - label progres fetch dan transcribe.
 - [ ] Jalankan `npx vitest run`. Expected: FAIL.
 - [ ] Implementasikan.
 - [ ] Jalankan `npx vitest run`, `npx tsc --noEmit`, `npm run build`. Expected: PASS.
-- [ ] Commit `feat: Cloner prerequisites, reference links and external badges in the UI`.
+- [ ] Commit `feat: Cloner prerequisites, reference links and videos, and external badges in the UI`.
 
-### Task 8: README dan E2E (controller)
+### Task 9: README dan E2E (controller)
 
 - [ ] README:
   - bagian "Cloner (fetch)": prasyarat, pemasangan yt-dlp, ffmpeg, transkrip dan STT, folder hasil, batas, dan risiko;
-  - perintah `fetch` di tabel;
-  - izin `fetch`;
+  - video referensi lokal: unggah, batas, folder `source/lokal-*`, dan `openace transcribe`;
+  - perintah `fetch` dan `transcribe` di tabel;
+  - izin `fetch` dan `transcribe`;
   - team Clone & Reproduce;
   - "Hasil verifikasi E2E Plan 5";
   - perbarui sisa pekerjaan.
@@ -348,15 +426,16 @@
   - Cloner menjalankan fetch (meta, transkrip, video) dan menulis blueprint;
   - kru membuat ulang sampai MP4;
   - cek tanda "dari luar" di artefak dan saat disimpan ke aset;
-  - satu link tanpa subtitle untuk mencoba STT, kalau ada.
+  - satu link tanpa subtitle untuk mencoba STT, kalau ada;
+  - satu produksi dengan video referensi lokal milik pemilik: unggah dari form, Cloner menjalankan `transcribe`, dan blueprint terbentuk.
 - [ ] Commit `docs: Plan 5 Cloner and E2E results`.
 
 ## Urutan dan paralel
 
-- **Gelombang A** (paralel, worktree terpisah): Task 1, Task 2, Task 3, Task 5, Task 7.
+- **Gelombang A** (paralel, worktree terpisah): Task 1, Task 2, Task 3, Task 5, Task 8.
 - **Task 4** mulai begitu Task 3 digabung (masih paralel dengan sisa gelombang A).
-- **Gelombang B:** Task 6 setelah Task 1–4 digabung.
-- **Lalu:** review akhir seluruh branch dan Task 8.
+- **Gelombang B:** Task 6 setelah Task 1–4 digabung, lalu Task 7 setelah Task 6 digabung (paket server yang sama).
+- **Lalu:** review akhir seluruh branch dan Task 9.
 
 ## Di luar cakupan
 
