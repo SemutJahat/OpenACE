@@ -1,3 +1,5 @@
+import type { TaskInfo } from "./board"
+
 export interface AgentInfo {
   id: string
   name: string
@@ -35,6 +37,63 @@ export interface SessionInfo {
   state: string
   exitCode: number | null
   createdAt: string
+}
+
+export interface TemplateStage {
+  id: string
+  role: string
+  after: string[] | null
+}
+
+export interface Template {
+  id: string
+  name: string
+  contentType: string
+  stages: TemplateStage[]
+}
+
+export interface RoleInfo {
+  id: string
+  name: string
+  goal: string
+  outputs: string[] | null
+}
+
+export interface ProductionInfo {
+  id: string
+  title: string
+  brief: string
+  templateId: string
+  language: string
+  platforms: string[] | null
+  roles: Record<string, string> | null
+  status: string
+  createdAt: string
+  taskCounts: Record<string, number> | null
+}
+
+export interface NewProduction {
+  title: string
+  brief: string
+  templateId: string
+  language: string
+  platforms: string[]
+  roles: Record<string, string>
+}
+
+export interface ArtifactInfo {
+  path: string
+  kind: string
+  version: number
+  origin: string
+  taskId: string
+  createdAt: string
+}
+
+export interface TaskEvent {
+  kind: string
+  text: string
+  at: string
 }
 
 export interface NewSession {
@@ -87,19 +146,53 @@ export const createSession = (s: NewSession) => request<SessionInfo>("/api/sessi
 export const killSession = (id: string) =>
   request<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" })
 
+export const listTemplates = () => request<Template[]>("/api/templates")
+export const listRoles = () => request<RoleInfo[]>("/api/roles")
+export const listProductions = () => request<ProductionInfo[]>("/api/productions")
+export const createProduction = (p: NewProduction) =>
+  request<{ production: ProductionInfo; tasks: TaskInfo[] }>("/api/productions", json("POST", p))
+export const getProduction = (id: string) =>
+  request<{ production: ProductionInfo; tasks: TaskInfo[]; artifacts: ArtifactInfo[] }>(
+    `/api/productions/${encodeURIComponent(id)}`,
+  )
+export const getTask = (id: string) =>
+  request<{ task: TaskInfo; events: TaskEvent[] }>(`/api/tasks/${encodeURIComponent(id)}`)
+export const retryTask = (id: string, profileId?: string) =>
+  request<void>(`/api/tasks/${encodeURIComponent(id)}/retry`, json("POST", profileId ? { profileId } : {}))
+export const stopTask = (id: string) =>
+  request<void>(`/api/tasks/${encodeURIComponent(id)}/stop`, { method: "POST" })
+export const answerTask = (id: string, text: string) =>
+  request<void>(`/api/tasks/${encodeURIComponent(id)}/answer`, json("POST", { text }))
+export const fileURL = (productionId: string, path: string, version?: number) =>
+  `/api/productions/${encodeURIComponent(productionId)}/files/${path.split("/").map(encodeURIComponent).join("/")}${version ? `?v=${version}` : ""}`
+
 function wsURL(path: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:"
   return `${proto}//${location.host}${path}`
 }
 
-export function openEvents(onSession: (s: SessionInfo) => void): WebSocket {
+export type EventMessage =
+  | { type: "session"; data: SessionInfo }
+  | { type: "task"; data: TaskInfo }
+  | { type: "production"; data: ProductionInfo }
+
+export function parseEvent(raw: string): EventMessage | null {
+  try {
+    const m = JSON.parse(raw)
+    if (!m || typeof m !== "object" || m.data == null || typeof m.data !== "object") return null
+    if (m.type !== "session" && m.type !== "task" && m.type !== "production") return null
+    return m as EventMessage
+  } catch {
+    return null
+  }
+}
+
+export function openEvents(onMessage: (m: EventMessage) => void, onOpen?: () => void): WebSocket {
   const ws = new WebSocket(wsURL("/api/events"))
+  ws.onopen = () => onOpen?.()
   ws.onmessage = (e) => {
-    try {
-      onSession(JSON.parse(e.data as string) as SessionInfo)
-    } catch {
-      /* abaikan pesan rusak */
-    }
+    const m = parseEvent(e.data as string)
+    if (m) onMessage(m)
   }
   return ws
 }
