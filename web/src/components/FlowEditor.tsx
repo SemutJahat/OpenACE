@@ -1,5 +1,12 @@
+import { PlusIcon, TrashIcon } from "@radix-ui/react-icons"
 import { validateFlow } from "../flow"
 import type { RoleInfo, TeamStage } from "../api"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { cn } from "@/lib/utils"
+import { LibraryField, LibrarySelect } from "./libraryFields"
 
 /** Editor daftar tahap: id, peran, dan tahap yang ditunggu. */
 export default function FlowEditor({
@@ -33,48 +40,72 @@ export default function FlowEditor({
   }
 
   return (
-    <div className="flow">
-      {stages.map((s, i) => (
-        <div className="flow-stage" key={i}>
-          <label>
-            Id tahap
-            <input value={s.id} onChange={(e) => rename(i, e.target.value)} aria-label="Id tahap" />
-          </label>
-          <label>
-            Peran
-            <select value={s.role} onChange={(e) => update(i, { role: e.target.value })} aria-label="Peran tahap">
-              {!roles.some((r) => r.id === s.role) && <option value={s.role}>{s.role || "(pilih peran)"}</option>}
-              {roles.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Setelah
-            <select
-              multiple
-              value={s.after ?? []}
-              onChange={(e) => update(i, { after: Array.from(e.target.selectedOptions, (o) => o.value) })}
-              aria-label="Menunggu tahap"
-            >
-              {stages.filter((o, j) => j !== i && o.id).map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" onClick={() => remove(i)}>
-            Hapus tahap
-          </button>
-        </div>
-      ))}
-      <button type="button" onClick={add}>
-        Tambah tahap
-      </button>
-      {problem && <div className="error">{problem}</div>}
+    <div data-ui className="flex flex-col gap-3">
+      {stages.map((s, i) => {
+        const others = stages.filter((o, j) => j !== i && o.id)
+        const after = s.after ?? []
+        return (
+          <div key={i} className="rounded-lg border bg-card/50 p-3">
+            <div className="flex items-start gap-3">
+              <span className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">{i + 1}</span>
+              <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                <LibraryField label="Id tahap">
+                  <Input value={s.id} onChange={(e) => rename(i, e.target.value)} aria-label="Id tahap" />
+                </LibraryField>
+                <LibraryField label="Peran">
+                  <LibrarySelect
+                    value={s.role}
+                    onChange={(v) => update(i, { role: v })}
+                    options={roles.map((r) => ({ value: r.id, label: r.name }))}
+                    ariaLabel="Peran tahap"
+                  />
+                </LibraryField>
+                <div className="sm:col-span-2">
+                  <LibraryField label="Setelah" hint={after.length === 0 ? "Tanpa tunggu: tahap ini bisa langsung jalan." : undefined}>
+                    <div role="group" aria-label="Menunggu tahap" className="flex flex-wrap gap-1.5">
+                      {others.map((o) => {
+                        const on = after.includes(o.id)
+                        return (
+                          <Button
+                            key={o.id}
+                            type="button"
+                            size="xs"
+                            variant={on ? "secondary" : "outline"}
+                            aria-pressed={on}
+                            className={cn(on && "border-primary/40")}
+                            onClick={() => update(i, { after: on ? after.filter((a) => a !== o.id) : [...after, o.id] })}
+                          >
+                            {o.id}
+                          </Button>
+                        )
+                      })}
+                      {others.length === 0 && <span className="text-xs text-muted-foreground">Belum ada tahap lain.</span>}
+                    </div>
+                  </LibraryField>
+                </div>
+              </div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Hapus tahap" onClick={() => remove(i)}>
+                    <TrashIcon />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Hapus tahap</TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
+        )
+      })}
+      <div>
+        <Button type="button" variant="outline" size="sm" onClick={add}>
+          <PlusIcon /> Tambah tahap
+        </Button>
+      </div>
+      {problem && (
+        <Alert variant="destructive">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      )}
     </div>
   )
 }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
+import { ArchiveIcon, MagnifyingGlassIcon, UploadIcon } from "@radix-ui/react-icons"
+import { toast } from "sonner"
 import {
   activateAsset,
   archiveAsset,
@@ -18,12 +20,44 @@ import { originLabel } from "../board"
 import { isAudioFile, isImageFile } from "../assets"
 import { kindLabel, statusLabel } from "../labels"
 import { thumbKey, useAssetThumbs } from "../useAssetThumbs"
+import { PageHeader } from "@/components/app/PageHeader"
+import { EmptyState } from "@/components/app/EmptyState"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Separator } from "@/components/ui/separator"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { LibraryField, LibrarySelect } from "@/components/libraryFields"
+import { cn } from "@/lib/utils"
 
+/** Warna lencana status aset (draf, aktif, diarsipkan). */
+const ASSET_STATUS_BADGE: Record<string, string> = {
+  draft: "bg-zinc-500/15 text-zinc-300 border-zinc-500/30",
+  active: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  archived: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+}
 
-/** Thumbnail aset: dicoba sebagai gambar dari berkas pertama; tersembunyi kalau tidak ada. */
+function AssetStatusBadge({ status }: { status: string }) {
+  return (
+    <Badge variant="outline" data-status={status} className={cn(Object.hasOwn(ASSET_STATUS_BADGE, status) ? ASSET_STATUS_BADGE[status] : "bg-zinc-500/15 text-zinc-300 border-zinc-500/30")}>
+      {statusLabel(status)}
+    </Badge>
+  )
+}
+
+/** Thumbnail aset: dicoba sebagai gambar dari berkas pertama; tersembunyi kalau tidak ada. `className="small"` memberi ukuran 36px. */
 export function AssetThumb({ asset, file, className }: { asset: AssetInfo; file?: string; className?: string }) {
-  if (!file || !isImageFile(file)) return <div className={`asset-thumb empty ${className ?? ""}`}>{kindLabel(asset.kind)}</div>
-  return <img className={`asset-thumb ${className ?? ""}`} src={assetFileURL(asset.id, asset.version, file)} alt={asset.name} loading="lazy" />
+  const small = (className ?? "").split(/\s+/).includes("small")
+  const size = small ? "size-9 shrink-0" : "h-28 w-full"
+  const rest = (className ?? "").split(/\s+/).filter((c) => c && c !== "small").join(" ")
+  if (!file || !isImageFile(file))
+    return <div className={cn("flex items-center justify-center rounded bg-muted text-xs text-muted-foreground", small && "overflow-hidden text-[9px]", size, rest)}>{kindLabel(asset.kind)}</div>
+  return <img className={cn("rounded bg-muted object-cover", size, rest)} src={assetFileURL(asset.id, asset.version, file)} alt={asset.name} loading="lazy" />
 }
 
 function AssetForm({
@@ -51,57 +85,51 @@ function AssetForm({
       const fd = buildAssetForm({ kind, name, description, tags, files })
       if (asset) await updateAsset(asset.id, fd)
       else await createAsset(fd)
+      toast.success(asset ? "Versi baru aset disimpan." : "Aset diunggah.")
       onDone()
     } catch (err) {
       setError((err as Error).message)
+      toast.error(`Gagal menyimpan aset: ${(err as Error).message}`)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <form className="form" onSubmit={submit}>
-      <h3>{asset ? `Edit aset (versi baru): ${asset.name}` : "Unggah aset"}</h3>
-      {error && <div className="error">{error}</div>}
-      <label>
-        Jenis
-        <select value={kind} onChange={(e) => setKind(e.target.value)}>
-          {ASSET_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {kindLabel(k)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Nama
-        <input value={name} onChange={(e) => setName(e.target.value)} required />
-      </label>
-      <label>
-        Deskripsi
-        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
-      </label>
-      <label>
-        Tag (pisahkan dengan koma)
-        <input value={tags} onChange={(e) => setTags(e.target.value)} />
-      </label>
-      <label>
-        {asset ? "File baru (opsional, membuat versi baru)" : "File (gambar atau audio, maks 25 MiB)"}
-        <input type="file" multiple accept="image/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} required={!asset} />
-      </label>
-      <div className="row">
-        <button type="submit" disabled={busy}>
-          Simpan
-        </button>
-        <button type="button" onClick={onCancel}>
+    <form className="grid gap-4" onSubmit={submit}>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <LibraryField label="Jenis">
+        <LibrarySelect value={kind} onChange={setKind} options={ASSET_KINDS.map((k) => ({ value: k, label: kindLabel(k) }))} ariaLabel="Jenis" />
+      </LibraryField>
+      <LibraryField label="Nama" htmlFor="asset-name">
+        <Input id="asset-name" value={name} onChange={(e) => setName(e.target.value)} required />
+      </LibraryField>
+      <LibraryField label="Deskripsi" htmlFor="asset-desc">
+        <Textarea id="asset-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
+      </LibraryField>
+      <LibraryField label="Tag (pisahkan dengan koma)" htmlFor="asset-tags">
+        <Input id="asset-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
+      </LibraryField>
+      <LibraryField label={asset ? "File baru (opsional, membuat versi baru)" : "File (gambar atau audio, maks 25 MiB)"} htmlFor="asset-files">
+        <Input id="asset-files" type="file" multiple accept="image/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} required={!asset} />
+      </LibraryField>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onCancel}>
           Batal
-        </button>
+        </Button>
+        <Button type="submit" disabled={busy}>
+          Simpan
+        </Button>
       </div>
     </form>
   )
 }
 
-function AssetDetailView({ id, onChanged, onClose }: { id: string; onChanged: () => void; onClose: () => void }) {
+function AssetDetailView({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [d, setD] = useState<AssetDetail | null>(null)
   const [error, setError] = useState("")
   const [editing, setEditing] = useState(false)
@@ -118,35 +146,52 @@ function AssetDetailView({ id, onChanged, onClose }: { id: string; onChanged: ()
     load()
   }, [load])
 
-  async function act(fn: () => Promise<void>) {
-    setError("")
+  async function act(fn: () => Promise<void>, ok: string) {
     try {
       await fn()
+      toast.success(ok)
       await load()
       onChanged()
     } catch (e) {
-      setError((e as Error).message)
+      toast.error((e as Error).message)
     }
   }
 
-  if (!d) return <div className="asset-detail">{error ? <div className="error">{error}</div> : <p className="muted">Memuat...</p>}</div>
+  if (!d)
+    return (
+      <div className="px-4">
+        {error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : (
+          <div className="space-y-3">
+            <Skeleton className="h-6 w-2/3" />
+            <Skeleton className="h-28 w-full" />
+            <Skeleton className="h-16 w-full" />
+          </div>
+        )}
+      </div>
+    )
   const a = d.asset
   const versions = [...(d.versions ?? [])].sort((x, y) => y.version - x.version)
   return (
-    <div className="asset-detail">
-      <div className="panel-head">
-        <h3>
-          {a.name} <span className="badge">{kindLabel(a.kind)}</span> <span className="badge">{statusLabel(a.status)}</span>{" "}
-          {a.origin && <span className="badge">{originLabel(a.origin)}</span>}
-        </h3>
-        <button onClick={onClose}>Tutup</button>
+    <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-6">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="secondary">{kindLabel(a.kind)}</Badge>
+        <AssetStatusBadge status={a.status} />
+        {a.origin && <Badge variant="outline">{originLabel(a.origin)}</Badge>}
       </div>
-      {error && <div className="error">{error}</div>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       {a.origin === "external" && a.sourceUrl && (
-        <p className="muted">
+        <p className="text-sm text-muted-foreground">
           Sumber:{" "}
           {safeHref(a.sourceUrl) ? (
-            <a href={safeHref(a.sourceUrl)!} target="_blank" rel="noopener noreferrer">
+            <a href={safeHref(a.sourceUrl)!} target="_blank" rel="noopener noreferrer" className="underline">
               {a.sourceUrl}
             </a>
           ) : (
@@ -154,52 +199,68 @@ function AssetDetailView({ id, onChanged, onClose }: { id: string; onChanged: ()
           )}
         </p>
       )}
-      {a.description && <p>{a.description}</p>}
-      <div className="muted">{(a.tags ?? []).map((t) => `#${t}`).join(" ")}</div>
-      <div className="actions">
-        {a.status !== "active" && <button onClick={() => act(() => activateAsset(a.id))}>Aktifkan</button>}
-        {a.status !== "archived" && <button onClick={() => act(() => archiveAsset(a.id))}>Arsipkan</button>}
-        <button onClick={() => setEditing((v) => !v)}>Edit</button>
+      {a.description && <p className="text-sm">{a.description}</p>}
+      {(a.tags ?? []).length > 0 && <div className="text-sm text-muted-foreground">{(a.tags ?? []).map((t) => `#${t}`).join(" ")}</div>}
+      <div className="flex flex-wrap gap-2">
+        {a.status !== "active" && (
+          <Button size="sm" onClick={() => act(() => activateAsset(a.id), "Aset diaktifkan.")}>
+            Aktifkan
+          </Button>
+        )}
+        {a.status !== "archived" && (
+          <Button size="sm" variant="outline" onClick={() => act(() => archiveAsset(a.id), "Aset diarsipkan.")}>
+            Arsipkan
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
+          Edit
+        </Button>
       </div>
       {editing && (
-        <AssetForm
-          asset={a}
-          onCancel={() => setEditing(false)}
-          onDone={() => {
-            setEditing(false)
-            load()
-            onChanged()
-          }}
-        />
+        <div className="rounded-lg border p-3">
+          <AssetForm
+            asset={a}
+            onCancel={() => setEditing(false)}
+            onDone={() => {
+              setEditing(false)
+              load()
+              onChanged()
+            }}
+          />
+        </div>
       )}
-      <h4>Versi</h4>
+      <Separator />
+      <h3 className="text-sm font-medium">Versi</h3>
       {versions.map((v) => (
-        <div key={v.version} className="asset-version">
-          <b>v{v.version}</b> <span className="muted">{v.createdAt && new Date(v.createdAt).toLocaleString("id-ID")}</span>
-          <ul className="list-plain">
+        <div key={v.version} className="space-y-2 rounded-lg border p-3">
+          <div className="text-sm">
+            <b>v{v.version}</b> <span className="text-muted-foreground">{v.createdAt && new Date(v.createdAt).toLocaleString("id-ID")}</span>
+          </div>
+          <ul className="space-y-2">
             {(v.files ?? []).map((f) => {
               const url = assetFileURL(a.id, v.version, f)
               return (
-                <li key={f}>
-                  <a href={url} target="_blank" rel="noreferrer">
+                <li key={f} className="space-y-1 text-sm">
+                  <a href={url} target="_blank" rel="noreferrer" className="underline">
                     {f}
                   </a>
-                  {isImageFile(f) && <img className="preview" src={url} alt={f} />}
-                  {isAudioFile(f) && <audio className="preview" src={url} controls />}
+                  {isImageFile(f) && <img className="max-h-48 rounded border" src={url} alt={f} />}
+                  {isAudioFile(f) && <audio className="w-full" src={url} controls />}
                 </li>
               )
             })}
           </ul>
         </div>
       ))}
-      <h4>Dipakai oleh produksi</h4>
-      <ul className="list-plain">
+      <Separator />
+      <h3 className="text-sm font-medium">Dipakai oleh produksi</h3>
+      <ul className="space-y-1 text-sm">
         {(d.productions ?? []).map((p) => (
           <li key={p.id}>
-            {p.title} <span className="muted">· v{p.version}</span>
+            {p.title} <span className="text-muted-foreground">· v{p.version}</span>
           </li>
         ))}
-        {(d.productions ?? []).length === 0 && <li className="muted">Belum dipakai.</li>}
+        {(d.productions ?? []).length === 0 && <li className="text-muted-foreground">Belum dipakai.</li>}
       </ul>
     </div>
   )
@@ -211,6 +272,7 @@ export default function Assets() {
   const [status, setStatus] = useState("")
   const [q, setQ] = useState("")
   const [error, setError] = useState("")
+  const [loaded, setLoaded] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [open, setOpen] = useState("")
   const thumbs = useAssetThumbs(assets)
@@ -222,6 +284,8 @@ export default function Assets() {
       setError("")
     } catch (e) {
       setError((e as Error).message)
+    } finally {
+      setLoaded(true)
     }
   }, [kind, status, q])
 
@@ -230,58 +294,118 @@ export default function Assets() {
     return () => clearTimeout(t)
   }, [load])
 
+  const openAsset = assets.find((a) => a.id === open)
+  const filtered = kind !== "" || status !== "" || q !== ""
+
   return (
-    <div>
-      <div className="board-head">
-        <h2>Aset</h2>
-        {!uploading && <button onClick={() => setUploading(true)}>Unggah aset</button>}
-      </div>
-      {error && <div className="error">{error}</div>}
-      {uploading && (
-        <AssetForm
-          onCancel={() => setUploading(false)}
-          onDone={() => {
-            setUploading(false)
-            load()
-          }}
-        />
+    <div data-ui>
+      <PageHeader
+        title="Aset"
+        description="Karakter, lokasi, suara, dan bahan lain yang dipakai produksi."
+        actions={
+          <Button onClick={() => setUploading(true)}>
+            <UploadIcon /> Unggah aset
+          </Button>
+        }
+      />
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
-      <div className="row filters">
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Filter jenis">
-          <option value="">Semua jenis</option>
-          {ASSET_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {kindLabel(k)}
-            </option>
-          ))}
-        </select>
-        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter status">
-          <option value="">Status (tanpa diarsipkan)</option>
-          {ASSET_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {statusLabel(s)}
-            </option>
-          ))}
-        </select>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, deskripsi, tag" aria-label="Cari" />
-      </div>
-      <div className="split">
-        <div className="left wide-left">
-          <div className="asset-grid">
-            {assets.map((a) => (
-              <div key={a.id} className={`asset-card ${open === a.id ? "selected" : ""}`} onClick={() => setOpen(a.id)}>
-                <AssetThumb asset={a} file={thumbs[thumbKey(a)]} />
-                <b>{a.name}</b>
-                <span className="muted">
-                  {kindLabel(a.kind)} · {statusLabel(a.status)}{a.origin && a.origin !== "owner" ? ` · ${originLabel(a.origin)}` : ""}
-                </span>
-              </div>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Tabs value={kind === "" ? "all" : kind} onValueChange={(v) => setKind(v === "all" ? "" : v)}>
+          <TabsList aria-label="Filter jenis" className="h-auto flex-wrap justify-start">
+            <TabsTrigger value="all">Semua jenis</TabsTrigger>
+            {ASSET_KINDS.map((k) => (
+              <TabsTrigger key={k} value={k}>
+                {kindLabel(k)}
+              </TabsTrigger>
             ))}
-          </div>
-          {assets.length === 0 && <p className="muted">Belum ada aset.</p>}
+          </TabsList>
+        </Tabs>
+        <LibrarySelect
+          value={status}
+          onChange={setStatus}
+          emptyLabel="Status (tanpa diarsipkan)"
+          options={ASSET_STATUSES.map((s) => ({ value: s, label: statusLabel(s) }))}
+          ariaLabel="Filter status"
+          className="w-52"
+        />
+        <div className="relative ml-auto w-64">
+          <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, deskripsi, tag" aria-label="Cari" className="pl-8" />
         </div>
-        <div className="right">{open && <AssetDetailView key={open} id={open} onChanged={load} onClose={() => setOpen("")} />}</div>
       </div>
+      {!loaded ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-44 rounded-xl" />
+          ))}
+        </div>
+      ) : assets.length === 0 ? (
+        <EmptyState
+          icon={ArchiveIcon}
+          title={filtered ? "Tidak ada aset yang cocok" : "Belum ada aset"}
+          description={filtered ? "Ubah filter atau kata pencarian." : "Unggah gambar atau audio untuk dipakai di produksi."}
+          action={
+            !filtered && (
+              <Button onClick={() => setUploading(true)}>
+                <UploadIcon /> Unggah aset
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {assets.map((a) => (
+            <button
+              type="button"
+              key={a.id}
+              aria-label={`Buka aset ${a.name}`}
+              className={cn(
+                "flex flex-col gap-2 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                open === a.id && "border-primary/60",
+              )}
+              onClick={() => setOpen(a.id)}
+            >
+              <AssetThumb asset={a} file={thumbs[thumbKey(a)]} />
+              <span className="truncate text-sm font-medium">{a.name}</span>
+              <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span>{kindLabel(a.kind)}</span>
+                <AssetStatusBadge status={a.status} />
+                {a.origin && a.origin !== "owner" && <span>{originLabel(a.origin)}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={uploading} onOpenChange={setUploading}>
+        <DialogContent data-ui>
+          <DialogHeader>
+            <DialogTitle>Unggah aset</DialogTitle>
+            <DialogDescription>Pilih jenis, beri nama, lalu unggah gambar atau audio.</DialogDescription>
+          </DialogHeader>
+          <AssetForm
+            onCancel={() => setUploading(false)}
+            onDone={() => {
+              setUploading(false)
+              load()
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Sheet open={!!open} onOpenChange={(o) => !o && setOpen("")}>
+        <SheetContent data-ui className="w-[560px] gap-0 sm:max-w-[560px]">
+          <SheetHeader>
+            <SheetTitle>{openAsset?.name ?? "Aset"}</SheetTitle>
+            <SheetDescription>Detail, versi, dan produksi pemakai.</SheetDescription>
+          </SheetHeader>
+          {open && <AssetDetailView key={open} id={open} onChanged={load} />}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }
