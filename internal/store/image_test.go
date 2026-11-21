@@ -93,6 +93,30 @@ func TestImageEnginePutKeepsDefaultFlag(t *testing.T) {
 	}
 }
 
+// TestReplaceImageEngineCommand: only a command still equal to the old one
+// is replaced, so an owner's edit is kept.
+func TestReplaceImageEngineCommand(t *testing.T) {
+	s := openTemp(t)
+	if err := s.SeedImageEngines(ctx, []store.ImageEngine{{ID: "cli", Name: "C", Kind: "cli", Command: "old {prompt}"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceImageEngineCommand(ctx, "cli", "old {prompt}", "new -- {prompt}"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.GetImageEngine(ctx, "cli"); e.Command != "new -- {prompt}" {
+		t.Fatalf("not replaced: %q", e.Command)
+	}
+	if err := s.ReplaceImageEngineCommand(ctx, "cli", "old {prompt}", "newer {prompt}"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.GetImageEngine(ctx, "cli"); e.Command != "new -- {prompt}" {
+		t.Fatalf("edited command overwritten: %q", e.Command)
+	}
+	if err := s.ReplaceImageEngineCommand(ctx, "missing", "a", "b"); err != nil {
+		t.Fatalf("missing engine: %v", err)
+	}
+}
+
 func TestDeleteDefaultImageEngineRefused(t *testing.T) {
 	s := openTemp(t)
 	if err := s.SeedImageEngines(ctx, seedEngines); err != nil {

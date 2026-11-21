@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"openace/internal/store"
 )
 
 // pngBytes is a small valid PNG.
@@ -365,14 +367,14 @@ func TestCLITemplateExpandsRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "workspace-write", "-C", "/p",
-		"-i", "/p/a b.png", "-i", "/p/c.png",
+		"-i", "/p/a b.png", "-i", "/p/c.png", "--",
 		`Buat gambar dengan alat pembuat gambarmu: kucing "lucu"; $(rm -rf /). Ukuran/rasio 1080x1920. Simpan hasilnya sebagai file PNG di /p/visual/o.png. Jawab hanya dengan path file.`}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 	req.Refs = nil
 	got, _ = Expand(CodexTemplate, req)
-	if len(got) != len(want)-4 || got[8] != want[12] {
+	if len(got) != len(want)-4 || got[8] != "--" || got[9] != want[13] {
 		t.Fatalf("no refs: %q", got)
 	}
 	// A value that looks like a placeholder is not expanded again.
@@ -647,5 +649,38 @@ func TestBuiltins(t *testing.T) {
 				t.Fatalf("%+v", e)
 			}
 		}
+	}
+}
+
+// TestUpgradeBuiltinsAddsDashDash: a codex-cli command still equal to the
+// old seed gains "--"; an owner's own command is kept.
+func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	old := Builtins()
+	old[1].Command = oldCodexTemplate
+	if err := st.SeedImageEngines(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpgradeBuiltins(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != CodexTemplate {
+		t.Fatalf("not upgraded: %q", e.Command)
+	}
+	e, _ := st.GetImageEngine(ctx, "codex-cli")
+	e.Command = "mytool {prompt} {out}"
+	if err := st.PutImageEngine(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpgradeBuiltins(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != "mytool {prompt} {out}" {
+		t.Fatalf("owner's command replaced: %q", e.Command)
 	}
 }
