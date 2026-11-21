@@ -332,6 +332,10 @@ func (s *Server) changedLocked(rec store.SessionRecord) {
 		s.changes.push(sessionChange{id: rec.ID, task: task, state: rec.State, exitCode: rec.ExitCode})
 	}
 	if d, ok := s.directorOf[rec.ID]; ok {
+		if rec.State == string(session.StateWorking) && !d.seenWorking {
+			d.seenWorking = true
+			s.directorOf[rec.ID] = d
+		}
 		s.changes.push(sessionChange{id: rec.ID, director: d.production, state: rec.State, exitCode: rec.ExitCode})
 	}
 	if rec.State == string(session.StateExited) {

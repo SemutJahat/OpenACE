@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"openace/internal/agent"
 	"openace/internal/session"
@@ -357,10 +358,16 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 	if got := q.take("p"); got != "[OpenACE] a [31mb c\r" {
 		t.Fatalf("small delivery %q", got)
 	}
-	// One item too large on its own is cut to fit.
+	// One item too large on its own is cut to fit, the cut marked.
 	q.push("p", directorItem{owner: true, text: strings.Repeat("é", 5000)})
-	if got := q.take("p"); len(got) > maxDelivery || !strings.HasPrefix(got, "[Pemilik] éé") || !strings.HasSuffix(got, "\r") {
-		t.Fatalf("huge item: %d bytes", len(got))
+	if got := q.take("p"); len(got) > maxDelivery || len(got) < maxDelivery-2 || !strings.HasPrefix(got, "[Pemilik] éé") ||
+		!strings.HasSuffix(got, "é…\r") || !utf8.ValidString(got) {
+		t.Fatalf("huge item: %d bytes, ends %q", len(got), got[len(got)-8:])
+	}
+	// An owner message at the chat limit is cut too, visibly.
+	q.push("p", directorItem{owner: true, text: strings.Repeat("a", maxChatBytes)})
+	if got := q.take("p"); len(got) != maxDelivery || !strings.HasSuffix(got, "a…\r") {
+		t.Fatalf("limit message: %d bytes, ends %q", len(got), got[len(got)-8:])
 	}
 	q.push("p", directorItem{text: "x"})
 	q.drop("p")
@@ -665,8 +672,19 @@ sleep 30`}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	seen := map[string]bool{}
-	for !(seen["chat:owner"] && seen["chat:director"] && seen["chat:system"] && seen["director:running"] && seen["director:ended"]) {
-		_, b, err := events.Read(ctx)
+	ended, stoppedMsgs := 0, 0
+	// After the Director's exit was handled, nothing more about it comes.
+	for {
+		settled := seen["chat:owner"] && seen["chat:director"] && seen["director:running"] && stoppedMsgs > 0
+		rctx, rcancel := ctx, context.CancelFunc(func() {})
+		if settled {
+			rctx, rcancel = context.WithTimeout(ctx, 500*time.Millisecond)
+		}
+		_, b, err := events.Read(rctx)
+		rcancel()
+		if err != nil && settled && ctx.Err() == nil {
+			break
+		}
 		if err != nil {
 			t.Fatalf("events (saw %v): %v", seen, err)
 		}
@@ -683,13 +701,69 @@ sleep 30`}, nil)
 				t.Fatalf("chat event %s", b)
 			}
 			seen["chat:"+m.Data["author"].(string)] = true
+			if m.Data["text"] == "Director berhenti" {
+				stoppedMsgs++
+			}
 		case "director":
 			if m.Data["productionId"] != pid || m.Data["sessionId"] != d.SessionID || m.Data["profileId"] == "" || m.Data["startedAt"] == nil {
 				t.Fatalf("director event %s", b)
 			}
 			seen["director:"+m.Data["state"].(string)] = true
+			if m.Data["state"] == "ended" {
+				ended++
+			}
 		}
+	}
+	if ended != 1 || stoppedMsgs != 1 {
+		t.Fatalf("a stop announced %d ended events and %d \"Director berhenti\" messages, want 1 each", ended, stoppedMsgs)
 	}
 	// The engine's question notice is a system message.
 	e.waitMessage(t, pid, "system", "Researcher (research) bertanya: judul?")
+}
+
+// A Director that has not worked yet is booting: neither starting nor the
+// idle before its first turn takes a delivery; the first done does.
+func TestDirectorWaitsForFirstTurn(t *testing.T) {
+	e := newDirEnv(t, "", nil)
+	p := e.profile(t, "claude")
+	pid := e.createProduction(t, p, p).Production["id"].(string)
+	d := e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
+	sess := e.liveSession(t, d.SessionID)
+	in := filepath.Join(prodDir(t, pid), "director-in.bin")
+	if st := sess.State(); st != session.StateStarting {
+		t.Fatalf("director state %s, want starting", st)
+	}
+
+	e.srv.cfg.Pipeline.OnNotice(pid, "Produksi selesai")
+	e.waitMessage(t, pid, "system", "Produksi selesai")
+	readStays(t, in)
+	sess.OnHook("session.start", "") // hooked, no state yet: idle
+	if st := sess.State(); st != session.StateIdle {
+		t.Fatalf("director state %s, want idle", st)
+	}
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"}); code != http.StatusCreated {
+		t.Fatalf("message: %d", code)
+	}
+	readStays(t, in)
+	sess.OnHook("prompt.start", "")
+	readStays(t, in)
+	sess.OnHook("turn.done", "")
+	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
+	if got != "[OpenACE] Produksi selesai [Pemilik] halo\r" {
+		t.Fatalf("delivered %q", got)
+	}
+
+	for _, c := range []struct {
+		state       session.State
+		seenWorking bool
+		want        bool
+	}{
+		{session.StateDone, false, true}, {session.StateDone, true, true},
+		{session.StateIdle, false, false}, {session.StateIdle, true, true},
+		{session.StateStarting, true, false}, {session.StateWorking, true, false}, {session.StateWaiting, true, false},
+	} {
+		if got := directorDeliverable(c.state, c.seenWorking); got != c.want {
+			t.Fatalf("deliverable(%s, %v) = %v", c.state, c.seenWorking, got)
+		}
+	}
 }

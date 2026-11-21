@@ -48,11 +48,19 @@ func init() {
 }
 
 // directorLive is a live Director session started here: the production it
-// directs, and whether the owner stopped it (it may still be exiting, but
-// is no longer anyone's Director).
+// directs, whether the owner stopped it (it may still be exiting, but is no
+// longer anyone's Director), and whether it was ever seen working: only
+// then does idle mean its turn ended (before, it may still be booting).
 type directorLive struct {
-	production string
-	stopped    bool
+	production  string
+	stopped     bool
+	seenWorking bool
+}
+
+// directorDeliverable reports whether a Director session in state may be
+// typed into: done always, idle only once it has been seen working.
+func directorDeliverable(state session.State, seenWorking bool) bool {
+	return state == session.StateDone || (state == session.StateIdle && seenWorking)
 }
 
 // liveDirectorLocked returns the session directing production pid. Call
@@ -161,7 +169,7 @@ func (q *directorQueue) drop(pid string) {
 // deliveryText joins lines with spaces and ends them with \r, in at most
 // maxDelivery bytes: the oldest lines are dropped to fit, and when any was
 // (here or before, lost), the delivery opens with how many. A last line
-// too long on its own is cut.
+// too long on its own is cut, ending with "…" so the cut shows.
 func deliveryText(lines []string, lost int) string {
 	size := func() int {
 		n := 1 // \r
@@ -179,12 +187,13 @@ func deliveryText(lines []string, lost int) string {
 		lost++
 	}
 	if over := size() - maxDelivery; over > 0 {
+		const mark = "…"
 		last := lines[0]
-		cut := len(last) - over
+		cut := len(last) - over - len(mark)
 		for cut > 0 && !utf8.RuneStart(last[cut]) {
 			cut--
 		}
-		lines = []string{last[:max(cut, 0)]}
+		lines = []string{last[:max(cut, 0)] + mark}
 	}
 	text := strings.Join(lines, " ")
 	if lost > 0 {
@@ -208,12 +217,16 @@ func (s *Server) enqueueDirector(pid string, it directorItem) {
 }
 
 // deliverDirector types everything queued for pid's Director into its
-// session, when that session is done or idle; otherwise the queue waits
-// for the session's next change. Never call it with the engine's lock held.
+// session, when that session is done, or idle after having worked (see
+// directorDeliverable); otherwise the queue waits for the session's next
+// change. Never call it with the engine's lock held.
 func (s *Server) deliverDirector(pid string) {
 	s.deliverMu.Lock()
 	defer s.deliverMu.Unlock()
-	sid, ok := s.liveDirector(pid)
+	s.mu.Lock()
+	sid, ok := s.liveDirectorLocked(pid)
+	seenWorking := s.directorOf[sid].seenWorking
+	s.mu.Unlock()
 	if !ok {
 		s.dirQueue.drop(pid)
 		return
@@ -222,7 +235,7 @@ func (s *Server) deliverDirector(pid string) {
 	if !ok {
 		return
 	}
-	if st := sess.State(); st != session.StateDone && st != session.StateIdle {
+	if !directorDeliverable(sess.State(), seenWorking) {
 		return
 	}
 	text := s.dirQueue.take(pid)
@@ -260,7 +273,9 @@ func (s *Server) directorChanged(c sessionChange) {
 }
 
 // directorExited ends production pid's Director whose session sid exited,
-// unless another session directs it by now.
+// unless another session directs it by now. The director event goes out
+// only when this ends it (a stop already announced the end); the system
+// message "Director berhenti" is stored once per session, here.
 func (s *Server) directorExited(pid, sid string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()
@@ -270,7 +285,8 @@ func (s *Server) directorExited(pid, sid string) {
 		s.dirMu.Unlock()
 		return
 	}
-	if !d.Ended {
+	wasEnded := d.Ended
+	if !wasEnded {
 		if err := s.cfg.Store.SetDirectorEnded(ctx, pid); err != nil {
 			log.Printf("openace: Director produksi %s: %v", pid, err)
 		}
@@ -278,7 +294,9 @@ func (s *Server) directorExited(pid, sid string) {
 	}
 	s.dirQueue.drop(pid)
 	s.dirMu.Unlock()
-	s.events.publish("director", s.directorEvent(d))
+	if !wasEnded {
+		s.events.publish("director", s.directorEvent(d))
+	}
 	s.addChat(pid, "system", "Director berhenti")
 }
 
@@ -485,6 +503,8 @@ func (s *Server) stopDirector(ctx context.Context, pid string) error {
 // recoverDirectors marks ended every Director whose session is not a live
 // Director of this server: sessions do not outlive the server that ran them.
 func (s *Server) recoverDirectors(ctx context.Context) {
+	s.dirMu.Lock()
+	defer s.dirMu.Unlock()
 	ds, err := s.cfg.Store.ListDirectors(ctx)
 	if err != nil {
 		log.Printf("openace: pulihkan Director: %v", err)
