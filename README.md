@@ -15,7 +15,7 @@ Satu binary Go bernama `openace`:
 | `openace report --outcome <o> [--note <teks>]` | Dipakai agent di dalam sesi tugas untuk melaporkan hasil. `<o>` salah satu dari `done`, `partly`, `nothing`, `blocked`, `refused`, `failed`. |
 | `openace ask <pertanyaan>` | Agent bertanya ke pemilik. Kartunya pindah ke Butuh kamu. |
 | `openace artifact put <path> [--kind <k>]` | Mendaftarkan file di folder produksi sebagai artefak (versinya naik tiap kali). |
-| `openace artifact list` / `artifact get <path>` | Menampilkan artefak tugas ini / path absolut sebuah artefak. |
+| `openace artifact list` / `artifact get <path>` | Menampilkan semua artefak produksi ini, bukan hanya milik tugas ini / path absolut sebuah artefak. |
 | `openace task show` | Menampilkan lagi prompt tugas. |
 | `openace version` | Menampilkan versi. |
 
@@ -59,10 +59,10 @@ Kolom dihitung dari status tugas dan status sesinya, bukan disimpan.
 | Backlog | Menunggu tugas sebelumnya selesai. |
 | Antre | Siap jalan, menunggu slot. |
 | Dikerjakan | Agent sedang berjalan. |
-| Butuh kamu | Agent bertanya (`openace ask`), sesinya menunggu input, laporannya belum tuntas (`partly`, `nothing`, `blocked`, `refused`), artefak wajib belum ada, atau giliran selesai tanpa laporan. |
+| Butuh kamu | Agent bertanya (`openace ask`), sesinya menunggu input, laporannya belum tuntas (`partly`, `nothing`, `blocked`, `refused`), artefak wajib belum ada, giliran selesai tanpa laporan, atau sesinya hilang saat server mati. |
 | Review | Tugas peran Reviewer yang sedang berjalan (belum ada template yang memakainya). |
 | Selesai | Laporan `done` dan artefak wajib ada. |
-| Gagal | Laporan `failed`, atau sesi berakhir tanpa laporan. |
+| Gagal | Laporan `failed`, sesi berakhir tanpa laporan, atau dihentikan pemilik (tombol Hentikan). |
 
 Kartu berisi nama peran, nama profil dan model, durasi, catatan singkat, dan thumbnail kalau artefak terakhirnya gambar. Papan diperbarui langsung.
 
@@ -70,11 +70,11 @@ Kartu berisi nama peran, nama profil dan model, durasi, catatan singkat, dan thu
 
 Klik kartu untuk membuka panel di kanan:
 
-- **Terminal:** live selagi sesinya hidup. Setelah selesai, yang tampil adalah log tersimpan di `<OPENACE_HOME>/logs/<id>.log`.
-- **Laporan:** outcome, catatan, dan pertanyaan agent. Kalau kartu ada di Butuh kamu dan sesinya masih hidup, ada kotak untuk menjawab.
+- **Terminal:** live selagi sesinya hidup. Setelah selesai, yang tampil adalah log tersimpan di `<OPENACE_HOME>/logs/<id>.log`, juga untuk kartu Butuh kamu yang sesinya sudah berakhir.
+- **Laporan:** hasil (Selesai, Sebagian, Tidak ada hasil, Terhambat, Ditolak, Gagal), catatan, dan pertanyaan agent. Kotak jawaban muncul untuk setiap tugas berstatus Butuh kamu yang sesinya masih hidup, ada pertanyaan atau tidak. Jawabanmu diketik ke terminal agent diikuti Enter (paling panjang 8 KiB), lalu kartu kembali ke Dikerjakan. Kalau agent sedang berjalan tetapi menunggu input di terminalnya (kartu tampil di Butuh kamu karena sesinya `waiting`), panel menulis "Agent menunggu di terminal": ketik langsung di terminal.
 - **Artefak:** daftar file tugas dengan preview menurut ekstensi (teks, md, json, gambar, audio, video).
 - **Riwayat:** urutan kejadian tugas.
-- **Hentikan** (selagi berjalan) dan **Ulangi** (dengan pilihan profil lain). Hentikan mengirim SIGTERM, lalu SIGKILL kalau sesi belum keluar setelah 3 detik.
+- **Hentikan** (selagi berjalan) dan **Ulangi** (dengan pilihan profil lain). Hentikan langsung mengirim SIGTERM, lalu SIGKILL kalau sesi belum keluar setelah 3 detik; kartunya masuk Gagal dengan catatan `dihentikan pemilik`. Riwayat Ulangi menyebut nama profil hanya kalau profilnya diganti.
 
 ### Aturan mesin
 
@@ -83,8 +83,9 @@ Klik kartu untuk membuka panel di kanan:
 - **Paling banyak 3 agent berjalan bersamaan** (di semua produksi). Sisanya antre.
 - **Tidak ada retry otomatis.** Mengulang selalu lewat tombol Ulangi.
 - **Ulangi** mengembalikan tugas itu ke Antre (percobaan bertambah, laporan dikosongkan). Semua tugas sesudahnya di alur kembali ke Backlog dan sesi mereka yang hidup dihentikan, jadi Scriptwriter jalan lagi setelah Researcher diulang. Boleh dari Butuh kamu, Gagal, maupun Selesai.
-- Setelah Selesai atau Gagal, sesi tugas dihentikan untuk membebaskan slot. Sesi di Butuh kamu dibiarkan hidup supaya kamu bisa mengetik.
-- **Server mati saat produksi jalan:** setelah dinyalakan lagi, tugas yang sesinya hilang masuk Butuh kamu (`sesi hilang saat server mati`) dan tugas yang antre dijadwalkan lagi.
+- Setelah laporan `done` (diterima) atau `failed`, sesi tugas dihentikan 3 detik kemudian (supaya `openace report` sempat dapat balasan) untuk membebaskan slot. Sesi di Butuh kamu dibiarkan hidup supaya kamu bisa mengetik. Ulangi menghentikan sesi lama dan sesi hilir yang hidup saat itu juga.
+- **Kartu Butuh kamu tetap di sana** sampai agent melapor (laporan dari Butuh kamu tetap diterima) atau kamu menekan Ulangi. Menjawab lewat kotak jawaban mengembalikannya ke Dikerjakan.
+- **Server mati saat produksi jalan:** setelah dinyalakan lagi, tugas yang sesinya hilang masuk Butuh kamu (`sesi hilang saat server mati`) dan tugas yang antre dijadwalkan lagi. Saat server berhenti, socket agent dan HTTP ditutup dulu, dan tidak ada sesi tugas baru yang dimulai; tugas yang belum sempat mulai tetap Antre untuk start berikutnya.
 
 ### Folder produksi
 
@@ -156,6 +157,19 @@ Diuji langsung di browser (Claude Code 2.1.330, Codex CLI 0.171.0, Antigravity C
 - `.agents/hooks.json` yang sudah ada di folder digabung, bukan ditimpa: entri milik project tetap ada.
 - Tombol Hentikan, agent keluar sendiri, backlog terminal setelah reload, error agent belum terpasang, restart server (normal dan kill -9), dan penolakan Host asing juga sudah dicoba.
 
+## Hasil verifikasi E2E Plan 2
+
+Diuji langsung di browser dengan Claude Code (model Claude Haiku) untuk Researcher dan Scriptwriter, dan Codex untuk Scriptwriter lewat Ulangi dengan ganti profil:
+
+- Form produksi baru membuat produksi dan papannya langsung terbuka.
+- Researcher berjalan di folder produksi tanpa prompt kepercayaan folder, mendaftarkan artefak (`artifact put`) lalu melapor `report done`. Sesinya ditutup otomatis.
+- Scriptwriter mulai setelah Researcher selesai dan menulis `script/script.md` serta `script/storyboard.json`. Produksi menjadi Selesai.
+- Pratinjau `research.md` tampil di panel kartu.
+- Ulangi pada Researcher mengembalikan Scriptwriter ke Backlog dan menjalankan rantainya lagi (artefak v2).
+- Ulangi Scriptwriter dengan profil Codex menghasilkan artefak v3.
+
+Belum dicoba langsung, hanya dicakup tes otomatis: tanya-jawab (`openace ask` dan kotak jawaban), pemulihan setelah server restart, dan Antigravity CLI di produksi.
+
 ## Perhatian: kepercayaan hook Codex
 
 Codex hanya menjalankan hook yang sudah dipercaya. Supaya hook OpenACE jalan, **sebelum memulai sesi Codex, OpenACE menulis entri `trusted_hash` untuk perintah hook miliknya sendiri ke `$CODEX_HOME/config.toml` kalau `CODEX_HOME` diisi, selain itu ke `~/.codex/config.toml`.** Ini mengubah file konfigurasi Codex milikmu. Entri hanya mencakup perintah hook OpenACE, tetapi periksa file itu kalau ingin tahu persisnya.
@@ -172,7 +186,7 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
 - Plan 3 sampai 7 menyusul: alat, skill, team, dan aset untuk peran; render; Cloner; Reviewer dan Director; ekspor dan unggah YouTube. Urutannya ada di §7 dokumen rancangan.
 - Baru template Riset & Naskah yang ada. Template lain menunggu alat dari plan berikutnya.
-- Panggilan alat yang lama dan diam (agent tidak mencetak apa pun) bisa membuat kartu sebentar pindah ke Butuh kamu. Kalau agent lalu melapor, laporan itu tetap menyelesaikan kartunya.
+- Panggilan alat yang lama dan diam (sekitar 45 detik atau lebih tanpa output: 15 detik sampai sesi dianggap selesai giliran, lalu 30 detik tanpa laporan) bisa membuat kartu masuk Butuh kamu (`giliran selesai tanpa laporan`). Kartu tetap di Butuh kamu, tetapi kalau agent lalu melapor, laporan itu tetap menyelesaikan kartunya.
 - Tidak ada retry otomatis dan batas paralel (3) belum bisa diubah dari UI.
 
 ## Atribusi
