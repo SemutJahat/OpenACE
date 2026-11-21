@@ -86,6 +86,15 @@ var migrations = []string{
 		created_at TEXT NOT NULL,
 		UNIQUE (production_id, path, version)
 	);`,
+	`CREATE TABLE credentials (
+		provider TEXT PRIMARY KEY,
+		value BLOB NOT NULL,
+		updated_at TEXT NOT NULL
+	);
+	CREATE TABLE settings (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
 }
 
 type Store struct {
