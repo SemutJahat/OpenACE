@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { COLUMNS, duration, groupByColumn, type TaskInfo } from "./board"
+import { COLUMNS, duration, eventKindLabel, groupByColumn, latestArtifact, previewKind, productionStatusLabel, type TaskInfo } from "./board"
 
 const t = (over: Partial<TaskInfo>): TaskInfo => ({
   id: "t1", productionId: "p1", stageId: "s1", roleId: "researcher", roleName: "Researcher",
@@ -31,4 +31,29 @@ test("duration", () => {
   expect(duration(t({ startedAt: "2026-01-01T00:07:30Z" }), now)).toBe("2m 30d")
   expect(duration(t({ startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T01:02:03Z" }), now)).toBe("1j 2m")
   expect(duration(t({ startedAt: "2026-01-01T00:11:00Z" }), now)).toBe("0d")
+})
+
+test("previewKind by extension", () => {
+  expect(previewKind("a/b.PNG")).toBe("image")
+  expect(previewKind("x.md")).toBe("text")
+  expect(previewKind("x.json")).toBe("text")
+  expect(previewKind("x.mp3")).toBe("audio")
+  expect(previewKind("x.mp4")).toBe("video")
+  expect(previewKind("x.bin")).toBe("none")
+})
+
+test("labels are Indonesian", () => {
+  expect(productionStatusLabel("active")).toBe("Berjalan")
+  expect(productionStatusLabel("done")).toBe("Selesai")
+  expect(productionStatusLabel("aneh")).toBe("aneh")
+  expect(eventKindLabel("report")).toBe("Laporan")
+  expect(eventKindLabel("retry")).toBe("Ulangi")
+  expect(eventKindLabel("zzz")).toBe("zzz")
+})
+
+test("latestArtifact picks latest createdAt then version", () => {
+  const a = (path: string, version: number, createdAt: string) => ({ path, kind: "", version, origin: "", taskId: "t", createdAt })
+  expect(latestArtifact([a("x", 2, "2026-01-01"), a("y", 1, "2026-02-01")])?.path).toBe("y")
+  expect(latestArtifact([a("x", 1, "2026-01-01"), a("y", 2, "2026-01-01")])?.path).toBe("y")
+  expect(latestArtifact([])).toBeUndefined()
 })

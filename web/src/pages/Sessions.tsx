@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import {
   createSession,
   killSession,
@@ -25,10 +25,15 @@ export default function Sessions() {
       setProfiles(p ?? [])
       setSessions(s ?? [])
       setProfileId((cur) => cur || (p?.[0]?.id ?? ""))
+      setError("")
     } catch (e) {
       setError((e as Error).message)
     }
   }, [])
+
+  useEffect(() => {
+    load() // muat awal, supaya halaman tidak kosong kalau WS gagal tersambung
+  }, [load])
 
   useEvents(
     (m) => {

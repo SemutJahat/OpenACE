@@ -52,6 +52,13 @@ export interface Template {
   stages: TemplateStage[]
 }
 
+export interface RoleInfo {
+  id: string
+  name: string
+  goal: string
+  outputs: string[] | null
+}
+
 export interface ProductionInfo {
   id: string
   title: string
@@ -140,6 +147,7 @@ export const killSession = (id: string) =>
   request<void>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" })
 
 export const listTemplates = () => request<Template[]>("/api/templates")
+export const listRoles = () => request<RoleInfo[]>("/api/roles")
 export const listProductions = () => request<ProductionInfo[]>("/api/productions")
 export const createProduction = (p: NewProduction) =>
   request<{ production: ProductionInfo; tasks: TaskInfo[] }>("/api/productions", json("POST", p))
@@ -155,8 +163,8 @@ export const stopTask = (id: string) =>
   request<void>(`/api/tasks/${encodeURIComponent(id)}/stop`, { method: "POST" })
 export const answerTask = (id: string, text: string) =>
   request<void>(`/api/tasks/${encodeURIComponent(id)}/answer`, json("POST", { text }))
-export const fileURL = (productionId: string, path: string) =>
-  `/api/productions/${encodeURIComponent(productionId)}/files/${path.split("/").map(encodeURIComponent).join("/")}`
+export const fileURL = (productionId: string, path: string, version?: number) =>
+  `/api/productions/${encodeURIComponent(productionId)}/files/${path.split("/").map(encodeURIComponent).join("/")}${version ? `?v=${version}` : ""}`
 
 function wsURL(path: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:"

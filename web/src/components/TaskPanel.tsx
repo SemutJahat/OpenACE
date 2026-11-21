@@ -9,14 +9,14 @@ import {
   type Profile,
   type TaskEvent,
 } from "../api"
-import { previewKind, type TaskInfo } from "../board"
+import { columnLabel, eventKindLabel, previewKind, type TaskInfo } from "../board"
 import Terminal from "./Terminal"
 
 function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactInfo }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
   const kind = previewKind(a.path)
-  const url = fileURL(productionId, a.path)
+  const url = fileURL(productionId, a.path, a.version)
 
   useEffect(() => {
     if (!open || kind !== "text") return
@@ -105,19 +105,23 @@ export default function TaskPanel({
       </div>
       {error && <div className="error">{error}</div>}
       <div className="muted">
-        {profileName(task.profileId) || "tanpa profil"} · {task.column.replace("_", " ")}
+        {profileName(task.profileId) || "tanpa profil"} · {columnLabel(task.column)}
       </div>
 
       <div className="actions">
         {task.status === "running" && <button onClick={() => act(() => stopTask(task.id))}>Hentikan</button>}
-        <select value={profileId} onChange={(e) => setProfileId(e.target.value)} aria-label="Profil untuk ulangi">
+        {["needs_you", "failed", "done"].includes(task.status) && (
+          <>
+            <select value={profileId} onChange={(e) => setProfileId(e.target.value)} aria-label="Profil untuk ulangi">
           {profiles.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} ({p.model || "default"})
             </option>
           ))}
         </select>
-        <button onClick={() => act(() => retryTask(task.id, profileId || undefined))}>Ulangi</button>
+            <button onClick={() => act(() => retryTask(task.id, profileId || undefined))}>Ulangi</button>
+          </>
+        )}
       </div>
 
       {task.sessionId ? (
@@ -175,7 +179,7 @@ export default function TaskPanel({
       <ul className="list-plain events">
         {events.map((ev, i) => (
           <li key={i}>
-            <span className="muted">{new Date(ev.at).toLocaleTimeString("id-ID")}</span> <b>{ev.kind}</b> {ev.text}
+            <span className="muted">{new Date(ev.at).toLocaleTimeString("id-ID")}</span> <b>{eventKindLabel(ev.kind)}</b> {ev.text}
           </li>
         ))}
         {events.length === 0 && <li className="muted">Belum ada riwayat.</li>}

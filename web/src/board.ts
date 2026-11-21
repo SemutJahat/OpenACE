@@ -65,3 +65,31 @@ export function previewKind(path: string): PreviewKind {
   if (TEXT.test(path)) return "text"
   return "none"
 }
+
+const PRODUCTION_STATUS: Record<string, string> = {
+  active: "Berjalan",
+  done: "Selesai",
+  failed: "Gagal",
+  draft: "Draf",
+}
+export const productionStatusLabel = (s: string) => PRODUCTION_STATUS[s] ?? s
+
+const EVENT_KIND: Record<string, string> = {
+  status: "Status",
+  report: "Laporan",
+  ask: "Pertanyaan",
+  answer: "Jawaban",
+  retry: "Ulangi",
+  artifact: "Artefak",
+}
+export const eventKindLabel = (k: string) => EVENT_KIND[k] ?? k
+
+export const columnLabel = (k: string) => COLUMNS.find((c) => c.key === k)?.label ?? k
+
+export function latestArtifact<T extends { version: number; createdAt: string }>(list: T[]): T | undefined {
+  let best: T | undefined
+  for (const a of list) {
+    if (!best || a.createdAt > best.createdAt || (a.createdAt === best.createdAt && a.version >= best.version)) best = a
+  }
+  return best
+}

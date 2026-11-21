@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { fileURL, getProduction, type ArtifactInfo, type ProductionInfo, type Profile } from "../api"
-import { COLUMNS, duration, groupByColumn, previewKind, type TaskInfo } from "../board"
+import { COLUMNS, duration, groupByColumn, latestArtifact, previewKind, productionStatusLabel, type TaskInfo } from "../board"
 import TaskPanel from "../components/TaskPanel"
 import { useEvents } from "../useEvents"
 
@@ -27,6 +27,7 @@ export default function Board({
       setProduction(r.production)
       setTasks(r.tasks ?? [])
       setArtifacts(r.artifacts ?? [])
+      setError("")
     } catch (e) {
       setError((e as Error).message)
     }
@@ -39,6 +40,10 @@ export default function Board({
       clearTimeout(timer.current)
     }
   }, [])
+
+  useEffect(() => {
+    load() // muat awal, supaya halaman tidak kosong kalau WS gagal tersambung
+  }, [load])
 
   useEvents((m) => {
     if (m.type === "task" && m.data.productionId === productionId) {
@@ -61,9 +66,8 @@ export default function Board({
   const grouped = useMemo(() => groupByColumn(tasks), [tasks])
   const profile = (id: string) => profiles.find((p) => p.id === id)
   const thumb = (t: TaskInfo) => {
-    const mine = artifacts.filter((a) => a.taskId === t.id)
-    const last = mine[mine.length - 1]
-    return last && previewKind(last.path) === "image" ? fileURL(productionId, last.path) : ""
+    const last = latestArtifact(artifacts.filter((a) => a.taskId === t.id))
+    return last && previewKind(last.path) === "image" ? fileURL(productionId, last.path, last.version) : ""
   }
   const sel = tasks.find((t) => t.id === selected)
 
@@ -72,7 +76,7 @@ export default function Board({
       <div className="board-head">
         <button onClick={onBack}>Kembali</button>
         <h2>{production?.title ?? "Produksi"}</h2>
-        {production && <span className={`badge prod-${production.status}`}>{production.status}</span>}
+        {production && <span className={`badge prod-${production.status}`}>{productionStatusLabel(production.status)}</span>}
       </div>
       {error && <div className="error">{error}</div>}
       <div className="board-body">

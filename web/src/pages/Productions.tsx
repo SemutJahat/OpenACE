@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   createProduction,
   listProductions,
   listProfiles,
+  listRoles,
   listTemplates,
   type ProductionInfo,
   type Profile,
+  type RoleInfo,
   type Template,
 } from "../api"
-import { COLUMNS } from "../board"
+import { COLUMNS, productionStatusLabel } from "../board"
 import { useEvents } from "../useEvents"
 import Board from "./Board"
 
@@ -22,11 +24,13 @@ const PLATFORMS = [
 function NewProduction({
   templates,
   profiles,
+  roleInfos,
   onCreated,
   onCancel,
 }: {
   templates: Template[]
   profiles: Profile[]
+  roleInfos: RoleInfo[]
   onCreated: (id: string) => void
   onCancel: () => void
 }) {
@@ -100,7 +104,7 @@ function NewProduction({
       </fieldset>
       {roleIds.map((r) => (
         <label key={r}>
-          Profil untuk peran {r}
+          Profil untuk peran {roleInfos.find((x) => x.id === r)?.name ?? r}
           <select value={roleProfile(r)} onChange={(e) => setRoles((cur) => ({ ...cur, [r]: e.target.value }))}>
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
@@ -129,14 +133,20 @@ export default function Productions() {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [error, setError] = useState("")
   const [creating, setCreating] = useState(false)
+  const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
   const [open, setOpen] = useState("")
+  const openRef = useRef("")
+  openRef.current = open
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const load = useCallback(async () => {
     try {
-      const [p, t, pr] = await Promise.all([listProductions(), listTemplates(), listProfiles()])
+      const [p, t, pr, r] = await Promise.all([listProductions(), listTemplates(), listProfiles(), listRoles()])
       setProductions(p ?? [])
       setTemplates(t ?? [])
       setProfiles(pr ?? [])
+      setRoleInfos(r ?? [])
+      setError("")
     } catch (e) {
       setError((e as Error).message)
     }
@@ -144,21 +154,24 @@ export default function Productions() {
 
   useEffect(() => {
     load()
+    return () => clearTimeout(timer.current)
   }, [load])
 
+  const refreshList = useCallback(() => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      if (openRef.current) return // papan sedang terbuka, daftar dimuat saat kembali
+      listProductions()
+        .then((p) => {
+          setProductions(p ?? [])
+          setError("")
+        })
+        .catch((e) => setError((e as Error).message))
+    }, 500)
+  }, [])
+
   useEvents((m) => {
-    if (m.type === "production") {
-      const p = m.data
-      setProductions((cur) => {
-        const i = cur.findIndex((x) => x.id === p.id)
-        if (i < 0) return [p, ...cur]
-        const next = cur.slice()
-        next[i] = p
-        return next
-      })
-    } else if (m.type === "task") {
-      load() // ringkasan jumlah per kolom ikut berubah
-    }
+    if (m.type === "production" || m.type === "task") refreshList() // ringkasan jumlah per kolom ikut berubah
   }, load)
 
   if (open) return <Board productionId={open} profiles={profiles} onBack={() => { setOpen(""); load() }} />
@@ -174,6 +187,7 @@ export default function Productions() {
         <NewProduction
           templates={templates}
           profiles={profiles}
+          roleInfos={roleInfos}
           onCreated={(id) => {
             setCreating(false)
             setOpen(id)
@@ -188,7 +202,7 @@ export default function Productions() {
             <li key={p.id} onClick={() => setOpen(p.id)} className="prod-item">
               <span>
                 <b>{p.title}</b> <span className="muted">· {tpl?.name ?? p.templateId}</span>{" "}
-                <span className={`badge prod-${p.status}`}>{p.status}</span>
+                <span className={`badge prod-${p.status}`}>{productionStatusLabel(p.status)}</span>
                 <div className="muted">
                   {COLUMNS.filter((c) => p.taskCounts?.[c.key]).map((c) => `${c.label} ${p.taskCounts?.[c.key]}`).join(" · ") ||
                     "Belum ada tugas"}
