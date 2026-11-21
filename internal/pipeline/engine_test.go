@@ -1341,3 +1341,25 @@ func TestNewProductionPrepare(t *testing.T) {
 		t.Fatalf("starts %d, want 1", len(r.fake.starts))
 	}
 }
+
+func TestToolCallHoldsTurnDone(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+
+	r.e.ToolStarted(res.SessionID)
+	r.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	r.clk.advance(10 * time.Minute)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	// the grace period restarts when the tool returns
+	r.e.ToolEnded(res.SessionID)
+	r.clk.advance(25 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	r.clk.advance(6 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "needs_you")
+}

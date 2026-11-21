@@ -110,6 +110,7 @@ type Engine struct {
 	mu          sync.Mutex
 	doneSince   map[string]time.Time // session ID -> when its turn ended (done, or idle after working)
 	seenWorking map[string]bool      // sessions seen "working"; only then does idle mean turn ended
+	toolCalls   map[string]int       // session ID -> tool calls (tts, image...) in progress
 }
 
 // NewProduction is the input of Engine.NewProduction.
@@ -670,6 +671,34 @@ func (e *Engine) taskBySession(ctx context.Context, sessionID string) (store.Tas
 	return store.Task{}, false, nil
 }
 
+// ToolStarted records that a session's agent is waiting on an OpenACE tool
+// call (tts, image, asset...). While any is in progress, its turn-done timer
+// does not fire: an agent blocked on a slow tool is not idle.
+func (e *Engine) ToolStarted(sessionID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.toolCalls == nil {
+		e.toolCalls = map[string]int{}
+	}
+	e.toolCalls[sessionID]++
+}
+
+// ToolEnded records the end of a tool call started with ToolStarted. A
+// turn-done timer that was running restarts, so the agent gets the full
+// grace period to act on the tool's result.
+func (e *Engine) ToolEnded(sessionID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.toolCalls[sessionID] <= 1 {
+		delete(e.toolCalls, sessionID)
+	} else {
+		e.toolCalls[sessionID]--
+	}
+	if _, ok := e.doneSince[sessionID]; ok {
+		e.doneSince[sessionID] = e.now()
+	}
+}
+
 func (e *Engine) clearDone(sessionID string) {
 	delete(e.doneSince, sessionID)
 }
@@ -754,7 +783,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	defer e.mu.Unlock()
 	now := e.now()
 	for sid, since := range e.doneSince {
-		if now.Sub(since) <= turnDoneGrace {
+		if now.Sub(since) <= turnDoneGrace || e.toolCalls[sid] > 0 {
 			continue
 		}
 		e.clearDone(sid)

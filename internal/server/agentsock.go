@@ -105,6 +105,9 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 		s.artifactPut(w, r, b)
 	default:
 		if tool, ok := agentTools[r.PathValue("action")]; ok {
+			// A slow tool (tts, image) must not make the agent look idle.
+			e.ToolStarted(b.Session)
+			defer e.ToolEnded(b.Session)
 			tool(s, w, r, b)
 			return
 		}
