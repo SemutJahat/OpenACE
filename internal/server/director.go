@@ -108,14 +108,18 @@ type directorItem struct {
 }
 
 // line is the item as typed: its prefix, every newline or other control
-// character a space (an agent's note must not send keys to the Director).
+// character a space (an agent's note must not send keys to the Director),
+// and the prefixes inside its text in parentheses (a worker's note must not
+// pass for the owner's message).
 func (it directorItem) line() string {
 	prefix := "[OpenACE] "
 	if it.owner {
 		prefix = "[Pemilik] "
 	}
-	return prefix + oneLine(it.text)
+	return prefix + prefixMasks.Replace(oneLine(it.text))
 }
+
+var prefixMasks = strings.NewReplacer("[Pemilik]", "(Pemilik)", "[OpenACE]", "(OpenACE)")
 
 // oneLine is text typed as one line: \r\n, and then every newline or
 // other control character, a space, so it sends no keys to a terminal.
