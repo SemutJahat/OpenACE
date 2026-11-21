@@ -147,3 +147,18 @@ func TestTaskEventsOrdered(t *testing.T) {
 		t.Fatalf("%+v", ev)
 	}
 }
+
+func TestSetProductionDir(t *testing.T) {
+	s := openTemp(t)
+	p, _ := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active"})
+	if err := s.SetProductionDir(ctx, p.ID, "/prod/"+p.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetProduction(ctx, p.ID)
+	if got.Dir != "/prod/"+p.ID {
+		t.Fatal(got.Dir)
+	}
+	if err := s.SetProductionDir(ctx, "nope", "/x"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}

@@ -95,3 +95,16 @@ func (s *Store) SetProductionStatus(ctx context.Context, id, status string) erro
 	}
 	return nil
 }
+
+// SetProductionDir records the production folder. The folder is named after the
+// ID, which CreateProduction assigns, so it is set right after creation.
+func (s *Store) SetProductionDir(ctx context.Context, id, dir string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE productions SET dir=? WHERE id=?`, dir, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
