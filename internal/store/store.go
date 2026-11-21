@@ -164,6 +164,24 @@ var migrations = []string{
 	ALTER TABLE artifacts ADD COLUMN source_fetched_at TEXT NOT NULL DEFAULT '';
 	ALTER TABLE productions ADD COLUMN source_urls TEXT NOT NULL DEFAULT '[]';
 	ALTER TABLE productions ADD COLUMN source_videos TEXT NOT NULL DEFAULT '[]';`,
+	`ALTER TABLE tasks ADD COLUMN retry_note TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tasks ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tasks ADD COLUMN awaiting_approval INTEGER NOT NULL DEFAULT 0;
+	CREATE TABLE directors (
+		production_id TEXT PRIMARY KEY,
+		session_id TEXT NOT NULL DEFAULT '',
+		profile_id TEXT NOT NULL,
+		started_at TEXT NOT NULL,
+		ended INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE TABLE chat_messages (
+		id TEXT PRIMARY KEY,
+		production_id TEXT NOT NULL,
+		author TEXT NOT NULL,
+		text TEXT NOT NULL,
+		at TEXT NOT NULL
+	);
+	CREATE INDEX chat_messages_production ON chat_messages(production_id, at);`,
 }
 
 type Store struct {
