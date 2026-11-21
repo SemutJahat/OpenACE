@@ -772,3 +772,182 @@ func TestConcurrentCallsAreSafe(t *testing.T) {
 		t.Fatalf("running %+v", l)
 	}
 }
+
+func TestTurnDoneWithoutHooks(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+
+	// idle before any working (a hooked agent before its first hook) starts no timer
+	r.e.SessionChanged(ctx, res.SessionID, "idle", nil)
+	r.clk.advance(31 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	// an unhooked agent goes working -> idle when its turn ends
+	r.e.SessionChanged(ctx, res.SessionID, "working", nil)
+	r.e.SessionChanged(ctx, res.SessionID, "idle", nil)
+	r.clk.advance(20 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	// working again resets the timer
+	r.e.SessionChanged(ctx, res.SessionID, "working", nil)
+	r.e.SessionChanged(ctx, res.SessionID, "idle", nil)
+	r.clk.advance(25 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	r.clk.advance(6 * time.Second)
+	r.e.Tick(ctx)
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "giliran selesai tanpa laporan" || r.fake.stopped(res.SessionID) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestBadInput(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "  "); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("empty question: %v", err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Bahasa?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Answer(ctx, res.ID, " \t"); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("empty answer: %v", err)
+	}
+	if got := r.task(t, p.ID, "research"); got.Status != "needs_you" || got.Question != "Bahasa?" || len(r.fake.injects) != 0 {
+		t.Fatalf("%+v %v", got, r.fake.injects)
+	}
+}
+
+func TestGlobOutputNeedsRegularFile(t *testing.T) {
+	addTemplate(t, catalog.Template{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
+	r := newRig(t, 0)
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "uji-narasi",
+		Roles: map[string]string{"narrator": "p5"}, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := r.task(t, p.ID, "n")
+	writeFile(t, p.Dir, "audio/alignment.json")
+	// a directory matching the glob is not a file
+	if err := os.MkdirAll(filepath.Join(p.Dir, "audio", "adegan1.mp3"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Report(ctx, n.SessionID, n.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "n")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "artefak wajib belum ada: audio/*.mp3" {
+		t.Fatalf("note %q", got.Note)
+	}
+	writeFile(t, p.Dir, "audio/adegan2.mp3")
+	if err := r.e.Report(ctx, n.SessionID, n.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "n"), "done")
+}
+
+func TestRecoverIsIdempotent(t *testing.T) {
+	r := newRig(t, 1)
+	pa := r.newProd(t, "riset-naskah") // s1 running
+	pb := r.newProd(t, "riset-naskah") // queued
+	f2 := newFake("x")
+	e2 := &Engine{Store: r.st, Starter: f2, MaxParallel: 1, Now: r.clk.Now}
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() ([]store.Task, int) {
+		var all []store.Task
+		events := 0
+		for _, pid := range []string{pa.ID, pb.ID} {
+			l, _ := r.st.ListTasks(ctx, pid)
+			for _, tk := range l {
+				ev, _ := r.st.ListTaskEvents(ctx, tk.ID)
+				events += len(ev)
+			}
+			all = append(all, l...)
+		}
+		return all, events
+	}
+	before, evBefore := snapshot()
+	wantStatus(t, r.task(t, pa.ID, "research"), "needs_you")
+	wantStatus(t, r.task(t, pb.ID, "research"), "running")
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after, evAfter := snapshot()
+	if len(f2.starts) != 1 || evAfter != evBefore || len(before) != len(after) {
+		t.Fatalf("second recover changed things: starts %d events %d->%d", len(f2.starts), evBefore, evAfter)
+	}
+	for i := range before {
+		if before[i].Status != after[i].Status || before[i].SessionID != after[i].SessionID || before[i].Note != after[i].Note {
+			t.Fatalf("task changed: %+v -> %+v", before[i], after[i])
+		}
+	}
+}
+
+func TestRetryFromNeedsYouStopsOwnSession(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
+		t.Fatal(err)
+	}
+	if r.fake.stopped(res.SessionID) {
+		t.Fatal("needs_you session stopped too early")
+	}
+	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !r.fake.stopped(res.SessionID) {
+		t.Fatal("old session not stopped")
+	}
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.SessionID == res.SessionID || got.SessionID == "" || got.Attempt != 2 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestOnChangeForEachChange(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res, scr := r.task(t, p.ID, "research"), r.task(t, p.ID, "script")
+	writeFile(t, p.Dir, "research/research.md")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	statuses := func(id string) []string {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		var out []string
+		for _, tk := range r.saved {
+			if tk.ID == id {
+				out = append(out, tk.Status)
+			}
+		}
+		return out
+	}
+	if got := strings.Join(statuses(res.ID), ","); got != "backlog,queued,running,done" {
+		t.Errorf("research changes %s", got)
+	}
+	if got := strings.Join(statuses(scr.ID), ","); got != "backlog,queued,running" {
+		t.Errorf("script changes %s", got)
+	}
+	// every published change matches what was stored
+	r.mu.Lock()
+	last := r.saved[len(r.saved)-1]
+	r.mu.Unlock()
+	stored, _ := r.st.GetTask(ctx, last.ID)
+	if stored.Status != last.Status || stored.SessionID != last.SessionID {
+		t.Errorf("published %+v, stored %+v", last, stored)
+	}
+}
