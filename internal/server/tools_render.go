@@ -122,7 +122,7 @@ func (s *Server) renderVideo(ctx context.Context, t store.Task, p store.Producti
 			return err
 		}
 		file := filepath.Join(tmp, "video.mp4")
-		if _, err := m.Run(rctx, p.Dir, render.Request{Mode: "video", Composition: comp, Out: file, InputProps: props}, prog.report); err != nil {
+		if _, err := m.Run(rctx, p.Dir, render.Request{Mode: "video", Composition: comp, Out: file, InputProps: props, TmpDir: tmp}, prog.report); err != nil {
 			return err
 		}
 		probe, err := m.Probe(rctx, file)
@@ -180,7 +180,7 @@ func (s *Server) renderStill(ctx context.Context, t store.Task, p store.Producti
 			return err
 		}
 		file := filepath.Join(tmp, "still.png")
-		r, err := m.Run(rctx, p.Dir, render.Request{Mode: "still", Composition: comp, Out: file, Frame: frame, InputProps: props}, prog.report)
+		r, err := m.Run(rctx, p.Dir, render.Request{Mode: "still", Composition: comp, Out: file, Frame: frame, InputProps: props, TmpDir: tmp}, prog.report)
 		if err != nil {
 			return err
 		}
@@ -324,7 +324,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 	if err := os.Mkdir(first, 0o755); err != nil {
 		return nil, nil, err
 	}
-	r, err := m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: first, Frames: []int{0}, Scale: framesScale}, prog.report)
+	r, err := m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: first, Frames: []int{0}, Scale: framesScale, TmpDir: tmp}, prog.report)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -354,7 +354,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 	if err := os.Mkdir(all, 0o755); err != nil {
 		return nil, nil, err
 	}
-	r, err = m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: all, Frames: frames, Scale: framesScale}, prog.report)
+	r, err = m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: all, Frames: frames, Scale: framesScale, TmpDir: tmp}, prog.report)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -376,6 +376,25 @@ func (s *Server) withRender(ctx context.Context, t store.Task, p store.Productio
 	if m == nil {
 		return badInput{render.ErrNotReady.Error()}
 	}
+	// Queued or running, a render keeps setup from reinstalling the
+	// node_modules under it; a setup running keeps renders out.
+	s.setupMu.Lock()
+	if s.setupRunning {
+		s.setupMu.Unlock()
+		return badInput{errRenderDuringSetup}
+	}
+	if !s.beginProcLocked() {
+		s.setupMu.Unlock()
+		return toolFailed{errClosing}
+	}
+	s.renderBusy++
+	s.setupMu.Unlock()
+	defer func() {
+		s.setupMu.Lock()
+		s.renderBusy--
+		s.setupMu.Unlock()
+		s.procs.Done()
+	}()
 	if err := m.Ready(); err != nil {
 		return badInput{err.Error()}
 	}
@@ -389,6 +408,9 @@ func (s *Server) withRender(ctx context.Context, t store.Task, p store.Productio
 		return s.renderErr(ctx, t, rctx.Err())
 	}
 	defer func() { <-s.renderSlot }()
+	if err := m.Ready(); err != nil {
+		return badInput{err.Error()}
+	}
 	tmp, err := os.MkdirTemp(p.Dir, ".openace-render-")
 	if err != nil {
 		return err

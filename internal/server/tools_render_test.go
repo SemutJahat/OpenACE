@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,7 +19,8 @@ import (
 
 // fakeRender is a Remotion setup whose node, npm, npx and remotion are shell
 // scripts. The fake node logs "start"/"end" to dir/log for each render,
-// touches dir/started, waits while dir/hold exists, sleeps 0.3 s while
+// touches dir/started and writes its PID to dir/pid, ignores SIGTERM while
+// dir/stubborn exists, waits while dir/hold exists, sleeps 0.3 s while
 // dir/slow exists, writes the requested outputs (PNGs are dir/fixture.png)
 // and keeps its last JSON argument in dir/arg.
 type fakeRender struct {
@@ -37,6 +40,8 @@ func newFakeRender(t *testing.T, npmBody string, ready bool) *fakeRender {
 	writeScript(t, filepath.Join(bin, "node"), `[ "$1" = "--version" ] && { echo v20.1.0; exit 0; }
 arg="$2"
 printf '%s' "$arg" > `+q("arg")+`
+echo $$ > `+q("pid")+`
+[ -f `+q("stubborn")+` ] && trap '' TERM
 echo start >> `+q("log")+`
 touch `+q("started")+`
 i=0; while [ -f `+q("hold")+` ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done
@@ -196,14 +201,18 @@ func TestRenderVideoWritesArtifact(t *testing.T) {
 		t.Fatal("media not synced:", err)
 	}
 	var arg struct {
-		Mode, Composition string
-		InputProps        map[string]any
+		Mode, Composition, BundleDir string
+		InputProps                   map[string]any
 	}
 	if err := json.Unmarshal([]byte(f.read(t, "arg")), &arg); err != nil {
 		t.Fatal(err)
 	}
 	if arg.Mode != "video" || arg.Composition != "Main" || arg.InputProps["judul"] != "x" {
 		t.Fatalf("arg %+v", arg)
+	}
+	// The Remotion bundle goes in the render's temp folder, removed below.
+	if rel, err := filepath.Rel(it.dir, arg.BundleDir); err != nil || !strings.HasPrefix(rel, ".openace-render-") || filepath.Base(filepath.Dir(arg.BundleDir)) != filepath.Dir(rel) {
+		t.Fatalf("bundleDir %q not in the render's temp folder of %s", arg.BundleDir, it.dir)
 	}
 	noRenderTemps(t, it.dir)
 
@@ -534,4 +543,113 @@ func TestRenderTimeout504(t *testing.T) {
 		t.Fatal("output written after timeout")
 	}
 	noRenderTemps(t, it.dir)
+}
+
+// TestSetupRefusedWhileRenderBusy: setup reinstalls the node_modules every
+// render uses, so it is refused while a render runs or waits for its turn.
+func TestSetupRefusedWhileRenderBusy(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "composer")
+	f.touch(t, "hold")
+	t.Cleanup(func() { os.Remove(filepath.Join(f.dir, "hold")) })
+	type res struct {
+		code int
+		body string
+	}
+	out := make(chan res, 2)
+	for _, name := range []string{"a", "b"} {
+		go func() {
+			c, b := e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/" + name + ".png"}))
+			out <- res{c, b}
+		}()
+	}
+	waitFor(t, "render started", func() bool { return f.exists("started") })
+	waitFor(t, "second render queued", func() bool {
+		e.srv.setupMu.Lock()
+		defer e.srv.setupMu.Unlock()
+		return e.srv.renderBusy == 2
+	})
+	code, body := e.do(t, "POST", "/api/remotion/setup", nil)
+	wantCode(t, "setup during render", code, body, 409)
+	if !strings.Contains(string(body), "render sedang berjalan") {
+		t.Fatalf("setup during render: %s", body)
+	}
+	os.Remove(filepath.Join(f.dir, "hold"))
+	for range 2 {
+		if r := <-out; r.code != http.StatusOK {
+			t.Fatalf("render-still: %d %s", r.code, r.body)
+		}
+	}
+	// Once no render is busy, setup may run again.
+	code, body = e.do(t, "POST", "/api/remotion/setup", nil)
+	wantCode(t, "setup after render", code, body, 202)
+	waitFor(t, "ready", func() bool { return f.m.Ready() == nil })
+}
+
+// TestRenderRefusedWhileSetupRuns: a render asked for during setup is
+// refused at once and never starts node.
+func TestRenderRefusedWhileSetupRuns(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	writeScript(t, filepath.Join(filepath.Dir(f.m.NodeBin), "npm"), `touch "`+filepath.Join(f.dir, "npm-started")+`"
+while [ ! -f "`+filepath.Join(f.dir, "npm-release")+`" ]; do sleep 0.05; done
+mkdir -p node_modules
+`)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "composer")
+	t.Cleanup(func() { f.touch(t, "npm-release") })
+	code, body := e.do(t, "POST", "/api/remotion/setup", nil)
+	wantCode(t, "setup", code, body, 202)
+	waitFor(t, "npm started", func() bool { return f.exists("npm-started") })
+	code2, body2 := e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
+	if code2 != http.StatusBadRequest || !strings.Contains(body2, "setup Remotion sedang berjalan") {
+		t.Fatalf("render during setup: %d %s", code2, body2)
+	}
+	if f.exists("log") {
+		t.Fatal("a render ran during setup")
+	}
+	f.touch(t, "npm-release")
+	waitFor(t, "ready", func() bool { return f.m.Ready() == nil })
+	waitFor(t, "setup over", func() bool {
+		e.srv.setupMu.Lock()
+		defer e.srv.setupMu.Unlock()
+		return !e.srv.setupRunning
+	})
+	code2, body2 = e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
+	if code2 != http.StatusOK {
+		t.Fatalf("render after setup: %d %s", code2, body2)
+	}
+}
+
+// TestCloseWaitsForRenderKill: Close returns only once a render in flight
+// is killed, even when node ignores SIGTERM until the SIGKILL escalation.
+func TestCloseWaitsForRenderKill(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "composer")
+	f.touch(t, "hold")
+	f.touch(t, "stubborn")
+	t.Cleanup(func() { os.Remove(filepath.Join(f.dir, "hold")) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.agentCall(t, "render-video", it.body(nil))
+	}()
+	waitFor(t, "render started", func() bool { return f.exists("started") && f.exists("pid") })
+	pid, err := strconv.Atoi(strings.TrimSpace(f.read(t, "pid")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv.Close()
+	if syscall.Kill(pid, 0) == nil {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatal("render process still alive after Close")
+	}
+	<-done
+	noRenderTemps(t, it.dir)
+	// A closed server starts no render.
+	code, body := e.agentCall(t, "render-video", it.body(nil))
+	if code == http.StatusOK {
+		t.Fatalf("render after Close: %d %s", code, body)
+	}
 }
