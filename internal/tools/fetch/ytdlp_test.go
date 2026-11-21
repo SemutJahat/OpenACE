@@ -112,6 +112,7 @@ const sampleMeta = `{
   "tags": ["kopi", "resep"],
   "webpage_url": "https://www.youtube.com/watch?v=abc_DEF-12",
   "extractor_key": "Youtube",
+  "language": "id",
   "subtitles": {"en": [{"ext": "vtt"}], "live_chat": [{"ext": "json"}], "fr": []},
   "automatic_captions": {"id-orig": [{"ext": "vtt"}], "id": [{"ext": "vtt"}]},
   "formats": [{"format_id": "18"}]
@@ -147,6 +148,7 @@ func TestMetaFields(t *testing.T) {
 		ViewCount:    1234,
 		LikeCount:    56,
 		CommentCount: 7,
+		Language:     "id",
 		Tags:         []string{"kopi", "resep"},
 		Hashtags:     []string{"#kopi", "#Pagi", "#kopi_susu", "#Shorts"},
 		Subtitles:    map[string]bool{"en": true, "live_chat": true},

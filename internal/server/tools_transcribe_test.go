@@ -60,7 +60,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		t.Fatalf("transcribe: %d %s", code, body)
 	}
 	r := decode[transcribeResp](t, []byte(body))
-	if r.Dir != "source/lokal-x" || r.Language != "id" ||
+	if r.Dir != "source/lokal-x" || r.Language != "ind" ||
 		strings.Join(r.Files, ",") != "source/lokal-x/transcript.json,source/lokal-x/transcript.txt" {
 		t.Fatalf("response %s", body)
 	}
@@ -70,7 +70,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		Segments         []fetch.Segment
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "transcript.json"))
-	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "id" || len(tr.Segments) != 2 ||
+	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "ind" || len(tr.Segments) != 2 ||
 		tr.Segments[0] != (fetch.Segment{Start: 0, End: 1, Text: "Halo semua"}) {
 		t.Fatalf("transcript.json %s", b)
 	}
@@ -83,7 +83,8 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		t.Fatalf("folder holds %v", ents)
 	}
 	noTempIn(t, it.dir)
-	if sc.file != "fake-mp3" || sc.model != "scribe_v2" || sc.lang != "id" {
+	// No --lang: Scribe detects the language; the production's is not sent.
+	if sc.file != "fake-mp3" || sc.model != "scribe_v2" || sc.lang != "" {
 		t.Fatalf("scribe got file %q model %q lang %q", sc.file, sc.model, sc.lang)
 	}
 	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != elevenKey {
@@ -105,14 +106,15 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		}
 	}
 
-	// An MP3 goes to Scribe as it is, without ffmpeg; --lang wins.
+	// An MP3 goes to Scribe as it is, without ffmpeg; --lang is sent, and
+	// the language Scribe reports is recorded.
 	writeProdFileBytes(t, it.dir, "narasi.mp3", mp3Bytes())
 	code, body = e.transcribe(t, it, "narasi.mp3", "en")
 	if code != http.StatusOK {
 		t.Fatalf("mp3: %d %s", code, body)
 	}
 	r = decode[transcribeResp](t, []byte(body))
-	if r.Dir != "." || r.Language != "en" || strings.Join(r.Files, ",") != "transcript.json,transcript.txt" {
+	if r.Dir != "." || r.Language != "ind" || strings.Join(r.Files, ",") != "transcript.json,transcript.txt" {
 		t.Fatalf("mp3 response %s", body)
 	}
 	if sc.file != string(mp3Bytes()) || sc.lang != "en" {

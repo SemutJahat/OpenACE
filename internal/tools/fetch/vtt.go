@@ -22,28 +22,79 @@ type Segment struct {
 	Text  string  `json:"text"`
 }
 
-// PickCaption chooses the one caption track to download, in this order:
-// subtitles in lang (key lang or lang-*), automatic captions in lang
-// (lang-orig first), subtitles in en, automatic captions in en. Keys that
-// are not plain [A-Za-z0-9_-] names are skipped. ok is false when there is
+// PickCaption chooses the one caption track to download. Keys that are
+// not plain [A-Za-z0-9_-] names are skipped; ok is false when there is
 // none.
-func PickCaption(m Meta, lang string) (key string, auto bool, ok bool) {
+//
+// With an explicit lang (the agent's --lang) the order is: subtitles in
+// lang (key lang or lang-*), automatic captions in lang (lang-orig first),
+// subtitles in en, automatic captions in en.
+//
+// Without one, the video's own language wins, so a foreign video is not
+// read through a machine translation: subtitles in m.Language, then any
+// <spoken>-orig automatic track (the one in m.Language first), then
+// subtitles and automatic captions in fallback (the production's
+// language), then in en.
+func PickCaption(m Meta, lang, fallback string) (key string, auto bool, ok bool) {
 	lang = strings.ToLower(strings.TrimSpace(lang))
 	if lang != "" {
-		if k := matchLang(m.Subtitles, lang, false); k != "" {
+		return pickIn(m, lang, "en")
+	}
+	if src := strings.ToLower(strings.TrimSpace(m.Language)); src != "" {
+		if k := matchLang(m.Subtitles, src, false); k != "" {
 			return k, false, true
 		}
-		if k := matchLang(m.AutoCaptions, lang, true); k != "" {
+		if base, _, cut := strings.Cut(src, "-"); cut {
+			if k := matchLang(m.Subtitles, base, false); k != "" {
+				return k, false, true
+			}
+		}
+	}
+	if k := origTrack(m.AutoCaptions, m.Language); k != "" {
+		return k, true, true
+	}
+	return pickIn(m, strings.ToLower(strings.TrimSpace(fallback)), "en")
+}
+
+// pickIn looks for subtitles then automatic captions in each language in
+// turn, skipping empty ones.
+func pickIn(m Meta, langs ...string) (key string, auto bool, ok bool) {
+	for _, l := range langs {
+		if l == "" {
+			continue
+		}
+		if k := matchLang(m.Subtitles, l, false); k != "" {
+			return k, false, true
+		}
+		if k := matchLang(m.AutoCaptions, l, true); k != "" {
 			return k, true, true
 		}
 	}
-	if k := matchLang(m.Subtitles, "en", false); k != "" {
-		return k, false, true
-	}
-	if k := matchLang(m.AutoCaptions, "en", true); k != "" {
-		return k, true, true
-	}
 	return "", false, false
+}
+
+// origTrack returns an automatic track in the spoken language (key
+// <lang>-orig): the one for language (or its base) if there is one, else
+// the first in sorted order.
+func origTrack(tracks map[string]bool, language string) string {
+	language = strings.ToLower(strings.TrimSpace(language))
+	base, _, _ := strings.Cut(language, "-")
+	var origs []string
+	for k, has := range tracks {
+		lk := strings.ToLower(k)
+		if !has || !validCaptionKey(k) || !strings.HasSuffix(lk, "-orig") {
+			continue
+		}
+		if l := strings.TrimSuffix(lk, "-orig"); language != "" && (l == language || l == base) {
+			return k
+		}
+		origs = append(origs, k)
+	}
+	if len(origs) == 0 {
+		return ""
+	}
+	sort.Strings(origs)
+	return origs[0]
 }
 
 // matchLang returns the key in tracks for lang: <lang>-orig first when

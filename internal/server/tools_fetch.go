@@ -68,6 +68,7 @@ type fetchResult struct {
 	Creator    string   `json:"creator"`
 	Duration   float64  `json:"duration"`
 	Transcript string   `json:"transcript"`
+	Language   string   `json:"language"`
 	Files      []string `json:"files"`
 }
 
@@ -101,7 +102,7 @@ func (s *Server) runFetch(ctx context.Context, t store.Task, p store.Production,
 	if !in.Meta && !in.Transcript && !in.Video {
 		in.Meta, in.Transcript, in.Video = true, true, true
 	}
-	lang, err := fetchLang(in.Lang, p.Language)
+	lang, err := askedLang(in.Lang)
 	if err != nil {
 		return nil, err
 	}
@@ -155,8 +156,11 @@ func (s *Server) acquireFetchSlot(ctx context.Context) (release func(), err erro
 
 // fetchInto runs the steps under lctx (the action's limit) and places the
 // files under ctx: metadata, then the transcript (captions, else speech to
-// text), then the video. A refusal after the metadata is known (too long,
-// no key, no ffmpeg) still keeps meta.json.
+// text), then the video. lang is the agent's --lang ("" when none: the
+// video's own language is preferred and Scribe detects it). A refusal
+// after the metadata is known (too long, no key, no ffmpeg, a failed
+// caption download with no speech to text to fall back on) still keeps
+// meta.json.
 func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Production, url, lang string, in fetchRequest, run fetch.Runner) (any, error) {
 	prog := &fetchProgress{s: s, task: t.ID}
 	defer prog.end()
@@ -206,40 +210,56 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 		return keepMeta(badInput{errFetchTooLong})
 	}
 
-	transcript := "none"
+	transcript, language := "none", ""
 	if in.Transcript {
 		var segs []fetch.Segment
-		var language string
 		var audio bool
-		if key, auto, ok := fetch.PickCaption(m, lang); ok {
+		// capErr is a caption download that failed: speech to text is
+		// tried instead when it can run, else capErr is the answer.
+		var capErr error
+		if key, auto, ok := fetch.PickCaption(m, lang, productionLang(p.Language)); ok {
 			prog.start("captions")
 			cctx, ccancel := context.WithTimeout(lctx, fetchCaptionsTimeout)
 			vtt, err := run.Captions(cctx, url, key, auto, tmpAbs)
 			ccancel()
-			if err != nil {
-				return nil, runnerErr(err)
+			switch {
+			case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+				return nil, err
+			case err != nil:
+				capErr = runnerErr(err)
+				prog.end()
+			default:
+				if segs, err = readVTT(vtt); err != nil {
+					return nil, toolFailed{"subtitle tidak terbaca: " + err.Error()}
+				}
+				transcript, language = "captions", strings.TrimSuffix(key, "-orig")
+				if auto {
+					transcript = "auto-captions"
+				}
+				prog.done()
 			}
-			if segs, err = readVTT(vtt); err != nil {
-				return nil, toolFailed{"subtitle tidak terbaca: " + err.Error()}
+		}
+		if transcript == "none" {
+			// refuse is the answer when speech to text cannot run: the
+			// caption error if there was one, else why.
+			refuse := func(why error) (any, error) {
+				if capErr != nil {
+					return keepMeta(capErr)
+				}
+				return keepMeta(why)
 			}
-			transcript, language = "captions", strings.TrimSuffix(key, "-orig")
-			if auto {
-				transcript = "auto-captions"
-			}
-			prog.done()
-		} else {
 			if tooLong {
-				return keepMeta(badInput{errFetchTooLong})
+				return refuse(badInput{errFetchTooLong})
 			}
 			apiKey, err := s.Credential(ctx, "elevenlabs")
 			if errors.Is(err, ErrNoCredential) {
-				return keepMeta(badInput{errNoSTTKey})
+				return refuse(badInput{errNoSTTKey})
 			}
 			if err != nil {
 				return nil, err
 			}
 			if run.FFmpegDir == "" {
-				return keepMeta(badInput{fetch.ErrNoFFmpeg.Error()})
+				return refuse(badInput{fetch.ErrNoFFmpeg.Error()})
 			}
 			model, err := s.cfg.Store.GetSetting(ctx, "stt.model")
 			if err != nil {
@@ -250,12 +270,12 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 			}
 			prog.start("transcribe")
 			sctx, scancel := context.WithTimeout(lctx, fetchSTTTimeout)
-			segs, err = s.transcribeFetched(sctx, run, url, tmpAbs, apiKey, model, lang)
+			segs, language, err = s.transcribeFetched(sctx, run, url, tmpAbs, apiKey, model, lang)
 			scancel()
 			if err != nil {
 				return nil, err
 			}
-			transcript, language, audio = "stt", lang, true
+			transcript, audio = "stt", true
 			prog.done()
 		}
 		if err := fetch.WriteTranscript(tmpAbs, transcript, language, segs); err != nil {
@@ -284,24 +304,34 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 		return nil, err
 	}
 	return fetchResult{Dir: "source/" + folder, Title: m.Title, Creator: m.Creator, Duration: m.Duration,
-		Transcript: transcript, Files: rels}, nil
+		Transcript: transcript, Language: language, Files: rels}, nil
 }
 
-// transcribeFetched downloads the audio and has Scribe transcribe it. The
-// key goes only to Scribe; its errors never carry it.
-func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, dir, key, model, lang string) ([]fetch.Segment, error) {
+// transcribeFetched downloads the audio and has Scribe transcribe it,
+// returning the segments and the language Scribe reports (lang when it
+// reports none). lang "" lets Scribe detect the language. The key goes
+// only to Scribe; its errors never carry it.
+func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, dir, key, model, lang string) ([]fetch.Segment, string, error) {
 	audio, err := run.Audio(ctx, url, dir)
 	if err != nil {
-		return nil, runnerErr(err)
+		return nil, "", runnerErr(err)
 	}
 	res, err := s.sttClient().Transcribe(ctx, key, model, lang, audio)
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
-			return nil, cerr
+			return nil, "", cerr
 		}
-		return nil, toolFailed{err.Error()}
+		return nil, "", toolFailed{err.Error()}
 	}
-	return fetchSegments(stt.Segments(res.Words)), nil
+	return fetchSegments(stt.Segments(res.Words)), sttLanguage(res, lang), nil
+}
+
+// sttLanguage is the language Scribe detected, else the one asked for.
+func sttLanguage(res stt.Result, asked string) string {
+	if l := strings.TrimSpace(res.Language); l != "" {
+		return l
+	}
+	return asked
 }
 
 // fetchSegments converts Scribe's segments into transcript segments.
@@ -396,19 +426,24 @@ func (s *Server) placeFetched(ctx context.Context, t store.Task, p store.Product
 	return rels, nil
 }
 
-// fetchLang is the transcript language: the one asked for, else the
-// production's, else en.
-func fetchLang(asked, production string) (string, error) {
-	if l := strings.TrimSpace(asked); l != "" {
-		if !langRe.MatchString(l) {
-			return "", badInput{errBadLang}
-		}
-		return l, nil
+// askedLang is the language the agent asked for with --lang, checked; ""
+// when it asked for none, which leaves the choice to the video's own
+// language (captions) or to Scribe's detection.
+func askedLang(asked string) (string, error) {
+	l := strings.TrimSpace(asked)
+	if l != "" && !langRe.MatchString(l) {
+		return "", badInput{errBadLang}
 	}
+	return l, nil
+}
+
+// productionLang is the production's language when it is a language code
+// (a caption fallback after the video's own language), else "".
+func productionLang(production string) string {
 	if l := strings.TrimSpace(production); langRe.MatchString(l) {
-		return l, nil
+		return l
 	}
-	return "en", nil
+	return ""
 }
 
 // fetchPlatform is platform reduced to [a-z0-9] for an artifact origin.

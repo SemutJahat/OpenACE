@@ -78,7 +78,9 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 	if !transcribeExts[ext] {
 		return nil, badInput{errTranscribeExt}
 	}
-	lang, err := fetchLang(in.Lang, p.Language)
+	// Only an explicit --lang reaches Scribe; otherwise it detects the
+	// language.
+	lang, err := askedLang(in.Lang)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +125,7 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 
 // transcribeJob is one checked transcribe call: the file (absolute and
 // relative to the production), its extension, the ffmpeg folder, and the
-// Scribe key, model and language.
+// Scribe key, model and language ("" to detect it).
 type transcribeJob struct {
 	abs, rel, ext, ffDir string
 	key, model, lang     string
@@ -165,7 +167,8 @@ func (s *Server) transcribeInto(ctx, lctx context.Context, t store.Task, p store
 		}
 		return nil, toolFailed{err.Error()}
 	}
-	if err := fetch.WriteTranscript(tmpAbs, "stt", j.lang, fetchSegments(stt.Segments(res.Words))); err != nil {
+	language := sttLanguage(res, j.lang)
+	if err := fetch.WriteTranscript(tmpAbs, "stt", language, fetchSegments(stt.Segments(res.Words))); err != nil {
 		return nil, err
 	}
 	prog.done()
@@ -181,7 +184,7 @@ func (s *Server) transcribeInto(ctx, lctx context.Context, t store.Task, p store
 	if err != nil {
 		return nil, err
 	}
-	return transcribeResult{Dir: filepath.ToSlash(dir), Language: j.lang, Files: rels}, nil
+	return transcribeResult{Dir: filepath.ToSlash(dir), Language: language, Files: rels}, nil
 }
 
 // transcribeTemp makes <dir>/.transcribe-<random>/ in p through an os.Root,

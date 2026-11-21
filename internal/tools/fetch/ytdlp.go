@@ -67,6 +67,7 @@ type Meta struct {
 	ViewCount    int64    `json:"viewCount"`
 	LikeCount    int64    `json:"likeCount"`
 	CommentCount int64    `json:"commentCount"`
+	Language     string   `json:"language"`
 	Tags         []string `json:"tags"`
 	Hashtags     []string `json:"hashtags"`
 	FetchedAt    string   `json:"fetchedAt"`
@@ -176,6 +177,7 @@ type ytInfo struct {
 	Tags         []string         `json:"tags"`
 	WebpageURL   string           `json:"webpage_url"`
 	ExtractorKey string           `json:"extractor_key"`
+	Language     string           `json:"language"`
 	Subtitles    map[string][]any `json:"subtitles"`
 	AutoCaptions map[string][]any `json:"automatic_captions"`
 }
@@ -211,6 +213,7 @@ func parseMeta(raw []byte) (Meta, error) {
 		ViewCount:    in.ViewCount,
 		LikeCount:    in.LikeCount,
 		CommentCount: in.CommentCount,
+		Language:     strings.TrimSpace(in.Language),
 		Tags:         tags,
 		Hashtags:     hashtags(in.Description, in.Title),
 		Subtitles:    trackSet(in.Subtitles),
