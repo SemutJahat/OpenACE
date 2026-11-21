@@ -101,15 +101,15 @@ export default function Sessions() {
   const profileName = (id: string) => profiles.find((p) => p.id === id)?.name ?? id
 
   return (
-    <div data-ui className="flex h-full min-h-0 flex-col">
+    <div data-ui className="flex flex-col lg:h-full lg:min-h-0">
       <PageHeader title="Sesi" description="Jalankan agent di terminal dan pantau sesi yang sedang berjalan." />
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <div className="min-w-0 space-y-6">
+      <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div className="min-w-0 space-y-6 lg:min-h-0 lg:overflow-y-auto">
           <Card>
             <CardHeader>
               <CardTitle>Mulai sesi</CardTitle>
@@ -208,7 +208,8 @@ export default function Sessions() {
             </Card>
           )}
         </div>
-        <div className="min-w-0">
+        {/* The terminal fills this cell: the page chains h-full from <main> on lg; below lg the cell gets its own height. */}
+        <div className="flex h-[60vh] min-h-0 min-w-0 flex-col lg:h-auto">
           {selected ? (
             <Terminal key={selected} sessionId={selected} />
           ) : (
