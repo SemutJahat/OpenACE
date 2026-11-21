@@ -1,12 +1,18 @@
 package catalog
 
-import "fmt"
+import (
+	"fmt"
+	"path"
+	"strings"
+)
 
-// Stage is one step of a team flow.
+// Stage is one step of a team flow. Outputs, when not empty, replace the
+// role's outputs for this stage (glob patterns relative to the production folder).
 type Stage struct {
-	ID    string   `json:"id"`
-	Role  string   `json:"role"`
-	After []string `json:"after"`
+	ID      string   `json:"id"`
+	Role    string   `json:"role"`
+	After   []string `json:"after"`
+	Outputs []string `json:"outputs,omitempty"`
 }
 
 // Team is a flow of stages forming a DAG. Roles maps role ID to a default
@@ -33,9 +39,44 @@ var Teams = []Team{
 		{ID: "design", Role: "designer", After: []string{"script"}},
 		{ID: "narration", Role: "narrator", After: []string{"script"}},
 	}},
+	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
+	}},
+	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "script", Role: "scriptwriter"},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "narration", Role: "narrator", After: []string{"design"}},
+		{ID: "compose", Role: "composer", After: []string{"narration"}},
+	}},
+	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+		{ID: "design", Role: "designer", After: []string{"script"}},
+		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
+	}},
 }
 
-// Validate rejects unknown roles (checked through roleExists; nil accepts any), missing After targets, duplicate IDs and cycles.
+// validOutput accepts a non-empty pattern relative to the production folder
+// that has no ".." element.
+func validOutput(pat string) bool {
+	if strings.TrimSpace(pat) == "" || path.IsAbs(pat) || strings.HasPrefix(pat, "\\") {
+		return false
+	}
+	for _, el := range strings.FieldsFunc(pat, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if el == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate rejects unknown roles (checked through roleExists; nil accepts any),
+// missing After targets, duplicate IDs, cycles, and stage outputs that are
+// empty, absolute or contain "..".
 func (t Team) Validate(roleExists func(string) bool) error {
 	seen := map[string]bool{}
 	for _, s := range t.Stages {
@@ -48,6 +89,11 @@ func (t Team) Validate(roleExists func(string) bool) error {
 		seen[s.ID] = true
 		if roleExists != nil && !roleExists(s.Role) {
 			return fmt.Errorf("tahap %s memakai peran tidak dikenal: %s", s.ID, s.Role)
+		}
+		for _, o := range s.Outputs {
+			if !validOutput(o) {
+				return fmt.Errorf("tahap %s punya pola output tidak sah: %q (harus relatif ke folder produksi, tanpa ..)", s.ID, o)
+			}
 		}
 	}
 	after := map[string][]string{}

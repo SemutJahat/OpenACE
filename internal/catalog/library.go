@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"openace/internal/store"
@@ -64,6 +65,41 @@ func (l *Library) Seed(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// UpgradeBuiltinRoles replaces each stored built-in role that still equals
+// an old version in oldBuiltinRoles with its current version. Roles the owner
+// edited or deleted stay as they are.
+func (l *Library) UpgradeBuiltinRoles(ctx context.Context) error {
+	for _, old := range oldBuiltinRoles {
+		cur, ok := FindRole(old.ID)
+		if !ok {
+			continue
+		}
+		d, err := l.st.GetRole(ctx, old.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		stored, err := decodeRole(d)
+		if err != nil {
+			return err
+		}
+		if sameRole(stored, old) {
+			if err := l.putRole(ctx, cur); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// sameRole compares every field the owner can edit.
+func sameRole(a, b Role) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.Goal == b.Goal && a.Instructions == b.Instructions &&
+		slices.Equal(a.Outputs, b.Outputs) && slices.Equal(a.Skills, b.Skills) && a.DefaultProfileID == b.DefaultProfileID
 }
 
 func (l *Library) putRole(ctx context.Context, r Role) error {

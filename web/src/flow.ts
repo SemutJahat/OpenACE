@@ -2,6 +2,13 @@ export interface FlowStage {
   id: string
   role: string
   after: string[] | null
+  /** Pola output tahap; kalau diisi menggantikan output peran. */
+  outputs?: string[] | null
+}
+
+/** Merapikan id dan daftar tunggu tahap sebelum disimpan; kolom lain (mis. outputs) ikut terbawa. */
+export function cleanStages<T extends FlowStage>(stages: T[]): T[] {
+  return stages.map((s) => ({ ...s, id: s.id.trim(), after: (s.after ?? []).map((a) => a.trim()) }))
 }
 
 /** Memvalidasi alur team di klien. Mengembalikan pesan kesalahan, atau null kalau sah. */

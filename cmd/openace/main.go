@@ -133,13 +133,17 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 		return err
 	}
 	// Built-in skills, roles and teams are added when missing; the owner's
-	// edits are never overwritten.
+	// edits are never overwritten. Built-in roles the owner never edited are
+	// upgraded to their current version.
 	sk, err := skills.Open(filepath.Join(home.Dir(), "skills"))
 	if err != nil {
 		return err
 	}
 	lib := catalog.NewLibrary(st, server.SkillExists(sk))
 	if err := lib.Seed(ctx); err != nil {
+		return err
+	}
+	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
 		return err
 	}
 	var srv *server.Server

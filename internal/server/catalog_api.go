@@ -201,9 +201,10 @@ func (s *Server) deleteRole(w http.ResponseWriter, r *http.Request) {
 }
 
 type stageJSON struct {
-	ID    string   `json:"id"`
-	Role  string   `json:"role"`
-	After []string `json:"after"`
+	ID      string   `json:"id"`
+	Role    string   `json:"role"`
+	After   []string `json:"after"`
+	Outputs []string `json:"outputs,omitempty"`
 }
 
 type teamJSON struct {
@@ -226,7 +227,7 @@ func orEmptyMap(m map[string]string) map[string]string {
 func newTeamJSON(t catalog.Team) teamJSON {
 	stages := make([]stageJSON, 0, len(t.Stages))
 	for _, st := range t.Stages {
-		stages = append(stages, stageJSON{ID: st.ID, Role: st.Role, After: orEmpty(st.After)})
+		stages = append(stages, stageJSON{ID: st.ID, Role: st.Role, After: orEmpty(st.After), Outputs: st.Outputs})
 	}
 	return teamJSON{ID: t.ID, Name: t.Name, ContentType: t.ContentType, Stages: stages,
 		Roles: orEmptyMap(t.Roles), ImageEngines: orEmptyMap(t.ImageEngines), Builtin: t.Builtin}
@@ -282,7 +283,7 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 	t := catalog.Team{ID: r.PathValue("id"), Name: strings.TrimSpace(req.Name), ContentType: strings.TrimSpace(req.ContentType),
 		Roles: req.Roles, ImageEngines: engines}
 	for _, st := range req.Stages {
-		t.Stages = append(t.Stages, catalog.Stage{ID: strings.TrimSpace(st.ID), Role: strings.TrimSpace(st.Role), After: st.After})
+		t.Stages = append(t.Stages, catalog.Stage{ID: strings.TrimSpace(st.ID), Role: strings.TrimSpace(st.Role), After: st.After, Outputs: st.Outputs})
 	}
 	old, err := lib.Team(ctx, t.ID)
 	switch {

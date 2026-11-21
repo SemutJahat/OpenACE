@@ -417,13 +417,45 @@ func (e *Engine) launch(ctx context.Context, t store.Task) (string, error) {
 	return e.Starter.StartTask(t, p, prompt)
 }
 
+// stageOutputs returns the outputs set on the stages of the production's
+// team as it is now, keyed by stage and role ID. A deleted team sets none.
+func (e *Engine) stageOutputs(ctx context.Context, p store.Production) (map[[2]string][]string, error) {
+	tm, err := e.Library.Team(ctx, p.TemplateID)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := map[[2]string][]string{}
+	for _, s := range tm.Stages {
+		if len(s.Outputs) > 0 {
+			out[[2]string{s.ID, s.Role}] = s.Outputs
+		}
+	}
+	return out, nil
+}
+
+// requiredOutputs is the task's stage outputs when set (see stageOutputs),
+// else its role's.
+func requiredOutputs(stages map[[2]string][]string, t store.Task, role catalog.Role) []string {
+	if o := stages[[2]string{t.StageID, t.RoleID}]; len(o) > 0 {
+		return o
+	}
+	return role.Outputs
+}
+
 // prompt builds the task's prompt. Inputs are the required outputs of the
-// roles of the task's direct upstream tasks.
+// task's direct upstream tasks.
 func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (string, error) {
 	role, err := e.role(ctx, t.RoleID)
 	if errors.Is(err, catalog.ErrNotFound) {
 		return "", fmt.Errorf("peran tidak dikenal: %s", t.RoleID)
 	}
+	if err != nil {
+		return "", err
+	}
+	stages, err := e.stageOutputs(ctx, p)
 	if err != nil {
 		return "", err
 	}
@@ -441,7 +473,7 @@ func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (
 		if err != nil {
 			return "", err
 		}
-		for _, o := range r.Outputs {
+		for _, o := range requiredOutputs(stages, d, r) {
 			if !seen[o] {
 				seen[o] = true
 				inputs = append(inputs, o)
@@ -449,7 +481,8 @@ func (e *Engine) prompt(ctx context.Context, t store.Task, p store.Production) (
 		}
 	}
 	// Retry carries no owner note yet; the field stays for later.
-	return catalog.TaskPrompt(catalog.PromptInput{Role: role, Production: p, Inputs: inputs, Skills: e.skillRefs(role), Note: ""}), nil
+	return catalog.TaskPrompt(catalog.PromptInput{Role: role, Production: p, Inputs: inputs,
+		Outputs: requiredOutputs(stages, t, role), Skills: e.skillRefs(role), Note: ""}), nil
 }
 
 // skillRefs lists role's skills that still exist, with their descriptions.
@@ -546,12 +579,17 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 		if err != nil {
 			return err
 		}
-		// A role deleted since the task started requires no outputs.
+		// Outputs are the stage's or the role's as they are now; a role
+		// deleted since the task started adds none.
 		role, err := e.role(ctx, t.RoleID)
 		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
 			return err
 		}
-		if missing := missingOutputs(p.Dir, role.Outputs); len(missing) > 0 {
+		stages, err := e.stageOutputs(ctx, p)
+		if err != nil {
+			return err
+		}
+		if missing := missingOutputs(p.Dir, requiredOutputs(stages, t, role)); len(missing) > 0 {
 			t.Status, t.Note = StatusNeedsYou, noteMissingArtifacts+strings.Join(missing, ", ")
 		} else {
 			t.Status = StatusDone
