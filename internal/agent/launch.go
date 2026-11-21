@@ -41,8 +41,10 @@ func BuildLaunch(p Preset, model, effort, prompt string, extra []string) Launch 
 }
 
 // ClaudeBashTimeoutEnv raises Claude Code's Bash command timeouts (default
-// 11 minutes, at most 15) so long OpenACE tools finish inside one command.
-var ClaudeBashTimeoutEnv = []string{"BASH_DEFAULT_TIMEOUT_MS=660000", "BASH_MAX_TIMEOUT_MS=900000"}
+// 17 minutes, at most 20) so long OpenACE tools finish inside one command:
+// the agent CLI waits up to 16 minutes for a render (900 s plus queue time).
+// A command cut short would make the agent run the render again.
+var ClaudeBashTimeoutEnv = []string{"BASH_DEFAULT_TIMEOUT_MS=1020000", "BASH_MAX_TIMEOUT_MS=1200000"}
 
 func fill(flag []string, v string) []string {
 	out := make([]string, len(flag))

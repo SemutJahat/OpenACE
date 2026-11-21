@@ -26,7 +26,7 @@ type PromptInput struct {
 const skillCommands = "`\"$OPENACE_BIN\" skill show <nama>` (isi SKILL.md) dan `\"$OPENACE_BIN\" skill path <nama>` (folder skill, untuk file pendukungnya)"
 
 const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit, `\"$OPENACE_BIN\" tts` sampai 2 menit, dan `\"$OPENACE_BIN\" render` beberapa menit. " +
-	"Jalankan semuanya dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). " +
+	"Jalankan semuanya dengan batas waktu perintah yang panjang (mis. timeout Bash 1020000 ms). " +
 	"Kalau perintahnya terpotong, cek dulu `\"$OPENACE_BIN\" artifact list` atau apakah file output sudah ada sebelum mengulang.\n"
 
 const outcomes = "done, partly, nothing, blocked, refused, failed"

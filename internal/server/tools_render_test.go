@@ -486,6 +486,20 @@ func TestProductionGetsRemotionFolder(t *testing.T) {
 	}
 }
 
+// TestProductionCreatedWithoutTemplate: a template that failed to install
+// does not keep a Composer team's production from being created; render
+// refuses later.
+func TestProductionCreatedWithoutTemplate(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, false)
+	missing := &fakeRender{m: &render.Manager{Home: t.TempDir(), NodeBin: f.m.NodeBin}, dir: f.dir}
+	e := renderEnv(t, missing)
+	it := e.roleTask(t, "composer")
+	code, body := e.agentCall(t, "render-video", it.body(nil))
+	if code != http.StatusBadRequest || !strings.Contains(body, "Remotion belum disiapkan") {
+		t.Fatalf("render without template: %d %s", code, body)
+	}
+}
+
 func TestRemotionSetupAPI(t *testing.T) {
 	f := newFakeRender(t, "", false)
 	writeScript(t, filepath.Join(filepath.Dir(f.m.NodeBin), "npm"), `touch "`+filepath.Join(f.dir, "npm-started")+`"

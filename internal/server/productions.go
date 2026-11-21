@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -287,9 +286,12 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
+			// Not fatal (e.g. the template failed to install at start):
+			// every render prepares the folder again and reports what
+			// is wrong then.
 			if remotion {
 				if err := s.cfg.Render.PrepareProduction(p.Dir); err != nil {
-					return fmt.Errorf("folder remotion produksi tidak bisa disiapkan: %w", err)
+					log.Printf("openace: folder remotion produksi %s belum bisa disiapkan: %v", p.ID, err)
 				}
 			}
 			return nil
