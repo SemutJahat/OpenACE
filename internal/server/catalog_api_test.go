@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"openace/internal/store"
+	"openace/internal/tools/image"
 )
 
 func decode[T any](t *testing.T, body []byte) T {
@@ -92,6 +93,9 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 			t.Fatalf("teams lack %s: %s", w, body)
 		}
 	}
+	if err := e.st.SeedImageEngines(context.Background(), image.Builtins()); err != nil {
+		t.Fatal(err)
+	}
 	team := map[string]any{"name": "Tim Saya", "contentType": "video", "builtin": true,
 		"stages":       []map[string]any{{"id": "a", "role": "researcher"}, {"id": "b", "role": "penyunting", "after": []string{"a"}}},
 		"roles":        map[string]string{"researcher": ""},
@@ -111,6 +115,12 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 		m := map[string]any{"name": "X", "contentType": "video", "stages": stages}
 		code, body = e.do(t, "PUT", "/api/teams/tim-salah", m)
 		wantCode(t, name, code, body, 400)
+	}
+	code, body = e.do(t, "PUT", "/api/teams/tim-salah", map[string]any{"name": "X", "contentType": "video",
+		"stages": []map[string]any{{"id": "a", "role": "researcher"}}, "imageEngines": map[string]string{"researcher": "hantu"}})
+	wantCode(t, "unknown image engine", code, body, 400)
+	if !strings.Contains(string(body), "mesin gambar untuk peran researcher tidak dikenal: hantu") {
+		t.Fatalf("unknown image engine: %s", body)
 	}
 	// builtin comes from the store, never from the client.
 	code, body = e.do(t, "PUT", "/api/teams/riset-naskah", map[string]any{"name": "Riset", "contentType": "video", "builtin": false,
@@ -259,6 +269,14 @@ func TestCreateProductionUsesTeamDefaults(t *testing.T) {
 	wantCode(t, "unknown team", code, body, 400)
 
 	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "imageEngine": "codex-cli"})
+	wantCode(t, "unknown image engine", code, body, 400)
+	if !strings.Contains(string(body), "mesin gambar tidak dikenal: codex-cli") {
+		t.Fatalf("unknown image engine: %s", body)
+	}
+	if err := e.st.SeedImageEngines(context.Background(), image.Builtins()); err != nil {
+		t.Fatal(err)
+	}
+	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "imageEngine": "codex-cli"})
 	wantCode(t, "create", code, body, 201)
 	r := decode[prodResp](t, body)
 	roles, _ := r.Production["roles"].(map[string]any)
@@ -292,6 +310,11 @@ func TestCreateProductionUsesTeamDefaults(t *testing.T) {
 		}
 		return nil
 	}
+	for _, id := range []string{"a1", "a2"} {
+		if _, err := e.st.CreateAsset(context.Background(), store.Asset{ID: id, Kind: "character", Name: id, Status: "active", Origin: "upload"}, []string{"a.png"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "assetIds": []string{"a1", "a2"}})
 	wantCode(t, "create with assets", code, body, 201)
 	if strings.Join(gotIDs, ",") != "a1,a2" || tasksThen != 0 {
@@ -300,8 +323,8 @@ func TestCreateProductionUsesTeamDefaults(t *testing.T) {
 	lockAssets = func(*Server, context.Context, store.Production, []string) error {
 		return badInput{"aset tidak ditemukan: zz"}
 	}
-	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "assetIds": []string{"zz"}})
-	wantCode(t, "create with bad asset", code, body, 400)
+	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "assetIds": []string{"a1"}})
+	wantCode(t, "create when locking fails", code, body, 400)
 }
 
 func TestSkillShowOnlyOwnRole(t *testing.T) {

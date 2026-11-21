@@ -12,6 +12,7 @@ import (
 
 	"openace/internal/catalog"
 	"openace/internal/skills"
+	"openace/internal/store"
 )
 
 const (
@@ -264,6 +265,18 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	for role, id := range req.ImageEngines {
+		if id = strings.TrimSpace(id); id == "" {
+			continue
+		}
+		if _, err := s.cfg.Store.GetImageEngine(ctx, id); errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "mesin gambar untuk peran "+role+" tidak dikenal: "+id)
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	t := catalog.Team{ID: r.PathValue("id"), Name: strings.TrimSpace(req.Name), ContentType: strings.TrimSpace(req.ContentType),
 		Roles: req.Roles, ImageEngines: req.ImageEngines}
 	for _, st := range req.Stages {
