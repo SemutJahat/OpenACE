@@ -30,6 +30,8 @@ type fakeEleven struct {
 	keys  []string
 	model string
 	delay time.Duration
+	// during, when set, runs while a request is being answered.
+	during func()
 	// status, when set, is answered with body instead of audio.
 	status int
 	body   string
@@ -46,8 +48,11 @@ func newFakeEleven(t *testing.T) *fakeEleven {
 		if m, ok := in["model_id"].(string); ok {
 			f.model = m
 		}
-		delay, status, body := f.delay, f.status, f.body
+		delay, status, body, during := f.delay, f.status, f.body, f.during
 		f.mu.Unlock()
+		if during != nil {
+			during()
+		}
 		if delay > 0 {
 			select {
 			case <-time.After(delay):
@@ -200,11 +205,8 @@ func TestTTSWritesFilesAndArtifacts(t *testing.T) {
 		len(al.Characters["characters"]) != 9 || len(al.Characters["character_end_times_seconds"]) != 9 {
 		t.Fatalf("alignment %s", raw)
 	}
-	// No temp files left behind.
-	ents, _ := os.ReadDir(filepath.Join(dir, "audio"))
-	if len(ents) != 2 {
-		t.Fatalf("audio folder: %v", ents)
-	}
+	assertNoTemps(t, filepath.Join(dir, "audio"))
+	assertNoTemps(t, filepath.Join(dir, "audio/sub"))
 
 	arts, err := e.st.ListArtifacts(ctx, e.taskProduction(t, tid))
 	if err != nil {
@@ -243,6 +245,7 @@ func TestTTSWritesFilesAndArtifacts(t *testing.T) {
 	if n != 2 || len(arts) < 2 {
 		t.Fatalf("artifacts after second call: %+v", arts)
 	}
+	assertNoTemps(t, filepath.Join(dir, "audio")) // the replaced mp3's backup is gone too
 
 	// Voices list for the agent.
 	code, out = e.agentCall(t, "tts-voices", ttsBody(tid, sid, token))
@@ -256,6 +259,33 @@ func TestTTSWritesFilesAndArtifacts(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &vs); err != nil || len(vs) != 2 || vs[0].ID != "v1" || vs[0].Labels["accent"] != "id" ||
 		!strings.Contains(out, `"labels":{}`) {
 		t.Fatalf("voices %s %v", out, err)
+	}
+}
+
+// assertNoTemps fails when folder holds a leftover tts temp file.
+func assertNoTemps(t *testing.T, folder string) {
+	t.Helper()
+	ents, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, en := range ents {
+		if ok, _ := filepath.Match(".openace-tts-*", en.Name()); ok {
+			t.Fatalf("temp file left in %s: %s", folder, en.Name())
+		}
+	}
+}
+
+// assertNothingWritten fails when folder rel exists in the production or
+// the production has any artifact.
+func (e *prodEnv) assertNothingWritten(t *testing.T, tid, dir, rel string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+		t.Fatalf("%s written: %v", rel, err)
+	}
+	arts, err := e.st.ListArtifacts(context.Background(), e.taskProduction(t, tid))
+	if err != nil || len(arts) != 0 {
+		t.Fatalf("artifacts recorded: %+v %v", arts, err)
 	}
 }
 
@@ -419,7 +449,7 @@ func TestTTSProviderErrors(t *testing.T) {
 	tid, sid, token, dir := e.runningTask(t)
 	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
 	f.answer(http.StatusUnauthorized, `{"detail":{"message":"bad key `+elevenKey+`"}}`)
-	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "audio/n.mp3", "voice", "v1"))
+	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "voice", "v1"))
 	if code != http.StatusBadGateway || !strings.Contains(out, "kunci ElevenLabs ditolak") || strings.Contains(out, elevenKey) {
 		t.Fatalf("401: %d %s", code, out)
 	}
@@ -427,13 +457,29 @@ func TestTTSProviderErrors(t *testing.T) {
 		t.Fatalf("voices 401: %d %s", code, out)
 	}
 	f.answer(http.StatusUnprocessableEntity, `{"detail":{"message":"teks aneh"}}`)
-	code, out = e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "audio/n.mp3", "voice", "v1"))
+	code, out = e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "voice", "v1"))
 	if code != http.StatusBadGateway || !strings.Contains(out, "ElevenLabs: 422 teks aneh") {
 		t.Fatalf("422: %d %s", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "audio/n.mp3")); !os.IsNotExist(err) {
-		t.Fatal("mp3 written on failure")
+	f.answer(http.StatusUnprocessableEntity, `{"detail":[{"loc":["body","text"],"msg":"teks terlalu `+elevenKey+` panjang","type":"value_error"}]}`)
+	code, out = e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "voice", "v1"))
+	if code != http.StatusBadGateway || !strings.Contains(out, "ElevenLabs: 422 teks terlalu *** panjang") || strings.Contains(out, elevenKey) {
+		t.Fatalf("422 list detail: %d %s", code, out)
 	}
+	// A 2xx answer without an alignment is the provider failing.
+	for _, body := range []string{
+		`{"audio_base64":"SUQz"}`,
+		`{"audio_base64":"SUQz","alignment":null}`,
+		`{"audio_base64":"SUQz","alignment":{"characters":[],"character_start_times_seconds":[],"character_end_times_seconds":[]}}`,
+	} {
+		f.answer(http.StatusOK, body)
+		code, out = e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "alignment", "suara/n.json", "voice", "v1"))
+		if code != http.StatusBadGateway || !strings.Contains(out, "ElevenLabs tidak mengembalikan alignment") {
+			t.Fatalf("no alignment %s: %d %s", body, code, out)
+		}
+	}
+	// A failed call leaves no file, no empty folder and no artifact.
+	e.assertNothingWritten(t, tid, dir, "suara")
 }
 
 func TestTTSTimeout(t *testing.T) {
@@ -446,9 +492,85 @@ func TestTTSTimeout(t *testing.T) {
 	e.putElevenKey(t)
 	tid, sid, token, dir := e.runningTask(t)
 	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
-	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "audio/n.mp3", "voice", "v1"))
+	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "alignment", "suara/n.json", "voice", "v1"))
 	if code != http.StatusGatewayTimeout || !strings.Contains(out, "alat kehabisan waktu") {
 		t.Fatalf("timeout: %d %s", code, out)
+	}
+	e.assertNothingWritten(t, tid, dir, "suara")
+}
+
+// TestTTSOutputSwappedDuringCall: a folder swapped for a symlink while
+// ElevenLabs is answering is refused, and nothing is written through it.
+func TestTTSOutputSwappedDuringCall(t *testing.T) {
+	f := newFakeEleven(t)
+	e := ttsEnv(t, map[string]string{"": sleepScript}, f, true, nil)
+	e.putElevenKey(t)
+	tid, sid, token, dir := e.runningTask(t)
+	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
+	outside := t.TempDir()
+	for name, target := range map[string]string{
+		"inside":  filepath.Join(dir, "research"), // another folder of the production
+		"outside": outside,
+	} {
+		link := filepath.Join(dir, "suara-"+name)
+		f.mu.Lock()
+		f.during = func() {
+			if err := os.Symlink(target, link); err != nil {
+				t.Error(err)
+			}
+		}
+		f.mu.Unlock()
+		code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara-"+name+"/n.mp3", "voice", "v1"))
+		if code != http.StatusBadRequest || (name == "inside" && !strings.Contains(out, "path output berubah selama alat berjalan")) {
+			t.Fatalf("%s: %d %s, want 400", name, code, out)
+		}
+		if _, err := os.Stat(filepath.Join(target, "n.mp3")); !os.IsNotExist(err) {
+			t.Fatalf("%s: wrote through the symlink", name)
+		}
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Fatalf("outside written: %v", ents)
+	}
+	if arts, _ := e.st.ListArtifacts(context.Background(), e.taskProduction(t, tid)); len(arts) != 0 {
+		t.Fatalf("artifacts: %+v", arts)
+	}
+}
+
+// TestWriteAllAtomicRestoresOnFailure: when a later rename fails, files
+// already put in place get their previous content back.
+func TestWriteAllAtomicRestoresOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	a, fresh, b := filepath.Join(dir, "a.mp3"), filepath.Join(dir, "baru.mp3"), filepath.Join(dir, "b.json")
+	if err := os.WriteFile(a, []byte("lama"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// b is a non-empty folder, so renaming onto it fails.
+	if err := os.MkdirAll(filepath.Join(b, "isi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := writeAllAtomic([]pendingFile{{abs: a, data: []byte("baru")}, {abs: fresh, data: []byte("x")}, {abs: b, data: []byte("{}")}})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if got, _ := os.ReadFile(a); string(got) != "lama" {
+		t.Fatalf("a not restored: %q", got)
+	}
+	if _, err := os.Stat(fresh); !os.IsNotExist(err) {
+		t.Fatal("new file left after failure")
+	}
+	ents, _ := os.ReadDir(dir)
+	if len(ents) != 2 {
+		t.Fatalf("leftovers: %v", ents)
+	}
+	// Success replaces and leaves no backups.
+	if err := writeAllAtomic([]pendingFile{{abs: a, data: []byte("baru")}, {abs: fresh, data: []byte("x")}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(a); string(got) != "baru" {
+		t.Fatalf("a %q", got)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 3 {
+		t.Fatalf("leftovers: %v", ents)
 	}
 }
 

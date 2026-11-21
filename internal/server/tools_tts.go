@@ -92,9 +92,9 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 	if outAbs == inAbs {
 		return nil, badInput{"--out tidak boleh sama dengan --in"}
 	}
+	var alignAbs string
 	if align != "" {
-		alignAbs, err := checkOutput(p, align)
-		if err != nil {
+		if alignAbs, err = checkOutput(p, align); err != nil {
 			return nil, err
 		}
 		if alignAbs == outAbs || alignAbs == inAbs {
@@ -121,23 +121,25 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		return nil, err
 	}
 
-	// Valid: now the folders may be created.
-	outAbs, outRel, err := outputFile(p, out)
-	if err != nil {
-		return nil, err
-	}
-	var alignAbs, alignRel string
-	if align != "" {
-		if alignAbs, alignRel, err = outputFile(p, align); err != nil {
-			return nil, err
-		}
-	}
-
 	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
 	audio, al, err := s.ttsClient().Speak(tctx, key, voice, model, text)
 	cancel()
 	if err != nil {
 		return nil, ttsError(tctx, err)
+	}
+
+	// Only now are folders created. The call may have taken long, so the
+	// outputs are resolved again: a path that now leads elsewhere (a
+	// folder swapped for a symlink meanwhile) is refused.
+	outRel, err := sameOutput(p, out, outAbs)
+	if err != nil {
+		return nil, err
+	}
+	var alignRel string
+	if align != "" {
+		if alignRel, err = sameOutput(p, align, alignAbs); err != nil {
+			return nil, err
+		}
 	}
 
 	files := []pendingFile{{abs: outAbs, data: audio}}
@@ -256,40 +258,80 @@ func checkOutput(p store.Production, rel string) (string, error) {
 	return abs, nil
 }
 
+// sameOutput prepares rel in p for writing (creating its folder) and
+// returns rel cleaned, refusing when it no longer resolves to want, the
+// path checked before the provider call.
+func sameOutput(p store.Production, rel, want string) (string, error) {
+	abs, clean, err := outputFile(p, rel)
+	if err != nil {
+		return "", err
+	}
+	if abs != want {
+		return "", badInput{"path output berubah selama alat berjalan: " + rel}
+	}
+	return clean, nil
+}
+
 type pendingFile struct {
 	abs  string
 	data []byte
 }
 
 // writeAllAtomic writes every file to a temporary file in its own folder,
-// then renames them all into place, so a reader never sees half a file and
-// a failed write leaves the old files as they were.
+// then renames them all into place, so a reader never sees half a file.
+// When a rename fails, the files already put in place get their previous
+// content back (or are removed if they did not exist), so a failed write
+// leaves every target as it was.
 func writeAllAtomic(files []pendingFile) error {
-	temps := make([]string, 0, len(files))
+	var temps []string
 	defer func() {
 		for _, t := range temps {
 			os.Remove(t)
 		}
 	}()
-	for _, f := range files {
-		tmp, err := os.CreateTemp(filepath.Dir(f.abs), ".openace-tts-*")
+	tempFile := func(dir string, data []byte) (string, error) {
+		tmp, err := os.CreateTemp(dir, ".openace-tts-*")
 		if err != nil {
-			return err
+			return "", err
 		}
 		temps = append(temps, tmp.Name())
-		_, err = tmp.Write(f.data)
+		_, err = tmp.Write(data)
 		if err == nil {
 			err = tmp.Chmod(0o644)
 		}
 		if cerr := tmp.Close(); err == nil {
 			err = cerr
 		}
+		return tmp.Name(), err
+	}
+	// New content, and a copy of each existing target to restore from.
+	news := make([]string, len(files))
+	backups := make([]string, len(files))
+	for i, f := range files {
+		name, err := tempFile(filepath.Dir(f.abs), f.data)
 		if err != nil {
 			return err
 		}
+		news[i] = name
+		if fi, err := os.Lstat(f.abs); err == nil && fi.Mode().IsRegular() {
+			old, err := os.ReadFile(f.abs)
+			if err != nil {
+				return err
+			}
+			if backups[i], err = tempFile(filepath.Dir(f.abs), old); err != nil {
+				return err
+			}
+		}
 	}
 	for i, f := range files {
-		if err := os.Rename(temps[i], f.abs); err != nil {
+		if err := os.Rename(news[i], f.abs); err != nil {
+			for j := i - 1; j >= 0; j-- {
+				if backups[j] != "" {
+					_ = os.Rename(backups[j], files[j].abs)
+				} else {
+					_ = os.Remove(files[j].abs)
+				}
+			}
 			return err
 		}
 	}

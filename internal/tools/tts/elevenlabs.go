@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,9 @@ const outputFormat = "mp3_44100_128"
 // maxResponse bounds what is read from ElevenLabs (5,000 characters of
 // speech is a few MB of base64 MP3).
 const maxResponse = 64 << 20
+
+// ErrNoAlignment is a 2xx answer whose alignment is missing or empty.
+var ErrNoAlignment = errors.New("ElevenLabs tidak mengembalikan alignment")
 
 // Client calls ElevenLabs. The zero value works.
 type Client struct {
@@ -85,6 +89,9 @@ func (c *Client) Speak(ctx context.Context, key, voice, model, text string) ([]b
 	}
 	if len(audio) == 0 {
 		return nil, Alignment{}, fmt.Errorf("ElevenLabs: audio kosong")
+	}
+	if a := out.Alignment; len(a.Characters) == 0 || len(a.Start) == 0 || len(a.End) == 0 {
+		return nil, Alignment{}, ErrNoAlignment
 	}
 	return audio, out.Alignment, nil
 }
@@ -155,7 +162,9 @@ func (c *Client) do(ctx context.Context, method, path, key string, body []byte, 
 
 // statusError maps a non-2xx answer to a clear message: 401 is the key
 // refused; anything else is "ElevenLabs: <status> <detail>", with detail
-// taken from the JSON body and the key masked if ElevenLabs echoed it.
+// taken from the JSON body (detail.message, a detail string, or the first
+// msg of a FastAPI-style detail list) and the key masked if ElevenLabs
+// echoed it.
 func statusError(status int, body []byte, key string) error {
 	if status == http.StatusUnauthorized {
 		return &APIError{Status: status, msg: "kunci ElevenLabs ditolak"}
@@ -169,10 +178,16 @@ func statusError(status int, body []byte, key string) error {
 		var obj struct {
 			Message string `json:"message"`
 		}
-		if json.Unmarshal(v.Detail, &s) == nil {
+		var list []struct {
+			Msg string `json:"msg"`
+		}
+		switch {
+		case json.Unmarshal(v.Detail, &s) == nil:
 			detail = s
-		} else if json.Unmarshal(v.Detail, &obj) == nil {
+		case json.Unmarshal(v.Detail, &obj) == nil:
 			detail = obj.Message
+		case json.Unmarshal(v.Detail, &list) == nil && len(list) > 0:
+			detail = list[0].Msg
 		}
 	}
 	if key != "" {

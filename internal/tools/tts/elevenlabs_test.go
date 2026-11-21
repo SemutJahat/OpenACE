@@ -102,6 +102,9 @@ func TestOtherStatusMessage(t *testing.T) {
 		`{"detail":{"status":"voice_not_found","message":"Voice ` + key + ` not found"}}`: "ElevenLabs: 404 Voice *** not found",
 		`{"detail":"quota habis"}`: "ElevenLabs: 404 quota habis",
 		`bukan json`:               "ElevenLabs: 404 Not Found",
+		`{"detail":[{"loc":["body","text"],"msg":"teks ` + key + ` salah","type":"value_error"},{"msg":"kedua"}]}`: "ElevenLabs: 404 teks *** salah",
+		`{"detail":[{"msg":"` + strings.Repeat("y", 300) + `"}]}`:                                                  "ElevenLabs: 404 " + strings.Repeat("y", 200),
+		`{"detail":[]}`: "ElevenLabs: 404 Not Found",
 		`{"detail":"` + strings.Repeat("x", 300) + `"}`: "ElevenLabs: 404 " + strings.Repeat("x", 200),
 	}
 	for body, want := range cases {
@@ -132,5 +135,23 @@ func TestVoices(t *testing.T) {
 	}
 	if len(vs) != 2 || vs[0].ID != "v1" || vs[0].Name != "Rani" || vs[0].Labels["accent"] != "id" || vs[1].Labels == nil {
 		t.Fatalf("%+v", vs)
+	}
+}
+
+func TestSpeakWithoutAlignmentFails(t *testing.T) {
+	for _, body := range []string{
+		`{"audio_base64":"SUQz"}`,
+		`{"audio_base64":"SUQz","alignment":null}`,
+		`{"audio_base64":"SUQz","alignment":{"characters":[],"character_start_times_seconds":[],"character_end_times_seconds":[]}}`,
+		`{"audio_base64":"SUQz","alignment":{"characters":["a"],"character_start_times_seconds":[0],"character_end_times_seconds":[]}}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		audio, _, err := (&Client{BaseURL: srv.URL}).Speak(context.Background(), "k", "v", "m", "a")
+		srv.Close()
+		if !errors.Is(err, ErrNoAlignment) || err.Error() != "ElevenLabs tidak mengembalikan alignment" || audio != nil {
+			t.Fatalf("body %s: %v", body, err)
+		}
 	}
 }
