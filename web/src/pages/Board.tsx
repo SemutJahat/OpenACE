@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { fileURL, getProduction, type ArtifactInfo, type ProductionInfo, type Profile } from "../api"
+import { ArrowLeftIcon, ChatBubbleIcon, ExclamationTriangleIcon, ReloadIcon, UploadIcon } from "@radix-ui/react-icons"
+import { fileURL, getProduction, listTeams, type ArtifactInfo, type ProductionInfo, type Profile } from "../api"
 import {
   COLUMNS,
   duration,
@@ -7,16 +8,42 @@ import {
   groupByColumn,
   latestArtifact,
   previewKind,
-  productionStatusLabel,
   progressReducer,
   tracksProgress,
+  type Column,
   type TaskInfo,
 } from "../board"
-import ProgressBar from "../components/ProgressBar"
+import { attentionTasks, boardProgress, cardStatusText, collapsedColumns, taskPercent, type CollapseOverrides } from "../boardView"
+import { StatusBadge } from "@/components/app/StatusBadge"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Progress } from "@/components/ui/progress"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { BoardCard } from "@/components/board/BoardCard"
+import { BoardColumn, BoardRail } from "@/components/board/BoardColumn"
+import { useSheetState } from "@/components/board/useSheetState"
 import DirectorPanel from "../components/DirectorPanel"
 import ExportPanel from "../components/ExportPanel"
 import TaskPanel from "../components/TaskPanel"
 import { useEvents } from "../useEvents"
+
+function BoardSkeleton() {
+  return (
+    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden" aria-busy="true" aria-label="Memuat papan">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="flex w-[280px] shrink-0 flex-col gap-2 rounded-xl border bg-card/40 p-2.5">
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </div>
+      ))}
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={`r${i}`} className="w-11 shrink-0 rounded-xl" />
+      ))}
+    </div>
+  )
+}
 
 export default function Board({
   productionId,
@@ -30,10 +57,13 @@ export default function Board({
   const [production, setProduction] = useState<ProductionInfo | null>(null)
   const [tasks, setTasks] = useState<TaskInfo[]>([])
   const [artifacts, setArtifacts] = useState<ArtifactInfo[]>([])
+  const [teamName, setTeamName] = useState("")
   const [selected, setSelected] = useState("")
   const [error, setError] = useState("")
-  const [directorOpen, setDirectorOpen] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
+  const [collapse, setCollapse] = useState<CollapseOverrides>({})
+  const taskSheet = useSheetState()
+  const director = useSheetState()
+  const exporter = useSheetState()
   const [progress, dispatchProgress] = useReducer(progressReducer, emptyProgress)
   const [now, setNow] = useState(() => Date.now())
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -62,6 +92,19 @@ export default function Board({
     load() // muat awal, supaya halaman tidak kosong kalau WS gagal tersambung
   }, [load])
 
+  // nama team hanya hiasan di kepala papan: galat diabaikan, id template jadi cadangan
+  const templateId = production?.templateId ?? ""
+  useEffect(() => {
+    if (!templateId) return
+    let live = true
+    listTeams()
+      .then((ts) => live && setTeamName(ts.find((t) => t.id === templateId)?.name ?? ""))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [templateId])
+
   useEvents((m) => {
     if (m.type === "task" && m.data.productionId === productionId) {
       const t = m.data
@@ -84,57 +127,169 @@ export default function Board({
   }, load)
 
   const grouped = useMemo(() => groupByColumn(tasks), [tasks])
+  const collapsed = useMemo(() => collapsedColumns(grouped, collapse), [grouped, collapse])
+  const done = useMemo(() => boardProgress(tasks), [tasks])
+  const attention = useMemo(() => attentionTasks(tasks), [tasks])
   const profile = (id: string) => profiles.find((p) => p.id === id)
   const thumb = (t: TaskInfo) => {
     const last = latestArtifact(artifacts.filter((a) => a.taskId === t.id))
     return last && previewKind(last.path) === "image" ? fileURL(productionId, last.path, last.version) : ""
   }
   const sel = tasks.find((t) => t.id === selected)
+  const setCollapsed = (c: Column, v: boolean) => setCollapse((cur) => ({ ...cur, [c]: v }))
+
+  // satu Sheet sekaligus: membuka satu menutup yang lain
+  const openTask = (id: string) => {
+    director.hide()
+    exporter.hide()
+    setSelected(id)
+    taskSheet.show()
+  }
+  const openDirector = () => {
+    taskSheet.hide()
+    exporter.hide()
+    director.show()
+  }
+  const openExport = () => {
+    taskSheet.hide()
+    director.hide()
+    exporter.show()
+  }
 
   return (
-    <div className="board-page">
-      <div className="board-head">
-        <button onClick={onBack}>Kembali</button>
-        <h2>{production?.title ?? "Produksi"}</h2>
-        {production && <span className={`badge prod-${production.status}`}>{productionStatusLabel(production.status)}</span>}
-        {production && <button onClick={() => { setSelected(""); setExportOpen(false); setDirectorOpen((v) => !v) }}>Director</button>}
-        {production && <button onClick={() => { setSelected(""); setDirectorOpen(false); setExportOpen((v) => !v) }}>Ekspor</button>}
-      </div>
-      {error && <div className="error">{error}</div>}
-      {!production && !error && <p className="muted">Memuat...</p>}
-      {production && (
-      <div className="board-body">
-        <div className="board">
-          {COLUMNS.map((c) => (
-            <section key={c.key} className="column">
-              <h3>
-                {c.label} <span className="muted">{grouped[c.key].length}</span>
-              </h3>
-              {grouped[c.key].map((t) => {
-                const p = profile(t.profileId)
-                const img = thumb(t)
-                return (
-                  <article
-                    key={t.id}
-                    className={`task-card${t.id === selected ? " selected" : ""}`}
-                    onClick={() => setSelected(t.id)}
-                  >
-                    <b>{t.roleName}</b>
-                    <div className="muted">{p ? `${p.name} · ${p.model || "default"}` : "tanpa profil"}</div>
-                    {duration(t, now) && <div className="muted">{duration(t, now)}</div>}
-                    {t.status === "running" && progress.byTask[t.id] && <ProgressBar {...progress.byTask[t.id]} />}
-                    {t.note && <div className="note">{t.note}</div>}
-                    {img && <img className="thumb" src={img} alt="" />}
-                  </article>
-                )
-              })}
-            </section>
-          ))}
+    <div data-ui className="flex h-full min-w-0 flex-col gap-4">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Kembali" onClick={onBack}>
+                <ArrowLeftIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Kembali</TooltipContent>
+          </Tooltip>
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-xl font-semibold tracking-tight">{production?.title ?? "Produksi"}</h1>
+              {production && <StatusBadge kind="production" status={production.status} />}
+            </div>
+            {production && (
+              <p className="truncate text-sm text-muted-foreground">Team {teamName || production.templateId || "-"}</p>
+            )}
+          </div>
         </div>
-        {sel && <TaskPanel key={sel.id} task={sel} progress={sel.status === "running" ? progress.byTask[sel.id] : undefined} profiles={profiles} artifacts={artifacts} tasks={tasks} onClose={() => setSelected("")} />}
-        {!sel && exportOpen && <ExportPanel productionId={productionId} onClose={() => setExportOpen(false)} />}
-        {!sel && !exportOpen && directorOpen && <DirectorPanel productionId={productionId} profiles={profiles} onClose={() => setDirectorOpen(false)} />}
-      </div>
+
+        {production && (
+          <div className="ml-auto flex flex-wrap items-center gap-4">
+            <div className="flex w-48 flex-col gap-1.5">
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="text-muted-foreground">Progres</span>
+                <span className="font-medium tabular-nums">
+                  {done.done}/{done.total} selesai
+                </span>
+              </div>
+              <Progress value={done.percent} aria-label={`${done.done} dari ${done.total} kartu selesai`} className="h-1.5" />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant={director.open ? "secondary" : "outline"} size="sm" onClick={openDirector}>
+                <ChatBubbleIcon />
+                Director
+              </Button>
+              <Button variant={exporter.open ? "secondary" : "outline"} size="sm" onClick={openExport}>
+                <UploadIcon />
+                Ekspor
+              </Button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {error && (
+        <Alert variant="destructive">
+          <ExclamationTriangleIcon />
+          <AlertTitle>Gagal memuat produksi</AlertTitle>
+          <AlertDescription>
+            <p>{error}</p>
+            <Button variant="outline" size="xs" className="mt-1" onClick={() => load()}>
+              <ReloadIcon />
+              Coba lagi
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {!production && !error && <BoardSkeleton />}
+
+      {production && attention.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-200"
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <ExclamationTriangleIcon className="size-4 text-amber-400" aria-hidden />
+            {attention.length} kartu butuh kamu
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {attention.map((t) => (
+              <Button
+                key={t.id}
+                variant="outline"
+                size="xs"
+                className="border-amber-500/30 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 hover:text-amber-50"
+                onClick={() => openTask(t.id)}
+              >
+                {t.roleName}
+                <span className="text-amber-300/80">· {cardStatusText(t)}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {production && (
+        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
+          {COLUMNS.map((c) => {
+            const list = grouped[c.key]
+            if (collapsed[c.key])
+              return <BoardRail key={c.key} column={c.key} label={c.label} count={list.length} onExpand={() => setCollapsed(c.key, false)} />
+            return (
+              <BoardColumn key={c.key} column={c.key} label={c.label} count={list.length} onCollapse={() => setCollapsed(c.key, true)}>
+                {list.map((t) => {
+                  const pct = taskPercent(t, progress.byTask)
+                  return (
+                    <BoardCard
+                      key={t.id}
+                      task={t}
+                      profile={profile(t.profileId)}
+                      thumb={thumb(t)}
+                      duration={duration(t, now)}
+                      progress={pct === undefined ? undefined : progress.byTask[t.id]}
+                      selected={taskSheet.open && t.id === selected}
+                      onOpen={() => openTask(t.id)}
+                    />
+                  )
+                })}
+              </BoardColumn>
+            )
+          })}
+        </div>
+      )}
+
+      {taskSheet.mounted && sel && (
+        <TaskPanel
+          key={sel.id}
+          open={taskSheet.open}
+          task={sel}
+          progress={sel.status === "running" ? progress.byTask[sel.id] : undefined}
+          profiles={profiles}
+          artifacts={artifacts}
+          tasks={tasks}
+          onClose={taskSheet.hide}
+        />
+      )}
+      {production && exporter.mounted && <ExportPanel open={exporter.open} productionId={productionId} onClose={exporter.hide} />}
+      {production && director.mounted && (
+        <DirectorPanel open={director.open} productionId={productionId} profiles={profiles} onClose={director.hide} />
       )}
     </div>
   )
