@@ -103,12 +103,21 @@ func CheckTemplate(tpl string) error {
 	return nil
 }
 
-// Expand turns tpl into the argv for req.
+// Expand turns tpl into the argv for req. A token starting with {prompt},
+// {out} or {dir} whose value starts with "-" is an InputError: the tool
+// would read it as an option.
 func Expand(tpl string, req Request) ([]string, error) {
 	if err := CheckTemplate(tpl); err != nil {
 		return nil, err
 	}
 	toks, _ := Tokenize(tpl)
+	for _, t := range toks {
+		for _, v := range []struct{ name, value string }{{"prompt", req.Prompt}, {"out", req.Out}, {"dir", req.Dir}} {
+			if strings.HasPrefix(t, "{"+v.name+"}") && strings.HasPrefix(v.value, "-") {
+				return nil, InputError{v.name + ` tidak boleh diawali "-"`}
+			}
+		}
+	}
 	// One pass: a value that looks like a placeholder is not expanded again.
 	r := strings.NewReplacer("{prompt}", req.Prompt, "{size}", req.Size, "{out}", req.Out, "{dir}", req.Dir)
 	argv := make([]string, 0, len(toks)+2*len(req.Refs))
@@ -135,51 +144,69 @@ func cleanEnv(env []string) []string {
 	return out
 }
 
-// tail keeps the last bytes written to it.
-type tail struct{ b []byte }
-
-const tailMax = 4096
-
-func (t *tail) Write(p []byte) (int, error) {
-	t.b = append(t.b, p...)
-	if len(t.b) > tailMax {
-		t.b = t.b[len(t.b)-tailMax:]
-	}
-	return len(p), nil
-}
+// outputTail is how much of a failed CLI's output goes into the error.
+const outputTail = 4096
 
 func (c CLI) Generate(ctx context.Context, req Request) (Result, error) {
 	argv, err := Expand(c.Command, req)
+	var in InputError
+	if errors.As(err, &in) {
+		return Result{}, in
+	}
 	if err != nil {
 		return Result{}, ProviderError{"template perintah mesin gambar tidak valid: " + err.Error()}
 	}
+	// Output goes to a file, not a pipe: a child left running cannot keep
+	// Wait from returning.
+	logf, err := os.CreateTemp("", "openace-image-cli-*.log")
+	if err != nil {
+		return Result{}, err
+	}
+	defer os.Remove(logf.Name())
+	defer logf.Close()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = req.Dir
 	cmd.Env = cleanEnv(os.Environ())
-	var out tail
-	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Stdout, cmd.Stderr = logf, logf
 	// Its own process group, so a timeout kills the CLI's children too.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
 	err = cmd.Run()
+	if cmd.Process != nil {
+		// Children left behind after a normal exit go too.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 			return Result{}, ProviderError{"perintah mesin gambar tidak ditemukan: " + argv[0]}
 		}
 		msg := fmt.Sprintf("mesin gambar gagal (%v)", err)
-		if t := truncate(lastLines(string(out.b)), 200); t != "" {
+		if t := truncate(lastLines(readTail(logf)), 200); t != "" {
 			msg += ": " + t
 		}
 		return Result{}, ProviderError{msg}
 	}
-	if err := CheckFile(req.Out); err != nil {
+	data, mime, err := ReadImageFile(req.Out)
+	if err != nil {
 		return Result{}, err
 	}
-	return Result{Model: req.Model}, nil
+	return Result{Data: data, Mime: mime, Model: req.Model}, nil
+}
+
+// readTail returns the last outputTail bytes of f.
+func readTail(f *os.File) string {
+	fi, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	off := max(fi.Size()-outputTail, 0)
+	b := make([]byte, fi.Size()-off)
+	n, _ := f.ReadAt(b, off)
+	return string(b[:n])
 }
 
 // lastLines is the end of a CLI's output, where its error usually is.

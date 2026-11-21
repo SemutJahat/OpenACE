@@ -25,7 +25,7 @@ type OpenAI struct {
 }
 
 func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
-	if len(req.Refs) > 0 {
+	if len(req.Refs) > 0 || len(req.RefData) > 0 {
 		return Result{}, ErrNoRefs
 	}
 	base := strings.TrimRight(o.BaseURL, "/")
@@ -74,18 +74,18 @@ func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
 	default:
 		return Result{}, ProviderError{"OpenAI tidak mengembalikan gambar"}
 	}
-	if err := writeImage("OpenAI", req.Out, img); err != nil {
-		return Result{}, err
-	}
-	return Result{Model: req.Model}, nil
+	return imageResult("OpenAI", img, req.Model)
 }
 
 // download fetches an image URL the provider answered with, only from the
 // provider's own host and port. No key is sent.
 func (o OpenAI) download(ctx context.Context, base *url.URL, raw string) ([]byte, error) {
 	u, err := base.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || !sameHostPort(base, u) {
-		return nil, ProviderError{"OpenAI memberi URL gambar di host lain; ditolak"}
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, ProviderError{"OpenAI memberi URL gambar yang tidak valid; ditolak"}
+	}
+	if !sameHostPort(base, u) {
+		return nil, ProviderError{"OpenAI memberi URL gambar di host lain (" + truncate(u.Host, 100) + "); ditolak"}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {

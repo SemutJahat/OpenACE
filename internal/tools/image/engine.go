@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"openace/internal/store"
@@ -23,21 +24,26 @@ import (
 // Request is one image to make. Paths are absolute; the server has already
 // checked them against the production folder.
 type Request struct {
-	Prompt string
-	Refs   []string // reference images, absolute paths
-	Size   string   // e.g. "1080x1920"
-	Out    string   // absolute path the image is written to
-	Dir    string   // production folder
-	Model  string
+	Prompt  string
+	Refs    []string // reference images, absolute paths (for CLI templates)
+	RefData [][]byte // the same images' bytes, read once by the server (for API engines)
+	Size    string   // e.g. "1080x1920"
+	Out     string   // absolute path a CLI writes its image to; API engines ignore it
+	Dir     string   // production folder
+	Model   string
 }
 
-// Result is what an engine reports beyond the image itself.
+// Result is the image made: its bytes and type, the model and seed used.
 type Result struct {
+	Data  []byte
+	Mime  string
 	Seed  string
 	Model string
 }
 
-// Engine makes one image, writing it to Request.Out.
+// Engine makes one image and returns its bytes. API engines never write
+// files; the CLI engine reads its tool's output back without following
+// symlinks. Writing the image into the production is the caller's job.
 type Engine interface {
 	Generate(ctx context.Context, req Request) (Result, error)
 }
@@ -85,24 +91,28 @@ func Sniff(b []byte) string {
 	return ""
 }
 
-// CheckFile returns ErrNoOutput unless path is a regular file (not a
-// symlink) that starts like a PNG, JPEG or WebP image.
-func CheckFile(path string) error {
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() {
-		return ErrNoOutput
-	}
-	f, err := os.Open(path)
+// ReadImageFile reads path, which must be a regular file (opened without
+// following a symlink) holding a PNG, JPEG or WebP image of at most 64 MiB;
+// anything else is ErrNoOutput.
+func ReadImageFile(path string) ([]byte, string, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return ErrNoOutput
+		return nil, "", ErrNoOutput
 	}
 	defer f.Close()
-	head := make([]byte, 12)
-	n, _ := io.ReadFull(f, head)
-	if Sniff(head[:n]) == "" {
-		return ErrNoOutput
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxResponse {
+		return nil, "", ErrNoOutput
 	}
-	return nil
+	b, err := io.ReadAll(io.LimitReader(f, maxResponse+1))
+	if err != nil || len(b) > maxResponse {
+		return nil, "", ErrNoOutput
+	}
+	mime := Sniff(b)
+	if mime == "" {
+		return nil, "", ErrNoOutput
+	}
+	return b, mime, nil
 }
 
 // ratios are the aspect ratios an API engine is asked for.
@@ -236,10 +246,11 @@ func postJSON(ctx context.Context, c *http.Client, provider, url string, headers
 	return res.StatusCode, data, nil
 }
 
-// writeImage writes data to out, refusing data that is not an image.
-func writeImage(provider, out string, data []byte) error {
-	if Sniff(data) == "" {
-		return ProviderError{provider + " mengembalikan data yang bukan gambar PNG, JPEG, atau WebP"}
+// imageResult is data as a Result, refusing data that is not an image.
+func imageResult(provider string, data []byte, model string) (Result, error) {
+	mime := Sniff(data)
+	if mime == "" {
+		return Result{}, ProviderError{provider + " mengembalikan data yang bukan gambar PNG, JPEG, atau WebP"}
 	}
-	return os.WriteFile(out, data, 0o644)
+	return Result{Data: data, Mime: mime, Model: model}, nil
 }

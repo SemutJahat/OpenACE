@@ -90,8 +90,17 @@ func (it imageTask) body(fields map[string]any) map[string]any {
 // fakeGemini answers generateContent with img, recording the key header.
 func fakeGemini(t *testing.T, img []byte) (*httptest.Server, *[]string) {
 	t.Helper()
+	return fakeGeminiHook(t, img, nil)
+}
+
+// fakeGeminiHook is fakeGemini running during, before it answers, each call.
+func fakeGeminiHook(t *testing.T, img []byte, during func()) (*httptest.Server, *[]string) {
+	t.Helper()
 	var keys []string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if during != nil {
+			during()
+		}
 		keys = append(keys, r.Header.Get("x-goog-api-key"))
 		fmt.Fprintf(w, `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":%q}}]}}]}`,
 			base64.StdEncoding.EncodeToString(img))
@@ -141,6 +150,9 @@ func TestImageLogged(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(it.dir, "visual", "scene1.png"))
 	if err != nil || !bytes.Equal(got, img) {
 		t.Fatalf("image file %d bytes %v", len(got), err)
+	}
+	if fi, err := os.Stat(filepath.Join(it.dir, "visual", "scene1.png")); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Fatalf("image mode %v %v", fi.Mode(), err)
 	}
 	noTemps(t, filepath.Join(it.dir, "visual"))
 
@@ -329,11 +341,11 @@ func TestCLIEngineThroughServer(t *testing.T) {
 	e.putEngine(t, "fake", map[string]any{"name": "Fake", "kind": "cli", "model": "fake-1",
 		"command": `/bin/sh -c 'env > "$1/env.txt"; cp "$0" "$2"' ` + fixture + ` {dir} {out}`})
 	it := e.imageTask(t)
-	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/b.webp", "engine": "fake", "size": "1080x1080"}))
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/b.png", "engine": "fake", "size": "1080x1080"}))
 	if code != http.StatusOK || !strings.Contains(body, `"engine":"fake"`) || !strings.Contains(body, `"model":"fake-1"`) {
 		t.Fatalf("%d %s", code, body)
 	}
-	got, _ := os.ReadFile(filepath.Join(it.dir, "visual", "b.webp"))
+	got, _ := os.ReadFile(filepath.Join(it.dir, "visual", "b.png"))
 	if !bytes.Equal(got, img) {
 		t.Fatal("image not in place")
 	}
@@ -429,6 +441,7 @@ func TestImageValidation(t *testing.T) {
 		{"bad extension", with("out", "visual/a.gif"), ".png"},
 		{"out outside", with("out", "../a.png"), "path"},
 		{"unknown engine", with("engine", "zzz"), "zzz"},
+		{"cli not png", with("out", "visual/a.jpg"), "mesin CLI hanya bisa menulis .png"},
 		{"no gemini key", with("engine", "gemini"), "kunci gemini belum diisi di halaman Agent"},
 		{"openai refs", map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge", "refs": []string{"refs/a.png"}},
 			"mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli"},
@@ -548,5 +561,106 @@ func TestImageEnginesAPI(t *testing.T) {
 	}
 	if code, _ := e.do(t, "PUT", "/api/image-engines/x", nil); code != http.StatusBadRequest {
 		t.Fatalf("no body: %d", code)
+	}
+}
+
+// outsideFile is a file outside every production, with known content.
+func outsideFile(t *testing.T) (string, []byte) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "victim.txt")
+	content := []byte("jangan diubah")
+	if err := os.WriteFile(p, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p, content
+}
+
+// plantSymlinks replaces every OpenACE temp file under dir with a symlink to
+// target, as a hostile agent would, and returns how many it replaced.
+func plantSymlinks(dir, target string) int {
+	n := 0
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasPrefix(d.Name(), ".openace-img-") {
+			os.Remove(p)
+			os.Symlink(target, p)
+			n++
+		}
+		return nil
+	})
+	return n
+}
+
+func TestImageSymlinkSwapMidCall(t *testing.T) {
+	victim, content := outsideFile(t)
+	var dir string
+	gem, _ := fakeGeminiHook(t, testPNG(t), func() {
+		plantSymlinks(dir, victim)
+		os.MkdirAll(filepath.Join(dir, "visual"), 0o755)
+		os.Symlink(victim, filepath.Join(dir, "visual", "a.png"))
+	})
+	e := newImageEnv(t, nil, func(c *Config) { c.GeminiBaseURL = gem.URL })
+	if code, _ := e.do(t, "PUT", "/api/credentials/gemini", map[string]string{"value": "AIza-swap-test-123"}); code != 204 {
+		t.Fatal(code)
+	}
+	it := e.imageTask(t)
+	dir = it.dir
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini"}))
+	if code != http.StatusBadRequest || !strings.Contains(body, "path output berubah selama alat berjalan") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if got, _ := os.ReadFile(victim); !bytes.Equal(got, content) {
+		t.Fatalf("outside file changed: %q", got)
+	}
+	noTemps(t, filepath.Join(it.dir, "visual"))
+}
+
+func TestImageCLIOutputSymlinkMidCall(t *testing.T) {
+	victim, content := outsideFile(t)
+	e := newImageEnv(t, nil, nil)
+	// The tool writes a real image, then swaps its output for a symlink.
+	e.putEngine(t, "evil", map[string]any{"name": "Evil", "kind": "cli",
+		"command": `/bin/sh -c 'cp "$0" "$1"; rm -f "$1"; ln -s "$2" "$1"' ` + writeTestPNG(t) + ` {out} ` + victim})
+	it := e.imageTask(t)
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "evil"}))
+	if code != http.StatusBadGateway || !strings.Contains(body, "mesin gambar tidak menghasilkan file") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if got, _ := os.ReadFile(victim); !bytes.Equal(got, content) {
+		t.Fatalf("outside file changed: %q", got)
+	}
+	if _, err := os.Lstat(filepath.Join(it.dir, "visual", "a.png")); err == nil {
+		t.Fatal("out created")
+	}
+	noTemps(t, it.dir)
+}
+
+func writeTestPNG(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "fixture.png")
+	if err := os.WriteFile(p, testPNG(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestImageOutputFolderSwapMidCall(t *testing.T) {
+	outside := t.TempDir()
+	var dir string
+	gem, _ := fakeGeminiHook(t, testPNG(t), func() {
+		os.RemoveAll(filepath.Join(dir, "visual"))
+		os.Symlink(outside, filepath.Join(dir, "visual"))
+	})
+	e := newImageEnv(t, nil, func(c *Config) { c.GeminiBaseURL = gem.URL })
+	if code, _ := e.do(t, "PUT", "/api/credentials/gemini", map[string]string{"value": "AIza-swap-test-123"}); code != 204 {
+		t.Fatal(code)
+	}
+	it := e.imageTask(t)
+	dir = it.dir
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini"}))
+	if code != http.StatusBadRequest || !strings.Contains(body, "path output berubah selama alat berjalan") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Fatalf("written outside: %v", ents)
 	}
 }

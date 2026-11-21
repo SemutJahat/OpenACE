@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 )
 
@@ -47,11 +46,7 @@ func (g Gemini) Generate(ctx context.Context, req Request) (Result, error) {
 		model = DefaultGeminiModel
 	}
 	parts := []geminiPart{{Text: req.Prompt}}
-	for _, ref := range req.Refs {
-		b, err := os.ReadFile(ref)
-		if err != nil {
-			return Result{}, InputError{"gambar referensi tidak bisa dibaca"}
-		}
+	for _, b := range req.RefData {
 		mime := Sniff(b)
 		if mime == "" {
 			return Result{}, InputError{"gambar referensi harus PNG, JPEG, atau WebP"}
@@ -106,10 +101,7 @@ func (g Gemini) Generate(ctx context.Context, req Request) (Result, error) {
 			if err != nil {
 				return Result{}, ProviderError{"gambar dari Gemini rusak"}
 			}
-			if err := writeImage("Gemini", req.Out, img); err != nil {
-				return Result{}, err
-			}
-			return Result{Model: model}, nil
+			return imageResult("Gemini", img, model)
 		}
 	}
 	msg := "Gemini tidak mengembalikan gambar"

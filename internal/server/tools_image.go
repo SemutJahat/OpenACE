@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -101,16 +103,19 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 		return nil, badInput{"gambar referensi paling banyak 8"}
 	}
 	refs := make([]string, 0, len(in.Refs))
+	refData := make([][]byte, 0, len(in.Refs))
 	relRefs := make([]string, 0, len(in.Refs))
 	for _, rel := range in.Refs {
 		abs, err := inputFile(p, rel)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRef(abs, rel); err != nil {
+		data, err := readRef(abs, rel)
+		if err != nil {
 			return nil, err
 		}
 		refs = append(refs, abs)
+		refData = append(refData, data)
 		relRefs = append(relRefs, filepath.ToSlash(filepath.Clean(rel)))
 	}
 	outRel := strings.TrimSpace(in.Out)
@@ -124,33 +129,41 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	if err != nil {
 		return nil, err
 	}
+	// The CLI template asks for a PNG; nothing is converted.
+	if eng.Kind == "cli" && strings.ToLower(filepath.Ext(outRel)) != ".png" {
+		return nil, badInput{"mesin CLI hanya bisa menulis .png"}
+	}
 	gen, timeout, err := s.imageEngine(ctx, eng)
 	if err != nil {
 		return nil, err
 	}
-	// Last, as it creates the output folder.
-	outAbs, outClean, err := outputFile(p, outRel)
+	// Checked now, created only once the image exists (writeImageOut).
+	outAbs, outClean, err := outputPath(p, outRel)
 	if err != nil {
 		return nil, err
 	}
-	tmpF, err := os.CreateTemp(filepath.Dir(outAbs), ".openace-img-*"+filepath.Ext(outAbs))
-	if err != nil {
-		return nil, err
+	req := image.Request{Prompt: prompt, Refs: refs, RefData: refData, Size: size, Dir: p.Dir, Model: eng.Model}
+	if eng.Kind == "cli" {
+		// The CLI writes here; the engine reads it back without following
+		// symlinks, and this path is never renamed into place.
+		f, err := os.CreateTemp(p.Dir, ".openace-img-*.png")
+		if err != nil {
+			return nil, err
+		}
+		req.Out = f.Name()
+		f.Close()
+		defer os.Remove(req.Out)
 	}
-	tmp := tmpF.Name()
-	tmpF.Close()
-	defer os.Remove(tmp) // a no-op once renamed
-
 	gctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	res, err := gen.Generate(gctx, image.Request{Prompt: prompt, Refs: refs, Size: size, Out: tmp, Dir: p.Dir, Model: eng.Model})
+	res, err := gen.Generate(gctx, req)
 	if err != nil {
 		return nil, imageError(err)
 	}
-	if err := image.CheckFile(tmp); err != nil {
-		return nil, toolFailed{err.Error()}
+	if image.Sniff(res.Data) == "" {
+		return nil, toolFailed{image.ErrNoOutput.Error()}
 	}
-	if err := os.Rename(tmp, outAbs); err != nil {
+	if err := writeImageOut(p, outRel, outAbs, res.Data); err != nil {
 		return nil, err
 	}
 	model := res.Model
@@ -169,27 +182,119 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	return map[string]string{"out": outClean, "engine": eng.ID, "model": model}, nil
 }
 
-// checkRef refuses a reference image over 10 MiB or not a PNG, JPEG or
-// WebP by its magic bytes.
-func checkRef(abs, rel string) error {
-	f, err := os.Open(abs)
+// readRef reads a reference image once, without following a symlink: a
+// regular file of at most 10 MiB that is a PNG, JPEG or WebP by its magic
+// bytes. API engines get these bytes, never the path.
+func readRef(abs, rel string) ([]byte, error) {
+	f, err := os.OpenFile(abs, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return badInput{errFileAbsent + ": " + rel}
+		return nil, badInput{errFileAbsent + ": " + rel}
 	}
 	defer f.Close()
 	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, badInput{errFileAbsent + ": " + rel}
+	}
+	if fi.Size() > maxImageRefBytes {
+		return nil, badInput{"gambar referensi terlalu besar (maks. 10 MiB): " + rel}
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxImageRefBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxImageRefBytes {
+		return nil, badInput{"gambar referensi terlalu besar (maks. 10 MiB): " + rel}
+	}
+	if image.Sniff(b) == "" {
+		return nil, badInput{"gambar referensi harus PNG, JPEG, atau WebP: " + rel}
+	}
+	return b, nil
+}
+
+// outputPath checks rel as an image output inside production p without
+// creating anything: the resolved absolute path and rel cleaned. An
+// existing path there must be a regular file.
+func outputPath(p store.Production, rel string) (abs, clean string, err error) {
+	abs, err = store.SafeJoin(p.Dir, rel)
+	if err != nil {
+		return "", "", badInput{err.Error()}
+	}
+	if fi, err := os.Lstat(abs); err == nil && !fi.Mode().IsRegular() {
+		return "", "", badInput{"path output bukan file biasa: " + rel}
+	}
+	return abs, filepath.ToSlash(filepath.Clean(rel)), nil
+}
+
+// errOutputMoved is the output path resolving elsewhere than when it was
+// checked: something swapped a folder or file while the tool ran.
+var errOutputMoved = badInput{"path output berubah selama alat berjalan"}
+
+// writeImageOut puts data at rel in production p. Every step goes through
+// os.Root handles, so no symlink can lead outside p.Dir: it creates the
+// folder, writes a temp file the server holds open (mode 0644, checked
+// with Fstat), checks that rel still resolves to outAbs, and renames
+// inside the opened folder.
+func writeImageOut(p store.Production, rel, outAbs string, data []byte) error {
+	same := func() bool {
+		again, err := store.SafeJoin(p.Dir, rel)
+		return err == nil && again == outAbs
+	}
+	moved := func(err error) error {
+		if !same() {
+			return errOutputMoved
+		}
+		return err
+	}
+	if !same() {
+		return errOutputMoved
+	}
+	root, err := os.OpenRoot(p.Dir)
 	if err != nil {
 		return err
 	}
-	if fi.Size() > maxImageRefBytes {
-		return badInput{"gambar referensi terlalu besar (maks. 10 MiB): " + rel}
+	defer root.Close()
+	clean := filepath.Clean(rel)
+	dirRel, base := filepath.Dir(clean), filepath.Base(clean)
+	if err := root.MkdirAll(dirRel, 0o755); err != nil {
+		return moved(err)
 	}
-	head := make([]byte, 12)
-	n, _ := io.ReadFull(f, head)
-	if image.Sniff(head[:n]) == "" {
-		return badInput{"gambar referensi harus PNG, JPEG, atau WebP: " + rel}
+	dir, err := root.OpenRoot(dirRel)
+	if err != nil {
+		return moved(err)
 	}
-	return nil
+	defer dir.Close()
+	if fi, err := dir.Lstat(base); err == nil && !fi.Mode().IsRegular() {
+		return errOutputMoved
+	}
+	name := ".openace-img-" + rand.Text() + filepath.Ext(base)
+	f, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return moved(err)
+	}
+	defer dir.Remove(name) // fails harmlessly once renamed
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(0o644)
+	}
+	if err == nil {
+		var fi os.FileInfo
+		if fi, err = f.Stat(); err == nil && (!fi.Mode().IsRegular() || fi.Size() != int64(len(data))) {
+			err = errors.New("file sementara gambar berubah")
+		}
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if !same() {
+		return errOutputMoved
+	}
+	if d, err := filepath.EvalSymlinks(filepath.Dir(filepath.Join(filepath.Dir(outAbs), name))); err != nil || d != filepath.Dir(outAbs) {
+		return errOutputMoved
+	}
+	return dir.Rename(name, base)
 }
 
 // imageError maps an engine's error for agentDone.

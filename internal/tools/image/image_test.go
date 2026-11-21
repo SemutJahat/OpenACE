@@ -99,16 +99,18 @@ func TestGeminiRequestShape(t *testing.T) {
 	img := pngBytes(t)
 	ts, c := geminiServer(t, 200, imageResp(t, "inlineData", img))
 	dir := t.TempDir()
-	ref := filepath.Join(dir, "ref.png")
-	os.WriteFile(ref, img, 0o644)
 	g := Gemini{BaseURL: ts.URL, Key: "kunci-rahasia"}
-	res, err := g.Generate(context.Background(), Request{Prompt: "kucing oranye", Refs: []string{ref}, Size: "1080x1920",
-		Out: filepath.Join(dir, "out.png"), Dir: dir, Model: "gemini-x"})
+	// The bytes are used, never the path.
+	res, err := g.Generate(context.Background(), Request{Prompt: "kucing oranye", Refs: []string{"/nonexistent/ref.png"},
+		RefData: [][]byte{img}, Size: "1080x1920", Out: filepath.Join(dir, "out.png"), Dir: dir, Model: "gemini-x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Model != "gemini-x" {
-		t.Fatalf("model %q", res.Model)
+	if res.Model != "gemini-x" || res.Mime != "image/png" || !bytes.Equal(res.Data, img) {
+		t.Fatalf("res model %q mime %q %d bytes", res.Model, res.Mime, len(res.Data))
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "out.png")); err == nil {
+		t.Fatal("API engine wrote by path")
 	}
 	if c.path != "POST /v1beta/models/gemini-x:generateContent" || c.key != "kunci-rahasia" {
 		t.Fatalf("path %q key %q", c.path, c.key)
@@ -142,13 +144,25 @@ func TestGeminiWritesImage(t *testing.T) {
 	for _, field := range []string{"inlineData", "inline_data"} {
 		ts, _ := geminiServer(t, 200, imageResp(t, field, img))
 		out := filepath.Join(t.TempDir(), "o.png")
-		if _, err := (Gemini{BaseURL: ts.URL, Key: "k"}).Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out}); err != nil {
+		res, err := (Gemini{BaseURL: ts.URL, Key: "k"}).Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out})
+		if err != nil {
 			t.Fatalf("%s: %v", field, err)
 		}
-		got, err := os.ReadFile(out)
-		if err != nil || !bytes.Equal(got, img) {
-			t.Fatalf("%s: wrote %d bytes, %v", field, len(got), err)
+		if !bytes.Equal(res.Data, img) || res.Mime != "image/png" {
+			t.Fatalf("%s: returned %d bytes, %q", field, len(res.Data), res.Mime)
 		}
+		if _, err := os.Lstat(out); err == nil {
+			t.Fatalf("%s: wrote by path", field)
+		}
+	}
+}
+
+func TestGeminiRejectsNonImageRef(t *testing.T) {
+	ts, c := geminiServer(t, 200, imageResp(t, "inlineData", pngBytes(t)))
+	_, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", RefData: [][]byte{[]byte("teks")}})
+	var ie InputError
+	if !errors.As(err, &ie) || c.path != "" {
+		t.Fatalf("err %v called %q", err, c.path)
 	}
 }
 
@@ -204,6 +218,14 @@ func TestOpenAIEngineB64AndSameHostURL(t *testing.T) {
 	var auth []string
 	var body map[string]any
 	mode := "b64"
+	// Same 127.0.0.1, another port: a different host:port, never fetched.
+	foreignHits := 0
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foreignHits++
+		w.Write(img)
+	}))
+	defer foreign.Close()
+	foreignHost := strings.TrimPrefix(foreign.URL, "http://")
 	var ts *httptest.Server
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/files/x.png" {
@@ -226,21 +248,24 @@ func TestOpenAIEngineB64AndSameHostURL(t *testing.T) {
 		case "relurl":
 			fmt.Fprint(w, `{"data":[{"url":"/files/x.png"}]}`)
 		case "foreign":
-			fmt.Fprint(w, `{"data":[{"url":"http://example.invalid/x.png"}]}`)
+			fmt.Fprintf(w, `{"data":[{"url":%q}]}`, foreign.URL+"/x.png")
 		}
 	}))
 	defer ts.Close()
 	dir := t.TempDir()
+	var last Result
 	gen := func(key, model string) error {
-		os.Remove(filepath.Join(dir, "o.png"))
-		_, err := OpenAI{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "anjing", Size: "1024x1024", Out: filepath.Join(dir, "o.png"), Model: model})
+		var err error
+		last, err = OpenAI{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "anjing", Size: "1024x1024", Out: filepath.Join(dir, "o.png"), Model: model})
 		return err
 	}
 	check := func(what string) {
 		t.Helper()
-		got, err := os.ReadFile(filepath.Join(dir, "o.png"))
-		if err != nil || !bytes.Equal(got, img) {
-			t.Fatalf("%s: wrote %d bytes, %v", what, len(got), err)
+		if !bytes.Equal(last.Data, img) || last.Mime != "image/png" {
+			t.Fatalf("%s: returned %d bytes %q", what, len(last.Data), last.Mime)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "o.png")); err == nil {
+			t.Fatalf("%s: wrote by path", what)
 		}
 	}
 	if err := gen("sk-test", "gpt-image-1"); err != nil {
@@ -273,11 +298,11 @@ func TestOpenAIEngineB64AndSameHostURL(t *testing.T) {
 	mode = "foreign"
 	err := gen("", "")
 	var pe ProviderError
-	if !errors.As(err, &pe) {
+	if !errors.As(err, &pe) || !strings.Contains(err.Error(), foreignHost) {
 		t.Fatalf("foreign url: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "o.png")); err == nil {
-		t.Fatal("foreign url written")
+	if foreignHits != 0 || last.Data != nil {
+		t.Fatalf("foreign host fetched %d times", foreignHits)
 	}
 }
 
@@ -297,10 +322,15 @@ func TestOpenAIEngineRejectsRefs(t *testing.T) {
 	called := false
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
 	defer ts.Close()
-	_, err := OpenAI{BaseURL: ts.URL}.Generate(context.Background(), Request{Prompt: "p", Refs: []string{"/x/ref.png"}, Size: "1024x1024", Out: filepath.Join(t.TempDir(), "o.png")})
-	var ie InputError
-	if !errors.As(err, &ie) || err.Error() != "mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli" || called {
-		t.Fatalf("err %v called %v", err, called)
+	for _, req := range []Request{
+		{Prompt: "p", Refs: []string{"/x/ref.png"}, Size: "1024x1024"},
+		{Prompt: "p", RefData: [][]byte{pngBytes(t)}, Size: "1024x1024"},
+	} {
+		_, err := OpenAI{BaseURL: ts.URL}.Generate(context.Background(), req)
+		var ie InputError
+		if !errors.As(err, &ie) || err.Error() != "mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli" || called {
+			t.Fatalf("err %v called %v", err, called)
+		}
 	}
 }
 
@@ -354,6 +384,23 @@ func TestCLITemplateExpandsRefs(t *testing.T) {
 	if _, err := Expand(`{prompt} x`, Request{Prompt: "rm"}); err == nil {
 		t.Fatal("placeholder program accepted")
 	}
+	// A value that would start an argument with "-" is refused.
+	var ie InputError
+	if _, err := Expand(`gen {prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); !errors.As(err, &ie) || err.Error() != `prompt tidak boleh diawali "-"` {
+		t.Fatalf("dash prompt: %v", err)
+	}
+	if _, err := Expand(`gen --p={prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); err != nil {
+		t.Fatalf("dash prompt inside a token: %v", err)
+	}
+	if _, err := Expand(`gen {prompt} {out}`, Request{Prompt: "p", Out: "-o.png"}); !errors.As(err, &ie) {
+		t.Fatalf("dash out: %v", err)
+	}
+	if _, err := Expand(`gen -C {dir} {out}`, Request{Prompt: "p", Out: "/o.png", Dir: "-d"}); !errors.As(err, &ie) {
+		t.Fatalf("dash dir: %v", err)
+	}
+	if _, err := Expand(CodexTemplate, Request{Prompt: "-x", Out: "/o.png", Dir: "/p"}); err != nil {
+		t.Fatalf("codex template, dash prompt mid-token: %v", err)
+	}
 }
 
 // fakeTool writes a script that records its argv (one per line) in
@@ -377,6 +424,8 @@ while [ $# -gt 0 ]; do if [ "$1" = "--out" ]; then out="$2"; fi; shift; done
 		body += `echo "bukan gambar" > "$out"` + "\n"
 	case "fail":
 		body += "echo 'kuota habis' >&2\nexit 3\n"
+	case "symlink":
+		body += `ln -sf "` + dir + `/fixture.png" "$out"` + "\n"
 	}
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
@@ -452,6 +501,54 @@ func TestCLIOutputMissing(t *testing.T) {
 	}
 }
 
+func TestCLIRejectsSymlinkOutput(t *testing.T) {
+	script, _ := fakeTool(t, "symlink")
+	work := t.TempDir()
+	_, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if !errors.Is(err, ErrNoOutput) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestCLIReturnsBytes(t *testing.T) {
+	script, dir := fakeTool(t, "png")
+	work := t.TempDir()
+	res, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	want, _ := os.ReadFile(filepath.Join(dir, "fixture.png"))
+	if err != nil || !bytes.Equal(res.Data, want) || res.Mime != "image/png" {
+		t.Fatalf("err %v %d bytes %q", err, len(res.Data), res.Mime)
+	}
+}
+
+// A child left running after the CLI exits neither delays the answer nor
+// survives it.
+func TestCLIKillsLeftoversAfterExit(t *testing.T) {
+	work := t.TempDir()
+	start := time.Now()
+	res, err := CLI{Command: `/bin/sh -c 'sleep 30 & echo $! > child; cp "$0" "$1"' ` + writeFixture(t) + ` {out}`}.Generate(context.Background(),
+		Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
+	if err != nil || len(res.Data) == 0 {
+		t.Fatalf("err %v", err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatalf("took %v", time.Since(start))
+	}
+	b, _ := os.ReadFile(filepath.Join(work, "child"))
+	var pid int
+	fmt.Sscan(string(b), &pid)
+	if pid == 0 {
+		t.Fatal("no child pid")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("child %d still alive", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestCLIRejectsNonImage(t *testing.T) {
 	script, _ := fakeTool(t, "text")
 	work := t.TempDir()
@@ -503,20 +600,21 @@ func TestCLITimeoutKillsGroup(t *testing.T) {
 	}
 }
 
-func TestCheckFile(t *testing.T) {
+func TestReadImageFile(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "g.png")
-	os.WriteFile(good, pngBytes(t), 0o644)
-	if err := CheckFile(good); err != nil {
-		t.Fatal(err)
+	img := pngBytes(t)
+	os.WriteFile(good, img, 0o644)
+	if b, mime, err := ReadImageFile(good); err != nil || !bytes.Equal(b, img) || mime != "image/png" {
+		t.Fatalf("good: %d %q %v", len(b), mime, err)
 	}
 	bad := filepath.Join(dir, "b.png")
 	os.WriteFile(bad, []byte("no"), 0o644)
 	link := filepath.Join(dir, "l.png")
 	os.Symlink(good, link)
 	for _, p := range []string{bad, link, filepath.Join(dir, "missing.png"), dir} {
-		if err := CheckFile(p); !errors.Is(err, ErrNoOutput) {
-			t.Errorf("CheckFile(%s) = %v", p, err)
+		if _, _, err := ReadImageFile(p); !errors.Is(err, ErrNoOutput) {
+			t.Errorf("ReadImageFile(%s) = %v", p, err)
 		}
 	}
 }
