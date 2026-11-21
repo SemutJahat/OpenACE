@@ -129,7 +129,17 @@ function AssetForm({
   )
 }
 
-function AssetDetailView({ id, onChanged }: { id: string; onChanged: () => void }) {
+/** Sheet header; the title is the loaded asset's name, then the list item's, so it stays right after archiving. */
+function AssetSheetHeader({ name }: { name?: string }) {
+  return (
+    <SheetHeader>
+      <SheetTitle>{name || "Aset"}</SheetTitle>
+      <SheetDescription>Detail, versi, dan produksi pemakai.</SheetDescription>
+    </SheetHeader>
+  )
+}
+
+function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallbackName?: string; onChanged: () => void }) {
   const [d, setD] = useState<AssetDetail | null>(null)
   const [error, setError] = useState("")
   const [editing, setEditing] = useState(false)
@@ -159,110 +169,117 @@ function AssetDetailView({ id, onChanged }: { id: string; onChanged: () => void 
 
   if (!d)
     return (
-      <div className="px-4">
-        {error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="space-y-3">
-            <Skeleton className="h-6 w-2/3" />
-            <Skeleton className="h-28 w-full" />
-            <Skeleton className="h-16 w-full" />
-          </div>
-        )}
-      </div>
+      <>
+        <AssetSheetHeader name={fallbackName} />
+        <div className="px-4">
+          {error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-3">
+              <Skeleton className="h-6 w-2/3" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          )}
+        </div>
+      </>
     )
   const a = d.asset
   const versions = [...(d.versions ?? [])].sort((x, y) => y.version - x.version)
   return (
-    <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-6">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="secondary">{kindLabel(a.kind)}</Badge>
-        <AssetStatusBadge status={a.status} />
-        {a.origin && <Badge variant="outline">{originLabel(a.origin)}</Badge>}
-      </div>
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      {a.origin === "external" && a.sourceUrl && (
-        <p className="text-sm text-muted-foreground">
-          Sumber:{" "}
-          {safeHref(a.sourceUrl) ? (
-            <a href={safeHref(a.sourceUrl)!} target="_blank" rel="noopener noreferrer" className="underline">
-              {a.sourceUrl}
-            </a>
-          ) : (
-            a.sourceUrl
+    <>
+      <AssetSheetHeader name={a.name || fallbackName} />
+      <div className="flex flex-col gap-4 overflow-y-auto px-4 pb-6">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="secondary">{kindLabel(a.kind)}</Badge>
+          <AssetStatusBadge status={a.status} />
+          {a.origin && <Badge variant="outline">{originLabel(a.origin)}</Badge>}
+        </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {a.origin === "external" && a.sourceUrl && (
+          <p className="text-sm text-muted-foreground">
+            Sumber:{" "}
+            {safeHref(a.sourceUrl) ? (
+              <a href={safeHref(a.sourceUrl)!} target="_blank" rel="noopener noreferrer" className="underline">
+                {a.sourceUrl}
+              </a>
+            ) : (
+              a.sourceUrl
+            )}
+          </p>
+        )}
+        {a.description && <p className="text-sm">{a.description}</p>}
+        {(a.tags ?? []).length > 0 && <div className="text-sm text-muted-foreground">{(a.tags ?? []).map((t) => `#${t}`).join(" ")}</div>}
+        <div className="flex flex-wrap gap-2">
+          {a.status !== "active" && (
+            <Button size="sm" onClick={() => act(() => activateAsset(a.id), "Aset diaktifkan.")}>
+              Aktifkan
+            </Button>
           )}
-        </p>
-      )}
-      {a.description && <p className="text-sm">{a.description}</p>}
-      {(a.tags ?? []).length > 0 && <div className="text-sm text-muted-foreground">{(a.tags ?? []).map((t) => `#${t}`).join(" ")}</div>}
-      <div className="flex flex-wrap gap-2">
-        {a.status !== "active" && (
-          <Button size="sm" onClick={() => act(() => activateAsset(a.id), "Aset diaktifkan.")}>
-            Aktifkan
+          {a.status !== "archived" && (
+            <Button size="sm" variant="outline" onClick={() => act(() => archiveAsset(a.id), "Aset diarsipkan.")}>
+              Arsipkan
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
+            Edit
           </Button>
-        )}
-        {a.status !== "archived" && (
-          <Button size="sm" variant="outline" onClick={() => act(() => archiveAsset(a.id), "Aset diarsipkan.")}>
-            Arsipkan
-          </Button>
-        )}
-        <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
-          Edit
-        </Button>
-      </div>
-      {editing && (
-        <div className="rounded-lg border p-3">
-          <AssetForm
-            asset={a}
-            onCancel={() => setEditing(false)}
-            onDone={() => {
-              setEditing(false)
-              load()
-              onChanged()
-            }}
-          />
         </div>
-      )}
-      <Separator />
-      <h3 className="text-sm font-medium">Versi</h3>
-      {versions.map((v) => (
-        <div key={v.version} className="space-y-2 rounded-lg border p-3">
-          <div className="text-sm">
-            <b>v{v.version}</b> <span className="text-muted-foreground">{v.createdAt && new Date(v.createdAt).toLocaleString("id-ID")}</span>
+        {editing && (
+          <div className="space-y-3 rounded-lg border p-3">
+            <h3 className="text-sm font-medium">Edit aset (versi baru): {a.name}</h3>
+            <AssetForm
+              asset={a}
+              onCancel={() => setEditing(false)}
+              onDone={() => {
+                setEditing(false)
+                load()
+                onChanged()
+              }}
+            />
           </div>
-          <ul className="space-y-2">
-            {(v.files ?? []).map((f) => {
-              const url = assetFileURL(a.id, v.version, f)
-              return (
-                <li key={f} className="space-y-1 text-sm">
-                  <a href={url} target="_blank" rel="noreferrer" className="underline">
-                    {f}
-                  </a>
-                  {isImageFile(f) && <img className="max-h-48 rounded border" src={url} alt={f} />}
-                  {isAudioFile(f) && <audio className="w-full" src={url} controls />}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
-      <Separator />
-      <h3 className="text-sm font-medium">Dipakai oleh produksi</h3>
-      <ul className="space-y-1 text-sm">
-        {(d.productions ?? []).map((p) => (
-          <li key={p.id}>
-            {p.title} <span className="text-muted-foreground">· v{p.version}</span>
-          </li>
+        )}
+        <Separator />
+        <h3 className="text-sm font-medium">Versi</h3>
+        {versions.map((v) => (
+          <div key={v.version} className="space-y-2 rounded-lg border p-3">
+            <div className="text-sm">
+              <b>v{v.version}</b> <span className="text-muted-foreground">{v.createdAt && new Date(v.createdAt).toLocaleString("id-ID")}</span>
+            </div>
+            <ul className="space-y-2">
+              {(v.files ?? []).map((f) => {
+                const url = assetFileURL(a.id, v.version, f)
+                return (
+                  <li key={f} className="space-y-1 text-sm">
+                    <a href={url} target="_blank" rel="noreferrer" className="underline">
+                      {f}
+                    </a>
+                    {isImageFile(f) && <img className="max-h-48 rounded border" src={url} alt={f} />}
+                    {isAudioFile(f) && <audio className="w-full" src={url} controls />}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
         ))}
-        {(d.productions ?? []).length === 0 && <li className="text-muted-foreground">Belum dipakai.</li>}
-      </ul>
-    </div>
+        <Separator />
+        <h3 className="text-sm font-medium">Dipakai oleh produksi</h3>
+        <ul className="space-y-1 text-sm">
+          {(d.productions ?? []).map((p) => (
+            <li key={p.id}>
+              {p.title} <span className="text-muted-foreground">· v{p.version}</span>
+            </li>
+          ))}
+          {(d.productions ?? []).length === 0 && <li className="text-muted-foreground">Belum dipakai.</li>}
+        </ul>
+      </div>
+    </>
   )
 }
 
@@ -274,7 +291,9 @@ export default function Assets() {
   const [error, setError] = useState("")
   const [loaded, setLoaded] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [open, setOpen] = useState("")
+  // The Sheet's id stays set while it slides out, so its content doesn't go blank.
+  const [openId, setOpenId] = useState("")
+  const [sheetOpen, setSheetOpen] = useState(false)
   const thumbs = useAssetThumbs(assets)
 
   const load = useCallback(async () => {
@@ -294,7 +313,7 @@ export default function Assets() {
     return () => clearTimeout(t)
   }, [load])
 
-  const openAsset = assets.find((a) => a.id === open)
+  const openAsset = assets.find((a) => a.id === openId)
   const filtered = kind !== "" || status !== "" || q !== ""
 
   return (
@@ -365,9 +384,12 @@ export default function Assets() {
               aria-label={`Buka aset ${a.name}`}
               className={cn(
                 "flex flex-col gap-2 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                open === a.id && "border-primary/60",
+                sheetOpen && openId === a.id && "border-primary/60",
               )}
-              onClick={() => setOpen(a.id)}
+              onClick={() => {
+                setOpenId(a.id)
+                setSheetOpen(true)
+              }}
             >
               <AssetThumb asset={a} file={thumbs[thumbKey(a)]} />
               <span className="truncate text-sm font-medium">{a.name}</span>
@@ -397,13 +419,13 @@ export default function Assets() {
         </DialogContent>
       </Dialog>
 
-      <Sheet open={!!open} onOpenChange={(o) => !o && setOpen("")}>
+      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent data-ui className="w-[560px] gap-0 sm:max-w-[560px]">
-          <SheetHeader>
-            <SheetTitle>{openAsset?.name ?? "Aset"}</SheetTitle>
-            <SheetDescription>Detail, versi, dan produksi pemakai.</SheetDescription>
-          </SheetHeader>
-          {open && <AssetDetailView key={open} id={open} onChanged={load} />}
+          {openId ? (
+            <AssetDetailView key={openId} id={openId} fallbackName={openAsset?.name} onChanged={load} />
+          ) : (
+            <AssetSheetHeader />
+          )}
         </SheetContent>
       </Sheet>
     </div>
