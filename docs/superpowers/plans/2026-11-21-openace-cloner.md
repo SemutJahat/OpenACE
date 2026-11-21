@@ -49,7 +49,7 @@
   Selain itu → 400 `tautan harus dari YouTube, TikTok, atau Instagram`. Produksi menerima paling banyak 5 link.
 - **Izin fetch:** skill `content-blueprint`. Tanpa skill itu → 403 `peran ini tidak boleh memakai fetch`.
 - **Perintah agent:** `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]`.
-  - Tanpa flag berarti ketiganya. `--lang` default bahasa produksi, lalu `en`.
+  - Tanpa flag berarti ketiganya. `--lang` kosong berarti bahasa asli video diutamakan (lihat Pemilihan subtitle); bahasa produksi lalu `en` jadi cadangan. *(Diubah saat eksekusi, ruling R18.)*
   - CLI mencetak folder hasil di baris pertama, lalu `transcript: captions|auto-captions|stt|none`.
   - Waktu tunggu socket 16 menit. URL yang bukan `http(s)://` → exit 2.
 - **Aksi server `fetch`:**
@@ -71,10 +71,12 @@
   3. `subtitles` `en`;
   4. `automatic_captions` `en`.
 
+  *(R18, saat eksekusi: urutan di atas berlaku kalau `--lang` diisi. Tanpa `--lang`: subtitle manual berbahasa video (`language` di metadata), lalu auto-caption `*-orig`, lalu bahasa produksi manual/auto, lalu `en` manual/auto. Kalau unduhan subtitle gagal dan transkrip diminta, dipakai STT bila kunci dan ffmpeg ada. Siaran langsung ditolak.)*
+
   Yang terpilih diunduh tepat satu (`--write-subs` atau `--write-auto-subs`, `--sub-langs <kunci>`, `--sub-format vtt`). Kalau tidak ada sama sekali dan transkrip diminta, dipakai STT.
 - **Parser VTT:** buang tag `<c>`, `<…>`, dan timestamp sebaris. Gabungkan baris yang berulang dari auto-caption YouTube yang bergulir (teks yang sudah ada di cue sebelumnya tidak ditulis lagi). Buang cue kosong.
 - **STT (ElevenLabs Scribe):**
-  - `POST https://api.elevenlabs.io/v1/speech-to-text` multipart: `model_id` (setting `stt.model`, default `scribe_v2`), `file` (audio.mp3), `language_code` (kalau `lang` diisi), `timestamps_granularity=word`, `tag_audio_events=false`. Header `xi-api-key`.
+  - `POST https://api.elevenlabs.io/v1/speech-to-text` multipart: `model_id` (setting `stt.model`, default `scribe_v2`), `file` (audio.mp3), `language_code` (hanya kalau agent mengisi `--lang`; selain itu Scribe mendeteksi bahasa dan hasil deteksinya dicatat, R18), `timestamps_granularity=word`, `tag_audio_events=false`. Header `xi-api-key`.
   - Kata dengan `type` `word` dikelompokkan jadi segmen paling banyak 12 kata, dan segmen dipotong kalau jeda antar kata lebih dari 0,8 detik.
   - Kunci kosong → 400 `video ini tidak punya subtitle dan kunci ElevenLabs belum diisi untuk transkripsi`.
 - **Argumen yt-dlp** selalu: `--ignore-config --no-playlist --no-cookies-from-browser --no-warnings --newline`, lalu `--` sebelum URL. Output memakai nama tetap di folder sementara `source/.fetch-<acak>/`, bukan judul. `--ffmpeg-location <dir>` kalau ffmpeg ditemukan.
