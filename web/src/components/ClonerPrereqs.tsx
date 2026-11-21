@@ -36,17 +36,20 @@ export default function ClonerPrereqs() {
 
   const installing = st?.ytdlp.state === "installing" || watching
   const state = st?.ytdlp.state
+  // Pantau selama server melaporkan "installing" (mis. halaman dibuka saat pemasangan berjalan),
+  // dan juga sesaat setelah install() sampai pemasangan terlihat selesai.
   useEffect(() => {
-    if (!watching) return
     const w = watch.current
-    if (state === "installing") w.seen = true
-    // selesai: sudah terlihat installing lalu ready/failed, atau 10 polling tanpa pernah installing
-    if ((w.seen && (state === "ready" || state === "failed")) || (!w.seen && w.polls >= 10)) {
-      setWatching(false)
-      return
-    }
+    if (watching) {
+      if (state === "installing") w.seen = true
+      // selesai: sudah terlihat installing lalu ready/failed, atau 10 polling tanpa pernah installing
+      if ((w.seen && (state === "ready" || state === "failed")) || (!w.seen && w.polls >= 10)) {
+        setWatching(false)
+        return
+      }
+    } else if (state !== "installing") return
     const id = setTimeout(() => {
-      w.polls++
+      if (watching) w.polls++
       load()
     }, 1000)
     return () => clearTimeout(id)

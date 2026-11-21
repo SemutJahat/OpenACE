@@ -92,6 +92,8 @@ export default function Agents() {
   return (
     <div data-ui className="space-y-6">
       <PageHeader title="Agent" description="Agent terpasang, profil, kunci layanan, dan alat pendukung produksi." />
+      {/* forceMount keeps every tab mounted, so install polling, unsaved edits and the
+          YouTube auth link survive a tab switch. */}
       <Tabs defaultValue="profil">
         <TabsList className="flex-wrap">
           <TabsTrigger value="profil">Profil</TabsTrigger>
@@ -103,7 +105,7 @@ export default function Agents() {
           <TabsTrigger value="youtube">YouTube</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profil" className="space-y-6">
+        <TabsContent value="profil" forceMount className="space-y-6 data-[state=inactive]:hidden">
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -241,22 +243,22 @@ export default function Agents() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="kunci">
+        <TabsContent value="kunci" forceMount className="data-[state=inactive]:hidden">
           <Credentials />
         </TabsContent>
-        <TabsContent value="gambar">
+        <TabsContent value="gambar" forceMount className="data-[state=inactive]:hidden">
           <ImageEngines />
         </TabsContent>
-        <TabsContent value="suara">
+        <TabsContent value="suara" forceMount className="data-[state=inactive]:hidden">
           <Voice />
         </TabsContent>
-        <TabsContent value="remotion">
+        <TabsContent value="remotion" forceMount className="data-[state=inactive]:hidden">
           <RemotionSetup />
         </TabsContent>
-        <TabsContent value="cloner">
+        <TabsContent value="cloner" forceMount className="data-[state=inactive]:hidden">
           <ClonerPrereqs />
         </TabsContent>
-        <TabsContent value="youtube">
+        <TabsContent value="youtube" forceMount className="data-[state=inactive]:hidden">
           <YouTubeSettings />
         </TabsContent>
       </Tabs>
