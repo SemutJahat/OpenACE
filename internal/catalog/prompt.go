@@ -17,6 +17,10 @@ type PromptInput struct {
 
 const outcomes = "done, partly, nothing, blocked, refused, failed"
 
+const askRules = "Kalau kamu butuh jawaban pemilik untuk lanjut, jalankan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`, lalu tunggu; jawabannya akan diketik ke sesi ini, lalu lanjutkan dan tetap lapor di akhir. " +
+	"Kalau input tidak ada atau tugas mustahil, report blocked dengan note. Kalau tugas melanggar aturan atau tidak pantas, report refused. " +
+	"Kalau baru sebagian selesai, report partly. Kalau tidak ada yang bisa dikerjakan, report nothing. Kalau terjadi error yang tak bisa dipulihkan, report failed.\n"
+
 func langLine(p store.Production) string {
 	if p.Language == "" || p.Language == "id" {
 		return ""
@@ -36,7 +40,7 @@ func TaskPrompt(in PromptInput) string {
 		fmt.Fprintf(&b, "Judul: %s\n", p.Title)
 	}
 	if strings.TrimSpace(p.Brief) != "" {
-		fmt.Fprintf(&b, "Brief:\n%s\n", p.Brief)
+		fmt.Fprintf(&b, "Brief (isi di antara tanda <brief> dan </brief>):\n<brief>\n%s\n</brief>\n", p.Brief)
 	} else {
 		b.WriteString("Baca brief lengkap di brief.md.\n")
 	}
@@ -65,6 +69,8 @@ func TaskPrompt(in PromptInput) string {
 	b.WriteString("Kalau perlu bertanya kepada pemilik:\n")
 	b.WriteString("  \"$OPENACE_BIN\" ask \"<pertanyaan>\"\n")
 	fmt.Fprintf(&b, "Outcome yang sah untuk report: %s.\n", outcomes)
+	b.WriteString("Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok, lalu daftarkan tiap file dengan artifact put.\n")
+	b.WriteString(askRules)
 	b.WriteString("Kamu wajib melapor sebelum berhenti, apa pun hasilnya.\n")
 	return b.String()
 }
@@ -85,7 +91,9 @@ func ProductionInstructions(p store.Production) string {
 	b.WriteString("- Jangan mengubah file milik tugas lain kecuali tugasmu memintanya.\n")
 	b.WriteString("- Selalu lapor lewat `\"$OPENACE_BIN\" report --outcome <outcome> --note \"<ringkasan>\"` sebelum berhenti.\n")
 	fmt.Fprintf(&b, "- Outcome yang sah: %s.\n", outcomes)
-	b.WriteString("- Daftarkan file hasil dengan `\"$OPENACE_BIN\" artifact put <path>`, dan bertanya dengan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`.\n\n")
+	b.WriteString("- Daftarkan file hasil dengan `\"$OPENACE_BIN\" artifact put <path>`, dan bertanya dengan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`.\n")
+	b.WriteString("- Kalau butuh jawaban pemilik, pakai ask lalu tunggu jawabannya diketik ke sesi ini, lanjutkan, dan tetap lapor di akhir. Kalau tidak bisa lanjut, report blocked, refused, partly, nothing, atau failed sesuai keadaan.\n")
+	b.WriteString("- Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok dan daftarkan tiap file dengan artifact put.\n\n")
 	b.WriteString("## Membaca ulang tugas\n")
 	b.WriteString("Jalankan `\"$OPENACE_BIN\" task show` untuk melihat peran, input, output wajib, dan catatan tugasmu. Brief lengkap ada di brief.md.\n")
 	return b.String()

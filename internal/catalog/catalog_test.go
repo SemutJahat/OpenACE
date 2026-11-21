@@ -28,6 +28,13 @@ func TestValidateRejectsCycle(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsSelfLoop(t *testing.T) {
+	tpl := Template{ID: "x", Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"a"}}}}
+	if err := tpl.Validate(); err == nil {
+		t.Fatal("self-loop harus ditolak")
+	}
+}
+
 func TestValidateRejectsUnknownRole(t *testing.T) {
 	tpl := Template{ID: "x", Stages: []Stage{{ID: "a", Role: "tukang-sulap"}}}
 	if err := tpl.Validate(); err == nil {
@@ -76,13 +83,23 @@ func TestTaskPromptMentionsReportAndOutputs(t *testing.T) {
 		}
 	}
 	en := TaskPrompt(PromptInput{Role: role, Production: store.Production{Language: "en"}})
-	if !strings.Contains(en, "en") || !strings.Contains(en, "brief.md") {
+	if !strings.Contains(en, `bahasa dengan kode "en"`) || !strings.Contains(en, "brief.md") {
 		t.Error("bahasa lain / brief.md")
+	}
+	for _, w := range []string{"<brief>", "</brief>", "ask", "tunggu", "blocked", "nothing", "artifact put", "file nyata"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("prompt kurang %q", w)
+		}
 	}
 }
 
 func TestProductionInstructionsMentionsTaskShow(t *testing.T) {
 	s := ProductionInstructions(store.Production{Title: "T"})
+	for _, w := range []string{"tunggu", "blocked", "file nyata"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("instruksi kurang %q", w)
+		}
+	}
 	if !strings.Contains(s, `"$OPENACE_BIN" task show`) || !strings.Contains(s, "report") {
 		t.Error("instruksi kurang")
 	}
