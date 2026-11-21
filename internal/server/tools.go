@@ -146,8 +146,14 @@ func outputFile(p store.Production, rel string) (abs, clean string, err error) {
 // folder) as made by t, with origin (e.g. "task:<id>", "tool:tts"), logs it
 // on the task and announces the change.
 func (s *Server) recordArtifact(ctx context.Context, t store.Task, rel, kind, origin string) (store.Artifact, error) {
+	return s.recordArtifactSource(ctx, t, rel, kind, origin, store.ArtifactSource{})
+}
+
+// recordArtifactSource is recordArtifact with where the content came from
+// (a fetched link); an empty src keeps the previous version's source.
+func (s *Server) recordArtifactSource(ctx context.Context, t store.Task, rel, kind, origin string, src store.ArtifactSource) (store.Artifact, error) {
 	a, err := s.cfg.Store.PutArtifact(ctx, store.Artifact{
-		ProductionID: t.ProductionID, TaskID: t.ID, Path: rel, Kind: strings.TrimSpace(kind), Origin: origin,
+		ProductionID: t.ProductionID, TaskID: t.ID, Path: rel, Kind: strings.TrimSpace(kind), Origin: origin, Source: src,
 	})
 	if err != nil {
 		return store.Artifact{}, err

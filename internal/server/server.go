@@ -24,6 +24,8 @@ import (
 	"openace/internal/session"
 	"openace/internal/skills"
 	"openace/internal/store"
+	"openace/internal/tools/fetch"
+	"openace/internal/tools/stt"
 )
 
 // Config is what a Server runs on.
@@ -74,6 +76,13 @@ type Config struct {
 	// actions and the Remotion setup answer 400, and new productions get
 	// no remotion/ project.
 	Render *render.Manager
+	// Fetch finds yt-dlp and ffmpeg for the fetch action; nil answers 400
+	// "yt-dlp belum terpasang" and reports nothing installed.
+	Fetch *fetch.Tools
+	// Installer installs the managed yt-dlp; nil refuses the install route.
+	Installer *fetch.Installer
+	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
+	STT *stt.Client
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -127,6 +136,13 @@ type Server struct {
 	// once procsClosed is set, none starts.
 	procs       sync.WaitGroup
 	procsClosed bool
+
+	// fetchSlots holds the fetch and transcribe calls running server-wide
+	// (at most fetchSlotCount).
+	fetchSlots chan struct{}
+	// ytdlpInstalling is set, under setupMu, from the moment an install is
+	// accepted until it ends.
+	ytdlpInstalling bool
 }
 
 // procWaitLimit bounds how long Close waits for renders and setups to kill
@@ -166,7 +182,8 @@ func New(cfg Config) *Server {
 		cfg.Sessions.Bin = cfg.Bin
 	}
 	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
-		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1)}
+		taskOf: map[string]string{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1),
+		fetchSlots: make(chan struct{}, fetchSlotCount)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if e := cfg.Pipeline; e != nil {
 		if e.Starter == nil {

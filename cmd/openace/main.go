@@ -27,7 +27,9 @@ import (
 	"openace/internal/session"
 	"openace/internal/skills"
 	"openace/internal/store"
+	"openace/internal/tools/fetch"
 	"openace/internal/tools/image"
+	"openace/internal/tools/stt"
 	"openace/web"
 )
 
@@ -161,8 +163,11 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := rm.Install(); err != nil {
 		fmt.Fprintf(stderr, "openace: template Remotion: %v\n", err)
 	}
+	// The Cloner's fetch finds yt-dlp (managed in <home>/bin first) and
+	// ffmpeg; the managed yt-dlp is installed only when the owner asks.
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
-		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm})
+		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm,
+		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{}})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.
