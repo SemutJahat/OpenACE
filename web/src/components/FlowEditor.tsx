@@ -1,5 +1,5 @@
-import { PlusIcon, TrashIcon } from "@radix-ui/react-icons"
-import { validateFlow } from "../flow"
+import { Cross2Icon, PlusIcon, TrashIcon } from "@radix-ui/react-icons"
+import { toggleAfter, unknownAfter, validateFlow } from "../flow"
 import type { RoleInfo, TeamStage } from "../api"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -44,6 +44,8 @@ export default function FlowEditor({
       {stages.map((s, i) => {
         const others = stages.filter((o, j) => j !== i && o.id)
         const after = s.after ?? []
+        const knownIds = others.map((o) => o.id)
+        const unknown = unknownAfter(after, knownIds)
         return (
           <div key={i} className="rounded-lg border bg-card/50 p-3">
             <div className="flex items-start gap-3">
@@ -57,6 +59,7 @@ export default function FlowEditor({
                     value={s.role}
                     onChange={(v) => update(i, { role: v })}
                     options={roles.map((r) => ({ value: r.id, label: r.name }))}
+                    emptyLabel="(pilih peran)"
                     ariaLabel="Peran tahap"
                   />
                 </LibraryField>
@@ -73,13 +76,27 @@ export default function FlowEditor({
                             variant={on ? "secondary" : "outline"}
                             aria-pressed={on}
                             className={cn(on && "border-primary/40")}
-                            onClick={() => update(i, { after: on ? after.filter((a) => a !== o.id) : [...after, o.id] })}
+                            onClick={() => update(i, { after: toggleAfter(after, o.id, knownIds) })}
                           >
                             {o.id}
                           </Button>
                         )
                       })}
-                      {others.length === 0 && <span className="text-xs text-muted-foreground">Belum ada tahap lain.</span>}
+                      {unknown.map((a) => (
+                        <Button
+                          key={`unknown:${a}`}
+                          type="button"
+                          size="xs"
+                          variant="destructive"
+                          aria-label={`Hapus tunggu tahap tidak dikenal: ${a || "(kosong)"}`}
+                          title="Tahap tidak dikenal; klik untuk menghapus"
+                          onClick={() => update(i, { after: after.filter((x) => x !== a) })}
+                        >
+                          {a || "(kosong)"}
+                          <Cross2Icon />
+                        </Button>
+                      ))}
+                      {others.length === 0 && unknown.length === 0 && <span className="text-xs text-muted-foreground">Belum ada tahap lain.</span>}
                     </div>
                   </LibraryField>
                 </div>
