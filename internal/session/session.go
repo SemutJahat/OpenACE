@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +31,11 @@ const (
 	// drainGrace is how long after the process exits its output may still
 	// be read, before whatever holds the terminal open is killed.
 	drainGrace = time.Second
-	killWait   = 5 * time.Second
+	// termGrace is how long Kill gives a session to exit on SIGTERM
+	// before it sends SIGKILL.
+	termGrace = 3 * time.Second
+	// closeWait bounds how long CloseAll waits for each session to end.
+	closeWait = termGrace + 2*drainGrace + 2*time.Second
 )
 
 // Spec describes a session to start.
@@ -47,6 +52,9 @@ type Manager struct {
 	Now func() time.Time
 	// Bin and Socket are handed to agents as OPENACE_BIN and OPENACE_SOCKET.
 	Bin, Socket string
+	// LogDir, when set, is where an ended session's scrollback is saved,
+	// as <LogDir>/<id>.log. Set it before the first Start.
+	LogDir string
 
 	onChange func(*Session)
 	mu       sync.Mutex
@@ -128,10 +136,12 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 		state:    StateStarting,
 		done:     make(chan struct{}),
 		readDone: make(chan struct{}),
+		reaped:   make(chan struct{}),
 	}
 	m.mu.Lock()
 	if _, dup := m.sessions[id]; dup {
 		m.mu.Unlock()
+		s.noLog = true // the id's log belongs to the session that has it
 		s.signal(syscall.SIGKILL)
 		go s.wait()
 		go s.read()
@@ -171,43 +181,51 @@ func (m *Manager) List() []*Session {
 	return out
 }
 
-// Kill ends the session's processes, waits for it to finish and removes it.
-// A session that already exited is just removed.
+// Kill asks the session's processes to stop and returns without waiting:
+// SIGTERM now, SIGKILL after termGrace if the process is still running.
+// The session leaves the Manager once it ended (see Session.Done).
 func (m *Manager) Kill(id string) error {
 	s, ok := m.Get(id)
 	if !ok {
 		return fmt.Errorf("session: %s tidak ditemukan", id)
 	}
-	select {
-	case <-s.done:
-	default:
-		s.signal(syscall.SIGKILL)
-	}
-	var err error
-	select {
-	case <-s.done:
-	case <-time.After(killWait):
-		err = fmt.Errorf("session: %s did not exit in %v", id, killWait)
-	}
-	m.mu.Lock()
-	if m.sessions[id] == s {
-		delete(m.sessions, id)
-	}
-	m.mu.Unlock()
-	return err
+	s.stop()
+	return nil
 }
 
-// CloseAll kills every session.
+// CloseAll kills every session and waits, a bounded time, for them to end.
 func (m *Manager) CloseAll() {
 	var wg sync.WaitGroup
 	for _, s := range m.List() {
+		s.stop()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = m.Kill(s.id)
+			select {
+			case <-s.done:
+			case <-time.After(closeWait):
+			}
 		}()
 	}
 	wg.Wait()
+}
+
+// LogPath returns where the log of session id is saved, and false when no
+// log is kept: LogDir is unset, or id is not a plain file name.
+func (m *Manager) LogPath(id string) (string, bool) {
+	if m.LogDir == "" || id == "" || filepath.Base(id) != id || !filepath.IsLocal(id) {
+		return "", false
+	}
+	return filepath.Join(m.LogDir, id+".log"), true
+}
+
+// remove takes s out of the registry.
+func (m *Manager) remove(s *Session) {
+	m.mu.Lock()
+	if m.sessions[s.id] == s {
+		delete(m.sessions, s.id)
+	}
+	m.mu.Unlock()
 }
 
 // Session is one program running in a PTY.
@@ -224,6 +242,9 @@ type Session struct {
 	ptmx     *os.File
 	done     chan struct{}
 	readDone chan struct{}
+	reaped   chan struct{} // closed once the process was waited for
+	stopOnce sync.Once
+	noLog    bool // set before wait starts
 
 	mu         sync.Mutex
 	ring       *ring
@@ -256,8 +277,9 @@ func (s *Session) ExitCode() (int, bool) {
 	return s.exitCode, s.exited
 }
 
-// Done is closed once the process exited, its output was read and the
-// exited state was reported to onChange.
+// Done is closed once the process exited, its output was read, the exited
+// state was reported to onChange, the log was saved (when the Manager has a
+// LogDir) and the session left the Manager.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
 // Write types p into the session.
@@ -377,6 +399,7 @@ func (s *Session) read() {
 
 func (s *Session) wait() {
 	_ = s.cmd.Wait()
+	close(s.reaped)
 	code := exitCode(s.cmd.ProcessState)
 	// Let read drain what the program printed last; a child that outlives
 	// it and holds the terminal open is killed, and is not waited for.
@@ -394,17 +417,76 @@ func (s *Session) wait() {
 	s.exited, s.exitCode = true, code
 	changed := s.state != StateExited
 	s.state = StateExited
+	backlog := s.ring.Bytes() // read stops writing it once exited is set
+	s.mu.Unlock()
+	// Report exited before subscribers are closed and Done: whoever sees
+	// the terminal end or waits on Done finds the final state, and
+	// onChange has persisted it.
+	if changed && s.m.onChange != nil {
+		s.m.onChange(s)
+	}
+	// Save the log before leaving the registry, so a terminal opened for
+	// this id finds either the session or its log.
+	if p, ok := s.m.LogPath(s.id); ok && !s.noLog {
+		if err := writeLog(p, backlog); err != nil {
+			log.Printf("openace: simpan log sesi %s: %v", s.id, err)
+		}
+	}
+	s.m.remove(s)
+	s.mu.Lock()
 	for c := range s.subs {
 		close(c)
 	}
 	s.subs = nil
 	s.mu.Unlock()
-	// Report exited before Done closes: whoever waits on Done or Kill sees
-	// the final state, and onChange has persisted it.
-	if changed && s.m.onChange != nil {
-		s.m.onChange(s)
-	}
 	close(s.done)
+}
+
+// stop sends SIGTERM to the session's process group, and SIGKILL after
+// termGrace unless the process was reaped by then. Only the first call
+// does anything.
+func (s *Session) stop() {
+	s.stopOnce.Do(func() {
+		select {
+		case <-s.reaped:
+			return // wait already kills whatever still holds the terminal
+		default:
+		}
+		s.signal(syscall.SIGTERM)
+		go func() {
+			t := time.NewTimer(termGrace)
+			defer t.Stop()
+			select {
+			case <-s.reaped:
+			case <-t.C:
+				s.signal(syscall.SIGKILL)
+			}
+		}()
+	})
+}
+
+// writeLog saves data as the file p, readable only by its owner. It goes
+// through a temporary file so p is never seen half written.
+func writeLog(p string, data []byte) error {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".log-*") // mode 0600
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 func (s *Session) tick() {

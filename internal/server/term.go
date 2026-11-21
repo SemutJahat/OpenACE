@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
 
 	"github.com/coder/websocket"
 )
@@ -16,13 +18,19 @@ type termMsg struct {
 	Rows uint16 `json:"rows"`
 }
 
+// maxLog bounds how much of a saved log the terminal replays; logs are
+// written from a 2 MiB scrollback.
+const maxLog = 2 << 20
+
 // term streams a session's terminal: its scrollback as the first binary
 // frame, then live output; it takes input and resize messages, and closes
-// with 1000 once the session ended.
+// with 1000 once the session ended. For a session no longer running it
+// replays the saved log, if there is one, and closes with 1000.
 func (s *Server) term(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.cfg.Sessions.Get(r.PathValue("id"))
+	id := r.PathValue("id")
+	sess, ok := s.cfg.Sessions.Get(id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
+		s.termLog(w, r, id)
 		return
 	}
 	c, err := websocket.Accept(w, r, nil)
@@ -81,4 +89,36 @@ func (s *Server) term(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// termLog sends the saved log of ended session id as one binary frame and
+// closes with 1000; 404 when there is none.
+func (s *Server) termLog(w http.ResponseWriter, r *http.Request, id string) {
+	p, ok := s.cfg.Sessions.LogPath(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
+		return
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxLog))
+	f.Close()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "log sesi tidak terbaca")
+		return
+	}
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	if len(data) > 0 {
+		if err := c.Write(r.Context(), websocket.MessageBinary, data); err != nil {
+			return
+		}
+	}
+	c.Close(websocket.StatusNormalClosure, "sesi selesai")
 }

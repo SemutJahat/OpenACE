@@ -232,8 +232,8 @@ func TestBackgroundChildDoesNotHoldSession(t *testing.T) {
 	if code, ok := s.ExitCode(); !ok || code != 0 {
 		t.Fatalf("ExitCode() = %d, %v; want 0, true", code, ok)
 	}
-	if err := m.Kill(s.ID()); err != nil {
-		t.Fatalf("Kill of an exited session: %v", err)
+	if _, ok := m.Get(s.ID()); ok {
+		t.Fatal("exited session still registered")
 	}
 }
 
@@ -280,7 +280,9 @@ func TestExitedBeforeDone(t *testing.T) {
 	}
 }
 
-func TestKillReturnsAfterExitedReported(t *testing.T) {
+// TestKilledExitedBeforeDone: Kill does not wait, but whoever waits on
+// Done after it sees the exited state already reported.
+func TestKilledExitedBeforeDone(t *testing.T) {
 	for i := range 5 {
 		log := changeLog{delay: 20 * time.Millisecond}
 		m := NewManager(log.record)
@@ -288,11 +290,12 @@ func TestKillReturnsAfterExitedReported(t *testing.T) {
 		if err := m.Kill(s.ID()); err != nil {
 			t.Fatalf("Kill: %v", err)
 		}
+		waitDone(t, s)
 		if st := s.State(); st != StateExited {
-			t.Fatalf("run %d: State() after Kill = %q, want exited", i, st)
+			t.Fatalf("run %d: State() after Done = %q, want exited", i, st)
 		}
 		if !log.saw(StateExited) {
-			t.Fatalf("run %d: onChange(exited) not seen when Kill returned", i)
+			t.Fatalf("run %d: onChange(exited) not seen by Done", i)
 		}
 	}
 }
@@ -313,6 +316,7 @@ func TestHookCannotSetExited(t *testing.T) {
 	if err := m.Kill(s.ID()); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
+	waitDone(t, s)
 	if !log.saw(StateExited) {
 		t.Fatalf("real exit not reported after hooks tried to set exited")
 	}
@@ -380,5 +384,106 @@ func TestFilesInvalidExistingRefused(t *testing.T) {
 	}
 	if _, ok := m.Get("bad"); ok {
 		t.Fatal("session registered despite refusal")
+	}
+}
+
+// waitOutput polls the session's scrollback until it contains want.
+func waitOutput(t *testing.T, s *Session, want string) {
+	t.Helper()
+	deadline := time.Now().Add(waitFor)
+	for {
+		backlog, _, cancel := s.Subscribe()
+		cancel()
+		if bytes.Contains(backlog, []byte(want)) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("output %q lacks %q", backlog, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func readLog(t *testing.T, m *Manager, id string) []byte {
+	t.Helper()
+	p := filepath.Join(m.LogDir, id+".log")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read log: %v", err)
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := fi.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("log mode %o, want 600", perm)
+	}
+	return b
+}
+
+func TestLogWrittenOnExit(t *testing.T) {
+	m := NewManager(nil)
+	m.LogDir = filepath.Join(t.TempDir(), "logs")
+	s := startSpec(t, m, "printf", "hi")
+	waitDone(t, s)
+	if got := readLog(t, m, s.ID()); !bytes.Contains(got, []byte("hi")) {
+		t.Fatalf("log %q lacks hi", got)
+	}
+	if _, ok := m.Get(s.ID()); ok {
+		t.Fatal("Get after Done: session still registered")
+	}
+	if n := len(m.List()); n != 0 {
+		t.Fatalf("len(List()) after Done = %d, want 0", n)
+	}
+}
+
+func TestNoLogDirStillUnregisters(t *testing.T) {
+	m := NewManager(nil)
+	s := startSpec(t, m, "printf", "hi")
+	waitDone(t, s)
+	if _, ok := m.Get(s.ID()); ok {
+		t.Fatal("Get after Done: session still registered")
+	}
+}
+
+func TestKillGraceful(t *testing.T) {
+	m := NewManager(nil)
+	m.LogDir = t.TempDir()
+	s := startSpec(t, m, "sh", "-c", `trap 'echo bye; exit 0' TERM; echo ready; while :; do sleep 0.1; done`)
+	waitOutput(t, s, "ready")
+	start := time.Now()
+	if err := m.Kill(s.ID()); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Kill blocked for %v; want it to return at once", d)
+	}
+	waitDone(t, s)
+	if got := readLog(t, m, s.ID()); !bytes.Contains(got, []byte("bye")) {
+		t.Fatalf("log %q lacks bye: TERM was not delivered first", got)
+	}
+	if code, ok := s.ExitCode(); !ok || code != 0 {
+		t.Fatalf("ExitCode() = %d, %v; want 0, true", code, ok)
+	}
+}
+
+func TestKillEscalates(t *testing.T) {
+	m := NewManager(nil)
+	s := startSpec(t, m, "sh", "-c", `trap '' TERM; echo ready; while :; do sleep 0.1; done`)
+	waitOutput(t, s, "ready")
+	start := time.Now()
+	if err := m.Kill(s.ID()); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	select {
+	case <-s.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatalf("process ignoring TERM still alive after 5s")
+	}
+	if d := time.Since(start); d < 2*time.Second {
+		t.Fatalf("ended after %v: SIGKILL came before the grace period", d)
+	}
+	if code, _ := s.ExitCode(); code != 128+9 {
+		t.Fatalf("ExitCode() = %d, want %d (SIGKILL)", code, 128+9)
 	}
 }
