@@ -254,7 +254,6 @@ func TestUpgradeBuiltinComposer(t *testing.T) {
 		"goal":      func(r *Role) { r.Goal = "diubah pemilik" },
 		"skills":    func(r *Role) { r.Skills = []string{"platform-specs", "visual-style"} },
 		"outputs":   func(r *Role) { r.Outputs = []string{"renders/final.mp4"} },
-		"profil":    func(r *Role) { r.DefaultProfileID = "p1" },
 		"nama":      func(r *Role) { r.Name = "Penyusun" },
 		"instruksi": func(r *Role) { r.Instructions += " Tambahan." },
 	}
@@ -272,6 +271,20 @@ func TestUpgradeBuiltinComposer(t *testing.T) {
 		if !reflect.DeepEqual(got, edited) {
 			t.Errorf("%s: editan pemilik tertimpa: %+v", name, got)
 		}
+	}
+
+	// A default profile alone is not an edit: the upgrade keeps it.
+	libP, _ := newLib(t, nil)
+	withProfile := old
+	withProfile.DefaultProfileID = "p1"
+	plan3DB(t, libP, withProfile)
+	if err := libP.UpgradeBuiltinRoles(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantP := cur
+	wantP.DefaultProfileID = "p1"
+	if got, _ := libP.Role(ctx, "composer"); !reflect.DeepEqual(got, wantP) {
+		t.Fatalf("profil: %+v", got)
 	}
 
 	// A deleted Composer is not brought back by the upgrade.

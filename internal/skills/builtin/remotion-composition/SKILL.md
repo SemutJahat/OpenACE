@@ -6,8 +6,10 @@ description: "Pakai saat menyusun video atau carousel dengan Remotion di folder 
 
 ## Struktur remotion/
 ```
-remotion/src/index.ts                  mendaftarkan komposisi
-remotion/src/Root.tsx                  komposisi Main, Slide, SlideSquare
+remotion/src/index.ts                  memanggil registerRoot(Root)
+remotion/src/Root.tsx                  mendaftarkan komposisi Main, Slide, SlideSquare
+remotion/src/types.ts                  tipe data video.json dan carousel.json
+remotion/src/timing.ts                 menghitung frame dari seconds dan fps
 remotion/src/Main.tsx                  video 9:16 dari data/video.json
 remotion/src/Slide.tsx                 slide carousel dari data/carousel.json
 remotion/src/components/Scene.tsx      satu adegan: gambar, gerak, teks layar
@@ -16,7 +18,7 @@ remotion/src/data/video.json
 remotion/src/data/carousel.json
 remotion/public/                       salinan media produksi (diisi server, jangan diedit)
 ```
-Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×1080, satu frame, `index` memilih slide (default 0).
+Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×1080, satu frame, `index` memilih slide (default 0). Index di luar jangkauan gagal dengan pesan "slide ke-N tidak ada; jumlah slide M".
 
 ## remotion/src/data/video.json
 ```json
@@ -37,7 +39,7 @@ Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×
 
 ## Mengisi data
 1. Baca `script/storyboard.json` dan `design/style.md`. Untuk tiap adegan pilih gambar di `design/` yang paling cocok dengan visual adegan itu; urutan adegan mengikuti storyboard.
-2. Samakan `seconds` tiap adegan dengan durasi narasinya di `audio/alignment.json`: dari `start` kata pertama sampai `end` kata terakhir kalimat adegan itu. Jumlah `seconds` harus sama dengan durasi `audio/narration.mp3` (selisih paling banyak 0,5 detik).
+2. Hitung `seconds` dari `audio/alignment.json`. Petakan kata ke adegan dengan menghitung jumlah kata `narration` tiap adegan storyboard secara berurutan. Adegan i berlangsung dari `start` kata pertamanya sampai `start` kata pertama adegan berikutnya; adegan pertama mulai di 0; adegan terakhir berakhir di `end` kata terakhir ditambah ekor sekitar 0,5 detik. Dengan begitu jumlah `seconds` otomatis sama dengan panjang audio.
 3. Path media selalu relatif ke root produksi (`design/a.png`, `audio/narration.mp3`), bukan `public/...` dan bukan path absolut.
 
 ## Kapan mengubah kode React
@@ -46,6 +48,8 @@ Di kode, media wajib dirujuk dengan `staticFile("<path dari root produksi>")`, m
 
 ## Safe zone 9:16
 Subtitle dan teks layar harus berada di antara 250 px dari atas dan 420 px dari bawah, dengan margin kiri-kanan 80 px. Area di luarnya tertutup tombol dan teks aplikasi.
+
+Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan render video).
 
 ## Langkah video
 1. Isi `remotion/src/data/video.json`.

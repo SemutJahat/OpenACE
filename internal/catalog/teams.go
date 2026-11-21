@@ -60,10 +60,13 @@ var Teams = []Team{
 	}},
 }
 
-// validOutput accepts a non-empty pattern relative to the production folder
-// that has no ".." element.
+// validOutput accepts a non-empty, well-formed glob relative to the
+// production folder without surrounding spaces or a ".." element.
 func validOutput(pat string) bool {
-	if strings.TrimSpace(pat) == "" || path.IsAbs(pat) || strings.HasPrefix(pat, "\\") {
+	if pat == "" || pat != strings.TrimSpace(pat) || path.IsAbs(pat) || strings.HasPrefix(pat, "\\") {
+		return false
+	}
+	if _, err := path.Match(pat, ""); err != nil {
 		return false
 	}
 	for _, el := range strings.FieldsFunc(pat, func(r rune) bool { return r == '/' || r == '\\' }) {
@@ -76,7 +79,7 @@ func validOutput(pat string) bool {
 
 // Validate rejects unknown roles (checked through roleExists; nil accepts any),
 // missing After targets, duplicate IDs, cycles, and stage outputs that are
-// empty, absolute or contain "..".
+// empty, malformed, padded with spaces, absolute or contain "..".
 func (t Team) Validate(roleExists func(string) bool) error {
 	seen := map[string]bool{}
 	for _, s := range t.Stages {
@@ -92,7 +95,7 @@ func (t Team) Validate(roleExists func(string) bool) error {
 		}
 		for _, o := range s.Outputs {
 			if !validOutput(o) {
-				return fmt.Errorf("tahap %s punya pola output tidak sah: %q (harus relatif ke folder produksi, tanpa ..)", s.ID, o)
+				return fmt.Errorf("tahap %s punya pola output tidak sah: %q (harus pola glob yang sah, relatif ke folder produksi, tanpa spasi di tepi dan tanpa ..)", s.ID, o)
 			}
 		}
 	}

@@ -68,8 +68,8 @@ func (l *Library) Seed(ctx context.Context) error {
 }
 
 // UpgradeBuiltinRoles replaces each stored built-in role that still equals
-// an old version in oldBuiltinRoles with its current version. Roles the owner
-// edited or deleted stay as they are.
+// an old version in oldBuiltinRoles with its current version, keeping the
+// stored default profile. Roles the owner edited or deleted stay as they are.
 func (l *Library) UpgradeBuiltinRoles(ctx context.Context) error {
 	for _, old := range oldBuiltinRoles {
 		cur, ok := FindRole(old.ID)
@@ -88,6 +88,7 @@ func (l *Library) UpgradeBuiltinRoles(ctx context.Context) error {
 			return err
 		}
 		if sameRole(stored, old) {
+			cur.DefaultProfileID = stored.DefaultProfileID
 			if err := l.putRole(ctx, cur); err != nil {
 				return err
 			}
@@ -96,10 +97,11 @@ func (l *Library) UpgradeBuiltinRoles(ctx context.Context) error {
 	return nil
 }
 
-// sameRole compares every field the owner can edit.
+// sameRole compares every field the owner can edit except the default
+// profile, which picking does not make the role edited.
 func sameRole(a, b Role) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Goal == b.Goal && a.Instructions == b.Instructions &&
-		slices.Equal(a.Outputs, b.Outputs) && slices.Equal(a.Skills, b.Skills) && a.DefaultProfileID == b.DefaultProfileID
+		slices.Equal(a.Outputs, b.Outputs) && slices.Equal(a.Skills, b.Skills)
 }
 
 func (l *Library) putRole(ctx context.Context, r Role) error {

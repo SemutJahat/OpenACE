@@ -173,7 +173,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 }
 
 func TestValidateRejectsBadStageOutputs(t *testing.T) {
-	for _, outs := range [][]string{{""}, {"  "}, {"/etc/passwd"}, {"../luar.png"}, {"slides/../../x.png"}, {"slides/.."}, {"slides/*.png", ""}} {
+	for _, outs := range [][]string{{""}, {"  "}, {"/etc/passwd"}, {"../luar.png"}, {"slides/../../x.png"}, {"slides/.."}, {"slides/*.png", ""}, {"slides/[.png"}, {" slides/*.png"}, {"slides/*.png "}} {
 		tm := Team{Stages: []Stage{{ID: "a", Role: "composer", Outputs: outs}}}
 		if err := tm.Validate(roleOK); err == nil {
 			t.Errorf("outputs %q harus ditolak", outs)
@@ -193,7 +193,7 @@ func TestComposerUsesRemotion(t *testing.T) {
 	if !reflect.DeepEqual(r.Skills, []string{"remotion-composition", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"renders/*.mp4"}) {
 		t.Fatalf("%+v", r)
 	}
-	for _, w := range []string{"remotion/src/data/video.json", "openace render video", "openace render frames", "renders/video.mp4"} {
+	for _, w := range []string{"remotion/src/data/video.json", `"$OPENACE_BIN" render video`, `"$OPENACE_BIN" render frames`, "renders/video.mp4"} {
 		if !strings.Contains(r.Instructions, w) {
 			t.Errorf("instruksi kurang %q", w)
 		}

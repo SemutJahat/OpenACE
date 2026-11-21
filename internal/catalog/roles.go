@@ -31,9 +31,9 @@ var Roles = []Role{
 		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
 		Instructions: "Baca skill remotion-composition sebelum mulai. Isi remotion/src/data/video.json dari storyboard, gambar di design/, dan narasi di audio/ (durasi adegan mengikuti alignment.json). " +
-			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `openace render frames` dan periksa lembar kontaknya. " +
-			"Lalu render dengan `openace render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `openace render frames --in renders/video.mp4`. " +
-			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `openace render still`.",
+			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `\"$OPENACE_BIN\" render frames` dan periksa lembar kontaknya. " +
+			"Lalu render dengan `\"$OPENACE_BIN\" render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `\"$OPENACE_BIN\" render frames --in renders/video.mp4`. " +
+			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `\"$OPENACE_BIN\" render still`.",
 		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
 		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",
@@ -46,8 +46,9 @@ var Roles = []Role{
 }
 
 // oldBuiltinRoles are earlier versions of built-in roles. A stored role equal
-// to one of them in every field the owner can edit was never edited, and
-// UpgradeBuiltinRoles replaces it with the current version.
+// to one of them in name, goal, instructions, outputs and skills was never
+// edited (a chosen default profile does not count), and UpgradeBuiltinRoles
+// replaces it with the current version, keeping that default profile.
 var oldBuiltinRoles = []Role{
 	// Plan 3: before remotion-composition.
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",

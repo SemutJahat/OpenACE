@@ -263,7 +263,8 @@ func TestRemotionCompositionSkill(t *testing.T) {
 		`staticFile("design/`, "250 px", "420 px", "80 px",
 		`"$OPENACE_BIN" render frames --composition Main --count 6`, `"$OPENACE_BIN" render video`,
 		`"$OPENACE_BIN" render frames --in renders/video.mp4`, `--composition Slide --props '{"index":`,
-		"SlideSquare", "660000", `"$OPENACE_BIN" artifact list`, "report",
+		"SlideSquare", "660000", "Langkah carousel saja", "slide ke-N tidak ada; jumlah slide M",
+		"timing.ts", "types.ts", "registerRoot", "ekor", `"$OPENACE_BIN" artifact list`, "report",
 	} {
 		if !strings.Contains(c, w) {
 			t.Errorf("skill kurang %q", w)
