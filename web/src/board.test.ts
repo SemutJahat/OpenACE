@@ -10,6 +10,7 @@ import {
   outcomeLabel,
   progressLabel,
   progressReducer,
+  tracksProgress,
   remotionStateLabel,
   previewKind,
   productionStatusLabel,
@@ -116,6 +117,30 @@ test("latestArtifact compares timestamps as dates, not strings", () => {
   const a = (path: string, createdAt: string) => ({ path, kind: "", version: 1, origin: "", taskId: "t", createdAt })
   // string comparison would pick "x" ("...+07:00" sorts after "...Z" at same prefix), dates pick "y"
   expect(latestArtifact([a("x", "2026-01-01T10:00:00+07:00"), a("y", "2026-01-01T05:00:00Z")])?.path).toBe("y")
+})
+
+describe("tool progress", () => {
+  test("tracksProgress accepts render, fetch and transcribe", () => {
+    expect(tracksProgress("render")).toBe(true)
+    expect(tracksProgress("fetch")).toBe(true)
+    expect(tracksProgress("transcribe")).toBe(true)
+    expect(tracksProgress("lain")).toBe(false)
+    expect(tracksProgress(undefined)).toBe(false)
+  })
+  test("progressLabel names the fetch and transcribe stages", () => {
+    expect(progressLabel("meta", 0)).toBe("Metadata 0%")
+    expect(progressLabel("captions", 0)).toBe("Subtitle 0%")
+    expect(progressLabel("transcribe", 0)).toBe("Transkrip 0%")
+    expect(progressLabel("download", 37)).toBe("Unduh 37%")
+  })
+  test("a fetch event shows on the card, then the next stage replaces it", () => {
+    let s = progressReducer(emptyProgress, { kind: "task", taskId: "t1", status: "running" })
+    s = progressReducer(s, { kind: "progress", taskId: "t1", stage: "meta", percent: 0 })
+    expect(s.byTask.t1).toEqual({ stage: "meta", percent: 0 })
+    s = progressReducer(s, { kind: "progress", taskId: "t1", stage: "meta", percent: 100 })
+    s = progressReducer(s, { kind: "progress", taskId: "t1", stage: "download", percent: 12 })
+    expect(s.byTask.t1).toEqual({ stage: "download", percent: 12 })
+  })
 })
 
 describe("render progress", () => {
