@@ -55,8 +55,15 @@ func Open(root string) (*Library, error) {
 		return nil, err
 	}
 	for _, n := range names {
-		if _, err := os.Lstat(filepath.Join(root, n)); err == nil {
-			continue
+		// A folder already there is the owner's, unless it has no SKILL.md:
+		// then a seed crashed half-way, and it is written again.
+		if fi, err := os.Lstat(filepath.Join(root, n)); err == nil {
+			if !fi.IsDir() {
+				continue
+			}
+			if _, err := os.Lstat(filepath.Join(root, n, skillFile)); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 		}
 		if err := l.writeBuiltin(n); err != nil {
 			return nil, err
