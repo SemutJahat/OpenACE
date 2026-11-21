@@ -49,6 +49,66 @@ func init() {
 	agentTools["render-video"] = (*Server).agentRenderVideo
 	agentTools["render-still"] = (*Server).agentRenderStill
 	agentTools["render-frames"] = (*Server).agentRenderFrames
+	agentTools["render-probe"] = (*Server).agentRenderProbe
+}
+
+// probeTimeout bounds one ffprobe run of render-probe.
+var probeTimeout = 30 * time.Second
+
+// notReadyErr is Remotion missing, answered as a conflict (409).
+type notReadyErr struct{}
+
+func (notReadyErr) Error() string { return render.ErrNotReady.Error() }
+func (notReadyErr) Unwrap() error { return pipeline.ErrConflict }
+
+type probeResult struct {
+	Seconds    float64 `json:"seconds"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	FPS        float64 `json:"fps"`
+	VideoCodec string  `json:"videoCodec"`
+	AudioCodec string  `json:"audioCodec"`
+	HasAudio   bool    `json:"hasAudio"`
+}
+
+// agentRenderProbe reports duration, size, fps and codecs of a media file in
+// the production, for the Reviewer's technical check.
+func (s *Server) agentRenderProbe(w http.ResponseWriter, r *http.Request, b agentBody) {
+	var in renderRequest
+	if err := json.Unmarshal(b.Raw, &in); err != nil {
+		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		return
+	}
+	_, p, err := s.agentToolTask(r.Context(), b, "render", "review-rubric", "remotion-composition")
+	if err != nil {
+		s.agentDone(w, err, nil)
+		return
+	}
+	if strings.TrimSpace(in.In) == "" {
+		s.agentDone(w, badInput{"in wajib diisi"}, nil)
+		return
+	}
+	abs, err := inputFile(p, strings.TrimSpace(in.In))
+	if err != nil {
+		s.agentDone(w, err, nil)
+		return
+	}
+	m := s.cfg.Render
+	if m == nil || m.Ready() != nil {
+		s.agentDone(w, notReadyErr{}, nil)
+		return
+	}
+	dctx, cancel := s.detachedToolContext(r)
+	defer cancel()
+	dctx, cancelT := context.WithTimeout(dctx, probeTimeout)
+	defer cancelT()
+	pr, err := m.Probe(dctx, abs)
+	if err != nil {
+		s.agentDone(w, engineErr(err), nil)
+		return
+	}
+	s.agentDone(w, nil, probeResult{Seconds: pr.Seconds, Width: pr.Width, Height: pr.Height, FPS: pr.FPS,
+		VideoCodec: pr.VideoCodec, AudioCodec: pr.AudioCodec, HasAudio: pr.AudioCodec != ""})
 }
 
 // renderRequest is the body of `openace render ...`, beside the session fields.

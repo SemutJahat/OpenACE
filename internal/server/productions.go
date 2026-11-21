@@ -60,6 +60,10 @@ type taskJSON struct {
 	StartedAt    *time.Time `json:"startedAt"`
 	EndedAt      *time.Time `json:"endedAt"`
 	CreatedAt    time.Time  `json:"createdAt"`
+
+	RetryNote        string `json:"retryNote"`
+	ReviewRounds     int    `json:"reviewRounds"`
+	AwaitingApproval bool   `json:"awaitingApproval"`
 }
 
 type artifactJSON struct {
@@ -137,6 +141,7 @@ func (s *Server) taskJSON(t store.Task) taskJSON {
 		Status: t.Status, Column: pipeline.Column(t, state), ProfileID: t.ProfileID, SessionID: t.SessionID,
 		SessionState: state, Attempt: t.Attempt, Outcome: t.Outcome, Note: t.Note, Question: t.Question,
 		DependsOn: orEmpty(t.DependsOn), StartedAt: t.StartedAt, EndedAt: t.EndedAt, CreatedAt: t.CreatedAt,
+		RetryNote: t.RetryNote, ReviewRounds: t.ReviewRounds, AwaitingApproval: t.AwaitingApproval,
 	}
 }
 
@@ -500,9 +505,18 @@ func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		ProfileID string `json:"profileId"`
+		Note      string `json:"note"`
 	}
 	if !readOptionalJSON(w, r, &req) {
 		return
+	}
+	note := strings.TrimSpace(req.Note)
+	if len(note) > pipeline.MaxAnswerBytes {
+		writeError(w, http.StatusBadRequest, "catatan terlalu panjang")
+		return
+	}
+	if note != "" {
+		note = "Catatan dari pemilik:\n" + note
 	}
 	profile := strings.TrimSpace(req.ProfileID)
 	if profile != "" {
@@ -514,13 +528,35 @@ func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := e.Retry(r.Context(), r.PathValue("id"), profile)
+	err := e.RetryWithNote(r.Context(), r.PathValue("id"), profile, note)
 	s.flushProductions()
 	if err != nil {
 		writeTaskError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// approveTask is the owner accepting a needs_you task. A missing required
+// output answers 409 with the engine's own text.
+func (s *Server) approveTask(w http.ResponseWriter, r *http.Request) {
+	e := s.pipelineOr503(w)
+	if e == nil {
+		return
+	}
+	id := r.PathValue("id")
+	err := e.Approve(r.Context(), id)
+	s.flushProductions()
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	t, err := s.cfg.Store.GetTask(r.Context(), id)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.taskJSON(t))
 }
 
 func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
