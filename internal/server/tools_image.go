@@ -165,7 +165,13 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	if image.Sniff(res.Data) == "" {
 		return nil, toolFailed{image.ErrNoOutput.Error()}
 	}
+	if err := s.toolStillCurrent(ctx, t); err != nil {
+		return nil, err
+	}
 	if err := writeImageOut(p, outRel, outAbs, res.Data); err != nil {
+		return nil, err
+	}
+	if err := s.toolStillCurrent(ctx, t); err != nil {
 		return nil, err
 	}
 	model := res.Model

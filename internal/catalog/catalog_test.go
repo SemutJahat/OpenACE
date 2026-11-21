@@ -112,7 +112,7 @@ func TestPromptsWarnAboutLongTools(t *testing.T) {
 		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
 		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
 	} {
-		for _, w := range []string{"10 menit", "2 menit", "600000", `"$OPENACE_BIN" artifact list`} {
+		for _, w := range []string{"10 menit", "2 menit", "660000", `"$OPENACE_BIN" artifact list`} {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s kurang %q", name, w)
 			}

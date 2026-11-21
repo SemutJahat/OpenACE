@@ -18,7 +18,7 @@ description: "Pakai saat membuat atau memakai ulang karakter agar wajah dan busa
    Aset tersimpan sebagai draf sampai pemilik mengaktifkannya.
 
 ## Waktu tunggu
-`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 600000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
+`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
 
 ## Output
 - `design/char-main.png` dan `design/char-<pose>.png`.

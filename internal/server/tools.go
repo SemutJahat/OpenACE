@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"openace/internal/catalog"
+	"openace/internal/pipeline"
 	"openace/internal/store"
 )
 
@@ -49,6 +50,21 @@ func (s *Server) detachedToolContext(r *http.Request) (context.Context, context.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	stop := context.AfterFunc(s.ctx, cancel)
 	return ctx, func() { stop(); cancel() }
+}
+
+// toolStillCurrent reports pipeline.ErrConflict unless t's task still has
+// the same session and is running or waiting. A detached tool call (tts,
+// image) checks it after the provider returns, so a result that outlived a
+// Stop or Retry is dropped instead of written under another attempt.
+func (s *Server) toolStillCurrent(ctx context.Context, t store.Task) error {
+	cur, err := s.cfg.Store.GetTask(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if cur.SessionID != t.SessionID || (cur.Status != pipeline.StatusRunning && cur.Status != pipeline.StatusNeedsYou) {
+		return pipeline.ErrConflict
+	}
+	return nil
 }
 
 // agentToolTask checks that b's session is the active session of a running

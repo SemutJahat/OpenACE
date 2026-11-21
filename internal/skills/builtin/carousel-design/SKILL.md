@@ -16,7 +16,7 @@ description: "Pakai saat merancang slide carousel (4:5 atau 1:1 untuk Instagram 
 8. Selalu tulis `design/style.md` (palet, tipografi, kalimat gaya, aset yang dipakai), juga saat memakai aset yang sudah ada.
 
 ## Waktu tunggu
-`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 600000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
+`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
 
 ## Output: `design/style.md` (wajib) dan `design/carousel.md`
 ```

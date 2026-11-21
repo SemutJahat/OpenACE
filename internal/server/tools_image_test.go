@@ -687,3 +687,30 @@ func TestImageOutputFolderSwapMidCall(t *testing.T) {
 		t.Fatalf("written outside: %v", ents)
 	}
 }
+
+// TestImageDroppedWhenStoppedMidCall: an image that arrives after the owner
+// stopped the task is thrown away: no file, no artifact, and 409.
+func TestImageDroppedWhenStoppedMidCall(t *testing.T) {
+	old := stopGrace
+	stopGrace = time.Hour
+	t.Cleanup(func() { stopGrace = old })
+	var e *prodEnv
+	var tid string
+	gem, _ := fakeGeminiHook(t, testPNG(t), func() {
+		if code, body := e.do(t, "POST", "/api/tasks/"+tid+"/stop", nil); code != http.StatusNoContent {
+			t.Errorf("stop: %d %s", code, body)
+		}
+	})
+	e = newImageEnv(t, nil, func(c *Config) { c.GeminiBaseURL = gem.URL })
+	if code, _ := e.do(t, "PUT", "/api/credentials/gemini", map[string]string{"value": "AIza-stop-test-123"}); code != 204 {
+		t.Fatal(code)
+	}
+	it := e.imageTask(t)
+	tid = it.id
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini"}))
+	if code != http.StatusConflict {
+		t.Fatalf("%d %s, want 409", code, body)
+	}
+	e.assertNothingWritten(t, it.id, it.dir, "visual/a.png")
+	noTemps(t, it.dir)
+}

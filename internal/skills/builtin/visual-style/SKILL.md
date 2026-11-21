@@ -17,7 +17,7 @@ description: "Pakai saat menentukan panduan gaya visual (palet, tipografi, suasa
    `"$OPENACE_BIN" asset save --kind style --name "<nama gaya>" --tags <tag1>,<tag2> design/s1.png`
 
 ## Waktu tunggu
-`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 600000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
+`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
 
 ## Output wajib: `design/style.md`
 ```

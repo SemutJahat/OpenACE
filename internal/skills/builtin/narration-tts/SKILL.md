@@ -11,7 +11,7 @@ description: "Pakai saat mengubah naskah menjadi audio narasi MP3 dengan timesta
 4. Buat audio dan alignment dalam satu panggilan:
    `"$OPENACE_BIN" tts --in script/narration.txt --out audio/narration.mp3 --alignment audio/alignment.json`
    Pakai `--voice <voice_id>` untuk suara tertentu.
-   `openace tts` bisa makan waktu sampai 2 menit: jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 600000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah `audio/narration.mp3` sudah ada sebelum mengulang.
+   `openace tts` bisa makan waktu sampai 2 menit: jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah `audio/narration.mp3` sudah ada sebelum mengulang.
 5. Periksa durasi `audio/narration.mp3` terhadap total `durationSec` storyboard. Selisih lebih dari 10 persen berarti naskah perlu dipangkas atau tempo diatur; laporkan ke Scriptwriter.
 6. Dengarkan atau cek `audio/alignment.json`: setiap kata punya `start` dan `end` yang naik terus.
 

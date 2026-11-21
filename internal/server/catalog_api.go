@@ -265,10 +265,12 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	engines := map[string]string{}
 	for role, id := range req.ImageEngines {
 		if id = strings.TrimSpace(id); id == "" {
 			continue
 		}
+		engines[role] = id
 		if _, err := s.cfg.Store.GetImageEngine(ctx, id); errors.Is(err, store.ErrNotFound) {
 			writeError(w, http.StatusBadRequest, "mesin gambar untuk peran "+role+" tidak dikenal: "+id)
 			return
@@ -278,7 +280,7 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	t := catalog.Team{ID: r.PathValue("id"), Name: strings.TrimSpace(req.Name), ContentType: strings.TrimSpace(req.ContentType),
-		Roles: req.Roles, ImageEngines: req.ImageEngines}
+		Roles: req.Roles, ImageEngines: engines}
 	for _, st := range req.Stages {
 		t.Stages = append(t.Stages, catalog.Stage{ID: strings.TrimSpace(st.ID), Role: strings.TrimSpace(st.Role), After: st.After})
 	}
