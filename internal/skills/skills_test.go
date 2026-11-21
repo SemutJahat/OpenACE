@@ -1,0 +1,228 @@
+package skills
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var wantNames = []string{
+	"carousel-design", "character-sheet", "content-blueprint", "narration-tts",
+	"platform-specs", "research-sources", "review-rubric", "script-short-explainer",
+	"script-short-story", "storyboard-format", "visual-style",
+}
+
+func openTmp(t *testing.T) (*Library, string) {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "skills")
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lib, root
+}
+
+func TestSeedCopiesBuiltins(t *testing.T) {
+	lib, root := openTmp(t)
+	list, err := lib.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != len(wantNames) {
+		t.Fatalf("got %d skills", len(list))
+	}
+	for i, s := range list {
+		if s.Name != wantNames[i] || !s.Builtin || s.Edited {
+			t.Fatalf("skill %d: %+v", i, s)
+		}
+		if _, err := os.Stat(filepath.Join(root, s.Name, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSeedKeepsEdits(t *testing.T) {
+	lib, root := openTmp(t)
+	edited := "---\nname: research-sources\ndescription: punya saya\n---\nisi baru\n"
+	if err := lib.Put("research-sources", edited); err != nil {
+		t.Fatal(err)
+	}
+	lib2, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, content, err := lib2.Get("research-sources")
+	if err != nil || content != edited {
+		t.Fatalf("content=%q err=%v", content, err)
+	}
+	s, _, _ := lib2.Get("research-sources")
+	if !s.Edited || !s.Builtin {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestPutValidates(t *testing.T) {
+	lib, _ := openTmp(t)
+	good := "---\nname: abc\ndescription: \"ok\"\n---\nx"
+	cases := map[string][2]string{
+		"nama salah":        {"Bad Name", good},
+		"tanpa frontmatter": {"abc", "tidak ada"},
+		"tanpa deskripsi":   {"abc", "---\nname: abc\n---\nx"},
+		"nama beda":         {"abc", "---\nname: lain\ndescription: d\n---\nx"},
+		"tak tertutup":      {"abc", "---\nname: abc\ndescription: d\n"},
+	}
+	for label, c := range cases {
+		if err := lib.Put(c[0], c[1]); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err=%v", label, err)
+		}
+	}
+	if err := lib.Put("abc", good); err != nil {
+		t.Fatal(err)
+	}
+	s, _, err := lib.Get("abc")
+	if err != nil || s.Description != "ok" || s.Builtin {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func writeSkill(t *testing.T, dir, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	md := "---\nname: " + name + "\ndescription: skill impor\n---\nbody\n"
+	os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(md), 0o644)
+	os.WriteFile(filepath.Join(dir, "scripts", "run.sh"), []byte("echo hi"), 0o644)
+}
+
+func TestImportClaudeSkill(t *testing.T) {
+	lib, root := openTmp(t)
+	src := t.TempDir()
+	writeSkill(t, src, "impor-satu")
+	s, err := lib.Import(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "impor-satu" || s.Builtin {
+		t.Fatalf("%+v", s)
+	}
+	if _, err := os.Stat(filepath.Join(root, "impor-satu", "scripts", "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := lib.Path("impor-satu")
+	if err != nil || p != filepath.Join(root, "impor-satu") {
+		t.Fatalf("%q %v", p, err)
+	}
+	if _, err := lib.Path("nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestImportRejectsSymlinkAndDuplicate(t *testing.T) {
+	lib, root := openTmp(t)
+	src := t.TempDir()
+	writeSkill(t, src, "dengan-link")
+	if err := os.Symlink("/etc/passwd", filepath.Join(src, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Import(src); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("symlink: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "dengan-link")); !os.IsNotExist(err) {
+		t.Fatal("folder tidak boleh tersisa")
+	}
+	src2 := t.TempDir()
+	writeSkill(t, src2, "research-sources")
+	if _, err := lib.Import(src2); !errors.Is(err, ErrExists) {
+		t.Fatalf("dup: %v", err)
+	}
+	src3 := t.TempDir() // tanpa SKILL.md
+	if _, err := lib.Import(src3); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty: %v", err)
+	}
+}
+
+func TestImportLimits(t *testing.T) {
+	lib, _ := openTmp(t)
+	src := t.TempDir()
+	writeSkill(t, src, "banyak")
+	for i := 0; i < 201; i++ {
+		os.WriteFile(filepath.Join(src, "f"+strings.Repeat("x", 1)+string(rune('a'+i%26))+string(rune('a'+i/26))), []byte("x"), 0o644)
+	}
+	if _, err := lib.Import(src); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("files: %v", err)
+	}
+}
+
+func TestDeleteBuiltinRefused(t *testing.T) {
+	lib, root := openTmp(t)
+	if err := lib.Delete("review-rubric"); !errors.Is(err, ErrBuiltin) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "review-rubric")); err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	writeSkill(t, src, "punyaku")
+	lib.Import(src)
+	if err := lib.Delete("punyaku"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.Delete("punyaku"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestResetRestoresBuiltin(t *testing.T) {
+	lib, _ := openTmp(t)
+	_, orig, _ := lib.Get("platform-specs")
+	lib.Put("platform-specs", "---\nname: platform-specs\ndescription: x\n---\nubah")
+	s, _, _ := lib.Get("platform-specs")
+	if !s.Edited {
+		t.Fatal("harus Edited")
+	}
+	if err := lib.Reset("platform-specs"); err != nil {
+		t.Fatal(err)
+	}
+	s, content, _ := lib.Get("platform-specs")
+	if s.Edited || content != orig {
+		t.Fatal("tidak kembali")
+	}
+	if err := lib.Reset("tidak-ada"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestBuiltinsAllParse(t *testing.T) {
+	lib, _ := openTmp(t)
+	list, _ := lib.List()
+	if len(list) != 11 {
+		t.Fatalf("got %d", len(list))
+	}
+	for _, s := range list {
+		if s.Name == "" || s.Description == "" {
+			t.Errorf("%+v", s)
+		}
+		_, c, _ := lib.Get(s.Name)
+		n := len(strings.Split(strings.TrimSpace(c), "\n"))
+		if n < 15 || n > 60 {
+			t.Errorf("%s: %d baris", s.Name, n)
+		}
+	}
+	for _, name := range []string{"character-sheet", "visual-style"} {
+		_, c, _ := lib.Get(name)
+		if !strings.Contains(c, `"$OPENACE_BIN" asset search`) || !strings.Contains(c, `"$OPENACE_BIN" asset save`) {
+			t.Errorf("%s kurang asset search/save", name)
+		}
+	}
+}
+
+func TestValidName(t *testing.T) {
+	for n, want := range map[string]bool{"a": true, "a-b1": true, "-a": false, "A": false, "a/b": false, "": false, "..": false, strings.Repeat("a", 64): false, strings.Repeat("a", 63): true} {
+		if ValidName(n) != want {
+			t.Errorf("%q", n)
+		}
+	}
+}
