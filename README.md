@@ -274,7 +274,17 @@ Belum dicoba langsung, hanya dicakup tes otomatis: pemulihan setelah server rest
 
 ## Hasil verifikasi E2E Plan 3
 
-Menyusul.
+Diuji langsung di browser dengan team "Riset, Naskah, Visual & Narasi", Claude Code (model Claude Haiku) untuk keempat peran, dan mesin gambar `codex-cli`:
+
+- Database Plan 2 yang sudah ada (`user_version` 2) ter-migrasi tanpa masalah. Form produksi langsung mengisi profil untuk peran bawaan.
+- Researcher lalu Scriptwriter selesai. Designer dan Narrator berjalan paralel setelah Scriptwriter.
+- **TTS:** Narrator memakai `openace tts` dengan kunci ElevenLabs yang diisi pemilik. Hasilnya MP3 32,6 detik dan `alignment.json` (`words` dan `characters`, 76 kata). Keduanya terdaftar otomatis sebagai artefak `tool:tts`. Narrator melapor `partly` karena durasinya 12,4% di atas storyboard, sesuai skill (batas 10%), dan kartunya pindah ke Butuh kamu.
+- **Gambar:** Designer membuat `design/style.md` dan dua gambar 1080×1920 lewat Codex CLI. Keduanya terdaftar sebagai `tool:image:codex-cli` dan tercatat di log gambar. Codex menimpa file output kosong yang disiapkan OpenACE.
+- **Bug yang ditemukan dan diperbaiki:** gambar dengan `--ref` gagal di Codex, karena `-i` menerima banyak file sehingga prompt terbaca sebagai gambar. Template sekarang memakai `--` sebelum prompt, dan perintah bawaan lama diperbarui saat start. Setelah perbaikan, perintah yang sama dengan satu gambar referensi menghasilkan kucing yang sama di adegan baru.
+- **Aset:** "Simpan ke aset" pada `design/gambar-a.png` membuat aset karakter "Kucing Oyen" (v1, aktif) dengan deskripsi dan tag.
+- Ulangi Designer: agent memeriksa artefak yang sudah ada dan memakai ulang gambarnya, tidak membuat ulang.
+
+Belum dicoba langsung, hanya dicakup tes otomatis: mesin `gemini` dan `gemini-bridge` (tidak ada kunci Gemini atau jembatan yang berjalan), pemakaian aset terkunci di produksi baru (`assetIds`), dan batas waktu alat yang sebenarnya.
 
 ## Perhatian: kepercayaan hook Codex
 
