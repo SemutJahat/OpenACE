@@ -18,6 +18,7 @@ import (
 
 	"openace/internal/agent"
 	"openace/internal/pipeline"
+	"openace/internal/secrets"
 	"openace/internal/session"
 	"openace/internal/store"
 )
@@ -44,6 +45,9 @@ type Config struct {
 	// action. New sets its Starter and OnChange to this server's when they
 	// are nil. Productions are created in <home>/productions, resolved.
 	Pipeline *pipeline.Engine
+	// Secrets encrypts tool credentials; without it the credential routes
+	// answer 503.
+	Secrets *secrets.Box
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -140,6 +144,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/retry", s.retryTask)
 	mux.HandleFunc("POST /api/tasks/{id}/stop", s.stopTask)
 	mux.HandleFunc("POST /api/tasks/{id}/answer", s.answerTask)
+	mux.HandleFunc("GET /api/credentials", s.listCredentials)
+	mux.HandleFunc("PUT /api/credentials/{provider}", s.putCredential)
+	mux.HandleFunc("DELETE /api/credentials/{provider}", s.deleteCredential)
+	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "tidak ditemukan")
 	})

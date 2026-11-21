@@ -20,6 +20,7 @@ import (
 	"openace/internal/home"
 	"openace/internal/hookcli"
 	"openace/internal/pipeline"
+	"openace/internal/secrets"
 	"openace/internal/server"
 	"openace/internal/session"
 	"openace/internal/store"
@@ -118,13 +119,17 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 		return err
 	}
 
+	box, err := secrets.Open(home.Dir())
+	if err != nil {
+		return err
+	}
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, MaxParallel: 3}
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine})
+	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box})
 	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.
