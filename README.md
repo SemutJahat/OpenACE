@@ -510,7 +510,10 @@ Diuji di Mac dengan server asli dan Claude Code (Haiku) untuk semua peran, mesin
 - **UI:**
   - Kartu Galeri menampilkan video dan 4 tautan zip.
   - Panel Ekspor menampilkan file, "Dipaketkan 22/11/2026 05.06", judul, Privasi Private/Unlisted, kotak konten AI tercentang, dan tombol unggah nonaktif dengan "Sambungkan YouTube di halaman Agent".
-- **Unggah langsung ke YouTube tidak diuji** (belum ada OAuth client). Yang diuji otomatis terhadap Google palsu: OAuth PKCE, refresh, resumable upload dengan lanjut setelah terputus, revoke, dan izin yang kurang.
+- **Unggah langsung ke YouTube:** pemilik memasang OAuth client Desktop app miliknya sendiri dan menyambungkan kanalnya dari halaman Agent. Dari panel Ekspor, paket `youtube-shorts` diunggah sebagai Private (konten AI dicentang).
+  - Unggahan selesai dalam sekitar 5 detik (9.711.122 byte), dengan status `done` dan video ID dari YouTube. "Riwayat unggahan" menampilkan `Selesai · Private` dan tautan youtu.be.
+  - Halaman videonya di YouTube menampilkan "Private video".
+  - Lanjut setelah terputus, revoke, dan izin yang kurang hanya diuji otomatis terhadap Google palsu.
 - **Review akhir:** satu gelombang perbaikan:
   - nama file aman di zip dan daftar paket;
   - metadata unggahan dibaca dari file paket;
@@ -535,7 +538,6 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - Preset OpenCode ada, tetapi tidak dipakai dan tidak diuji.
 - Linux belum diuji untuk Remotion (unduhan Chrome Headless Shell, dependensi sistem, binary compositor).
 - Unggah Instagram, Facebook, dan TikTok manual (hanya zip).
-- Unggahan YouTube langsung belum diverifikasi ke API Google asli di E2E karena belum ada OAuth client; baru diuji otomatis terhadap Google palsu.
 - Kesegaran paket: paket bisa basi kalau video berubah setelah dipaketkan. Panel hanya menampilkan waktu paket dibuat.
 - Hasil suntingan tangan pada `title.txt` dikirim apa adanya.
 - Belum ada penjadwalan atau waktu tayang.
