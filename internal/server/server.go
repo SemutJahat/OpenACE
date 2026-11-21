@@ -74,6 +74,9 @@ type Server struct {
 	// ctx is cancelled by Close; pipeline calls run under it.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// startMu makes Close wait for a task session being started, and
+	// StartTask see a closed server: no task session starts after Close.
+	startMu sync.Mutex
 
 	// dirtyMu guards dirty: productions whose tasks changed since their
 	// last production event.
@@ -101,11 +104,15 @@ func New(cfg Config) *Server {
 	return s
 }
 
-// Close stops forwarding session changes to the pipeline and cancels the
-// pipeline calls in flight. Call it before ending the sessions on shutdown,
-// so their exits are left to Recover rather than failing their tasks.
+// Close stops forwarding session changes to the pipeline, cancels the
+// pipeline calls in flight and stops starting task sessions (waiting for one
+// being started). Call it before ending the sessions on shutdown, so their
+// exits are left to Recover rather than failing their tasks, and every task
+// session is one the Manager knows.
 func (s *Server) Close() {
+	s.startMu.Lock()
 	s.cancel() // first, so the change in progress ends sooner
+	s.startMu.Unlock()
 	s.changes.close()
 }
 

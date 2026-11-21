@@ -1,5 +1,19 @@
 import { expect, test } from "vitest"
-import { COLUMNS, duration, eventKindLabel, groupByColumn, latestArtifact, previewKind, productionStatusLabel, type TaskInfo } from "./board"
+import {
+  canAnswer,
+  COLUMNS,
+  duration,
+  eventKindLabel,
+  groupByColumn,
+  latestArtifact,
+  outcomeLabel,
+  previewKind,
+  productionStatusLabel,
+  retryProfile,
+  sessionLive,
+  type TaskInfo,
+  waitingInTerminal,
+} from "./board"
 
 const t = (over: Partial<TaskInfo>): TaskInfo => ({
   id: "t1", productionId: "p1", stageId: "s1", roleId: "researcher", roleName: "Researcher",
@@ -56,4 +70,40 @@ test("latestArtifact picks latest createdAt then version", () => {
   expect(latestArtifact([a("x", 2, "2026-01-01"), a("y", 1, "2026-02-01")])?.path).toBe("y")
   expect(latestArtifact([a("x", 1, "2026-01-01"), a("y", 2, "2026-01-01")])?.path).toBe("y")
   expect(latestArtifact([])).toBeUndefined()
+})
+
+test("outcome labels are Indonesian", () => {
+  expect(outcomeLabel("done")).toBe("Selesai")
+  expect(outcomeLabel("partly")).toBe("Sebagian")
+  expect(outcomeLabel("nothing")).toBe("Tidak ada hasil")
+  expect(outcomeLabel("blocked")).toBe("Terhambat")
+  expect(outcomeLabel("refused")).toBe("Ditolak")
+  expect(outcomeLabel("failed")).toBe("Gagal")
+  expect(outcomeLabel("aneh")).toBe("aneh")
+})
+
+test("sessionLive needs a session that has not ended", () => {
+  expect(sessionLive(t({ sessionId: "s", sessionState: "waiting" }))).toBe(true)
+  expect(sessionLive(t({ sessionId: "s", sessionState: "exited" }))).toBe(false)
+  expect(sessionLive(t({ sessionId: "s", sessionState: "" }))).toBe(false)
+  expect(sessionLive(t({ sessionId: "", sessionState: "working" }))).toBe(false)
+})
+
+test("canAnswer: only needs_you with a live session, question or not", () => {
+  expect(canAnswer(t({ status: "needs_you", column: "butuh_kamu", sessionId: "s", sessionState: "idle" }))).toBe(true)
+  expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "waiting", question: "Apa?" }))).toBe(true)
+  // its session ended: the saved log shows, but no answer box
+  expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "" }))).toBe(false)
+  // running but waiting in its terminal: type there instead
+  const waiting = t({ status: "running", column: "butuh_kamu", sessionId: "s", sessionState: "waiting" })
+  expect(canAnswer(waiting)).toBe(false)
+  expect(waitingInTerminal(waiting)).toBe(true)
+  expect(waitingInTerminal(t({ status: "running", sessionId: "s", sessionState: "working" }))).toBe(false)
+  expect(waitingInTerminal(t({ status: "needs_you", sessionId: "s", sessionState: "waiting" }))).toBe(false)
+})
+
+test("retryProfile sends a profile only when it changed", () => {
+  expect(retryProfile(t({ profileId: "p1" }), "p1")).toBeUndefined()
+  expect(retryProfile(t({ profileId: "p1" }), "")).toBeUndefined()
+  expect(retryProfile(t({ profileId: "p1" }), "p2")).toBe("p2")
 })

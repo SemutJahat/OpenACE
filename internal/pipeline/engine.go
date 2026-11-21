@@ -46,6 +46,9 @@ const (
 	noteStartFailed      = "gagal memulai sesi: "
 )
 
+// MaxAnswerBytes is the longest answer the owner may type into a session.
+const MaxAnswerBytes = 8 << 10
+
 const (
 	defaultMaxParallel = 3
 	// turnDoneGrace is how long a running task's session may sit in "done"
@@ -59,18 +62,33 @@ var (
 	ErrConflict   = errors.New("status tugas tidak mengizinkan aksi ini")
 	ErrBadOutcome = errors.New("outcome tidak sah")
 	ErrBadInput   = errors.New("input tidak valid")
+	// ErrUnavailable is returned (wrapped) by a Starter that no longer starts
+	// sessions, e.g. while the server shuts down. The task stays queued, so
+	// the next Schedule (or Recover at the next start) picks it up.
+	ErrUnavailable = errors.New("sesi baru tidak bisa dimulai sekarang")
 )
 
-var validOutcomes = map[string]bool{"done": true, "partly": true, "nothing": true, "blocked": true, "refused": true, "failed": true}
+// outcomeLabels are the valid report outcomes, with the label shown to the owner.
+var outcomeLabels = map[string]string{"done": "Selesai", "partly": "Sebagian", "nothing": "Tidak ada hasil",
+	"blocked": "Terhambat", "refused": "Ditolak", "failed": "Gagal"}
+
+// statusLabels are the task statuses as the owner reads them in the history.
+var statusLabels = map[string]string{StatusBacklog: "Backlog", StatusQueued: "Antre", StatusRunning: "Dikerjakan",
+	StatusNeedsYou: "Butuh kamu", StatusDone: "Selesai", StatusFailed: "Gagal"}
 
 // productionSubdirs are created in every production folder.
 var productionSubdirs = []string{"assets", "source", "research", "script", "design", "audio", "remotion", "renders", "export"}
 
 // Starter is the engine's view of the session manager. Its methods are called
-// while the engine mutex is held, so they must never call back into Engine.
+// while the engine mutex is held, so they must never call back into Engine
+// nor block for long.
 type Starter interface {
+	// StartTask starts the task's session. An error wrapping ErrUnavailable
+	// leaves the task queued; any other error makes it need the owner.
 	StartTask(t store.Task, p store.Production, prompt string) (sessionID string, err error)
-	StopSession(sessionID string)
+	// StopSession ends a session. With grace it waits a little first (the
+	// session reported and must get its reply); without, it kills now.
+	StopSession(sessionID string, grace bool)
 	Inject(sessionID, text string) error
 	SessionState(sessionID string) (state string, alive bool)
 }
@@ -130,11 +148,35 @@ func (e *Engine) changed(t store.Task) {
 	}
 }
 
-func statusText(status, note string) string {
+// labelText is label, then ": note" when there is a note.
+func labelText(label, note string) string {
 	if note == "" {
-		return status
+		return label
 	}
-	return status + ": " + note
+	return label + ": " + note
+}
+
+// statusText is a status event's text: the status as the owner reads it.
+func statusText(status, note string) string {
+	label, ok := statusLabels[status]
+	if !ok {
+		label = status
+	}
+	return labelText(label, note)
+}
+
+// sessionEndNoted reports whether a needs_you task's note already says its
+// session ended.
+func sessionEndNoted(note string) bool {
+	return strings.HasSuffix(note, noteExitedWaiting) || strings.HasSuffix(note, noteLost)
+}
+
+// addNote appends extra to note.
+func addNote(note, extra string) string {
+	if note == "" {
+		return extra
+	}
+	return note + "; " + extra
 }
 
 // NewProduction creates the production folder and record, derives one task
@@ -250,7 +292,7 @@ func (e *Engine) schedule(ctx context.Context) error {
 			continue
 		}
 		t.Status = StatusQueued
-		if err := e.save(ctx, t, "status", StatusQueued); err != nil {
+		if err := e.save(ctx, t, "status", statusText(StatusQueued, "")); err != nil {
 			return err
 		}
 	}
@@ -296,9 +338,13 @@ func (e *Engine) depsDone(ctx context.Context, t store.Task) (bool, error) {
 }
 
 // start launches a queued task. A launch failure is not an error: the task
-// needs the owner, with the error in its note.
+// needs the owner, with the error in its note, or stays queued when the
+// Starter is unavailable.
 func (e *Engine) start(ctx context.Context, t store.Task) (bool, error) {
 	sid, err := e.launch(ctx, t)
+	if errors.Is(err, ErrUnavailable) {
+		return false, nil
+	}
 	if err != nil {
 		t.Status, t.SessionID, t.Note = StatusNeedsYou, "", noteStartFailed+err.Error()
 		return false, e.save(ctx, t, "status", statusText(t.Status, t.Note))
@@ -306,7 +352,7 @@ func (e *Engine) start(ctx context.Context, t store.Task) (bool, error) {
 	now := e.now()
 	t.Status, t.SessionID, t.StartedAt, t.EndedAt = StatusRunning, sid, &now, nil
 	e.clearDone(sid)
-	return true, e.save(ctx, t, "status", StatusRunning)
+	return true, e.save(ctx, t, "status", statusText(StatusRunning, ""))
 }
 
 func (e *Engine) launch(ctx context.Context, t store.Task) (string, error) {
@@ -419,7 +465,7 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 	if t.Status != StatusRunning && t.Status != StatusNeedsYou {
 		return ErrConflict
 	}
-	if !validOutcomes[outcome] {
+	if _, ok := outcomeLabels[outcome]; !ok {
 		return ErrBadOutcome
 	}
 	t.Outcome, t.Note, t.Question = outcome, note, ""
@@ -445,12 +491,13 @@ func (e *Engine) Report(ctx context.Context, sessionID, taskID, outcome, note st
 		t.EndedAt = &now
 	}
 	e.clearDone(t.SessionID)
-	if err := e.save(ctx, t, "report", statusText(outcome, note)); err != nil {
+	if err := e.save(ctx, t, "report", labelText(outcomeLabels[outcome], note)); err != nil {
 		return err
 	}
 	if t.Status == StatusDone || t.Status == StatusFailed {
 		e.forget(t.SessionID)
-		e.Starter.StopSession(t.SessionID)
+		// Graceful: the agent's `openace report` must get its reply first.
+		e.Starter.StopSession(t.SessionID, true)
 	}
 	return e.schedule(ctx)
 }
@@ -504,19 +551,22 @@ func (e *Engine) Ask(ctx context.Context, sessionID, taskID, question string) er
 }
 
 // Answer types the owner's answer into the task's session. It needs a
-// non-blank text (ErrBadInput), a pending question and a live session
-// (ErrConflict otherwise).
+// non-blank text of at most MaxAnswerBytes (ErrBadInput), a needs_you task
+// (with or without a question) and a live session (ErrConflict otherwise).
 func (e *Engine) Answer(ctx context.Context, taskID, text string) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: jawaban kosong", ErrBadInput)
 	}
+	if len(text) > MaxAnswerBytes {
+		return fmt.Errorf("%w: jawaban terlalu panjang", ErrBadInput)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	t, err := e.Store.GetTask(ctx, taskID)
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusNeedsYou || t.Question == "" || t.SessionID == "" {
+	if t.Status != StatusNeedsYou || t.SessionID == "" {
 		return ErrConflict
 	}
 	if _, alive := e.Starter.SessionState(t.SessionID); !alive {
@@ -607,12 +657,12 @@ func (e *Engine) SessionChanged(ctx context.Context, sessionID, state string, ex
 			now := e.now()
 			t.Status, t.Note, t.EndedAt = StatusFailed, noteExited, &now
 		} else {
-			t.SessionID = ""
-			if t.Note == "" {
-				t.Note = noteExitedWaiting
-			} else {
-				t.Note += "; " + noteExitedWaiting
+			// needs_you: the session ID stays, so its saved log can still be
+			// shown; liveness is checked wherever it matters.
+			if sessionEndNoted(t.Note) {
+				return // already recorded
 			}
+			t.Note = addNote(t.Note, noteExitedWaiting)
 		}
 		if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)+code); err != nil {
 			return
@@ -670,17 +720,19 @@ func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
 
 	if t.Status == StatusNeedsYou && t.SessionID != "" {
 		e.forget(t.SessionID)
-		e.Starter.StopSession(t.SessionID)
+		e.Starter.StopSession(t.SessionID, false)
 	}
 	t.Status, t.Attempt = StatusQueued, t.Attempt+1
 	t.Outcome, t.Note, t.Question = "", "", ""
 	t.StartedAt, t.EndedAt = nil, nil
-	if profileID != "" {
-		t.ProfileID = profileID
-	}
 	text := fmt.Sprintf("percobaan ke-%d", t.Attempt)
-	if profileID != "" {
-		text += ", profil " + profileID
+	if profileID != "" && profileID != t.ProfileID {
+		t.ProfileID = profileID
+		name := profileID
+		if prof, err := e.Store.GetProfile(ctx, profileID); err == nil && prof.Name != "" {
+			name = prof.Name
+		}
+		text += ", profil " + name
 	}
 	if err := e.save(ctx, t, "retry", text); err != nil {
 		return err
@@ -692,7 +744,7 @@ func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
 		}
 		if (d.Status == StatusRunning || d.Status == StatusNeedsYou) && d.SessionID != "" {
 			e.forget(d.SessionID)
-			e.Starter.StopSession(d.SessionID)
+			e.Starter.StopSession(d.SessionID, false)
 		}
 		d.Status, d.Outcome, d.Note, d.Question = StatusBacklog, "", "", ""
 		d.StartedAt, d.EndedAt = nil, nil
@@ -735,7 +787,7 @@ func downstream(all []store.Task, id string) []store.Task {
 }
 
 // Stop ends a running or needs_you task on the owner's request: its session is
-// stopped and the task fails.
+// killed at once (no report grace) and the task fails.
 func (e *Engine) Stop(ctx context.Context, taskID string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -748,7 +800,7 @@ func (e *Engine) Stop(ctx context.Context, taskID string) error {
 	}
 	if t.SessionID != "" {
 		e.forget(t.SessionID)
-		e.Starter.StopSession(t.SessionID)
+		e.Starter.StopSession(t.SessionID, false)
 	}
 	now := e.now()
 	t.Status, t.Note, t.Question, t.EndedAt = StatusFailed, noteStopped, "", &now
@@ -760,6 +812,9 @@ func (e *Engine) Stop(ctx context.Context, taskID string) error {
 
 // Recover runs once at server start: running and needs_you tasks whose session
 // is gone need the owner (note "sesi hilang saat server mati"); then schedules.
+// Session IDs stay, so the saved logs can still be shown. It is idempotent:
+// needs_you tasks without a session, or whose note already says the session
+// ended, are left alone.
 func (e *Engine) Recover(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -768,14 +823,17 @@ func (e *Engine) Recover(ctx context.Context) error {
 		return err
 	}
 	for _, t := range tasks {
-		if t.SessionID == "" {
-			if t.Status == StatusNeedsYou {
-				continue // its session already ended before the restart
-			}
-		} else if _, alive := e.Starter.SessionState(t.SessionID); alive {
+		if _, alive := e.Starter.SessionState(t.SessionID); alive {
 			continue
 		}
-		t.Status, t.SessionID, t.Note = StatusNeedsYou, "", noteLost
+		if t.Status == StatusNeedsYou {
+			if t.SessionID == "" || sessionEndNoted(t.Note) {
+				continue // never started, or its end is already recorded
+			}
+			t.Note = addNote(t.Note, noteLost)
+		} else {
+			t.Status, t.Note = StatusNeedsYou, noteLost
+		}
 		if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
 			return err
 		}

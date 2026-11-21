@@ -9,8 +9,20 @@ import {
   type Profile,
   type TaskEvent,
 } from "../api"
-import { columnLabel, eventKindLabel, previewKind, type TaskInfo } from "../board"
+import {
+  canAnswer,
+  columnLabel,
+  eventKindLabel,
+  outcomeLabel,
+  previewKind,
+  retryProfile,
+  waitingInTerminal,
+  type TaskInfo,
+} from "../board"
 import Terminal from "./Terminal"
+
+// Batas jawaban di server adalah 8 KiB (byte); batas karakter ini hanya penahan awal.
+const MAX_ANSWER = 8192
 
 function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactInfo }) {
   const [open, setOpen] = useState(false)
@@ -91,7 +103,6 @@ export default function TaskPanel({
     }
   }
 
-  const live = !!task.sessionId && task.sessionState !== "exited" && task.sessionState !== ""
   const mine = artifacts.filter((a) => a.taskId === task.id)
   const profileName = (id: string) => profiles.find((p) => p.id === id)?.name ?? id
 
@@ -113,13 +124,13 @@ export default function TaskPanel({
         {["needs_you", "failed", "done"].includes(task.status) && (
           <>
             <select value={profileId} onChange={(e) => setProfileId(e.target.value)} aria-label="Profil untuk ulangi">
-          {profiles.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.model || "default"})
-            </option>
-          ))}
-        </select>
-            <button onClick={() => act(() => retryTask(task.id, profileId || undefined))}>Ulangi</button>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.model || "default"})
+                </option>
+              ))}
+            </select>
+            <button onClick={() => act(() => retryTask(task.id, retryProfile(task, profileId)))}>Ulangi</button>
           </>
         )}
       </div>
@@ -134,7 +145,7 @@ export default function TaskPanel({
 
       {task.outcome && (
         <p>
-          <b>Hasil:</b> {task.outcome}
+          <b>Hasil:</b> {outcomeLabel(task.outcome)}
         </p>
       )}
       {task.note && (
@@ -147,7 +158,8 @@ export default function TaskPanel({
           <b>Pertanyaan agent:</b> {task.question}
         </p>
       )}
-      {task.column === "butuh_kamu" && live && (
+      {waitingInTerminal(task) && <p className="muted">Agent menunggu di terminal. Ketik jawabannya di terminal di atas.</p>}
+      {canAnswer(task) && (
         <form
           className="answer"
           onSubmit={(e) => {
@@ -160,7 +172,13 @@ export default function TaskPanel({
             })
           }}
         >
-          <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={2} placeholder="Jawaban untuk agent" />
+          <textarea
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            rows={2}
+            maxLength={MAX_ANSWER}
+            placeholder="Jawaban untuk agent"
+          />
           <button type="submit" disabled={!answer.trim()}>
             Kirim jawaban
           </button>

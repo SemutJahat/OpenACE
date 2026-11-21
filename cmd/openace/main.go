@@ -163,14 +163,19 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	case err = <-served:
 	}
 	stop()
+	// First nothing new comes in: agents' reports and the owner's requests
+	// could otherwise start a task session that CloseAll never sees. (A
+	// request already in flight on the socket may still call the pipeline;
+	// once srv.Close ran, the server starts no more task sessions.)
+	_ = hookLn.Close()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(shutdownCtx)
 	// Tasks whose sessions end now are left to Recover at the next start,
 	// rather than failed for exiting without a report.
 	stopPipeline()
 	srv.Close()
 	mgr.CloseAll()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = httpSrv.Shutdown(shutdownCtx)
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
