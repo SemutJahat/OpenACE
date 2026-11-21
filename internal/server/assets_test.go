@@ -668,3 +668,37 @@ func TestAssetJSONFailureKeepsFiles(t *testing.T) {
 		t.Fatalf("row: %+v %v", got, err)
 	}
 }
+
+// TestCreateProductionWithAssetIDs drives the whole path: POST
+// /api/productions with assetIds copies and locks the assets before the
+// production's tasks start, and a bad ID refuses the request.
+func TestCreateProductionWithAssetIDs(t *testing.T) {
+	e, _ := assetEnv(t)
+	ctx := context.Background()
+	pa := e.profile(t, "claude")
+	a := e.mkAsset(t, "Lebah", upFile{"a.png", png("1")})
+	roles := map[string]string{"researcher": pa, "scriptwriter": pa}
+
+	code, body := e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b",
+		"teamId": "riset-naskah", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": []string{a.ID}})
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	id, _ := decode[prodResp](t, body).Production["id"].(string)
+	p, err := e.st.GetProduction(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(p.Dir, "assets", a.ID, "v1", "a.png")); err != nil || !bytes.Equal(got, png("1")) {
+		t.Fatalf("asset not copied: %v", err)
+	}
+	if l, _ := e.st.ListProductionAssets(ctx, id); len(l) != 1 || l[0].AssetID != a.ID || l[0].Version != 1 {
+		t.Fatalf("locks: %+v", l)
+	}
+
+	code, body = e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b",
+		"teamId": "riset-naskah", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": []string{"nope"}})
+	if code != http.StatusBadRequest {
+		t.Fatalf("bad asset id: %d %s, want 400", code, body)
+	}
+}
