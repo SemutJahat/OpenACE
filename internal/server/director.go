@@ -38,6 +38,10 @@ const (
 	errChatTooLong        = "pesan terlalu panjang"
 )
 
+// directorTakeWait is how long after a delivery a Director that was not
+// seen working since (so may not have taken it yet) gets no other one.
+var directorTakeWait = 10 * time.Second
+
 func init() {
 	apiRoutes = append(apiRoutes, func(s *Server, mux *http.ServeMux) {
 		mux.HandleFunc("GET /api/productions/{id}/director", s.getDirector)
@@ -51,10 +55,14 @@ func init() {
 // directs, whether the owner stopped it (it may still be exiting, but is no
 // longer anyone's Director), and whether it was ever seen working: only
 // then does idle mean its turn ended (before, it may still be booting).
+// deliveredAt is when the last delivery was typed into it, zero once it was
+// seen working after that: until then it still reads done but may not have
+// taken the line yet, so the next delivery waits (see directorTakeWait).
 type directorLive struct {
 	production  string
 	stopped     bool
 	seenWorking bool
+	deliveredAt time.Time
 }
 
 // directorDeliverable reports whether a Director session in state may be
@@ -207,25 +215,58 @@ func leadIn(n int) string {
 }
 
 // enqueueDirector queues it for pid's Director and delivers at once when the
-// Director is not working. Without a live Director the item is dropped.
+// Director may take it. Without a live Director the item is dropped.
 func (s *Server) enqueueDirector(pid string, it directorItem) {
 	if _, ok := s.liveDirector(pid); !ok {
 		return
 	}
 	s.dirQueue.push(pid, it)
-	s.deliverDirector(pid)
+	s.kickDirector(pid)
+}
+
+// kickDirector runs deliverDirector for pid on a goroutine of its own, so a
+// Director slow to read its input never holds up the caller (the changes
+// goroutine, an HTTP handler, a timer). One runs per production at a time;
+// a kick while it runs makes it go once more.
+func (s *Server) kickDirector(pid string) {
+	if s.ctx.Err() != nil {
+		return
+	}
+	s.kickMu.Lock()
+	if _, running := s.kicks[pid]; running {
+		s.kicks[pid] = true
+		s.kickMu.Unlock()
+		return
+	}
+	if s.kicks == nil {
+		s.kicks = map[string]bool{}
+	}
+	s.kicks[pid] = false
+	s.kickMu.Unlock()
+	go func() {
+		for {
+			s.deliverDirector(pid)
+			s.kickMu.Lock()
+			if !s.kicks[pid] {
+				delete(s.kicks, pid)
+				s.kickMu.Unlock()
+				return
+			}
+			s.kicks[pid] = false
+			s.kickMu.Unlock()
+		}
+	}()
 }
 
 // deliverDirector types everything queued for pid's Director into its
 // session, when that session is done, or idle after having worked (see
-// directorDeliverable); otherwise the queue waits for the session's next
-// change. Never call it with the engine's lock held.
+// directorDeliverable), and has been seen working since the last delivery
+// or that delivery is directorTakeWait old; otherwise the queue waits for
+// the session's next change or that wait's end. Only kickDirector calls it.
 func (s *Server) deliverDirector(pid string) {
-	s.deliverMu.Lock()
-	defer s.deliverMu.Unlock()
 	s.mu.Lock()
 	sid, ok := s.liveDirectorLocked(pid)
-	seenWorking := s.directorOf[sid].seenWorking
+	d := s.directorOf[sid]
 	s.mu.Unlock()
 	if !ok {
 		s.dirQueue.drop(pid)
@@ -235,13 +276,23 @@ func (s *Server) deliverDirector(pid string) {
 	if !ok {
 		return
 	}
-	if !directorDeliverable(sess.State(), seenWorking) {
+	if !directorDeliverable(sess.State(), d.seenWorking) {
 		return
+	}
+	if !d.deliveredAt.IsZero() && time.Since(d.deliveredAt) < directorTakeWait {
+		return // the last delivery's timer kicks again
 	}
 	text := s.dirQueue.take(pid)
 	if text == "" {
 		return
 	}
+	s.mu.Lock()
+	if d, ok := s.directorOf[sid]; ok {
+		d.deliveredAt = time.Now()
+		s.directorOf[sid] = d
+	}
+	s.mu.Unlock()
+	time.AfterFunc(directorTakeWait, func() { s.kickDirector(pid) })
 	if err := writeWithin(sess.Write, []byte(text), injectTimeout); err != nil {
 		log.Printf("openace: kirim ke Director produksi %s: %v", pid, err)
 	}
@@ -266,7 +317,7 @@ func (s *Server) handleNotice(pid, text string) {
 func (s *Server) directorChanged(c sessionChange) {
 	switch session.State(c.state) {
 	case session.StateDone, session.StateIdle:
-		s.deliverDirector(c.director)
+		s.kickDirector(c.director)
 	case session.StateExited:
 		s.directorExited(c.director, c.id)
 	}

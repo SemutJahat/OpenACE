@@ -130,6 +130,15 @@ func (e *prodEnv) directorCall(t *testing.T, action, sid, pid string, body map[s
 	return e.agentCall(t, action, b)
 }
 
+// readStaysAt checks that path keeps holding want for a while.
+func readStaysAt(t *testing.T, path, want string) {
+	t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	if b, _ := os.ReadFile(path); string(b) != want {
+		t.Fatalf("%s got %q while it should wait at %q", path, b, want)
+	}
+}
+
 // readStays checks that path stays empty (or absent) for a while.
 func readStays(t *testing.T, path string) {
 	t.Helper()
@@ -322,9 +331,55 @@ func TestDirectorDeliversWhenIdle(t *testing.T) {
 	// The notices were kept as system messages, with their own text.
 	e.waitMessage(t, pid, "system", "baris satu\nbaris dua")
 
-	// Already done: a new notice goes at once.
-	notice(pid, "Review tidak sah: rusak")
-	waitFile(t, in, func(s string) bool { return s == want+"[OpenACE] Review tidak sah: rusak\r" })
+	// Still done right after the delivery, but the Director has not taken
+	// it yet: a burst of notices waits for its turn to end, then goes as
+	// one delivery.
+	notice(pid, "Reviewer (review) melapor Revisi: s3")
+	notice(pid, "Review: revisi ke-1 untuk Designer")
+	e.waitMessage(t, pid, "system", "Review: revisi ke-1")
+	readStaysAt(t, in, want)
+	sess.OnHook("prompt.start", "") // it took the line
+	readStaysAt(t, in, want)
+	sess.OnHook("turn.done", "")
+	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
+	if got, _ := os.ReadFile(in); string(got) != want+"[OpenACE] Reviewer (review) melapor Revisi: s3 [OpenACE] Review: revisi ke-1 untuk Designer\r" {
+		t.Fatalf("second delivery %q", strings.TrimPrefix(string(got), want))
+	}
+}
+
+// A Director that never reports working after a delivery still gets the
+// next one, directorTakeWait after the last.
+func TestDirectorDeliversAfterTakeWait(t *testing.T) {
+	old := directorTakeWait
+	directorTakeWait = 1500 * time.Millisecond
+	t.Cleanup(func() { directorTakeWait = old })
+	e := newDirEnv(t, "", nil)
+	p := e.profile(t, "claude")
+	pid := e.createProduction(t, p, p).Production["id"].(string)
+	d := e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
+	sess := e.liveSession(t, d.SessionID)
+	in := filepath.Join(prodDir(t, pid), "director-in.bin")
+
+	sess.OnHook("prompt.start", "")
+	sess.OnHook("turn.done", "")
+	notice := e.srv.cfg.Pipeline.OnNotice
+	notice(pid, "satu")
+	first := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
+	sent := time.Now()
+	if first != "[OpenACE] satu\r" {
+		t.Fatalf("first delivery %q", first)
+	}
+	notice(pid, "dua")
+	notice(pid, "tiga")
+	e.waitMessage(t, pid, "system", "tiga")
+	readStaysAt(t, in, first)
+	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
+	if waited := time.Since(sent); waited < directorTakeWait-300*time.Millisecond {
+		t.Fatalf("second delivery after %v, want about %v", waited, directorTakeWait)
+	}
+	if got, _ := os.ReadFile(in); string(got) != first+"[OpenACE] dua [OpenACE] tiga\r" {
+		t.Fatalf("delivered %q", got)
+	}
 }
 
 func TestDirectorQueueTrimmed(t *testing.T) {
