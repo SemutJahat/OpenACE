@@ -83,6 +83,10 @@ type Config struct {
 	Installer *fetch.Installer
 	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
 	STT *stt.Client
+	// UploadsRoot is <home>/uploads, where reference videos wait for the
+	// production that takes them; "" makes the upload route answer 503 and
+	// productions refuse upload tokens.
+	UploadsRoot string
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -143,6 +147,10 @@ type Server struct {
 	// ytdlpInstalling is set, under setupMu, from the moment an install is
 	// accepted until it ends.
 	ytdlpInstalling bool
+
+	// janitorDone is closed once the loop deleting expired uploads has
+	// stopped; nil without UploadsRoot.
+	janitorDone chan struct{}
 }
 
 // procWaitLimit bounds how long Close waits for renders and setups to kill
@@ -195,12 +203,17 @@ func New(cfg Config) *Server {
 	}
 	s.changes = newChangeQueue()
 	go s.changes.run(s.forwardChange)
+	if cfg.UploadsRoot != "" {
+		s.cleanUploads(time.Now())
+		s.janitorDone = make(chan struct{})
+		go s.uploadJanitor()
+	}
 	return s
 }
 
 // Close stops forwarding session changes to the pipeline, cancels the
 // pipeline calls in flight and stops starting task sessions (waiting for one
-// being started). Call it before ending the sessions on shutdown, so their
+// being started) and the deleting of expired uploads. Call it before ending the sessions on shutdown, so their
 // exits are left to Recover rather than failing their tasks, and every task
 // session is one the Manager knows. It returns once the renders and
 // Remotion setups in flight have killed their processes (bounded by
@@ -211,6 +224,9 @@ func (s *Server) Close() {
 	s.startMu.Unlock()
 	s.changes.close()
 	s.waitProcs()
+	if s.janitorDone != nil {
+		<-s.janitorDone
+	}
 }
 
 // Handler serves the API and the UI. Requests naming a host other than this
