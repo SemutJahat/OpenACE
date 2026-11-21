@@ -528,6 +528,38 @@ func TestWriteWithinTimesOut(t *testing.T) {
 	}
 }
 
+// A line typed into a TUI goes in two writes, the text and then the Enter
+// after submitDelay: in one burst, Claude Code takes the \r of a long text
+// as part of a paste and never submits it.
+func TestWriteWithinSubmitsSeparately(t *testing.T) {
+	old := submitDelay
+	submitDelay = 10 * time.Millisecond
+	t.Cleanup(func() { submitDelay = old })
+	for _, c := range []struct {
+		in   string
+		want []string
+	}{
+		{"jawaban panjang\r", []string{"jawaban panjang", "\r"}},
+		{"\r", []string{"\r"}},
+		{"x", []string{"x"}},
+	} {
+		var got []string
+		rec := func(p []byte) error { got = append(got, string(p)); return nil }
+		if err := writeWithin(rec, []byte(c.in), time.Second); err != nil {
+			t.Fatalf("%q: %v", c.in, err)
+		}
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Fatalf("%q: writes %q, want %q", c.in, got, c.want)
+		}
+	}
+	want := errors.New("rusak")
+	n := 0
+	fail := func([]byte) error { n++; return want }
+	if err := writeWithin(fail, []byte("teks\r"), time.Second); err != want || n != 1 {
+		t.Fatalf("failed text write: %v after %d writes", err, n)
+	}
+}
+
 func TestFilesRejectsTraversal(t *testing.T) {
 	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
 	p := e.profile(t, "claude")

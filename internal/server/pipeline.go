@@ -26,6 +26,11 @@ var injectTimeout = 2 * time.Second
 
 var errNoInput = errors.New("sesi tidak menerima input")
 
+// submitDelay separates a typed line from its closing Enter. Written in one
+// burst, a long line reads as a paste to Claude Code, whose \r then lands in
+// the input box instead of submitting it.
+var submitDelay = 300 * time.Millisecond
+
 // tickEvery is how often the pipeline checks turns that ended unreported.
 var tickEvery = 5 * time.Second
 
@@ -96,11 +101,23 @@ func (st starter) Inject(id, text string) error {
 }
 
 // writeWithin calls write(p), returning errNoInput if it has not returned
-// after d. A write that timed out keeps blocking in its goroutine until the
-// session reads its input or ends (which closes its PTY).
+// after d. A p ending in \r after some text is written in two parts, the
+// text and then the \r after submitDelay (see submitDelay). A write that
+// timed out keeps blocking in its goroutine until the session reads its
+// input or ends (which closes its PTY).
 func writeWithin(write func([]byte) error, p []byte, d time.Duration) error {
 	done := make(chan error, 1)
-	go func() { done <- write(p) }()
+	go func() {
+		if n := len(p) - 1; n > 0 && p[n] == '\r' {
+			if err := write(p[:n]); err != nil {
+				done <- err
+				return
+			}
+			time.Sleep(submitDelay)
+			p = p[n:]
+		}
+		done <- write(p)
+	}()
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
