@@ -455,7 +455,7 @@ Semua itu tanpa agent pernah melihat kunci.
   |---|---|
   | `GET /api/assets?kind=&status=&tag=&q=` | daftar aset |
   | `GET /api/assets/{id}` | `{asset, versions:[...], productions:[{id, title, version}]}` |
-  | `POST /api/assets` | multipart: `kind, name, description, tags (koma), files[]` → 201. Origin `upload`, status `active` |
+  | `POST /api/assets` | multipart: `kind, name, description, tags (koma)`, file di field `files` (boleh berulang) → 201. Origin `upload`, status `active` |
   | `PUT /api/assets/{id}` | multipart dengan meta dan, opsional, files baru → versi baru |
   | `POST /api/assets/{id}/activate` | |
   | `POST /api/assets/{id}/archive` | |
