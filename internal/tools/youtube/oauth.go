@@ -29,8 +29,12 @@ var Google = Endpoints{
 	Upload: "https://www.googleapis.com/upload/youtube/v3/videos",
 }
 
+// UploadScope is the scope an upload needs. With granular consent the owner
+// can grant the others without it.
+const UploadScope = "https://www.googleapis.com/auth/youtube.upload"
+
 // Scope is the space-separated OAuth scope requested.
-const Scope = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+const Scope = UploadScope + " https://www.googleapis.com/auth/youtube.readonly"
 
 var (
 	// ErrRevoked means the refresh token is expired or revoked (invalid_grant).

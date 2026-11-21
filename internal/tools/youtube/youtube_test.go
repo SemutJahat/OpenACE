@@ -340,6 +340,30 @@ func TestUploadChunks(t *testing.T) {
 	}
 }
 
+// A video truncated after the upload has begun (and after Stat) is refused
+// instead of sending a short chunk under a full Content-Range.
+func TestUploadFileShrinks(t *testing.T) {
+	setSmall(t, 100)
+	file, _ := writeFile(t, 350)
+	f := newFakeUpload(t)
+	f.chunkHook = func(n int, start int64, body []byte, f *fakeUpload) int {
+		if n == 1 {
+			if err := os.Truncate(file, 150); err != nil {
+				t.Error(err)
+			}
+		}
+		return 0
+	}
+	c, _ := newClient(f.srv)
+	_, err := c.Upload(context.Background(), accessFn("tok"), file, Video{Title: "t"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "youtube: file video berubah saat diunggah") {
+		t.Fatalf("err %v", err)
+	}
+	if f.puts != 1 {
+		t.Fatalf("puts=%d", f.puts)
+	}
+}
+
 func TestUploadResumesAfter503(t *testing.T) {
 	setSmall(t, 100)
 	file, want := writeFile(t, 350)

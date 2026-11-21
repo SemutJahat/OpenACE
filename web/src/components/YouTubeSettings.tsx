@@ -7,6 +7,7 @@ export default function YouTubeSettings() {
   const [clientId, setClientId] = useState("")
   const [secret, setSecret] = useState("")
   const [error, setError] = useState("")
+  const [authLink, setAuthLink] = useState("")
 
   const load = useCallback(async () => {
     try {
@@ -29,24 +30,36 @@ export default function YouTubeSettings() {
     } catch (e) {
       setError((e as Error).message)
     }
-    setSecret("") // rahasia tidak disimpan di UI setelah dikirim
     await load()
   }
 
-  async function connect() {
+  function connect() {
     setError("")
-    try {
-      const r = await connectYouTube()
-      window.open(r.authUrl, "_blank", "noopener")
-    } catch (e) {
-      setError((e as Error).message)
-    }
+    setAuthLink("")
+    // Jendela dibuka langsung di handler klik: Safari memblokir window.open
+    // yang baru dipanggil setelah await.
+    const w = window.open("", "_blank")
+    connectYouTube()
+      .then((r) => {
+        if (w) {
+          w.opener = null
+          w.location.href = r.authUrl
+        } else {
+          setAuthLink(r.authUrl)
+        }
+      })
+      .catch((e) => {
+        w?.close()
+        setError((e as Error).message)
+      })
   }
 
   const save = () =>
     act(async () => {
       await saveYouTubeClient(clientId.trim(), secret.trim())
+      // Dikosongkan hanya kalau tersimpan, supaya galat tidak menghapus isian.
       setClientId("")
+      setSecret("")
     })
 
   return (
@@ -85,6 +98,11 @@ export default function YouTubeSettings() {
             Putuskan
           </button>
         </span>
+        {authLink && !st?.connected && (
+          <a href={authLink} target="_blank" rel="noopener noreferrer">
+            Buka halaman izin Google
+          </a>
+        )}
       </div>
       <p className="muted">Consent screen dalam mode Testing membuat sambungan kedaluwarsa setelah 7 hari.</p>
     </section>

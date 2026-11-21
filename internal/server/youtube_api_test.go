@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,7 @@ type fakeGoogle struct {
 	challenges map[string]string // code -> PKCE challenge (set by the test)
 	usedCodes  map[string]bool
 	redirect   string // redirect_uri of the last code exchange
+	scope      string // granted scope of a code exchange; empty: youtube.Scope
 	revoked    bool   // refresh answers invalid_grant
 	revokes    []string
 	meta       []byte
@@ -150,7 +152,11 @@ func (g *fakeGoogle) token(w http.ResponseWriter, r *http.Request) {
 		}
 		g.usedCodes[code] = true
 		g.redirect = r.Form.Get("redirect_uri")
-		fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"scope":%q}`, testAccess, testRefresh, youtube.Scope)
+		scope := youtube.Scope
+		if g.scope != "" {
+			scope = g.scope
+		}
+		fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"scope":%q}`, testAccess, testRefresh, scope)
 	case "refresh_token":
 		if g.revoked || r.Form.Get("refresh_token") != testRefresh {
 			fail(400, "invalid_grant", "Token has been expired or revoked.")
@@ -536,6 +542,36 @@ func TestYouTubeCallbackGoogleError(t *testing.T) {
 	}
 }
 
+// With granular consent the owner can untick the upload permission: nothing
+// is stored, the token is revoked and the page says what to do.
+func TestYouTubeCallbackMissingUploadScope(t *testing.T) {
+	g := newFakeGoogle(t)
+	g.scope = "https://www.googleapis.com/auth/youtube.readonly"
+	e := ytEnv(t, g)
+	e.setYTClient(t)
+	q := e.connect(t, "")
+	g.mu.Lock()
+	g.challenges[testCode] = q.Get("code_challenge")
+	g.mu.Unlock()
+	code, ct, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}})
+	if code != 400 || ct != "text/html; charset=utf-8" ||
+		!strings.Contains(page, "Izin unggah YouTube tidak diberikan. Sambungkan ulang dan centang izin untuk mengelola video YouTube.") {
+		t.Fatalf("%d %q %s", code, ct, page)
+	}
+	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
+		t.Fatalf("token stored: %v", err)
+	}
+	if s, _ := e.ytStatus(t); s.Connected || s.Channel != "" || s.ChannelID != "" {
+		t.Fatalf("status %+v", s)
+	}
+	g.mu.Lock()
+	revokes := slices.Clone(g.revokes)
+	g.mu.Unlock()
+	if len(revokes) != 1 || revokes[0] != testRefresh {
+		t.Fatalf("revokes %v", revokes)
+	}
+}
+
 // waitEvent reads events from ch until one of typ satisfies ok (5 s).
 func waitEvent(ch <-chan []byte, typ string, ok func(json.RawMessage) bool) bool {
 	deadline := time.After(5 * time.Second)
@@ -555,16 +591,27 @@ func waitEvent(ch <-chan []byte, typ string, ok func(json.RawMessage) bool) bool
 	}
 }
 
-const testPost = `{"title":"Halo Shorts","description":"Deskripsi","tags":["satu","dua"]}`
+// testPost is a newer post.json than the packaged text files: a Publisher
+// rewrote it and pack then failed. The upload must send what was packaged.
+const testPost = `{"title":"Judul Baru Belum Dipaketkan","description":"Lain","tags":["x"]}`
+
+// ytPackageFiles is a complete youtube-shorts package; the trailing ", " of
+// tags.txt makes an empty tag that the upload drops.
+func ytPackageFiles() map[string]string {
+	return map[string]string{
+		"export/youtube-shorts/files.json":      testManifest,
+		"export/youtube-shorts/video.mp4":       "fake-mp4-content",
+		"export/youtube-shorts/post.json":       testPost,
+		"export/youtube-shorts/title.txt":       "Halo Shorts",
+		"export/youtube-shorts/description.txt": "Deskripsi",
+		"export/youtube-shorts/tags.txt":        "satu, dua, ",
+	}
+}
 
 // ytProduction is a production with a complete youtube-shorts package.
 func ytProduction(t *testing.T, e *testEnv) (string, string) {
 	t.Helper()
-	return exportProduction(t, e, "Video Uji", map[string]string{
-		"export/youtube-shorts/files.json": testManifest,
-		"export/youtube-shorts/video.mp4":  "fake-mp4-content",
-		"export/youtube-shorts/post.json":  testPost,
-	})
+	return exportProduction(t, e, "Video Uji", ytPackageFiles())
 }
 
 type ytUploadResp struct {
@@ -662,7 +709,7 @@ func TestUploadFlow(t *testing.T) {
 	if err := json.Unmarshal(meta, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Snippet.Title != "Halo Shorts" || m.Snippet.Description != "Deskripsi" || len(m.Snippet.Tags) != 2 ||
+	if m.Snippet.Title != "Halo Shorts" || m.Snippet.Description != "Deskripsi" || !slices.Equal(m.Snippet.Tags, []string{"satu", "dua"}) ||
 		m.Snippet.CategoryID != "22" || m.Snippet.DefaultLanguage != "id" ||
 		m.Status.PrivacyStatus != "unlisted" || m.Status.SelfDeclaredMadeForKids || !m.Status.ContainsSyntheticMedia {
 		t.Fatalf("metadata %s", meta)
@@ -689,18 +736,61 @@ func TestUploadPackageChecks(t *testing.T) {
 	if code, _, b := e.startUpload(t, empty, defaultUpload); code != 409 {
 		t.Fatalf("no package: %d %s", code, b)
 	}
-	badPost, _ := exportProduction(t, e, "Post rusak", map[string]string{
-		"export/youtube-shorts/files.json": testManifest,
-		"export/youtube-shorts/video.mp4":  "x",
-		"export/youtube-shorts/post.json":  `{"title":"a<b"}`,
-	})
-	if code, _, b := e.startUpload(t, badPost, defaultUpload); code != 400 || !strings.Contains(b, "post.json tidak sah") {
-		t.Fatalf("bad post: %d %s", code, b)
+	// pkg is the complete package with the given files replaced, or removed
+	// when the content is "-".
+	pkg := func(title string, change map[string]string) (string, string) {
+		files := ytPackageFiles()
+		for k, v := range change {
+			if v == "-" {
+				delete(files, "export/youtube-shorts/"+k)
+			} else {
+				files["export/youtube-shorts/"+k] = v
+			}
+		}
+		return exportProduction(t, e, title, files)
 	}
-	linked, dir := exportProduction(t, e, "Symlink", map[string]string{
-		"export/youtube-shorts/files.json": testManifest,
-		"export/youtube-shorts/post.json":  testPost,
-	})
+	// post.json is no longer read: a broken or missing one does not matter.
+	for _, post := range []string{"-", `{"title":"a<b"}`} {
+		id, _ := pkg("Tanpa post", map[string]string{"post.json": post})
+		code, u, b := e.startUpload(t, id, defaultUpload)
+		if code != 202 {
+			t.Fatalf("post.json %q: %d %s", post, code, b)
+		}
+		e.waitUpload(t, u.ID, ended)
+	}
+	for _, c := range []struct {
+		name    string
+		change  map[string]string
+		code    int
+		message string
+	}{
+		{"no title.txt", map[string]string{"title.txt": "-"}, 409, "paket youtube-shorts belum lengkap: title.txt"},
+		{"no description.txt", map[string]string{"description.txt": "-"}, 409, "paket youtube-shorts belum lengkap: description.txt"},
+		{"no tags.txt", map[string]string{"tags.txt": "-"}, 409, "paket youtube-shorts belum lengkap: tags.txt"},
+		{"no files.json", map[string]string{"files.json": "-"}, 409, "paket youtube-shorts belum ada"},
+		{"bad title", map[string]string{"title.txt": "a<b"}, 400, "paket youtube-shorts tidak sah: title tidak boleh berisi"},
+		{"empty title", map[string]string{"title.txt": ""}, 400, "title wajib diisi"},
+		{"long title", map[string]string{"title.txt": strings.Repeat("a", 101)}, 400, "title lebih dari 100 karakter"},
+		{"bad tag", map[string]string{"tags.txt": strings.Repeat("t", 101)}, 400, "tags[0] lebih dari 100 karakter"},
+		{"huge description", map[string]string{"description.txt": strings.Repeat("d", 64<<10+1)}, 400, "description.txt lebih dari 64 KiB"},
+		{"not utf-8", map[string]string{"description.txt": "\xff"}, 400, "description.txt bukan UTF-8"},
+	} {
+		id, _ := pkg(c.name, c.change)
+		if code, _, b := e.startUpload(t, id, defaultUpload); code != c.code || !strings.Contains(b, c.message) {
+			t.Fatalf("%s: %d %s", c.name, code, b)
+		}
+	}
+	// A symlinked title.txt is not read.
+	titled, tdir := pkg("Judul symlink", map[string]string{"title.txt": "-"})
+	elsewhere := filepath.Join(t.TempDir(), "title.txt")
+	_ = os.WriteFile(elsewhere, []byte("Dari luar"), 0o600)
+	if err := os.Symlink(elsewhere, filepath.Join(tdir, "export/youtube-shorts/title.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, b := e.startUpload(t, titled, defaultUpload); code != 409 || !strings.Contains(b, "belum lengkap: title.txt") {
+		t.Fatalf("symlinked title: %d %s", code, b)
+	}
+	linked, dir := pkg("Symlink", map[string]string{"video.mp4": "-"})
 	outside := filepath.Join(t.TempDir(), "secret.mp4")
 	_ = os.WriteFile(outside, []byte("secret"), 0o600)
 	if err := os.Symlink(outside, filepath.Join(dir, "export/youtube-shorts/video.mp4")); err != nil {

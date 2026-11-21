@@ -122,8 +122,14 @@ func (c *Client) Upload(ctx context.Context, access func(context.Context) (strin
 		} else {
 			n = min(chunk, total-offset)
 			buf := make([]byte, n)
-			if _, rerr := f.ReadAt(buf, offset); rerr != nil && !(rerr == io.EOF && int64(len(buf)) == n) {
+			m, rerr := f.ReadAt(buf, offset)
+			if rerr != nil && rerr != io.EOF {
 				return "", fmt.Errorf("youtube: berkas video tidak terbaca: %w", rerr)
+			}
+			if int64(m) != n {
+				// Shorter than at Stat: the bytes would not match the
+				// Content-Range announced for the session.
+				return "", errors.New("youtube: file video berubah saat diunggah")
 			}
 			req, err = http.NewRequestWithContext(ctx, http.MethodPut, session, bytes.NewReader(buf))
 			if err == nil {

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"openace/internal/store"
 )
 
 const (
@@ -338,5 +340,37 @@ func TestExportPackExplicitMedia(t *testing.T) {
 	code, r, body = e.exportPack(t, it, map[string]any{"platform": "youtube-shorts", "video": "renders/alt.mp4", "alignment": "audio/none.json"})
 	if code != http.StatusBadRequest || r.Error != "file tidak ada: audio/none.json" {
 		t.Fatalf("alignment: %d %s", code, body)
+	}
+}
+
+// A production folder whose path holds glob metacharacters still globs only
+// the pattern, and a slide symlinked out of the production is refused.
+func TestGlobSlidesMetacharDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "prod [1] *?")
+	writeProdFileBytes(t, dir, "slides/b.png", testPNG(t))
+	writeProdFileBytes(t, dir, "slides/a.png", testPNG(t))
+	writeProdFileBytes(t, dir, "slides/notes.txt", []byte("x"))
+	p := store.Production{Dir: dir}
+	got, err := globSlides(p, "slides/*.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, _ := filepath.EvalSymlinks(dir)
+	want := []string{filepath.Join(real, "slides/a.png"), filepath.Join(real, "slides/b.png")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	outside := filepath.Join(t.TempDir(), "x.png")
+	if err := os.WriteFile(outside, testPNG(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "slides/c.png")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := globSlides(p, "slides/*.png"); err == nil {
+		t.Fatal("symlink out of the production accepted")
+	}
+	if _, err := globSlides(p, "../*.png"); err == nil {
+		t.Fatal("pattern out of the production accepted")
 	}
 }

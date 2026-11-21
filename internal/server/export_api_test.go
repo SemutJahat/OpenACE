@@ -41,9 +41,13 @@ func exportProduction(t *testing.T, e *testEnv, title string, files map[string]s
 
 const testManifest = `{"platform":"youtube-shorts","files":[{"name":"video.mp4","bytes":9}],"seconds":22,"srt":false,"packedAt":"2026-11-22T10:00:00Z"}`
 
+// unsafeNames are legal macOS file names that are not safe flat names in a
+// zip: a Windows path traversal, a dot file and a control character.
+var unsafeNames = []string{`..\..\x.bat`, ".hidden", "a\x01b.txt"}
+
 // exportLayout is a youtube-shorts package with a symlink leading out of the
-// production and a subfolder, an instagram package without a manifest, and a
-// tiktok folder that is a symlink.
+// production, a subfolder and files with unsafe names, an instagram package
+// without a manifest, and a tiktok folder that is a symlink.
 func exportLayout(t *testing.T, e *testEnv) (string, string) {
 	t.Helper()
 	id, dir := exportProduction(t, e, "Judul Uji: Halo Dunia!", map[string]string{
@@ -63,6 +67,11 @@ func exportLayout(t *testing.T, e *testEnv) (string, string) {
 	}
 	if err := os.Symlink(filepath.Join(dir, "elsewhere/real"), filepath.Join(dir, "export/tiktok")); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range unsafeNames {
+		if err := os.WriteFile(filepath.Join(dir, "export/youtube-shorts", name), []byte("UNSAFE"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return id, dir
 }
@@ -118,6 +127,9 @@ func TestExportList(t *testing.T) {
 	if strings.Contains(string(body), "leak") || strings.Contains(string(body), "PRIVATE") {
 		t.Fatalf("symlink listed: %s", body)
 	}
+	if strings.Contains(string(body), "x.bat") || strings.Contains(string(body), "hidden") || strings.Contains(string(body), "b.txt") {
+		t.Fatalf("unsafe name listed: %s", body)
+	}
 
 	if code, _ := e.do(t, "GET", "/api/productions/nope/export", nil); code != 404 {
 		t.Fatalf("unknown production %d", code)
@@ -168,6 +180,11 @@ func TestExportZip(t *testing.T) {
 	if strings.Contains(buf.String(), "PRIVATE KEY") {
 		t.Fatal("symlink target zipped")
 	}
+	for _, name := range unsafeNames {
+		if _, ok := got[name]; ok {
+			t.Fatalf("unsafe name %q zipped", name)
+		}
+	}
 
 	for _, c := range []struct {
 		path string
@@ -186,6 +203,19 @@ func TestExportZip(t *testing.T) {
 	id2, _ := exportProduction(t, e, "", nil)
 	if code, body := e.do(t, "GET", "/api/productions/"+id2+"/export/instagram/zip", nil); code != 404 || !strings.Contains(string(body), "paket belum ada") {
 		t.Fatalf("missing folder: %d %s", code, body)
+	}
+}
+
+func TestSafePackageName(t *testing.T) {
+	for _, name := range []string{"video.mp4", "slide-01.png", "title.txt", "files.json", "subtitles.srt", "a_b.TXT"} {
+		if !safePackageName(name) {
+			t.Errorf("%q refused", name)
+		}
+	}
+	for _, name := range append([]string{"", ".", "..", "-x", "a b", "a/b", "é.txt", "x.txt\n"}, unsafeNames...) {
+		if safePackageName(name) {
+			t.Errorf("%q accepted", name)
+		}
 	}
 }
 
