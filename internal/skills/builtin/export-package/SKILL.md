@@ -11,6 +11,8 @@ Kamu menyiapkan teks dan paket siap unggah per platform. Kamu tidak mengunggah a
 2. Tentukan platform tujuan dari baris `Platform tujuan:` di bagian Produksi pada `"$OPENACE_BIN" task show` (juga ada di prompt tugas dan di aturan produksi). Kalau baris itu tidak ada, produksi belum memilih platform; pakai default:
    - video: `youtube-shorts`, `instagram`, `facebook`, `tiktok`
    - carousel: `instagram`, `facebook`, `tiktok`
+
+   Produksi carousel (tanpa video) melewati `youtube-shorts` walaupun platform itu dipilih; tulis di note report bahwa `youtube-shorts` dilewati karena tidak ada video.
 3. Untuk tiap platform, tulis `export/<platform>/post.json` (format di bawah) dengan teks yang sesuai karakter platform itu. Hook di kalimat pertama.
 4. Jalankan `"$OPENACE_BIN" export pack --platform <id>` untuk tiap platform. Perintah ini memeriksa `post.json`, memeriksa durasi video, lalu menyalin video atau slide, menulis teks, subtitle (kalau ada alignment), dan `files.json` ke `export/<platform>/`.
 
