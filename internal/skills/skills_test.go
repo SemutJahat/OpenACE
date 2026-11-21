@@ -91,23 +91,27 @@ func TestSeedKeepsEdits(t *testing.T) {
 // An untouched copy of an old built-in SKILL.md is replaced with the
 // current one at start, and then counts as not edited.
 func TestSeedUpgradesOldBuiltin(t *testing.T) {
-	old, err := os.ReadFile(filepath.Join("testdata", "content-blueprint-be1ae26.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, root := openTmp(t)
-	md := filepath.Join(root, "content-blueprint", "SKILL.md")
-	if err := os.WriteFile(md, old, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lib, err := Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, content, err := lib.Get("content-blueprint")
-	emb, _ := builtinSkillMD("content-blueprint")
-	if err != nil || content != string(emb) || s.Edited || !s.Builtin {
-		t.Fatalf("skill %+v err %v; upgraded = %v", s, err, content == string(emb))
+	for _, file := range []string{"content-blueprint-be1ae26.md", "content-blueprint-3d03f1c.md"} {
+		t.Run(file, func(t *testing.T) {
+			old, err := os.ReadFile(filepath.Join("testdata", file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, root := openTmp(t)
+			md := filepath.Join(root, "content-blueprint", "SKILL.md")
+			if err := os.WriteFile(md, old, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lib, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, content, err := lib.Get("content-blueprint")
+			emb, _ := builtinSkillMD("content-blueprint")
+			if err != nil || content != string(emb) || s.Edited || !s.Builtin {
+				t.Fatalf("skill %+v err %v; upgraded = %v", s, err, content == string(emb))
+			}
+		})
 	}
 }
 
