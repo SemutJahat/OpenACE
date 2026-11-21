@@ -702,3 +702,45 @@ func TestCreateProductionWithAssetIDs(t *testing.T) {
 		t.Fatalf("bad asset id: %d %s, want 400", code, body)
 	}
 }
+
+// Assets are checked before the production exists, and locks written
+// before a later asset fails to copy are dropped with the production.
+func TestCreateProductionChecksAssetsFirst(t *testing.T) {
+	e, root := assetEnv(t)
+	ctx := context.Background()
+	pa := e.profile(t, "claude")
+	roles := map[string]string{"researcher": pa, "scriptwriter": pa}
+	post := func(ids ...string) (int, []byte) {
+		return e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b",
+			"teamId": "riset-naskah", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": ids})
+	}
+	a := e.mkAsset(t, "Lebah")
+	draft, err := e.st.CreateAsset(ctx, store.Asset{Kind: "character", Name: "Draf", Status: "draft", Origin: "tool"}, []string{"a.png"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := post(a.ID, draft.ID)
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "belum aktif: "+draft.ID) {
+		t.Fatalf("draft asset: %d %s", code, body)
+	}
+	if ps, _ := e.st.ListProductions(ctx); len(ps) != 0 {
+		t.Fatalf("production created for a refused request: %+v", ps)
+	}
+
+	b := e.mkAsset(t, "Kupu")
+	if err := os.RemoveAll(filepath.Join(root, b.ID, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := post(a.ID, b.ID); code == http.StatusCreated {
+		t.Fatalf("copy failure: %d %s", code, body)
+	}
+	ps, _ := e.st.ListProductions(ctx)
+	for _, p := range ps {
+		if l, _ := e.st.ListProductionAssets(ctx, p.ID); len(l) != 0 {
+			t.Fatalf("locks left for failed production %s: %+v", p.ID, l)
+		}
+	}
+	if uses, _ := e.st.ListAssetUses(ctx, a.ID); len(uses) != 0 {
+		t.Fatalf("asset %s still used by %+v", a.ID, uses)
+	}
+}

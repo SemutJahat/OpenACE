@@ -17,7 +17,7 @@ Satu binary Go bernama `openace`:
 | `openace artifact put <path> [--kind <k>]` | Mendaftarkan file di folder produksi sebagai artefak (versinya naik tiap kali). |
 | `openace artifact list` / `artifact get <path>` | Menampilkan semua artefak produksi ini, bukan hanya milik tugas ini / path absolut sebuah artefak. |
 | `openace task show` | Menampilkan lagi prompt tugas. |
-| `openace skill show <nama>` / `skill path <nama>` | Isi `SKILL.md` sebuah skill / path absolut foldernya. Boleh dipakai semua peran. |
+| `openace skill show <nama>` / `skill path <nama>` | Isi `SKILL.md` sebuah skill / path absolut foldernya. Hanya untuk skill milik peran tugas pemanggil; skill lain ditolak (403). |
 | `openace tts --in <file> --out <file> [--voice <id>] [--alignment <file>]` | Mengubah teks narasi jadi audio lewat ElevenLabs. `--alignment` menulis juga alignment kata. |
 | `openace tts voices` | Daftar suara yang tersedia untuk kunci ElevenLabs yang tersimpan (id, nama, label). |
 | `openace image --prompt <teks> --out <file> [--ref <file>]... [--size WxH] [--engine <id>]` | Membuat gambar. `--ref` boleh diulang. |
@@ -28,7 +28,7 @@ Satu binary Go bernama `openace`:
 | `openace asset save --kind <k> --name <n> [--description <d>] [--tags a,b] <file>...` | Menyimpan file produksi sebagai aset **draf**. |
 | `openace version` | Menampilkan versi. |
 
-Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
+Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=660000` dan `BASH_MAX_TIMEOUT_MS=900000` supaya perintah Bash tidak terpotong lebih dulu. Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
 
 Agent yang didukung:
 
@@ -143,7 +143,7 @@ Halaman **Aset** adalah perpustakaan karakter, lokasi, dan materi lain yang dipa
 - **Versi:** tiap perubahan file menambah versi baru; versi lama tetap tersimpan.
 - **Produksi mengunci versi.** Aset yang dipilih di form produksi (atau dipakai agent lewat `asset use`) disalin ke `assets/<id>/v<n>/` di folder produksi dan versinya dikunci. Perubahan aset sesudahnya tidak mengubah produksi yang berjalan; hanya `asset use --version <n>` yang menggeser kunci.
 - **Batas unggah:** hanya file gambar atau audio, paling besar 25 MiB per file dan 100 MiB per permintaan.
-- Draf yang disimpan peran di sebuah produksi bisa dihapus sekaligus dari produksi itu.
+- Draf yang disimpan peran di sebuah produksi bisa dihapus sekaligus lewat API `DELETE /api/productions/<id>/draft-assets` (belum ada tombolnya di UI).
 
 ### Halaman Agent
 
@@ -159,7 +159,7 @@ Selain profil agent, halaman Agent punya tiga bagian:
 
 - Kunci disimpan terenkripsi (AES-256-GCM) di database. Kunci enkripsinya ada di `<OPENACE_HOME>/secret.key`: 32 byte acak, mode 0600, dibuat saat pertama dipakai. File dengan izin lebih longgar ditolak. Siapa pun yang bisa membaca file itu beserta database bisa membuka kuncinya, jadi jaga `<OPENACE_HOME>`.
 - **Agent tidak pernah melihat kunci.** Kunci tidak ada di variabel lingkungan, file produksi, prompt, log, respons API, maupun event. API hanya mengembalikan `{provider, set, updatedAt}`. Kunci dipakai server sendiri saat agent menjalankan `openace tts` atau `openace image`, dan hanya dikirim ke penyedianya lewat header permintaan.
-- `openai` bisa disimpan, tetapi hanya dipakai kalau mesin gambar berprovider `openai` memintanya (mesin `gemini-bridge` lokal tidak butuh kunci).
+- `openai` bisa disimpan, tetapi hanya dikirim ke `https://api.openai.com`. Mesin berprovider `openai` dengan `baseUrl` lain (mis. `gemini-bridge` lokal) tidak pernah menerima kunci itu.
 
 ### Izin alat per peran
 
@@ -171,7 +171,7 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `image` | salah satu dari `character-sheet`, `visual-style`, `carousel-design` |
 | `asset save` | salah satu dari `character-sheet`, `visual-style` |
 
-`skill show/path`, `asset list/search/show/use`, `tts voices`, dan `image engines` boleh dipakai semua peran. Karena izin mengikuti skill, mencabut skill dari sebuah peran juga mencabut alatnya.
+`asset list/search/show/use`, `tts voices`, dan `image engines` boleh dipakai semua peran. `skill show/path` boleh dipakai semua peran, tetapi hanya untuk skill milik peran itu sendiri (skill lain ditolak 403). Karena izin mengikuti skill, mencabut skill dari sebuah peran juga mencabut alatnya.
 
 ### TTS (ElevenLabs)
 
@@ -296,6 +296,10 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - API OpenAI asli hanya menerima ukuran gambar tetap, sedangkan `--size` bebas (mis. `1080x1920`); mesin `openai` dengan `api.openai.com` bisa menolak ukuran yang tidak didukung. Mesin lokal seperti `gemini-bridge` tidak terpengaruh.
 - Pengatur waktu "giliran selesai tanpa laporan" ditahan selama panggilan alat berjalan, tetapi alat yang diam di luar `openace` (mis. perintah shell yang lama tanpa output) masih bisa membuat kartu masuk Butuh kamu. Kartu tetap di sana, dan kalau agent lalu melapor, laporan itu tetap menyelesaikan kartunya.
 - Tidak ada retry otomatis dan batas paralel (3) belum bisa diubah dari UI.
+- Mesin gambar per peran di team dibaca langsung saat `openace image` dipanggil, tidak disalin ke produksi. Mengubah team mengubah mesin untuk produksi yang sedang berjalan juga (kecuali produksi itu memilih mesinnya sendiri).
+- "Simpan ke aset" menyimpan file yang ada di disk saat itu, bukan versi artefak tertentu.
+- Belum ada tombol di UI untuk menghapus sekaligus aset draf sebuah produksi (API-nya sudah ada).
+- Kunci `openai` hanya dikirim ke `api.openai.com`; mesin OpenAI-compatible lain yang butuh kunci belum didukung.
 
 ## Atribusi
 

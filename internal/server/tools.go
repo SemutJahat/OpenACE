@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"openace/internal/catalog"
+	"openace/internal/pipeline"
 	"openace/internal/store"
 )
 
@@ -39,6 +40,32 @@ func (e toolFailed) Error() string { return e.msg }
 
 // errToolTimeout is a tool running past its time limit: 504.
 var errToolTimeout = errors.New("alat kehabisan waktu")
+
+// detachedToolContext is r's context without the client's cancel. A long
+// tool call (tts, image) then finishes, writes its output and registers the
+// artifact even when the agent's own command timeout killed `openace` and
+// the request was dropped; the tool's own time limit still bounds the
+// provider call, and closing the server still stops it.
+func (s *Server) detachedToolContext(r *http.Request) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	stop := context.AfterFunc(s.ctx, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+// toolStillCurrent reports pipeline.ErrConflict unless t's task still has
+// the same session and is running or waiting. A detached tool call (tts,
+// image) checks it after the provider returns, so a result that outlived a
+// Stop or Retry is dropped instead of written under another attempt.
+func (s *Server) toolStillCurrent(ctx context.Context, t store.Task) error {
+	cur, err := s.cfg.Store.GetTask(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if cur.SessionID != t.SessionID || (cur.Status != pipeline.StatusRunning && cur.Status != pipeline.StatusNeedsYou) {
+		return pipeline.ErrConflict
+	}
+	return nil
+}
 
 // agentToolTask checks that b's session is the active session of a running
 // (or waiting) task, and, when anyOf is not empty, that the task's role has
@@ -129,7 +156,11 @@ func (s *Server) recordArtifact(ctx context.Context, t store.Task, rel, kind, or
 	if err := s.cfg.Store.AddTaskEvent(ctx, store.TaskEvent{TaskID: t.ID, Kind: "artifact", Text: text}); err != nil {
 		return store.Artifact{}, err
 	}
-	// The board reloads its artifacts on a task event.
+	// The board reloads its artifacts on a task event. A long tool call
+	// loaded t minutes ago: publish the task as it is now.
+	if cur, err := s.cfg.Store.GetTask(ctx, t.ID); err == nil {
+		t = cur
+	}
 	s.taskChanged(t)
 	s.flushProductions()
 	return a, nil

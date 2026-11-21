@@ -62,7 +62,9 @@ func (s *Server) agentTTS(w http.ResponseWriter, r *http.Request, b agentBody) {
 		s.agentDone(w, err, nil)
 		return
 	}
-	res, err := s.runTTS(ctx, t, p, req.In, req.Out, strings.TrimSpace(req.Voice), req.Alignment)
+	dctx, cancel := s.detachedToolContext(r)
+	defer cancel()
+	res, err := s.runTTS(dctx, t, p, req.In, req.Out, strings.TrimSpace(req.Voice), req.Alignment)
 	s.agentDone(w, err, res)
 }
 
@@ -128,6 +130,9 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		return nil, ttsError(tctx, err)
 	}
 
+	if err := s.toolStillCurrent(ctx, t); err != nil {
+		return nil, err
+	}
 	// Only now are folders created. The call may have taken long, so the
 	// outputs are resolved again: a path that now leads elsewhere (a
 	// folder swapped for a symlink meanwhile) is refused.
@@ -154,6 +159,9 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		files = append(files, pendingFile{abs: alignAbs, data: append(data, '\n')})
 	}
 	if err := writeAllAtomic(files); err != nil {
+		return nil, err
+	}
+	if err := s.toolStillCurrent(ctx, t); err != nil {
 		return nil, err
 	}
 	if _, err := s.recordArtifact(ctx, t, outRel, "audio", "tool:tts"); err != nil {

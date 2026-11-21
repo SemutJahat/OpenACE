@@ -19,6 +19,7 @@ import { useEvents } from "../useEvents"
 import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
 import { AssetThumb } from "./Assets"
 import Board from "./Board"
+import { roleProfile } from "../roleProfile"
 
 const PLATFORMS = [
   { id: "youtube-shorts", label: "YouTube Shorts" },
@@ -58,8 +59,8 @@ function NewProduction({
 
   const team = teams.find((t) => t.id === teamId)
   const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
-  // default dari team, lalu default peran, lalu profil pertama
-  const roleProfile = (r: string) => roles[r] ?? team?.roles?.[r] ?? roleInfos.find((x) => x.id === r)?.defaultProfileId ?? profiles[0]?.id ?? ""
+  // pilihan pemilik, lalu default team, lalu default peran, lalu profil pertama (string kosong dilewati)
+  const profileFor = (r: string) => roleProfile(r, roles, team, roleInfos, profiles)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -67,7 +68,7 @@ function NewProduction({
     setBusy(true)
     try {
       const map: Record<string, string> = {}
-      for (const r of roleIds) map[r] = roleProfile(r)
+      for (const r of roleIds) map[r] = profileFor(r)
       const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds })
       onCreated(res.production.id)
     } catch (err) {
@@ -126,7 +127,7 @@ function NewProduction({
       {roleIds.map((r) => (
         <label key={r}>
           Profil untuk peran {roleInfos.find((x) => x.id === r)?.name ?? r}
-          <select value={roleProfile(r)} onChange={(e) => setRoles((cur) => ({ ...cur, [r]: e.target.value }))}>
+          <select value={profileFor(r)} onChange={(e) => setRoles((cur) => ({ ...cur, [r]: e.target.value }))}>
             {profiles.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name} ({p.model || "default"})

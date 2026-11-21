@@ -43,6 +43,30 @@ func TestSeedCopiesBuiltins(t *testing.T) {
 	}
 }
 
+// A built-in folder without SKILL.md (a seed that crashed half-way) is
+// seeded again on the next Open; the owner's other files stay.
+func TestSeedRepairsFolderWithoutSkillMD(t *testing.T) {
+	_, root := openTmp(t)
+	dir := filepath.Join(root, "visual-style")
+	if err := os.Remove(filepath.Join(dir, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "catatan.txt"), []byte("milik saya"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("visual-style")
+	if err != nil || !s.Builtin || s.Edited || !strings.Contains(content, "name: visual-style") {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "catatan.txt")); err != nil || string(b) != "milik saya" {
+		t.Fatalf("owner file %q %v", b, err)
+	}
+}
+
 func TestSeedKeepsEdits(t *testing.T) {
 	lib, root := openTmp(t)
 	edited := "---\nname: research-sources\ndescription: punya saya\n---\nisi baru\n"

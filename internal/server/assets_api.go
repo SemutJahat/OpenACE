@@ -730,6 +730,11 @@ func lockProductionAssets(s *Server, ctx context.Context, p store.Production, id
 	}
 	for _, id := range uniq {
 		if _, err := s.useAsset(ctx, p, id, 0); err != nil {
+			// The production is not created after all: drop the locks
+			// already written for it (its folder goes with it).
+			if derr := s.cfg.Store.DeleteProductionAssets(context.WithoutCancel(ctx), p.ID); derr != nil {
+				log.Printf("openace: hapus kunci aset produksi %s: %v", p.ID, derr)
+			}
 			return err
 		}
 	}

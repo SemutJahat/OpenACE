@@ -2,6 +2,7 @@ package agent
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,18 @@ func TestBuildLaunch(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %q want %q", tc.id, got, want)
+		}
+	}
+}
+
+func TestClaudeLaunchRaisesBashTimeout(t *testing.T) {
+	for _, id := range []string{"claude", "codex", "antigravity", "opencode"} {
+		p, _ := Find(id)
+		env := BuildLaunch(p, "", "", "halo", nil).Env
+		want := id == "claude"
+		got := slices.Contains(env, "BASH_DEFAULT_TIMEOUT_MS=660000") && slices.Contains(env, "BASH_MAX_TIMEOUT_MS=900000")
+		if got != want {
+			t.Errorf("%s: env %q", id, env)
 		}
 	}
 }

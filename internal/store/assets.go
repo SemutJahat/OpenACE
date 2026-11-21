@@ -352,6 +352,12 @@ func (s *Store) LockProductionAsset(ctx context.Context, productionID, assetID s
 	return err
 }
 
+// DeleteProductionAssets removes every asset lock of production productionID.
+func (s *Store) DeleteProductionAssets(ctx context.Context, productionID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM production_assets WHERE production_id=?`, productionID)
+	return err
+}
+
 // ListProductionAssets returns the assets production productionID locked.
 func (s *Store) ListProductionAssets(ctx context.Context, productionID string) ([]ProductionAsset, error) {
 	rows, err := s.db.QueryContext(ctx,

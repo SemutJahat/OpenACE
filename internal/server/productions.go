@@ -232,6 +232,28 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		}
 		roles[st.Role] = id
 	}
+	// Checked before anything is created: every asset must exist and be
+	// active, and a named image engine must exist.
+	for _, id := range req.AssetIDs {
+		if _, err := s.activeAsset(r.Context(), id); err != nil {
+			var bad badInput
+			if errors.As(err, &bad) {
+				writeError(w, http.StatusBadRequest, err.Error())
+			} else {
+				writeError(w, http.StatusInternalServerError, err.Error())
+			}
+			return
+		}
+	}
+	if eng := strings.TrimSpace(req.ImageEngine); eng != "" {
+		if _, err := s.cfg.Store.GetImageEngine(r.Context(), eng); errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, "mesin gambar tidak dikenal: "+eng)
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	lang := strings.TrimSpace(req.Language)
 	if lang == "" {
 		lang = "id"
