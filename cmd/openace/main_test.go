@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,5 +93,36 @@ func TestServeOnChosenPort(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("serve did not stop")
+	}
+}
+
+func TestUsageListsAgentCommands(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run(nil, &out, &errOut); code != 2 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, c := range []string{"report", "ask", "artifact", "task"} {
+		if !strings.Contains(errOut.String(), c) {
+			t.Errorf("usage lacks %q: %s", c, errOut.String())
+		}
+	}
+}
+
+func TestAgentCommandsDispatch(t *testing.T) {
+	for _, c := range []string{"report", "ask", "artifact", "task"} {
+		t.Setenv("OPENACE_TASK", "")
+		var out, errOut bytes.Buffer
+		args := []string{c, "x"}
+		switch c {
+		case "report":
+			args = []string{c, "--outcome", "done"}
+		case "artifact":
+			args = []string{c, "list"}
+		case "task":
+			args = []string{c, "show"}
+		}
+		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") {
+			t.Errorf("%s: exit %d stderr %q", c, code, errOut.String())
+		}
 	}
 }
