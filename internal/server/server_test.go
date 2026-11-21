@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 
 	"openace/internal/agent"
+	"openace/internal/pipeline"
 	"openace/internal/session"
 	"openace/internal/store"
 )
@@ -49,7 +50,8 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	}
 	e := &testEnv{st: st}
 	e.mgr = session.NewManager(func(s *session.Session) { e.srv.SessionChanged(s) })
-	cfg := Config{Store: st, Sessions: e.mgr, Web: fstest.MapFS{
+	e.mgr.LogDir = filepath.Join(t.TempDir(), "logs")
+	cfg := Config{Store: st, Sessions: e.mgr, Pipeline: &pipeline.Engine{Store: st}, Web: fstest.MapFS{
 		"index.html": {Data: []byte("<h1>openace</h1>")},
 		"app.js":     {Data: []byte("console.log(1)")},
 	}}
@@ -64,6 +66,7 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	e.srv = New(cfg)
 	e.ts = httptest.NewServer(e.srv.Handler())
 	t.Cleanup(func() {
+		e.srv.Close()
 		e.mgr.CloseAll()
 		e.ts.Close()
 		st.Close()
@@ -257,13 +260,13 @@ func TestTermInputAndExit(t *testing.T) {
 
 	// The events stream reported it too.
 	for {
-		_, b, err := events.Read(ctx)
-		if err != nil {
-			t.Fatalf("events: %v", err)
+		typ, data := readEvent(t, events)
+		if typ != "session" {
+			t.Fatalf("event type %q, want session", typ)
 		}
 		var info map[string]any
-		if err := json.Unmarshal(b, &info); err != nil {
-			t.Fatalf("event %s: %v", b, err)
+		if err := json.Unmarshal(data, &info); err != nil {
+			t.Fatalf("event %s: %v", data, err)
 		}
 		if info["id"] == s.ID && info["state"] == "exited" {
 			break
@@ -355,6 +358,11 @@ func TestHookTokenRejected(t *testing.T) {
 	if err := e.mgr.Kill(a.ID); err != nil {
 		t.Fatal(err)
 	}
+	select { // Kill does not wait for the session to end
+	case <-sa.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("killed session did not end")
+	}
 	if code := post(map[string]string{"session": a.ID, "token": token, "state": "working"}); code != http.StatusForbidden {
 		t.Fatalf("ended session: %d, want 403", code)
 	}
@@ -406,12 +414,16 @@ func TestAgentsAndProfiles(t *testing.T) {
 }
 
 func TestHookRevokedAfterExit(t *testing.T) {
-	e := newEnv(t, "/bin/sh", "-c", "exit 3")
+	// It waits for a line, so it is still running when looked up.
+	e := newEnv(t, "/bin/sh", "-c", "read x; exit 3")
 	post := hookClient(t, e)
 	s := e.startSession(t)
 	sess, ok := e.mgr.Get(s.ID)
 	if !ok {
 		t.Fatal("session not running")
+	}
+	if err := sess.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case <-sess.Done():
@@ -424,6 +436,48 @@ func TestHookRevokedAfterExit(t *testing.T) {
 	list := e.sessions(t)
 	if len(list) != 1 || list[0]["state"] != "exited" || list[0]["exitCode"] != float64(3) {
 		t.Fatalf("sessions %v, want exited with code 3", list)
+	}
+}
+
+// TestTermServesLogOfEndedSession: once a session ended and left the
+// Manager, its terminal replays the saved log and closes with 1000.
+func TestTermServesLogOfEndedSession(t *testing.T) {
+	e := newEnv(t, "/bin/sh", "-c", "read x; echo log-$x")
+	s := e.startSession(t)
+	sess, ok := e.mgr.Get(s.ID)
+	if !ok {
+		t.Fatal("session not running")
+	}
+	if err := sess.Write([]byte("ok\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sess.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("session did not exit")
+	}
+	if _, ok := e.mgr.Get(s.ID); ok {
+		t.Fatal("ended session still in the Manager")
+	}
+
+	c := e.dial(t, "/api/sessions/"+s.ID+"/term")
+	defer c.CloseNow()
+	readUntil(t, c, "log-ok")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		_, _, err := c.Read(ctx)
+		if err != nil {
+			if st := websocket.CloseStatus(err); st != websocket.StatusNormalClosure {
+				t.Fatalf("close status %v (%v), want 1000", st, err)
+			}
+			break
+		}
+	}
+
+	// No session and no log: still 404.
+	if code, _ := e.do(t, "GET", "/api/sessions/nope/term", nil); code != http.StatusNotFound {
+		t.Fatalf("term of unknown session: %d, want 404", code)
 	}
 }
 

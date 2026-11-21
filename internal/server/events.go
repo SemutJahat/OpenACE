@@ -12,7 +12,7 @@ import (
 // events are dropped for it.
 const eventBuffer = 64
 
-// hub fans session events out to /api/events clients.
+// hub fans session, task and production events out to /api/events clients.
 type hub struct {
 	mu   sync.Mutex
 	subs map[chan []byte]struct{}
@@ -32,8 +32,15 @@ func (h *hub) subscribe() (<-chan []byte, func()) {
 	}
 }
 
-func (h *hub) publish(v SessionInfo) {
-	b, err := json.Marshal(v)
+// event is one /api/events message: Type is "session", "task" or
+// "production", Data a SessionInfo, taskJSON or productionJSON.
+type event struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
+}
+
+func (h *hub) publish(typ string, data any) {
+	b, err := json.Marshal(event{Type: typ, Data: data})
 	if err != nil {
 		return
 	}
@@ -47,8 +54,8 @@ func (h *hub) publish(v SessionInfo) {
 	}
 }
 
-// eventStream sends a SessionInfo text frame each time a session's state
-// changes.
+// eventStream sends a typed event text frame each time a session, task or
+// production changes.
 func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {

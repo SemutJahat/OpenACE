@@ -1,0 +1,109 @@
+import { expect, test } from "vitest"
+import {
+  canAnswer,
+  COLUMNS,
+  duration,
+  eventKindLabel,
+  groupByColumn,
+  latestArtifact,
+  outcomeLabel,
+  previewKind,
+  productionStatusLabel,
+  retryProfile,
+  sessionLive,
+  type TaskInfo,
+  waitingInTerminal,
+} from "./board"
+
+const t = (over: Partial<TaskInfo>): TaskInfo => ({
+  id: "t1", productionId: "p1", stageId: "s1", roleId: "researcher", roleName: "Researcher",
+  status: "queued", column: "antre", profileId: "", sessionId: "", sessionState: "", attempt: 1,
+  outcome: "", note: "", question: "", dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
+})
+
+test("groupByColumn keeps all columns in order even when empty", () => {
+  const g = groupByColumn([])
+  expect(Object.keys(g)).toEqual(["backlog", "antre", "dikerjakan", "butuh_kamu", "review", "selesai", "gagal"])
+  expect(COLUMNS.map((c) => c.label)).toEqual(["Backlog", "Antre", "Dikerjakan", "Butuh kamu", "Review", "Selesai", "Gagal"])
+  for (const k of Object.keys(g)) expect(g[k as keyof typeof g]).toEqual([])
+})
+
+test("groupByColumn groups by server column", () => {
+  const g = groupByColumn([t({ id: "a", column: "antre" }), t({ id: "b", column: "gagal" }), t({ id: "c", column: "antre" })])
+  expect(g.antre.map((x) => x.id)).toEqual(["a", "c"])
+  expect(g.gagal.map((x) => x.id)).toEqual(["b"])
+})
+
+test("groupByColumn ignores unknown column", () => {
+  expect(groupByColumn([t({ column: "aneh" as never })]).backlog).toEqual([])
+})
+
+test("duration", () => {
+  const now = Date.parse("2026-01-01T00:10:00Z")
+  expect(duration(t({}), now)).toBe("")
+  expect(duration(t({ startedAt: "2026-01-01T00:09:55Z" }), now)).toBe("5d")
+  expect(duration(t({ startedAt: "2026-01-01T00:07:30Z" }), now)).toBe("2m 30d")
+  expect(duration(t({ startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T01:02:03Z" }), now)).toBe("1j 2m")
+  expect(duration(t({ startedAt: "2026-01-01T00:11:00Z" }), now)).toBe("0d")
+})
+
+test("previewKind by extension", () => {
+  expect(previewKind("a/b.PNG")).toBe("image")
+  expect(previewKind("x.md")).toBe("text")
+  expect(previewKind("x.json")).toBe("text")
+  expect(previewKind("x.mp3")).toBe("audio")
+  expect(previewKind("x.mp4")).toBe("video")
+  expect(previewKind("x.bin")).toBe("none")
+})
+
+test("labels are Indonesian", () => {
+  expect(productionStatusLabel("active")).toBe("Berjalan")
+  expect(productionStatusLabel("done")).toBe("Selesai")
+  expect(productionStatusLabel("aneh")).toBe("aneh")
+  expect(eventKindLabel("report")).toBe("Laporan")
+  expect(eventKindLabel("retry")).toBe("Ulangi")
+  expect(eventKindLabel("zzz")).toBe("zzz")
+})
+
+test("latestArtifact picks latest createdAt then version", () => {
+  const a = (path: string, version: number, createdAt: string) => ({ path, kind: "", version, origin: "", taskId: "t", createdAt })
+  expect(latestArtifact([a("x", 2, "2026-01-01"), a("y", 1, "2026-02-01")])?.path).toBe("y")
+  expect(latestArtifact([a("x", 1, "2026-01-01"), a("y", 2, "2026-01-01")])?.path).toBe("y")
+  expect(latestArtifact([])).toBeUndefined()
+})
+
+test("outcome labels are Indonesian", () => {
+  expect(outcomeLabel("done")).toBe("Selesai")
+  expect(outcomeLabel("partly")).toBe("Sebagian")
+  expect(outcomeLabel("nothing")).toBe("Tidak ada hasil")
+  expect(outcomeLabel("blocked")).toBe("Terhambat")
+  expect(outcomeLabel("refused")).toBe("Ditolak")
+  expect(outcomeLabel("failed")).toBe("Gagal")
+  expect(outcomeLabel("aneh")).toBe("aneh")
+})
+
+test("sessionLive needs a session that has not ended", () => {
+  expect(sessionLive(t({ sessionId: "s", sessionState: "waiting" }))).toBe(true)
+  expect(sessionLive(t({ sessionId: "s", sessionState: "exited" }))).toBe(false)
+  expect(sessionLive(t({ sessionId: "s", sessionState: "" }))).toBe(false)
+  expect(sessionLive(t({ sessionId: "", sessionState: "working" }))).toBe(false)
+})
+
+test("canAnswer: only needs_you with a live session, question or not", () => {
+  expect(canAnswer(t({ status: "needs_you", column: "butuh_kamu", sessionId: "s", sessionState: "idle" }))).toBe(true)
+  expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "waiting", question: "Apa?" }))).toBe(true)
+  // its session ended: the saved log shows, but no answer box
+  expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "" }))).toBe(false)
+  // running but waiting in its terminal: type there instead
+  const waiting = t({ status: "running", column: "butuh_kamu", sessionId: "s", sessionState: "waiting" })
+  expect(canAnswer(waiting)).toBe(false)
+  expect(waitingInTerminal(waiting)).toBe(true)
+  expect(waitingInTerminal(t({ status: "running", sessionId: "s", sessionState: "working" }))).toBe(false)
+  expect(waitingInTerminal(t({ status: "needs_you", sessionId: "s", sessionState: "waiting" }))).toBe(false)
+})
+
+test("retryProfile sends a profile only when it changed", () => {
+  expect(retryProfile(t({ profileId: "p1" }), "p1")).toBeUndefined()
+  expect(retryProfile(t({ profileId: "p1" }), "")).toBeUndefined()
+  expect(retryProfile(t({ profileId: "p1" }), "p2")).toBe("p2")
+})

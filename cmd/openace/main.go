@@ -11,12 +11,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"openace/internal/agentcli"
 	"openace/internal/home"
 	"openace/internal/hookcli"
+	"openace/internal/pipeline"
 	"openace/internal/server"
 	"openace/internal/session"
 	"openace/internal/store"
@@ -62,6 +65,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Agents' hooks run this: it takes its own flags, ignores others
 		// and always succeeds.
 		return hookcli.Run(args[1:], os.Getenv, os.Stdin, stdout)
+	case "report", "ask", "artifact", "task":
+		// Agent commands: unlike hooks they report failures.
+		return agentcli.Run(args[0], args[1:], os.Getenv, stdout, stderr)
 	default:
 		usage(stderr)
 		return 2
@@ -69,7 +75,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: openace <serve|hook|version> [flags]")
+	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task> [flags]")
 }
 
 // checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or
@@ -115,7 +121,11 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	var srv *server.Server
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist})
+	mgr.LogDir = filepath.Join(home.Dir(), "logs")
+	// Productions live in <home>/productions; the server resolves it.
+	engine := &pipeline.Engine{Store: st, MaxParallel: 3}
+	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine})
+	defer srv.Close()
 
 	// A socket left by a server that did not shut down cleanly.
 	_ = os.Remove(sock)
@@ -133,6 +143,10 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 			fmt.Fprintf(stderr, "openace: socket hook: %v\n", err)
 		}
 	}()
+	// Once agents can reach the socket: recover what the last run left,
+	// start queued tasks, and check turns every few seconds.
+	stopPipeline := srv.StartPipeline(ctx)
+	defer stopPipeline()
 
 	httpLn, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -149,10 +163,19 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	case err = <-served:
 	}
 	stop()
-	mgr.CloseAll()
+	// First nothing new comes in: agents' reports and the owner's requests
+	// could otherwise start a task session that CloseAll never sees. (A
+	// request already in flight on the socket may still call the pipeline;
+	// once srv.Close ran, the server starts no more task sessions.)
+	_ = hookLn.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+	// Tasks whose sessions end now are left to Recover at the next start,
+	// rather than failed for exiting without a report.
+	stopPipeline()
+	srv.Close()
+	mgr.CloseAll()
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}

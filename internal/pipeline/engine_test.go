@@ -1,0 +1,1142 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"openace/internal/catalog"
+	"openace/internal/store"
+)
+
+var ctx = context.Background()
+
+// fakeStarter records calls; sessions are named <prefix><n>.
+type fakeStarter struct {
+	mu      sync.Mutex
+	prefix  string
+	n       int
+	failErr error
+	starts  []startCall
+	stops   []string
+	nowStop map[string]bool // stops without the report grace
+	injects [][2]string
+	state   map[string]string
+	alive   map[string]bool
+}
+
+type startCall struct {
+	task   store.Task
+	prod   store.Production
+	prompt string
+	sid    string
+}
+
+func newFake(prefix string) *fakeStarter {
+	return &fakeStarter{prefix: prefix, state: map[string]string{}, alive: map[string]bool{}, nowStop: map[string]bool{}}
+}
+
+func (f *fakeStarter) StartTask(t store.Task, p store.Production, prompt string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failErr != nil {
+		return "", f.failErr
+	}
+	f.n++
+	sid := fmt.Sprintf("%s%d", f.prefix, f.n)
+	f.starts = append(f.starts, startCall{t, p, prompt, sid})
+	f.state[sid], f.alive[sid] = "starting", true
+	return sid, nil
+}
+
+func (f *fakeStarter) StopSession(sid string, grace bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stops = append(f.stops, sid)
+	f.nowStop[sid] = !grace
+	f.state[sid], f.alive[sid] = "exited", false
+}
+
+func (f *fakeStarter) Inject(sid, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.alive[sid] {
+		return errors.New("sesi mati")
+	}
+	f.injects = append(f.injects, [2]string{sid, text})
+	return nil
+}
+
+func (f *fakeStarter) SessionState(sid string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.state[sid], f.alive[sid]
+}
+
+func (f *fakeStarter) kill(sid string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.state[sid], f.alive[sid] = "exited", false
+}
+
+func (f *fakeStarter) stopped(sid string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, s := range f.stops {
+		if s == sid {
+			return true
+		}
+	}
+	return false
+}
+
+// stoppedNow reports whether sid was stopped without the report grace.
+func (f *fakeStarter) stoppedNow(sid string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nowStop[sid]
+}
+
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+type rig struct {
+	e     *Engine
+	st    *store.Store
+	fake  *fakeStarter
+	clk   *clock
+	root  string
+	mu    sync.Mutex
+	saved []store.Task
+}
+
+func newRig(t *testing.T, maxParallel int) *rig {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{st: st, fake: newFake("s"), clk: &clock{now: time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)}, root: root}
+	r.e = &Engine{Store: st, Starter: r.fake, MaxParallel: maxParallel, Now: r.clk.Now, OnChange: func(t store.Task) {
+		r.mu.Lock()
+		r.saved = append(r.saved, t)
+		r.mu.Unlock()
+	}}
+	return r
+}
+
+var allRoles = map[string]string{"researcher": "p1", "scriptwriter": "p2", "cloner": "p3", "designer": "p4"}
+
+func (r *rig) newProd(t *testing.T, templateID string) store.Production {
+	t.Helper()
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TemplateID: templateID,
+		Language: "id", Platforms: []string{"tiktok"}, Roles: allRoles, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (r *rig) task(t *testing.T, prodID, stage string) store.Task {
+	t.Helper()
+	l, err := r.st.ListTasks(ctx, prodID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tk := range l {
+		if tk.StageID == stage {
+			return tk
+		}
+	}
+	t.Fatalf("no task for stage %s", stage)
+	return store.Task{}
+}
+
+func writeFile(t *testing.T, dir, rel string) {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("isi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// addTemplate registers a test template for the duration of the test.
+func addTemplate(t *testing.T, tpl catalog.Template) {
+	t.Helper()
+	old := catalog.Templates
+	catalog.Templates = append(append([]catalog.Template{}, old...), tpl)
+	t.Cleanup(func() { catalog.Templates = old })
+}
+
+func wantStatus(t *testing.T, tk store.Task, status string) {
+	t.Helper()
+	if tk.Status != status {
+		t.Fatalf("task %s: status %q, want %q (note %q)", tk.StageID, tk.Status, status, tk.Note)
+	}
+}
+
+func TestNewProductionCreatesFolderAndTasks(t *testing.T) {
+	r := newRig(t, 0)
+	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TemplateID: "riset-naskah",
+		Language: "id", Platforms: []string{"tiktok"}, Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2"}, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID == "" || p.Dir != filepath.Join(r.root, p.ID) || p.Status != "active" {
+		t.Fatalf("%+v", p)
+	}
+	got, err := r.st.GetProduction(ctx, p.ID)
+	if err != nil || got.Dir != p.Dir || got.TemplateID != "riset-naskah" || got.Roles["researcher"] != "p1" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	for _, sub := range []string{"assets", "source", "research", "script", "design", "audio", "remotion", "renders", "export"} {
+		if fi, err := os.Stat(filepath.Join(p.Dir, sub)); err != nil || !fi.IsDir() {
+			t.Errorf("subfolder %s: %v", sub, err)
+		}
+	}
+	brief, _ := os.ReadFile(filepath.Join(p.Dir, "brief.md"))
+	if !strings.Contains(string(brief), "Judul") || !strings.Contains(string(brief), "Isi brief") {
+		t.Errorf("brief.md: %q", brief)
+	}
+	want := catalog.ProductionInstructions(got)
+	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
+		b, _ := os.ReadFile(filepath.Join(p.Dir, f))
+		if string(b) != want {
+			t.Errorf("%s: %q", f, b)
+		}
+	}
+	if len(tasks) != 2 {
+		t.Fatalf("%+v", tasks)
+	}
+	res, scr := tasks[0], tasks[1]
+	if res.StageID != "research" || res.RoleID != "researcher" || res.ProfileID != "p1" || res.Status != "running" ||
+		res.SessionID != "s1" || res.StartedAt == nil || !res.StartedAt.Equal(r.clk.Now()) || res.Attempt != 1 {
+		t.Fatalf("research %+v", res)
+	}
+	if scr.StageID != "script" || scr.ProfileID != "p2" || scr.Status != "backlog" || len(scr.DependsOn) != 1 || scr.DependsOn[0] != res.ID {
+		t.Fatalf("script %+v", scr)
+	}
+	if len(r.fake.starts) != 1 {
+		t.Fatalf("starts %+v", r.fake.starts)
+	}
+	sc := r.fake.starts[0]
+	if sc.task.ID != res.ID || sc.prod.Dir != p.Dir || !strings.Contains(sc.prompt, "research/research.md") || !strings.Contains(sc.prompt, "Researcher") {
+		t.Fatalf("start call %+v", sc)
+	}
+	r.mu.Lock()
+	n := len(r.saved)
+	r.mu.Unlock()
+	if n == 0 {
+		t.Error("OnChange not called")
+	}
+}
+
+func TestNewProductionRejects(t *testing.T) {
+	r := newRig(t, 0)
+	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "tidak-ada", Roles: allRoles, Root: r.root}); err == nil {
+		t.Error("unknown template accepted")
+	}
+	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "riset-naskah",
+		Roles: map[string]string{"researcher": "p1"}, Root: r.root}); err == nil {
+		t.Error("role without profile accepted")
+	}
+	if l, _ := r.st.ListProductions(ctx); len(l) != 0 {
+		t.Errorf("rejected production stored: %+v", l)
+	}
+	if ents, _ := os.ReadDir(r.root); len(ents) != 0 {
+		t.Errorf("rejected production left folders: %v", ents)
+	}
+}
+
+func TestScheduleRespectsDepsAndLimit(t *testing.T) {
+	addTemplate(t, catalog.Template{ID: "uji-paralel", Stages: []catalog.Stage{
+		{ID: "a", Role: "researcher"},
+		{ID: "b", Role: "cloner"},
+		{ID: "c", Role: "scriptwriter", After: []string{"a", "b"}},
+	}})
+	r := newRig(t, 1)
+	p := r.newProd(t, "uji-paralel")
+	a, b, c := r.task(t, p.ID, "a"), r.task(t, p.ID, "b"), r.task(t, p.ID, "c")
+	wantStatus(t, a, "running")
+	wantStatus(t, b, "queued")
+	wantStatus(t, c, "backlog")
+
+	writeFile(t, p.Dir, "research/research.md")
+	if err := r.e.Report(ctx, a.SessionID, a.ID, "done", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "a"), "done")
+	b = r.task(t, p.ID, "b")
+	wantStatus(t, b, "running")
+	wantStatus(t, r.task(t, p.ID, "c"), "backlog")
+
+	writeFile(t, p.Dir, "source/transcript.md")
+	writeFile(t, p.Dir, "source/blueprint.md")
+	if err := r.e.Report(ctx, b.SessionID, b.ID, "done", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	c = r.task(t, p.ID, "c")
+	wantStatus(t, c, "running")
+	// c's prompt lists the outputs of both upstream roles as inputs
+	last := r.fake.starts[len(r.fake.starts)-1]
+	for _, in := range []string{"research/research.md", "source/blueprint.md"} {
+		if !strings.Contains(last.prompt, in) {
+			t.Errorf("prompt lacks input %s", in)
+		}
+	}
+}
+
+func TestReportDoneNeedsArtifacts(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", "selesai"); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if !strings.Contains(got.Note, "artefak wajib belum ada: research/research.md") {
+		t.Fatalf("note %q", got.Note)
+	}
+	if r.fake.stopped(res.SessionID) {
+		t.Fatal("needs_you session must stay alive")
+	}
+	wantStatus(t, r.task(t, p.ID, "script"), "backlog")
+
+	// a symlink leaving the production folder does not count
+	outside := filepath.Join(t.TempDir(), "luar.md")
+	os.WriteFile(outside, []byte("x"), 0o644)
+	if err := os.Symlink(outside, filepath.Join(p.Dir, "research", "research.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", "selesai"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "needs_you")
+	os.Remove(filepath.Join(p.Dir, "research", "research.md"))
+
+	writeFile(t, p.Dir, "research/research.md")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", "selesai"); err != nil {
+		t.Fatal(err)
+	}
+	got = r.task(t, p.ID, "research")
+	wantStatus(t, got, "done")
+	if got.Outcome != "done" || got.EndedAt == nil {
+		t.Fatalf("%+v", got)
+	}
+	if !r.fake.stopped(res.SessionID) {
+		t.Fatal("done session must be stopped")
+	}
+	wantStatus(t, r.task(t, p.ID, "script"), "running")
+}
+
+func TestReportOutcomes(t *testing.T) {
+	cases := []struct {
+		outcome, status, label string
+		stop                   bool
+	}{
+		{"done", "done", "Selesai", true},
+		{"partly", "needs_you", "Sebagian", false},
+		{"nothing", "needs_you", "Tidak ada hasil", false},
+		{"blocked", "needs_you", "Terhambat", false},
+		{"refused", "needs_you", "Ditolak", false},
+		{"failed", "failed", "Gagal", true},
+	}
+	for _, c := range cases {
+		t.Run(c.outcome, func(t *testing.T) {
+			r := newRig(t, 0)
+			p := r.newProd(t, "riset-naskah")
+			writeFile(t, p.Dir, "research/research.md")
+			res := r.task(t, p.ID, "research")
+			if err := r.e.Report(ctx, res.SessionID, res.ID, c.outcome, "catatan agent"); err != nil {
+				t.Fatal(err)
+			}
+			got := r.task(t, p.ID, "research")
+			wantStatus(t, got, c.status)
+			if got.Outcome != c.outcome {
+				t.Errorf("outcome %q", got.Outcome)
+			}
+			if got.Note != "catatan agent" {
+				t.Errorf("note %q", got.Note)
+			}
+			if r.fake.stopped(res.SessionID) != c.stop {
+				t.Errorf("stopped=%v want %v", !c.stop, c.stop)
+			}
+			ev, _ := r.st.ListTaskEvents(ctx, res.ID)
+			found := false
+			for _, e := range ev {
+				if e.Kind == "report" && e.Text == c.label+": catatan agent" {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("no report event: %+v", ev)
+			}
+		})
+	}
+	t.Run("bad", func(t *testing.T) {
+		r := newRig(t, 0)
+		p := r.newProd(t, "riset-naskah")
+		res := r.task(t, p.ID, "research")
+		if err := r.e.Report(ctx, res.SessionID, res.ID, "selesai", ""); !errors.Is(err, ErrBadOutcome) {
+			t.Fatalf("want ErrBadOutcome, got %v", err)
+		}
+		wantStatus(t, r.task(t, p.ID, "research"), "running")
+	})
+}
+
+func TestReportForbiddenAndConflict(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res, scr := r.task(t, p.ID, "research"), r.task(t, p.ID, "script")
+	writeFile(t, p.Dir, "research/research.md")
+
+	if err := r.e.Report(ctx, "palsu", res.ID, "done", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("other session: %v", err)
+	}
+	if err := r.e.Report(ctx, res.SessionID, scr.ID, "done", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("not its task: %v", err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+	if err := r.e.Report(ctx, res.SessionID, "tidak-ada", "done", ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown task: %v", err)
+	}
+
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "failed", ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second report: %v", err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "done")
+
+	scr = r.task(t, p.ID, "script")
+	wantStatus(t, scr, "running")
+	if err := r.e.Stop(ctx, scr.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "script")
+	wantStatus(t, got, "failed")
+	if got.Note != "dihentikan pemilik" || !r.fake.stopped(scr.SessionID) || got.EndedAt == nil {
+		t.Fatalf("%+v", got)
+	}
+	// the owner's stop kills at once; a done report keeps the grace
+	if !r.fake.stoppedNow(scr.SessionID) || r.fake.stoppedNow(res.SessionID) || !r.fake.stopped(res.SessionID) {
+		t.Fatalf("stop kinds: owner now=%v, report now=%v", r.fake.stoppedNow(scr.SessionID), r.fake.stoppedNow(res.SessionID))
+	}
+	if err := r.e.Report(ctx, scr.SessionID, scr.ID, "done", ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("report after stop: %v", err)
+	}
+	wantStatus(t, r.task(t, p.ID, "script"), "failed")
+	if err := r.e.Stop(ctx, scr.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stop twice: %v", err)
+	}
+}
+
+func TestTurnDoneWithoutReport(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	r.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	r.clk.advance(20 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	// working again resets the timer
+	r.e.SessionChanged(ctx, res.SessionID, "working", nil)
+	r.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	r.clk.advance(25 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	r.clk.advance(6 * time.Second)
+	r.e.Tick(ctx)
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "giliran selesai tanpa laporan" {
+		t.Fatalf("note %q", got.Note)
+	}
+	if r.fake.stopped(res.SessionID) || got.SessionID != res.SessionID {
+		t.Fatal("session must stay alive for the owner")
+	}
+	// the agent may still report afterwards
+	writeFile(t, p.Dir, "research/research.md")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "done")
+}
+
+func TestExitWithoutReportFails(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	code := 1
+	r.e.SessionChanged(ctx, res.SessionID, "exited", &code)
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "failed")
+	if got.Note != "sesi berakhir tanpa laporan" || got.EndedAt == nil {
+		t.Fatalf("%+v", got)
+	}
+
+	// needs_you: status stays, session kept (its log stays viewable), note extended
+	p2 := r.newProd(t, "riset-naskah")
+	res2 := r.task(t, p2.ID, "research")
+	if err := r.e.Report(ctx, res2.SessionID, res2.ID, "blocked", "butuh akses"); err != nil {
+		t.Fatal(err)
+	}
+	r.fake.kill(res2.SessionID)
+	r.e.SessionChanged(ctx, res2.SessionID, "exited", &code)
+	got = r.task(t, p2.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.SessionID != res2.SessionID || got.Note != "butuh akses; sesi berakhir" {
+		t.Fatalf("%+v", got)
+	}
+	// a repeated exit changes nothing
+	evBefore, _ := r.st.ListTaskEvents(ctx, res2.ID)
+	r.e.SessionChanged(ctx, res2.SessionID, "exited", &code)
+	evAfter, _ := r.st.ListTaskEvents(ctx, res2.ID)
+	if got := r.task(t, p2.ID, "research"); got.Note != "butuh akses; sesi berakhir" || len(evAfter) != len(evBefore) {
+		t.Fatalf("second exit: %+v, events %d -> %d", got, len(evBefore), len(evAfter))
+	}
+	// the dead session takes no answer
+	if err := r.e.Answer(ctx, res2.ID, "ya"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("answer to dead session: %v", err)
+	}
+	// unknown or finished sessions are ignored
+	r.e.SessionChanged(ctx, "tidak-ada", "exited", nil)
+	r.e.SessionChanged(ctx, res.SessionID, "exited", nil)
+	wantStatus(t, r.task(t, p.ID, "research"), "failed")
+}
+
+func TestRetryResetsDownstream(t *testing.T) {
+	addTemplate(t, catalog.Template{ID: "uji-rantai", Stages: []catalog.Stage{
+		{ID: "a", Role: "researcher"},
+		{ID: "b", Role: "scriptwriter", After: []string{"a"}},
+		{ID: "c", Role: "designer", After: []string{"b"}},
+	}})
+	r := newRig(t, 0)
+	p := r.newProd(t, "uji-rantai")
+	writeFile(t, p.Dir, "research/research.md")
+	writeFile(t, p.Dir, "script/script.md")
+	writeFile(t, p.Dir, "script/storyboard.json")
+	a := r.task(t, p.ID, "a")
+	if err := r.e.Retry(ctx, a.ID, ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("retry running: %v", err)
+	}
+	r.e.Report(ctx, a.SessionID, a.ID, "done", "")
+	b := r.task(t, p.ID, "b")
+	r.e.Report(ctx, b.SessionID, b.ID, "done", "")
+	c := r.task(t, p.ID, "c")
+	wantStatus(t, c, "running")
+
+	if err := r.e.Retry(ctx, a.ID, "p9"); err != nil {
+		t.Fatal(err)
+	}
+	a2 := r.task(t, p.ID, "a")
+	wantStatus(t, a2, "running")
+	if a2.Attempt != 2 || a2.ProfileID != "p9" || a2.Outcome != "" || a2.SessionID == a.SessionID || a2.EndedAt != nil {
+		t.Fatalf("%+v", a2)
+	}
+	last := r.fake.starts[len(r.fake.starts)-1]
+	if last.task.ID != a.ID || last.task.ProfileID != "p9" {
+		t.Fatalf("restart %+v", last.task)
+	}
+	for _, s := range []string{"b", "c"} {
+		got := r.task(t, p.ID, s)
+		wantStatus(t, got, "backlog")
+		if got.Outcome != "" || got.StartedAt != nil || got.EndedAt != nil {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if !r.fake.stopped(c.SessionID) || !r.fake.stoppedNow(c.SessionID) {
+		t.Fatal("running downstream session must be stopped")
+	}
+	ev, _ := r.st.ListTaskEvents(ctx, a.ID)
+	found := false
+	for _, e := range ev {
+		found = found || e.Kind == "retry"
+	}
+	if !found {
+		t.Fatalf("no retry event %+v", ev)
+	}
+	// a stale report from the stopped downstream session is rejected
+	if err := r.e.Report(ctx, c.SessionID, c.ID, "done", ""); !errors.Is(err, ErrConflict) && !errors.Is(err, ErrForbidden) {
+		t.Fatalf("stale report: %v", err)
+	}
+	// the chain runs again
+	r.e.Report(ctx, a2.SessionID, a2.ID, "done", "")
+	wantStatus(t, r.task(t, p.ID, "b"), "running")
+}
+
+func TestRetryReopensProduction(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	writeFile(t, p.Dir, "research/research.md")
+	writeFile(t, p.Dir, "script/script.md")
+	writeFile(t, p.Dir, "script/storyboard.json")
+	res := r.task(t, p.ID, "research")
+	r.e.Report(ctx, res.SessionID, res.ID, "done", "")
+	scr := r.task(t, p.ID, "script")
+	r.e.Report(ctx, scr.SessionID, scr.ID, "done", "")
+	if got, _ := r.st.GetProduction(ctx, p.ID); got.Status != "done" {
+		t.Fatal(got.Status)
+	}
+	if err := r.e.Retry(ctx, scr.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.st.GetProduction(ctx, p.ID); got.Status != "active" {
+		t.Fatal(got.Status)
+	}
+	if got := r.task(t, p.ID, "script"); got.Attempt != 2 || got.ProfileID != "p2" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAskAnswerInjects(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Answer(ctx, res.ID, "x"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("answer without question: %v", err)
+	}
+	if err := r.e.Ask(ctx, "palsu", res.ID, "Bahasa apa?"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("ask from other session: %v", err)
+	}
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Bahasa apa?"); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.Question != "Bahasa apa?" {
+		t.Fatalf("%+v", got)
+	}
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "lagi?"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ask while needs_you: %v", err)
+	}
+	if err := r.e.Answer(ctx, res.ID, "Indonesia"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.fake.injects) != 1 || r.fake.injects[0] != [2]string{res.SessionID, "Indonesia\r"} {
+		t.Fatalf("injects %v", r.fake.injects)
+	}
+	got = r.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.Question != "" {
+		t.Fatalf("%+v", got)
+	}
+	kinds := map[string]bool{}
+	ev, _ := r.st.ListTaskEvents(ctx, res.ID)
+	for _, e := range ev {
+		kinds[e.Kind] = true
+	}
+	if !kinds["ask"] || !kinds["answer"] {
+		t.Fatalf("events %+v", ev)
+	}
+	// dead session: answer rejected, question kept
+	r.e.Ask(ctx, res.SessionID, res.ID, "Lagi?")
+	r.fake.kill(res.SessionID)
+	if err := r.e.Answer(ctx, res.ID, "ya"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("answer dead session: %v", err)
+	}
+	if got := r.task(t, p.ID, "research"); got.Question != "Lagi?" || got.Status != "needs_you" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestRecoverAfterRestart(t *testing.T) {
+	r := newRig(t, 2)
+	pa := r.newProd(t, "riset-naskah") // s1 running
+	pb := r.newProd(t, "riset-naskah") // s2 running
+	b := r.task(t, pb.ID, "research")
+	if err := r.e.Ask(ctx, b.SessionID, b.ID, "Siapa?"); err != nil {
+		t.Fatal(err)
+	}
+	pc := r.newProd(t, "riset-naskah") // s3 running
+	pd := r.newProd(t, "riset-naskah") // queued
+	wantStatus(t, r.task(t, pd.ID, "research"), "queued")
+
+	// the server restarts: only b's session survived
+	f2 := newFake("x")
+	f2.state["s2"], f2.alive["s2"] = "waiting", true
+	e2 := &Engine{Store: r.st, Starter: f2, MaxParallel: 2, Now: r.clk.Now}
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []string{pa.ID, pc.ID} {
+		got := r.task(t, pid, "research")
+		wantStatus(t, got, "needs_you")
+		if got.Note != "sesi hilang saat server mati" || got.SessionID == "" {
+			t.Fatalf("%+v", got)
+		}
+	}
+	gotB := r.task(t, pb.ID, "research")
+	wantStatus(t, gotB, "needs_you")
+	if gotB.SessionID != "s2" || gotB.Question != "Siapa?" {
+		t.Fatalf("%+v", gotB)
+	}
+	gotD := r.task(t, pd.ID, "research")
+	wantStatus(t, gotD, "running")
+	if gotD.SessionID != "x1" {
+		t.Fatalf("%+v", gotD)
+	}
+}
+
+func TestProductionDoneWhenAllDone(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	writeFile(t, p.Dir, "research/research.md")
+	res := r.task(t, p.ID, "research")
+	r.e.Report(ctx, res.SessionID, res.ID, "done", "")
+	if got, _ := r.st.GetProduction(ctx, p.ID); got.Status != "active" {
+		t.Fatal(got.Status)
+	}
+	writeFile(t, p.Dir, "script/script.md")
+	writeFile(t, p.Dir, "script/storyboard.json")
+	scr := r.task(t, p.ID, "script")
+	if err := r.e.Report(ctx, scr.SessionID, scr.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.st.GetProduction(ctx, p.ID); got.Status != "done" {
+		t.Fatal(got.Status)
+	}
+}
+
+func TestStartFailureNeedsYou(t *testing.T) {
+	r := newRig(t, 0)
+	r.fake.failErr = errors.New("profil hilang")
+	p := r.newProd(t, "riset-naskah")
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if !strings.Contains(got.Note, "profil hilang") || got.SessionID != "" {
+		t.Fatalf("%+v", got)
+	}
+	// it does not consume a slot nor get retried on the next schedule
+	r.fake.failErr = nil
+	if err := r.e.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "needs_you")
+	if err := r.e.Retry(ctx, got.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+}
+
+func TestTaskPromptFor(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	scr := r.task(t, p.ID, "script")
+	s, err := r.e.TaskPromptFor(ctx, scr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"Scriptwriter", "script/script.md", "research/research.md", "Judul"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("prompt lacks %q", w)
+		}
+	}
+	if _, err := r.e.TaskPromptFor(ctx, "tidak-ada"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentCallsAreSafe(t *testing.T) {
+	r := newRig(t, 2)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	writeFile(t, p.Dir, "research/research.md")
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			switch i % 4 {
+			case 0:
+				r.e.Tick(ctx)
+			case 1:
+				r.e.Schedule(ctx)
+			case 2:
+				r.e.SessionChanged(ctx, res.SessionID, "working", nil)
+			case 3:
+				r.e.Report(ctx, res.SessionID, res.ID, "done", "")
+			}
+		}(i)
+	}
+	wg.Wait()
+	wantStatus(t, r.task(t, p.ID, "research"), "done")
+	if l, _ := r.st.ListTasksByStatus(ctx, "running"); len(l) != 1 {
+		t.Fatalf("running %+v", l)
+	}
+}
+
+func TestTurnDoneWithoutHooks(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+
+	// idle before any working (a hooked agent before its first hook) starts no timer
+	r.e.SessionChanged(ctx, res.SessionID, "idle", nil)
+	r.clk.advance(31 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	// an unhooked agent goes working -> idle when its turn ends
+	r.e.SessionChanged(ctx, res.SessionID, "working", nil)
+	r.e.SessionChanged(ctx, res.SessionID, "idle", nil)
+	r.clk.advance(20 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	// working again resets the timer
+	r.e.SessionChanged(ctx, res.SessionID, "working", nil)
+	r.e.SessionChanged(ctx, res.SessionID, "idle", nil)
+	r.clk.advance(25 * time.Second)
+	r.e.Tick(ctx)
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+
+	r.clk.advance(6 * time.Second)
+	r.e.Tick(ctx)
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "giliran selesai tanpa laporan" || r.fake.stopped(res.SessionID) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestBadInput(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "  "); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("empty question: %v", err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Bahasa?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Answer(ctx, res.ID, " \t"); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("empty answer: %v", err)
+	}
+	if got := r.task(t, p.ID, "research"); got.Status != "needs_you" || got.Question != "Bahasa?" || len(r.fake.injects) != 0 {
+		t.Fatalf("%+v %v", got, r.fake.injects)
+	}
+}
+
+func TestGlobOutputNeedsRegularFile(t *testing.T) {
+	addTemplate(t, catalog.Template{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
+	r := newRig(t, 0)
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TemplateID: "uji-narasi",
+		Roles: map[string]string{"narrator": "p5"}, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := r.task(t, p.ID, "n")
+	writeFile(t, p.Dir, "audio/alignment.json")
+	// a directory matching the glob is not a file
+	if err := os.MkdirAll(filepath.Join(p.Dir, "audio", "adegan1.mp3"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Report(ctx, n.SessionID, n.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "n")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "artefak wajib belum ada: audio/*.mp3" {
+		t.Fatalf("note %q", got.Note)
+	}
+	writeFile(t, p.Dir, "audio/adegan2.mp3")
+	if err := r.e.Report(ctx, n.SessionID, n.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "n"), "done")
+}
+
+func TestRecoverIsIdempotent(t *testing.T) {
+	r := newRig(t, 1)
+	pa := r.newProd(t, "riset-naskah") // s1 running
+	pb := r.newProd(t, "riset-naskah") // queued
+	f2 := newFake("x")
+	e2 := &Engine{Store: r.st, Starter: f2, MaxParallel: 1, Now: r.clk.Now}
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() ([]store.Task, int) {
+		var all []store.Task
+		events := 0
+		for _, pid := range []string{pa.ID, pb.ID} {
+			l, _ := r.st.ListTasks(ctx, pid)
+			for _, tk := range l {
+				ev, _ := r.st.ListTaskEvents(ctx, tk.ID)
+				events += len(ev)
+			}
+			all = append(all, l...)
+		}
+		return all, events
+	}
+	before, evBefore := snapshot()
+	wantStatus(t, r.task(t, pa.ID, "research"), "needs_you")
+	wantStatus(t, r.task(t, pb.ID, "research"), "running")
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after, evAfter := snapshot()
+	if len(f2.starts) != 1 || evAfter != evBefore || len(before) != len(after) {
+		t.Fatalf("second recover changed things: starts %d events %d->%d", len(f2.starts), evBefore, evAfter)
+	}
+	for i := range before {
+		if before[i].Status != after[i].Status || before[i].SessionID != after[i].SessionID || before[i].Note != after[i].Note {
+			t.Fatalf("task changed: %+v -> %+v", before[i], after[i])
+		}
+	}
+}
+
+func TestRetryFromNeedsYouStopsOwnSession(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
+		t.Fatal(err)
+	}
+	if r.fake.stopped(res.SessionID) {
+		t.Fatal("needs_you session stopped too early")
+	}
+	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !r.fake.stopped(res.SessionID) || !r.fake.stoppedNow(res.SessionID) {
+		t.Fatal("old session not stopped at once")
+	}
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.SessionID == res.SessionID || got.SessionID == "" || got.Attempt != 2 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestOnChangeForEachChange(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res, scr := r.task(t, p.ID, "research"), r.task(t, p.ID, "script")
+	writeFile(t, p.Dir, "research/research.md")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	statuses := func(id string) []string {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		var out []string
+		for _, tk := range r.saved {
+			if tk.ID == id {
+				out = append(out, tk.Status)
+			}
+		}
+		return out
+	}
+	if got := strings.Join(statuses(res.ID), ","); got != "backlog,queued,running,done" {
+		t.Errorf("research changes %s", got)
+	}
+	if got := strings.Join(statuses(scr.ID), ","); got != "backlog,queued,running" {
+		t.Errorf("script changes %s", got)
+	}
+	// every published change matches what was stored
+	r.mu.Lock()
+	last := r.saved[len(r.saved)-1]
+	r.mu.Unlock()
+	stored, _ := r.st.GetTask(ctx, last.ID)
+	if stored.Status != last.Status || stored.SessionID != last.SessionID {
+		t.Errorf("published %+v, stored %+v", last, stored)
+	}
+}
+
+func TestAnswerWithoutQuestion(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.Question != "" {
+		t.Fatalf("%+v", got)
+	}
+	if err := r.e.Answer(ctx, res.ID, "lanjutkan"); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.fake.injects) != 1 || r.fake.injects[0] != [2]string{res.SessionID, "lanjutkan\r"} {
+		t.Fatalf("injects %v", r.fake.injects)
+	}
+	got = r.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	ev, _ := r.st.ListTaskEvents(ctx, res.ID)
+	answered := false
+	for _, e := range ev {
+		answered = answered || (e.Kind == "answer" && e.Text == "lanjutkan")
+	}
+	if !answered {
+		t.Fatalf("no answer event: %+v", ev)
+	}
+	// running: no answer box, no answer
+	if err := r.e.Answer(ctx, res.ID, "lagi"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("answer while running: %v", err)
+	}
+}
+
+func TestAnswerTooLong(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Apa?"); err != nil {
+		t.Fatal(err)
+	}
+	err := r.e.Answer(ctx, res.ID, strings.Repeat("a", MaxAnswerBytes+1))
+	if !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "jawaban terlalu panjang") {
+		t.Fatalf("long answer: %v", err)
+	}
+	if len(r.fake.injects) != 0 {
+		t.Fatalf("injects %v", r.fake.injects)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "needs_you")
+	if err := r.e.Answer(ctx, res.ID, strings.Repeat("a", MaxAnswerBytes)); err != nil {
+		t.Fatalf("answer at the limit: %v", err)
+	}
+}
+
+func TestStartRefusedStaysQueued(t *testing.T) {
+	r := newRig(t, 0)
+	r.fake.failErr = fmt.Errorf("%w: server berhenti", ErrUnavailable)
+	p := r.newProd(t, "riset-naskah")
+	got := r.task(t, p.ID, "research")
+	wantStatus(t, got, "queued")
+	if got.Note != "" || got.SessionID != "" {
+		t.Fatalf("%+v", got)
+	}
+	// the next start picks it up
+	r.fake.failErr = nil
+	if err := r.e.Schedule(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, p.ID, "research"), "running")
+}
+
+func TestRecoverLeavesEndedSessions(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "blocked", "butuh akses"); err != nil {
+		t.Fatal(err)
+	}
+	r.fake.kill(res.SessionID)
+	r.e.SessionChanged(ctx, res.SessionID, "exited", nil)
+	r.fake.failErr = errors.New("profil hilang")
+	p2 := r.newProd(t, "riset-naskah")
+	before := []store.Task{r.task(t, p.ID, "research"), r.task(t, p2.ID, "research")}
+
+	e2 := &Engine{Store: r.st, Starter: newFake("x"), Now: r.clk.Now}
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := []store.Task{r.task(t, p.ID, "research"), r.task(t, p2.ID, "research")}
+	for i := range before {
+		if before[i].Status != after[i].Status || before[i].Note != after[i].Note || before[i].SessionID != after[i].SessionID {
+			t.Fatalf("recover changed %+v -> %+v", before[i], after[i])
+		}
+	}
+}
+
+func TestEventTextsIndonesian(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "blocked", "butuh akses"); err != nil {
+		t.Fatal(err)
+	}
+	r.e.SessionChanged(ctx, res.SessionID, "exited", nil)
+	var texts []string
+	ev, _ := r.st.ListTaskEvents(ctx, res.ID)
+	for _, e := range ev {
+		texts = append(texts, e.Kind+"="+e.Text)
+	}
+	// events of one instant come back in any order
+	slices.Sort(texts)
+	want := "report=Terhambat: butuh akses|status=Antre|status=Butuh kamu: butuh akses; sesi berakhir|status=Dikerjakan"
+	if got := strings.Join(texts, "|"); got != want {
+		t.Fatalf("events\n got %s\nwant %s", got, want)
+	}
+	scr := r.task(t, p.ID, "script")
+	ev, _ = r.st.ListTaskEvents(ctx, scr.ID)
+	if len(ev) != 0 {
+		t.Fatalf("backlog task events %+v", ev)
+	}
+}
+
+func TestRetryEventNamesChangedProfile(t *testing.T) {
+	r := newRig(t, 0)
+	prof, err := r.st.CreateProfile(ctx, store.AgentProfile{Name: "Codex cepat", AgentID: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := r.newProd(t, "riset-naskah")
+	res := r.task(t, p.ID, "research")
+	lastRetry := func() string {
+		t.Helper()
+		ev, _ := r.st.ListTaskEvents(ctx, res.ID)
+		for i := len(ev) - 1; i >= 0; i-- {
+			if ev[i].Kind == "retry" {
+				return ev[i].Text
+			}
+		}
+		t.Fatal("no retry event")
+		return ""
+	}
+	r.e.Report(ctx, res.SessionID, res.ID, "failed", "")
+	// the same profile is not mentioned
+	if err := r.e.Retry(ctx, res.ID, res.ProfileID); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastRetry(); got != "percobaan ke-2" {
+		t.Fatalf("retry same profile: %q", got)
+	}
+	cur := r.task(t, p.ID, "research")
+	r.e.Report(ctx, cur.SessionID, cur.ID, "failed", "")
+	r.clk.advance(time.Second) // events of one instant have no order
+	if err := r.e.Retry(ctx, res.ID, prof.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastRetry(); got != "percobaan ke-3, profil Codex cepat" {
+		t.Fatalf("retry new profile: %q", got)
+	}
+	if got := r.task(t, p.ID, "research"); got.ProfileID != prof.ID {
+		t.Fatalf("%+v", got)
+	}
+}

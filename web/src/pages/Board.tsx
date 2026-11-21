@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { fileURL, getProduction, type ArtifactInfo, type ProductionInfo, type Profile } from "../api"
+import { COLUMNS, duration, groupByColumn, latestArtifact, previewKind, productionStatusLabel, type TaskInfo } from "../board"
+import TaskPanel from "../components/TaskPanel"
+import { useEvents } from "../useEvents"
+
+export default function Board({
+  productionId,
+  profiles,
+  onBack,
+}: {
+  productionId: string
+  profiles: Profile[]
+  onBack: () => void
+}) {
+  const [production, setProduction] = useState<ProductionInfo | null>(null)
+  const [tasks, setTasks] = useState<TaskInfo[]>([])
+  const [artifacts, setArtifacts] = useState<ArtifactInfo[]>([])
+  const [selected, setSelected] = useState("")
+  const [error, setError] = useState("")
+  const [now, setNow] = useState(() => Date.now())
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  const load = useCallback(async () => {
+    try {
+      const r = await getProduction(productionId)
+      setProduction(r.production)
+      setTasks(r.tasks ?? [])
+      setArtifacts(r.artifacts ?? [])
+      setError("")
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [productionId])
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => {
+      clearInterval(id)
+      clearTimeout(timer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    load() // muat awal, supaya halaman tidak kosong kalau WS gagal tersambung
+  }, [load])
+
+  useEvents((m) => {
+    if (m.type === "task" && m.data.productionId === productionId) {
+      const t = m.data
+      setTasks((cur) => {
+        const i = cur.findIndex((x) => x.id === t.id)
+        if (i < 0) return [...cur, t]
+        const next = cur.slice()
+        next[i] = t
+        return next
+      })
+      // artefak tidak punya event sendiri: muat ulang ringan (debounce)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(load, 600)
+    } else if (m.type === "production" && m.data.id === productionId) {
+      setProduction(m.data)
+    }
+  }, load)
+
+  const grouped = useMemo(() => groupByColumn(tasks), [tasks])
+  const profile = (id: string) => profiles.find((p) => p.id === id)
+  const thumb = (t: TaskInfo) => {
+    const last = latestArtifact(artifacts.filter((a) => a.taskId === t.id))
+    return last && previewKind(last.path) === "image" ? fileURL(productionId, last.path, last.version) : ""
+  }
+  const sel = tasks.find((t) => t.id === selected)
+
+  return (
+    <div className="board-page">
+      <div className="board-head">
+        <button onClick={onBack}>Kembali</button>
+        <h2>{production?.title ?? "Produksi"}</h2>
+        {production && <span className={`badge prod-${production.status}`}>{productionStatusLabel(production.status)}</span>}
+      </div>
+      {error && <div className="error">{error}</div>}
+      <div className="board-body">
+        <div className="board">
+          {COLUMNS.map((c) => (
+            <section key={c.key} className="column">
+              <h3>
+                {c.label} <span className="muted">{grouped[c.key].length}</span>
+              </h3>
+              {grouped[c.key].map((t) => {
+                const p = profile(t.profileId)
+                const img = thumb(t)
+                return (
+                  <article
+                    key={t.id}
+                    className={`task-card${t.id === selected ? " selected" : ""}`}
+                    onClick={() => setSelected(t.id)}
+                  >
+                    <b>{t.roleName}</b>
+                    <div className="muted">{p ? `${p.name} · ${p.model || "default"}` : "tanpa profil"}</div>
+                    {duration(t, now) && <div className="muted">{duration(t, now)}</div>}
+                    {t.note && <div className="note">{t.note}</div>}
+                    {img && <img className="thumb" src={img} alt="" />}
+                  </article>
+                )
+              })}
+            </section>
+          ))}
+        </div>
+        {sel && <TaskPanel key={sel.id} task={sel} profiles={profiles} artifacts={artifacts} onClose={() => setSelected("")} />}
+      </div>
+    </div>
+  )
+}
