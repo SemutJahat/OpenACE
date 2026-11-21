@@ -60,6 +60,9 @@ type Config struct {
 	// AssetsRoot is <home>/assets, the asset library's folder; "" makes
 	// the asset routes answer 503.
 	AssetsRoot string
+	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
+	// https://api.elevenlabs.io.
+	TTSBaseURL string
 }
 
 // SessionInfo is a session as the UI sees it.
