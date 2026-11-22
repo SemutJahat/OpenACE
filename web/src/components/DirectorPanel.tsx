@@ -22,13 +22,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import Terminal from "./Terminal"
 import { isInsideTerminal } from "../sheetGuards"
+import { directorStateMeta } from "../statusMeta"
 
 const MAX_MESSAGE = 8192
-
-const STATE_BADGE: Record<string, { label: string; className: string }> = {
-  running: { label: "Berjalan", className: "border-blue-500/30 bg-blue-500/15 text-blue-300" },
-  ended: { label: "Berhenti", className: "border-zinc-500/30 bg-zinc-500/15 text-zinc-300" },
-}
 
 function ProfileSelect({ profiles, value, onChange }: { profiles: Profile[]; value: string; onChange: (v: string) => void }) {
   return (
@@ -133,7 +129,7 @@ export default function DirectorPanel({
     }, "Director dimulai")
 
   const state = info?.state ?? "none"
-  const badge = STATE_BADGE[state]
+  const badge = directorStateMeta(state)
   const chat = info && showDirectorChat(state, messages.length) && (
     <div className="flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto rounded-lg border bg-muted/20 p-3">
       {messages.map((m) => (
@@ -168,7 +164,7 @@ export default function DirectorPanel({
           <div className="flex items-center gap-2">
             <SheetTitle className="text-lg">Director</SheetTitle>
             {badge && (
-              <Badge variant="outline" className={badge.className}>
+              <Badge variant="outline" className={badge.badge}>
                 {badge.label}
               </Badge>
             )}

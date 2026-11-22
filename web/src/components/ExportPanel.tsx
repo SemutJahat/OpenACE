@@ -25,17 +25,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import { cn } from "@/lib/utils"
 import ProgressBar from "./ProgressBar"
+import { readyBadge, uploadStatusBadge } from "../statusMeta"
 
 const YT = "youtube-shorts"
-
-const UPLOAD_TONE: Record<string, string> = {
-  queued: "border-slate-500/30 bg-slate-500/15 text-slate-300",
-  uploading: "border-blue-500/30 bg-blue-500/15 text-blue-300",
-  done: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300",
-  failed: "border-red-500/30 bg-red-500/15 text-red-300",
-}
 
 export default function ExportPanel({
   productionId,
@@ -176,11 +169,7 @@ export default function ExportPanel({
                   <div className="flex items-center gap-2">
                     <Badge
                       variant="outline"
-                      className={cn(
-                        p.manifest
-                          ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-                          : "border-amber-500/30 bg-amber-500/15 text-amber-300",
-                      )}
+                      className={readyBadge(!!p.manifest)}
                     >
                       {packedLabel(p.manifest)}
                     </Badge>
@@ -298,7 +287,7 @@ function UploadItem({ u }: { u: UploadInfo }) {
   return (
     <div className="flex flex-col gap-2 text-sm">
       <div className="flex items-center gap-2">
-        <Badge variant="outline" className={UPLOAD_TONE[u.status] ?? ""}>
+        <Badge variant="outline" className={uploadStatusBadge(u.status)}>
           {uploadStatusLabel(u.status)}
         </Badge>
         <span className="text-muted-foreground">{u.privacy === "unlisted" ? "Unlisted" : "Private"}</span>

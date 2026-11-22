@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import { cn } from "@/lib/utils"
+import { readyBadge } from "../statusMeta"
 
 const ASPECTS: { key: "isi" | "visual" | "teknis"; label: string }[] = [
   { key: "isi", label: "Isi" },
@@ -72,9 +72,7 @@ export default function ReviewView({
         <h3 className="text-sm font-medium">{previous ? "Review sebelumnya" : "Review"}</h3>
         <Badge
           variant="outline"
-          className={cn(
-            pass ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300" : "border-amber-500/30 bg-amber-500/15 text-amber-300",
-          )}
+          className={readyBadge(pass)}
         >
           {pass ? <CheckCircledIcon /> : <UpdateIcon />}
           <span className="sr-only">Keputusan:</span>

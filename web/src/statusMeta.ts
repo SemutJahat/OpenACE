@@ -141,3 +141,54 @@ export const sessionStateMeta = (s: string): StatusMeta => ({
   ...(Object.hasOwn(SESSION_COLORS, s) ? SESSION_COLORS[s] : FALLBACK),
   label: s,
 })
+
+/** Named tones for statuses outside the board (ready/not ready, uploads, assets, Director). */
+export type Tone = "neutral" | "slate" | "info" | "success" | "warning" | "danger"
+
+/** Badge colors per tone, for a shadcn Badge with variant="outline". */
+export const TONE_BADGE: Record<Tone, string> = {
+  neutral: COLUMN_META.backlog.badge,
+  slate: COLUMN_META.antre.badge,
+  info: COLUMN_META.dikerjakan.badge,
+  success: COLUMN_META.selesai.badge,
+  warning: COLUMN_META.butuh_kamu.badge,
+  danger: COLUMN_META.gagal.badge,
+}
+
+/** Text color per tone, for a status shown as plain text. */
+export const TONE_TEXT: Record<Tone, string> = {
+  neutral: COLUMN_META.backlog.text,
+  slate: COLUMN_META.antre.text,
+  info: COLUMN_META.dikerjakan.text,
+  success: COLUMN_META.selesai.text,
+  warning: COLUMN_META.butuh_kamu.text,
+  danger: COLUMN_META.gagal.text,
+}
+
+/** Badge for a two-way status: emerald when ready/set/passed, amber when not yet. */
+export const readyBadge = (ok: boolean): string => (ok ? TONE_BADGE.success : TONE_BADGE.warning)
+
+const toneOf = (map: Record<string, Tone>, key: string, fallback: Tone = "neutral"): Tone =>
+  Object.hasOwn(map, key) ? map[key] : fallback
+
+const DIRECTOR_STATES: Record<string, { label: string; tone: Tone }> = {
+  running: { label: "Berjalan", tone: "info" },
+  ended: { label: "Berhenti", tone: "neutral" },
+}
+
+/** Director state badge; undefined when no badge is shown (not started, or unknown). */
+export const directorStateMeta = (s: string): { label: string; badge: string } | undefined => {
+  if (!Object.hasOwn(DIRECTOR_STATES, s)) return undefined
+  const d = DIRECTOR_STATES[s]
+  return { label: d.label, badge: TONE_BADGE[d.tone] }
+}
+
+const UPLOAD_TONES: Record<string, Tone> = { queued: "slate", uploading: "info", done: "success", failed: "danger" }
+
+/** Badge colors for a YouTube upload status (labels come from uploadStatusLabel). */
+export const uploadStatusBadge = (s: string): string => TONE_BADGE[toneOf(UPLOAD_TONES, s)]
+
+const ASSET_TONES: Record<string, Tone> = { draft: "neutral", active: "success", archived: "warning" }
+
+/** Badge colors for an asset status (labels come from statusLabel). */
+export const assetStatusBadge = (s: string): string => TONE_BADGE[toneOf(ASSET_TONES, s)]

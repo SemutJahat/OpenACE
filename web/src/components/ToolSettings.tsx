@@ -25,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { ImageIcon, PlusIcon } from "@radix-ui/react-icons"
+import { readyBadge, TONE_BADGE } from "../statusMeta"
 
 const PROVIDERS = [
   { id: "gemini", label: "Gemini" },
@@ -94,11 +95,11 @@ export function Credentials() {
                   <div className="min-w-40 space-y-1">
                     <div className="text-sm font-medium">{p.label}</div>
                     {c?.set ? (
-                      <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+                      <Badge variant="outline" className={readyBadge(true)}>
                         terisi
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="border-amber-500/30 bg-amber-500/15 text-amber-300">
+                      <Badge variant="outline" className={readyBadge(false)}>
                         belum diisi
                       </Badge>
                     )}
@@ -200,7 +201,7 @@ export function ImageEngines() {
                   <div className="flex items-center gap-2 text-sm">
                     <span className="font-medium">{en.name}</span>
                     {en.isDefault && (
-                      <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+                      <Badge variant="outline" className={TONE_BADGE.success}>
                         default
                       </Badge>
                     )}

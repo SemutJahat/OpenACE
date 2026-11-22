@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
+import { readyBadge, TONE_TEXT } from "../statusMeta"
 
 const FFMPEG_SOURCE: Record<string, string> = { system: "sistem", remotion: "bawaan Remotion" }
 
@@ -99,11 +100,7 @@ export default function ClonerPrereqs() {
                 <span className="font-medium">Status:</span>
                 <Badge
                   variant="outline"
-                  className={cn(
-                    y.state === "ready"
-                      ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-                      : "border-amber-500/30 bg-amber-500/15 text-amber-300",
-                  )}
+                  className={readyBadge(y.state === "ready")}
                 >
                   {prereqLabel(y.state)}
                 </Badge>
@@ -141,11 +138,11 @@ export default function ClonerPrereqs() {
               <h3 className="text-sm font-semibold">ffmpeg</h3>
               {f.path ? (
                 <p className="text-sm">
-                  <span className="text-emerald-400">Ditemukan</span> · {FFMPEG_SOURCE[f.source] ?? f.source}
+                  <span className={TONE_TEXT.success}>Ditemukan</span> · {FFMPEG_SOURCE[f.source] ?? f.source}
                   <span className="text-muted-foreground"> · {f.path}</span>
                 </p>
               ) : (
-                <p className="text-sm text-amber-400">
+                <p className={cn("text-sm", TONE_TEXT.warning)}>
                   Tidak ditemukan: meta dan subtitle tetap bisa, tetapi video terbaik dan transkripsi audio butuh ffmpeg (mis.{" "}
                   <code className="rounded bg-muted px-1">brew install ffmpeg</code>) atau Remotion yang sudah disiapkan.
                 </p>

@@ -1,6 +1,18 @@
 import { describe, expect, test } from "vitest"
 import { COLUMNS, productionStatusLabel } from "./board"
-import { COLUMN_META, columnMeta, PRODUCTION_STATUS_META, productionStatusMeta, sessionStateMeta } from "./statusMeta"
+import {
+  assetStatusBadge,
+  COLUMN_META,
+  columnMeta,
+  directorStateMeta,
+  PRODUCTION_STATUS_META,
+  productionStatusMeta,
+  readyBadge,
+  sessionStateMeta,
+  TONE_BADGE,
+  TONE_TEXT,
+  uploadStatusBadge,
+} from "./statusMeta"
 
 describe("statusMeta", () => {
   test("every column has meta with the COLUMNS label", () => {
@@ -43,5 +55,47 @@ describe("statusMeta", () => {
   test("session states keep the raw state as label", () => {
     expect(sessionStateMeta("waiting").label).toBe("waiting")
     expect(sessionStateMeta("waiting").badge).toContain("amber")
+  })
+})
+
+describe("tones and small status maps", () => {
+  test("tones reuse the column colors", () => {
+    expect(TONE_BADGE.success).toBe(COLUMN_META.selesai.badge)
+    expect(TONE_BADGE.warning).toBe(COLUMN_META.butuh_kamu.badge)
+    expect(TONE_BADGE.info).toBe(COLUMN_META.dikerjakan.badge)
+    expect(TONE_BADGE.danger).toBe(COLUMN_META.gagal.badge)
+    expect(TONE_BADGE.neutral).toBe(COLUMN_META.backlog.badge)
+    expect(TONE_TEXT.success).toContain("emerald")
+    expect(TONE_TEXT.warning).toContain("amber")
+  })
+
+  test("readyBadge is emerald when ready, amber otherwise", () => {
+    expect(readyBadge(true)).toContain("emerald")
+    expect(readyBadge(false)).toContain("amber")
+  })
+
+  test("Director states keep their labels and colors", () => {
+    expect(directorStateMeta("running")).toEqual({ label: "Berjalan", badge: TONE_BADGE.info })
+    expect(directorStateMeta("ended")).toEqual({ label: "Berhenti", badge: TONE_BADGE.neutral })
+    // no badge before the Director starts, nor for an unknown state
+    expect(directorStateMeta("none")).toBeUndefined()
+    expect(directorStateMeta("toString")).toBeUndefined()
+  })
+
+  test("upload statuses", () => {
+    expect(uploadStatusBadge("queued")).toContain("slate")
+    expect(uploadStatusBadge("uploading")).toContain("blue")
+    expect(uploadStatusBadge("done")).toContain("emerald")
+    expect(uploadStatusBadge("failed")).toContain("red")
+    expect(uploadStatusBadge("aneh")).toContain("zinc")
+    expect(uploadStatusBadge("constructor")).toContain("zinc")
+  })
+
+  test("asset statuses", () => {
+    expect(assetStatusBadge("draft")).toContain("zinc")
+    expect(assetStatusBadge("active")).toContain("emerald")
+    expect(assetStatusBadge("archived")).toContain("amber")
+    expect(assetStatusBadge("aneh")).toContain("zinc")
+    expect(assetStatusBadge("hasOwnProperty")).toContain("zinc")
   })
 })

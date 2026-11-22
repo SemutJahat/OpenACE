@@ -25,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PersonIcon } from "@radix-ui/react-icons"
+import { readyBadge } from "../statusMeta"
 
 export default function Agents() {
   const [agents, setAgents] = useState<AgentInfo[]>([])
@@ -129,11 +130,11 @@ export default function Agents() {
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-sm font-semibold">{a.name}</h3>
                         {a.installed ? (
-                          <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+                          <Badge variant="outline" className={readyBadge(true)}>
                             Terpasang · v{a.version}
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="border-amber-500/30 bg-amber-500/15 text-amber-300">
+                          <Badge variant="outline" className={readyBadge(false)}>
                             Belum terpasang
                           </Badge>
                         )}

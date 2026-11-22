@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { cn } from "@/lib/utils"
+import { readyBadge } from "../statusMeta"
 
 export default function RemotionSetup() {
   const [st, setSt] = useState<RemotionStatus | null>(null)
@@ -72,11 +72,7 @@ export default function RemotionSetup() {
               <span className="font-medium">Status:</span>
               <Badge
                 variant="outline"
-                className={cn(
-                  st.state === "ready"
-                    ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
-                    : "border-amber-500/30 bg-amber-500/15 text-amber-300",
-                )}
+                className={readyBadge(st.state === "ready")}
               >
                 {remotionStateLabel(st.state)}
               </Badge>

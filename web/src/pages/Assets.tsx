@@ -34,17 +34,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { LibraryField, LibrarySelect } from "@/components/libraryFields"
 import { cn } from "@/lib/utils"
-
-/** Warna lencana status aset (draf, aktif, diarsipkan). */
-const ASSET_STATUS_BADGE: Record<string, string> = {
-  draft: "bg-zinc-500/15 text-zinc-300 border-zinc-500/30",
-  active: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  archived: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-}
+import { assetStatusBadge } from "../statusMeta"
 
 function AssetStatusBadge({ status }: { status: string }) {
   return (
-    <Badge variant="outline" data-status={status} className={cn(Object.hasOwn(ASSET_STATUS_BADGE, status) ? ASSET_STATUS_BADGE[status] : "bg-zinc-500/15 text-zinc-300 border-zinc-500/30")}>
+    <Badge variant="outline" data-status={status} className={assetStatusBadge(status)}>
       {statusLabel(status)}
     </Badge>
   )
