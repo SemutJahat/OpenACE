@@ -28,6 +28,9 @@ Satu binary Go bernama `openace`:
 | `openace render probe --in <file>` | Memeriksa video atau gambar di folder produksi lewat ffprobe bawaan Remotion. Mencetak JSON: `seconds`, `width`, `height`, `fps`, `videoCodec`, `audioCodec`, `hasAudio`. |
 | `openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]` | Mengambil metadata, transkrip, dan video dari link YouTube, TikTok, atau Instagram ke `source/<platform>-<id>/`. Tanpa flag berarti ketiganya. Mencetak foldernya lalu `transcript: captions\|auto-captions\|stt\|none`. |
 | `openace transcribe <file> [--lang <kode>]` | Mentranskrip video atau audio di folder produksi (mis. video referensi unggahan) ke `transcript.json` dan `transcript.txt` di folder yang sama. Mencetak foldernya. |
+| `openace frames <video> [--count N]` | Mengambil frame dari video di folder produksi untuk analisis visual (paling banyak 24 per video). |
+| `openace copywriting check <folder>` / `list [--signatures]` / `save --source --name --language --signature --format --transcript` / `skip --source a,b --same-as <id>` | Analisis Copywriting: memeriksa apakah video sudah dianalisis, melihat daftar dan tanda tangan (hook, struktur, CTA) yang ada, menyimpan format baru, atau melewati sumber yang sama dengan format yang sudah ada. |
+| `openace visual check` / `list` / `save --name --summary --family --art-style --signature --style --sources a,b --frames f1,f2` / `skip` | Analisis Visual: sama seperti `copywriting`, untuk gaya visual (keluarga dan gaya seni jadi tanda tangannya; maksimal 12 frame per gaya). |
 | `openace export pack --platform <id> [--video <file>] [--slides <pola>] [--alignment <file>]` | Publisher menyusun paket satu platform di `export/<id>/`: memeriksa `post.json` terhadap batas platform dan durasi video, menyalin video atau slide, menulis file teks, `subtitles.srt` (kalau ada alignment), dan `files.json`, lalu mendaftarkan semuanya sebagai artefak. Default: `renders/video.mp4`, `slides/*.png` (paling banyak 20), `audio/alignment.json`. Hanya untuk peran dengan skill `export-package`. |
 | `openace asset list [--kind <k>]` / `asset search <kueri> [--kind <k>]` | Mencari aset yang aktif di perpustakaan. |
 | `openace asset show <id>` | Detail aset (JSON). |
@@ -39,7 +42,7 @@ Satu binary Go bernama `openace`:
 | `openace director answer <tahap> <jawaban>` | Director menjawab pertanyaan pekerja di tahap itu. |
 | `openace version` | Menampilkan versi. |
 
-Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`, `fetch`, `transcribe`, `export`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). `say` dan `director` hanya jalan di dalam sesi Director (lewat `OPENACE_DIRECTOR`, tanpa `OPENACE_TASK`); di luar itu exit 2 `perintah ini hanya untuk Director`. Sesi Director tidak bisa memakai perintah tugas (`report`, `tts`, dan seterusnya), dan sesi tugas tidak bisa memakai `say` atau `director` (403). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
+Perintah agent (`report`, `ask`, `artifact`, `task`, `skill`, `tts`, `image`, `asset`, `render`, `fetch`, `transcribe`, `frames`, `copywriting`, `visual`, `export`) hanya jalan di dalam sesi tugas (lewat variabel `OPENACE_SESSION`, `OPENACE_TOKEN`, `OPENACE_TASK`, `OPENACE_SOCKET`, `OPENACE_BIN` yang diisi OpenACE). `say` dan `director` hanya jalan di dalam sesi Director (lewat `OPENACE_DIRECTOR`, tanpa `OPENACE_TASK`); di luar itu exit 2 `perintah ini hanya untuk Director`. Sesi Director tidak bisa memakai perintah tugas (`report`, `tts`, dan seterusnya), dan sesi tugas tidak bisa memakai `say` atau `director` (403). Berbeda dengan `openace hook`, perintah ini boleh gagal. `tts` dan `image` boleh berjalan sampai 11 menit di sisi klien; batas sebenarnya ada di server (lihat bagian Alat). Kalau `openace` terputus di tengah jalan (mis. batas waktu perintah agent habis), server tetap menyelesaikan panggilan itu, menulis file, dan mendaftarkan artefaknya, kecuali tugasnya sudah dihentikan atau diulang (retry) selama itu: hasilnya dibuang, tidak ada file atau artefak, dan panggilan itu dijawab 409. Sesi Claude Code dijalankan dengan `BASH_DEFAULT_TIMEOUT_MS=1020000` dan `BASH_MAX_TIMEOUT_MS=1200000` supaya perintah Bash tidak terpotong lebih dulu (perintah `render` menunggu sampai 16 menit). Exit code: 0 sukses, 1 ditolak atau gagal (pesan ke stderr), 2 salah pakai.
 
 Agent yang didukung:
 
@@ -277,9 +280,17 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `asset save` | salah satu dari `character-sheet`, `visual-style` |
 | `render video`, `render still` | `remotion-composition` |
 | `render frames`, `render probe` | salah satu dari `remotion-composition`, `review-rubric` |
-| `fetch`, `transcribe` | `content-blueprint` |
+| `fetch`, `transcribe` | salah satu dari `content-blueprint`, `copywriting-format`, `visual-style-analysis` |
+| `frames`, `visual *` | `visual-style-analysis` |
+| `copywriting *` | `copywriting-format` |
 
 `asset list/search/show/use`, `tts voices`, dan `image engines` boleh dipakai semua peran. `skill show/path` boleh dipakai semua peran, tetapi hanya untuk skill milik peran itu sendiri (skill lain ditolak 403). Karena izin mengikuti skill, mencabut skill dari sebuah peran juga mencabut alatnya.
+
+### Master Data dan Persona
+
+- **Generate.** Di halaman Copywriting dan Visual, Generate memulai job analisis: paling banyak 10 video per job, dan Visual butuh minimal 2 video. Job analisis tidak muncul di daftar Produksi, Galeri, maupun badge Produksi.
+- **Dedup.** Video yang sudah dianalisis, sedang dianalisis, atau dobel dalam satu permintaan dilewati. Format atau gaya yang cocok dengan entri yang sudah ada dilaporkan "sama dengan <nama>" dan tidak ditambahkan (copywriting: hook, urutan struktur, dan pola CTA sama; visual: keluarga dan gaya seni sama).
+- **Persona.** Persona menyimpan identitas brand (warna `#RRGGBB`, font, logo PNG/JPEG/SVG/WebP sampai 5 MiB) dan bisa diisi dari template.
 
 ### TTS (ElevenLabs)
 
