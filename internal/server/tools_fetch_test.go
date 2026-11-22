@@ -1205,3 +1205,18 @@ func TestFetchSTTErrorHidesKey(t *testing.T) {
 	}
 	noFetchTemps(t, it.dir)
 }
+
+func TestFetchAllowsAnalystSkills(t *testing.T) {
+	f := newFakeYtDlp(t, false)
+	e := fetchEnv(t, f, nil, nil)
+	it := e.roleTask(t, "visual-analyst")
+	code, body := e.fetchCall(t, it, nil)
+	if code == http.StatusForbidden {
+		t.Fatalf("analyst refused: %d %s", code, body)
+	}
+	it2 := e.roleTask(t, "scriptwriter")
+	code, body = e.fetchCall(t, it2, nil)
+	if code != http.StatusForbidden {
+		t.Fatalf("scriptwriter: %d %s", code, body)
+	}
+}

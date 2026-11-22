@@ -46,7 +46,7 @@ func langLine(p store.Production) string {
 func usesLongTools(skills []string) bool {
 	for _, k := range skills {
 		switch k {
-		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint", "review-rubric", "export-package":
+		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint", "copywriting-format", "visual-style-analysis", "review-rubric", "export-package":
 			return true
 		}
 	}
@@ -167,6 +167,9 @@ func ProductionInstructions(p store.Production) string {
 	b.WriteString("- Daftarkan file hasil dengan `\"$OPENACE_BIN\" artifact put <path>`, dan bertanya dengan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`.\n")
 	b.WriteString("- Baca skill peranmu dengan " + skillCommands + ".\n")
 	b.WriteString("- Kalau butuh jawaban pemilik, pakai ask lalu tunggu jawabannya diketik ke sesi ini, lanjutkan, dan tetap lapor di akhir. Kalau tidak bisa lanjut, report blocked, refused, partly, nothing, atau failed sesuai keadaan.\n")
+	if p.Kind == "copywriting" || p.Kind == "visual" {
+		b.WriteString("- Hasil analisis ditulis di analysis/.\n")
+	}
 	b.WriteString("- Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok dan daftarkan tiap file dengan artifact put.\n")
 	b.WriteString("- " + longTools + "\n")
 	b.WriteString("## Membaca ulang tugas\n")

@@ -130,6 +130,7 @@ export interface AssetDetail {
 
 export interface ProductionInfo {
   id: string
+  kind?: string
   title: string
   brief: string
   templateId: string
@@ -467,7 +468,8 @@ export function uploadSourceVideo(file: File, onProgress: (percent: number) => v
 export const getPrereqs = () => request<Prereqs>("/api/prereqs")
 export const installYtdlp = () => request<void>("/api/prereqs/yt-dlp/install", { method: "POST" })
 
-export const listProductions = () => request<ProductionInfo[]>("/api/productions")
+export const listProductions = (kind = "content") =>
+  request<ProductionInfo[]>(`/api/productions?kind=${encodeURIComponent(kind)}`)
 export const createProduction = (p: NewProduction) =>
   request<{ production: ProductionInfo; tasks: TaskInfo[] }>("/api/productions", json("POST", p))
 export const getProduction = (id: string) =>

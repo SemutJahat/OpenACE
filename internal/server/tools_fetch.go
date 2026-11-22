@@ -83,7 +83,7 @@ func (s *Server) agentFetch(w http.ResponseWriter, r *http.Request, b agentBody)
 		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
 		return
 	}
-	t, p, err := s.agentToolTask(r.Context(), b, "fetch", "content-blueprint")
+	t, p, err := s.agentToolTask(r.Context(), b, "fetch", "content-blueprint", "copywriting-format", "visual-style-analysis")
 	if err != nil {
 		s.agentDone(w, err, nil)
 		return

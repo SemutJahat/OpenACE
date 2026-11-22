@@ -1616,3 +1616,41 @@ func TestAnswerAsRecordsBy(t *testing.T) {
 		t.Fatalf("owner answer event %q", ev)
 	}
 }
+
+func TestNewProductionAnalysisKind(t *testing.T) {
+	r := newRig(t, 0)
+	roles := map[string]string{"researcher": "p1", "scriptwriter": "p2"}
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Analisis", Brief: "b", TeamID: "riset-naskah",
+		Kind: "visual", Language: "id", Roles: roles, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.st.GetProduction(ctx, p.ID)
+	if err != nil || got.Kind != "visual" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if fi, err := os.Stat(filepath.Join(p.Dir, "analysis")); err != nil || !fi.IsDir() {
+		t.Fatalf("analysis/: %v", err)
+	}
+	instr, _ := os.ReadFile(filepath.Join(p.Dir, "CLAUDE.md"))
+	if !strings.Contains(string(instr), "Hasil analisis ditulis di analysis/.") {
+		t.Errorf("instructions: %s", instr)
+	}
+
+	p2, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Biasa", Brief: "b", TeamID: "riset-naskah",
+		Language: "id", Roles: roles, Root: r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got2, _ := r.st.GetProduction(ctx, p2.ID)
+	if got2.Kind != "content" {
+		t.Errorf("kind %q", got2.Kind)
+	}
+	if _, err := os.Stat(filepath.Join(p2.Dir, "analysis")); err == nil {
+		t.Error("content production has analysis/")
+	}
+	instr2, _ := os.ReadFile(filepath.Join(p2.Dir, "CLAUDE.md"))
+	if strings.Contains(string(instr2), "analysis/") {
+		t.Error("content instructions mention analysis/")
+	}
+}

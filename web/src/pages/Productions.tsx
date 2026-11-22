@@ -69,7 +69,9 @@ function NewProduction({
 }) {
   const [title, setTitle] = useState("")
   const [brief, setBrief] = useState("")
-  const [teamId, setTeamId] = useState(teams[0]?.id ?? "")
+  // Tim analisis (Master Data) punya jalur sendiri, bukan form ini.
+  const pickable = teams.filter((t) => t.contentType !== "analisis")
+  const [teamId, setTeamId] = useState(pickable[0]?.id ?? "")
   const [imageEngine, setImageEngine] = useState("")
   const [assetIds, setAssetIds] = useState<string[]>([])
   const thumbs = useAssetThumbs(assets)
@@ -147,7 +149,7 @@ function NewProduction({
               <SelectValue placeholder="Pilih team" />
             </SelectTrigger>
             <SelectContent>
-              {teams.map((t) => (
+              {pickable.map((t) => (
                 <SelectItem key={t.id} value={t.id}>
                   {t.name}
                 </SelectItem>

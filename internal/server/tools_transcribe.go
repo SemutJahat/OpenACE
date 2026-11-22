@@ -56,7 +56,7 @@ func (s *Server) agentTranscribe(w http.ResponseWriter, r *http.Request, b agent
 		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
 		return
 	}
-	t, p, err := s.agentToolTask(r.Context(), b, "transcribe", "content-blueprint")
+	t, p, err := s.agentToolTask(r.Context(), b, "transcribe", "content-blueprint", "copywriting-format", "visual-style-analysis")
 	if err != nil {
 		s.agentDone(w, err, nil)
 		return

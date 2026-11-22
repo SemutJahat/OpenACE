@@ -126,6 +126,7 @@ type Engine struct {
 // NewProduction is the input of Engine.NewProduction.
 type NewProduction struct {
 	Title, Brief, TeamID, Language string
+	Kind                           string // content (default), copywriting or visual
 	ImageEngine                    string // image engine for the whole production; "" picks per role
 	Platforms                      []string
 	SourceURLs                     []string          // reference video links, already checked
@@ -285,7 +286,7 @@ func (e *Engine) NewProduction(ctx context.Context, in NewProduction) (store.Pro
 	// TemplateID keeps the team's ID: team IDs match the Plan 2 templates.
 	p, err := e.Store.CreateProduction(ctx, store.Production{Title: in.Title, Brief: in.Brief, TemplateID: tpl.ID,
 		Language: in.Language, Status: ProductionActive, Platforms: in.Platforms, Roles: in.Roles, ImageEngine: in.ImageEngine,
-		SourceURLs: in.SourceURLs, SourceVideos: in.SourceVideos})
+		SourceURLs: in.SourceURLs, SourceVideos: in.SourceVideos, Kind: in.Kind})
 	if err != nil {
 		return store.Production{}, nil, err
 	}
@@ -340,6 +341,11 @@ func writeProductionFolder(p store.Production) error {
 	}
 	for _, d := range productionSubdirs {
 		if err := os.Mkdir(filepath.Join(p.Dir, d), 0o755); err != nil {
+			return err
+		}
+	}
+	if p.Kind == "copywriting" || p.Kind == "visual" {
+		if err := os.Mkdir(filepath.Join(p.Dir, "analysis"), 0o755); err != nil {
 			return err
 		}
 	}

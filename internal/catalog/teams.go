@@ -77,7 +77,20 @@ var Teams = []Team{
 		{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		{ID: "publish", Role: "publisher", After: []string{"review"}},
 	}},
+	{ID: "analisis-copywriting", Name: "Analisis Copywriting", ContentType: "analisis", Builtin: true, Stages: []Stage{
+		{ID: "analyze", Role: "copy-analyst"},
+	}},
+	{ID: "analisis-visual", Name: "Analisis Visual", ContentType: "analisis", Builtin: true, Stages: []Stage{
+		{ID: "analyze", Role: "visual-analyst"},
+	}},
 }
+
+// MasterTeam and MasterRole map a master data kind to the team and role
+// that analyse it.
+var (
+	MasterTeam = map[string]string{"copywriting": "analisis-copywriting", "visual": "analisis-visual"}
+	MasterRole = map[string]string{"copywriting": "copy-analyst", "visual": "visual-analyst"}
+)
 
 // oldBuiltinTeams are the built-in teams as they were before the publish
 // stage was added (the four of Plan 6, with review), then before the review

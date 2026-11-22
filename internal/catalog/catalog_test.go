@@ -56,8 +56,8 @@ func TestValidateRejectsMissingAfterAndDuplicate(t *testing.T) {
 }
 
 func TestRolesHaveOutputs(t *testing.T) {
-	if len(Roles) != 9 {
-		t.Fatalf("want 9 roles, got %d", len(Roles))
+	if len(Roles) != 11 {
+		t.Fatalf("want 11 roles, got %d", len(Roles))
 	}
 	for _, r := range Roles {
 		if r.ID != "director" && len(r.Outputs) == 0 {
@@ -130,8 +130,10 @@ func TestBuiltinTeamsValid(t *testing.T) {
 		name, content string
 		stages        []Stage
 	}{
-		"riset-naskah":        {"Riset & Naskah", "video", nil},
-		"riset-visual-narasi": {"Riset, Naskah, Visual & Narasi", "video", nil},
+		"riset-naskah":         {"Riset & Naskah", "video", nil},
+		"riset-visual-narasi":  {"Riset, Naskah, Visual & Narasi", "video", nil},
+		"analisis-copywriting": {"Analisis Copywriting", "analisis", []Stage{{ID: "analyze", Role: "copy-analyst"}}},
+		"analisis-visual":      {"Analisis Visual", "analisis", []Stage{{ID: "analyze", Role: "visual-analyst"}}},
 		"explainer-pendek": {"Explainer Pendek", "video", []Stage{
 			{ID: "research", Role: "researcher"},
 			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
@@ -449,5 +451,26 @@ func TestPlatformsInPrompts(t *testing.T) {
 	p.Platforms = nil
 	if strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Platform tujuan") || strings.Contains(ProductionInstructions(p), "Platform tujuan") {
 		t.Error("platform kosong tidak boleh muncul")
+	}
+}
+
+func TestBuiltinAnalysisTeams(t *testing.T) {
+	for id, skill := range map[string]string{"copy-analyst": "copywriting-format", "visual-analyst": "visual-style-analysis"} {
+		r, ok := FindRole(id)
+		if !ok || !reflect.DeepEqual(r.Skills, []string{skill}) || !reflect.DeepEqual(r.Outputs, []string{"analysis/report.md"}) {
+			t.Errorf("%s: %+v", id, r)
+		}
+	}
+	for kind, teamID := range MasterTeam {
+		var tm *Team
+		for i := range Teams {
+			if Teams[i].ID == teamID {
+				tm = &Teams[i]
+			}
+		}
+		if tm == nil || tm.ContentType != "analisis" || !tm.Builtin || len(tm.Stages) != 1 ||
+			tm.Stages[0].ID != "analyze" || tm.Stages[0].Role != MasterRole[kind] {
+			t.Errorf("%s: %+v", kind, tm)
+		}
 	}
 }

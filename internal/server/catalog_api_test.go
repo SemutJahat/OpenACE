@@ -38,7 +38,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body := e.do(t, "GET", "/api/roles", nil)
 	wantCode(t, "list roles", code, body, 200)
 	roles := decode[[]map[string]any](t, body)
-	if len(roles) != 9 {
+	if len(roles) != 11 {
 		t.Fatalf("roles %s", body)
 	}
 	byID := map[string]map[string]any{}
@@ -85,7 +85,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/teams", nil)
 	wantCode(t, "list teams", code, body, 200)
 	teams := decode[[]map[string]any](t, body)
-	if len(teams) != 6 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
+	if len(teams) != 8 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
 		t.Fatalf("teams %s", body)
 	}
 	for _, w := range []string{`"after":[]`, `"roles":{}`, `"imageEngines":{}`} {
@@ -154,7 +154,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/skills", nil)
 	wantCode(t, "list skills", code, body, 200)
 	list := decode[[]map[string]any](t, body)
-	if len(list) != 13 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
+	if len(list) != 15 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
 		t.Fatalf("skills %s", body)
 	}
 	for _, sk := range list {

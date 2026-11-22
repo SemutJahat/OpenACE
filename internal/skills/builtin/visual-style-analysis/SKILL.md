@@ -1,0 +1,48 @@
+---
+name: visual-style-analysis
+description: "Pakai saat membedah tampilan beberapa video referensi (tautan atau unggahan pemilik) menjadi gaya visual yang bisa dipakai ulang, lalu menyimpannya ke Master Data tanpa duplikat."
+---
+# Analisis gaya visual
+
+Pelajari semua video bersama-sama, lalu simpan satu gaya. Perlu minimal dua video baru.
+
+## Langkah kerja
+1. **Ambil videonya.** Untuk tiap tautan, jalankan `"$OPENACE_BIN" fetch <url> --video`. Untuk tiap video unggahan, pakai berkasnya langsung (`source/lokal-*/video.*`). Baris pertama keluaran `fetch` adalah folder sumber.
+2. **Cek tiap video.** Jalankan `"$OPENACE_BIN" visual check <folder sumber>`. Kalau hasilnya bukan `baru`, catat `dilewati: sudah dianalisis` dan jangan dipakai.
+3. **Ambil frame.** Jalankan `"$OPENACE_BIN" frames <video> [--count N]`. Frame ditulis ke `analysis/frames/<folder>/` (maksimal 24 per video).
+4. **Pelajari tampilannya.** Lihat frame dan keterangan dari semua video, lalu cari yang konsisten: warna, teks layar, komposisi, gerak kamera, tempo editing, tekstur.
+5. **Tulis gayanya** di `analysis/style.md` dengan bagian berikut, berurutan:
+   - Ringkasan
+   - Palet warna (hex)
+   - Tipografi dan teks layar
+   - Komposisi dan framing
+   - Gerak kamera dan transisi
+   - Tempo editing
+   - Grading dan tekstur
+   - Elemen berulang
+   - Do dan don't
+   - Prompt gambar dasar
+6. **Klasifikasikan.** Pilih satu keluarga dan satu gaya seni dari daftar bawaan ini, persis seperti tertulis:
+- 2D & Anime: Cel-shaded 2D, 90s anime, Classical hand-drawn, Rotoscoping, Comic book, Kinetic typography
+- 3D & CGI: Pixar-style 3D, Low-poly 3D, Isometric 3D, Raytraced CGI, Miniature diorama
+- Tactile & Stop-Motion: Claymation, Paper cutout, Paper stop-motion, Wooden figurine, Sand, Mixed media
+- Painterly & Graphic: Watercolor, Gouache storybook, Ink wash, Woodcut, Risograph, Neon punk, Graphic noir, Pixel art
+- Live Action & Lainnya: teks bebas (mis. "Live action vlog", "Screen recording")
+
+   Teks bebas hanya boleh dipakai di bawah `Live Action & Lainnya`. Tulis `analysis/signature.json` berisi `palette` (daftar hex `#RRGGBB`, 1 sampai 12), `typography`, `pacing` (`slow`, `medium`, atau `fast`), dan `camera`.
+7. **Bandingkan dengan koleksi.** Jalankan `"$OPENACE_BIN" visual list --signatures`. Sama berarti keluarga sama dan gaya seni sama (abaikan beda huruf besar-kecil dan spasi).
+8. **Lewati atau simpan.**
+   - Kalau sama: `"$OPENACE_BIN" visual skip --source a,b --same-as <id>` (folder sumber dipisah koma).
+   - Kalau beda: pilih paling banyak 12 frame terbaik, lalu jalankan `"$OPENACE_BIN" visual save --name "<nama gaya>" --summary "<ringkasan satu kalimat>" --family "<keluarga>" --art-style "<gaya seni>" --signature analysis/signature.json --style analysis/style.md --sources a,b --frames f1,f2`.
+   - Beri nama sesuai tampilannya (mis. "Claymation hangat pastel"). Kalau brief menyebut nama gaya, pakai nama itu.
+9. **Tulis laporan.** `analysis/report.md` memuat satu baris per video: `tersimpan: <nama>`, `dilewati: sudah dianalisis`, `dilewati: sama dengan <nama>`, atau `gagal: <alasan>`.
+
+## Aturan
+- Tulis temuan dengan bukti (nomor frame atau detik), bukan opini.
+- Video yang gagal diambil jangan menghentikan yang lain: catat `gagal: <alasan>` dan lanjut.
+- Kalau `fetch` gagal karena yt-dlp belum dipasang, report blocked dengan pesan agar pemilik memasangnya di halaman Agent.
+- `fetch` bisa makan waktu sampai 15 menit dan `transcribe` sampai 7 menit. Pakai batas waktu perintah yang panjang.
+
+## Selesai
+`"$OPENACE_BIN" artifact put analysis/report.md`
+`"$OPENACE_BIN" report --outcome done --note "analisis visual selesai"`

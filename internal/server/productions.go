@@ -27,6 +27,7 @@ var columns = []string{"backlog", "antre", "dikerjakan", "butuh_kamu", "review",
 
 type productionJSON struct {
 	ID           string            `json:"id"`
+	Kind         string            `json:"kind"`
 	Title        string            `json:"title"`
 	Brief        string            `json:"brief"`
 	TemplateID   string            `json:"templateId"` // the team's ID
@@ -176,7 +177,7 @@ func (s *Server) productionWithTasks(p store.Production, tasks []store.Task) pro
 		roles = map[string]string{}
 	}
 	return productionJSON{
-		ID: p.ID, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, ImageEngine: p.ImageEngine, Language: p.Language,
+		ID: p.ID, Kind: p.Kind, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, ImageEngine: p.ImageEngine, Language: p.Language,
 		Platforms: orEmpty(p.Platforms), SourceURLs: orEmpty(p.SourceURLs), SourceVideos: orEmpty(p.SourceVideos), Roles: roles, Status: p.Status, CreatedAt: p.CreatedAt, TaskCounts: counts,
 	}
 }
@@ -190,6 +191,16 @@ func (s *Server) pipelineOr503(w http.ResponseWriter) *pipeline.Engine {
 }
 
 func (s *Server) listProductions(w http.ResponseWriter, r *http.Request) {
+	kind := r.URL.Query().Get("kind")
+	if kind == "" {
+		kind = "content"
+	}
+	switch kind {
+	case "content", "copywriting", "visual":
+	default:
+		writeError(w, http.StatusBadRequest, "jenis produksi tidak dikenal")
+		return
+	}
 	ps, err := s.cfg.Store.ListProductions(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -197,6 +208,9 @@ func (s *Server) listProductions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]productionJSON, 0, len(ps))
 	for _, p := range ps {
+		if p.Kind != kind {
+			continue
+		}
 		pj, err := s.productionJSON(r.Context(), p)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())

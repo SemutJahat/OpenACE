@@ -12,7 +12,7 @@ type Role struct {
 	DefaultProfileID string   `json:"defaultProfileId"`
 }
 
-// Roles lists the nine built-in roles (spec §6.3).
+// Roles lists the built-in roles (spec §6.3) and the two analysts.
 var Roles = []Role{
 	{ID: "researcher", Name: "Researcher", Goal: "Mencari bahan dari makalah, cerita, berita, dan info terbaru sambil mencatat sumbernya.",
 		Instructions: "Cari bahan yang akurat dan terbaru untuk topik di brief. Utamakan sumber primer seperti makalah, laporan resmi, dan berita tepercaya. Catat setiap sumber lengkap dengan tautan dan tanggal akses. Rangkum temuan terpenting di atas, lalu rinci di bawahnya. Tandai klaim yang belum pasti.",
@@ -23,6 +23,12 @@ var Roles = []Role{
 			"Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. " +
 			"Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya.",
 		Outputs: []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
+	{ID: "copy-analyst", Name: "Analis Copywriting", Goal: "Membedah naskah video referensi menjadi format copywriting yang bisa dipakai ulang.",
+		Instructions: "Ikuti skill copywriting-format langkah demi langkah dan tulis analysis/report.md.",
+		Outputs:      []string{"analysis/report.md"}, Skills: []string{"copywriting-format"}},
+	{ID: "visual-analyst", Name: "Analis Visual", Goal: "Membedah tampilan video referensi menjadi gaya visual yang bisa dipakai ulang.",
+		Instructions: "Ikuti skill visual-style-analysis langkah demi langkah dan tulis analysis/report.md.",
+		Outputs:      []string{"analysis/report.md"}, Skills: []string{"visual-style-analysis"}},
 	{ID: "scriptwriter", Name: "Scriptwriter", Goal: "Menulis naskah, membagi adegan, menentukan durasi per adegan, dan teks layar sesuai batas short-form.",
 		Instructions: "Tulis naskah video pendek vertikal berdasarkan bahan riset atau blueprint. Mulai dengan hook kuat di tiga detik pertama. Bagi naskah menjadi adegan dengan durasi dan teks layar masing-masing. Simpan naskah bersih di script/script.md dan adegannya di script/storyboard.json. Jaga total durasi tetap dalam batas short-form.",
 		Outputs:      []string{"script/script.md", "script/storyboard.json"}, Skills: []string{"script-short-explainer", "script-short-story", "storyboard-format", "platform-specs"}},

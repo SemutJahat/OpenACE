@@ -552,3 +552,24 @@ func TestUpgradeBuiltinTeamsFromFirstRenderTeams(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestSeedRecreatesDeletedAnalysisTeam(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	lib := NewLibrary(st, nil)
+	if err := lib.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteTeam(context.Background(), "analisis-visual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if tm, err := lib.Team(context.Background(), "analisis-visual"); err != nil || tm.ContentType != "analisis" {
+		t.Fatalf("%v %+v", err, tm)
+	}
+}

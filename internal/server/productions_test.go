@@ -886,3 +886,37 @@ func TestTaskJSONReviewFields(t *testing.T) {
 		t.Fatalf("task %v", tk)
 	}
 }
+
+func TestListProductionsKind(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
+	ctx := context.Background()
+	if _, err := e.st.CreateProduction(ctx, store.Production{Title: "isi", TemplateID: "riset-naskah", Status: "active"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.CreateProduction(ctx, store.Production{Title: "analisis", TemplateID: "analisis-visual", Status: "active", Kind: "visual"}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{
+		"/api/productions": "isi", "/api/productions?kind=content": "isi", "/api/productions?kind=visual": "analisis",
+	} {
+		code, body := e.do(t, "GET", path, nil)
+		wantCode(t, path, code, body, 200)
+		list := decode[[]map[string]any](t, body)
+		if len(list) != 1 || list[0]["title"] != want {
+			t.Fatalf("%s: %s", path, body)
+		}
+		if k := list[0]["kind"]; (want == "isi" && k != "content") || (want == "analisis" && k != "visual") {
+			t.Fatalf("%s kind %v", path, k)
+		}
+	}
+	code, body := e.do(t, "GET", "/api/productions?kind=copywriting", nil)
+	wantCode(t, "copywriting", code, body, 200)
+	if l := decode[[]map[string]any](t, body); len(l) != 0 {
+		t.Fatalf("%s", body)
+	}
+	code, body = e.do(t, "GET", "/api/productions?kind=x", nil)
+	wantCode(t, "bad kind", code, body, 400)
+	if !strings.Contains(string(body), "jenis produksi tidak dikenal") {
+		t.Fatalf("%s", body)
+	}
+}
