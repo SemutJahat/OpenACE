@@ -10,6 +10,7 @@ import {
   MixerHorizontalIcon,
   VideoIcon,
 } from "@radix-ui/react-icons"
+import { Logo } from "./components/app/Logo"
 import Productions from "./pages/Productions"
 import Agents from "./pages/Agents"
 import Sessions from "./pages/Sessions"
@@ -97,9 +98,7 @@ export default function App() {
       <div className="flex h-screen overflow-hidden">
         <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
           <div className="flex h-14 items-center gap-2 px-5">
-            <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <VideoIcon className="size-4" />
-            </div>
+            <Logo />
             <span className="text-base font-semibold tracking-tight">OpenACE</span>
           </div>
           <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3" aria-label="Navigasi utama">
