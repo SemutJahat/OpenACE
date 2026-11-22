@@ -2,12 +2,15 @@ import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   ArchiveIcon,
+  BlendingModeIcon,
   DesktopIcon,
+  FileTextIcon,
   IdCardIcon,
   ImageIcon,
   LayersIcon,
   LightningBoltIcon,
   MixerHorizontalIcon,
+  PersonIcon,
   VideoIcon,
 } from "@radix-ui/react-icons"
 import { Logo } from "./components/app/Logo"
@@ -19,7 +22,10 @@ import Teams from "./pages/Teams"
 import Roles from "./pages/Roles"
 import Skills from "./pages/Skills"
 import Gallery from "./pages/Gallery"
-import { listProductions, type ProductionInfo } from "./api"
+import Copywriting from "./pages/Copywriting"
+import { EmptyState } from "@/components/app/EmptyState"
+import { listProductions } from "./api"
+import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -27,7 +33,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import type { StatusIcon } from "@/statusMeta"
 
-type Page = "productions" | "gallery" | "roles" | "teams" | "skills" | "assets" | "agents" | "sessions"
+type Page = "productions" | "gallery" | "personas" | "copywriting" | "visual" | "roles" | "teams" | "skills" | "assets" | "agents" | "sessions"
 
 const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
   {
@@ -35,6 +41,17 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
     items: [
       { id: "productions", label: "Produksi", icon: VideoIcon },
       { id: "gallery", label: "Galeri", icon: ImageIcon },
+    ],
+  },
+  {
+    group: "Brand",
+    items: [{ id: "personas", label: "Persona", icon: PersonIcon }],
+  },
+  {
+    group: "Master Data",
+    items: [
+      { id: "copywriting", label: "Copywriting", icon: FileTextIcon },
+      { id: "visual", label: "Visual", icon: BlendingModeIcon },
     ],
   },
   {
@@ -55,9 +72,18 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
   },
 ]
 
+/** Sementara, sampai halamannya jadi. */
+const Soon = (title: string) =>
+  function SoonPage() {
+    return <EmptyState title={title} description="Segera" />
+  }
+
 const VIEWS: Record<Page, () => React.ReactElement> = {
   productions: Productions,
   gallery: Gallery,
+  personas: Soon("Persona"),
+  copywriting: Copywriting,
+  visual: Soon("Visual"),
   assets: Assets,
   teams: Teams,
   roles: Roles,
@@ -66,20 +92,15 @@ const VIEWS: Record<Page, () => React.ReactElement> = {
   sessions: Sessions,
 }
 
-/** Total "Butuh kamu" cards across all productions, from the per-column task counts. */
-function needsYouTotal(list: ProductionInfo[]): number {
-  return list.reduce((n, p) => n + (p.taskCounts?.butuh_kamu ?? 0), 0)
-}
-
 /** The needs-you count for the sidebar, refreshed (debounced) on production and task events. */
-function useNeedsYou(): number {
+function useNeedsYou(kind: string): number {
   const [count, setCount] = useState(0)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const load = useCallback(() => {
-    listProductions()
-      .then((p) => setCount(needsYouTotal(p ?? [])))
+    listProductions(kind)
+      .then((p) => setCount(needsYouCount(p ?? [])))
       .catch(() => {}) // the badge is a hint; pages show load errors themselves
-  }, [])
+  }, [kind])
   useEffect(() => () => clearTimeout(timer.current), [])
   useEvents((m) => {
     if (m.type !== "production" && m.type !== "task") return
@@ -91,7 +112,11 @@ function useNeedsYou(): number {
 
 export default function App() {
   const [page, setPage] = useState<Page>("productions")
-  const needsYou = useNeedsYou()
+  const needsYou: Partial<Record<Page, number>> = {
+    productions: useNeedsYou("content"),
+    copywriting: useNeedsYou("copywriting"),
+    visual: useNeedsYou("visual"),
+  }
   const View = VIEWS[page]
   return (
     <TooltipProvider>
@@ -121,13 +146,13 @@ export default function App() {
                     >
                       <Icon className={cn("size-4", active ? "text-sidebar-accent-foreground" : "text-muted-foreground")} />
                       <span className="flex-1 text-left">{item.label}</span>
-                      {item.id === "productions" && needsYou > 0 && (
+                      {(needsYou[item.id] ?? 0) > 0 && (
                         <span
                           className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium tabular-nums text-amber-300"
-                          aria-label={`${needsYou} butuh kamu`}
-                          title={`${needsYou} butuh kamu`}
+                          aria-label={`${needsYou[item.id]} butuh kamu`}
+                          title={`${needsYou[item.id]} butuh kamu`}
                         >
-                          {needsYou}
+                          {needsYou[item.id]}
                         </span>
                       )}
                     </Button>

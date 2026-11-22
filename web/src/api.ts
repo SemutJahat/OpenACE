@@ -573,8 +573,9 @@ export type EventMessage =
   | { type: "director"; data: DirectorEvent }
   | { type: "youtubeUpload"; data: UploadInfo }
   | { type: "youtube"; data: YouTubeStatus }
+  | { type: "copywriting" | "visualStyle" | "persona"; data: { id: string; deleted?: boolean } }
 
-const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube"])
+const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "copywriting", "visualStyle", "persona"])
 
 export function parseEvent(raw: string): EventMessage | null {
   try {
