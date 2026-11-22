@@ -640,3 +640,119 @@ func TestExportPackWaitsLong(t *testing.T) {
 		t.Errorf("%v", waitFor("export-pack"))
 	}
 }
+
+func TestParseFrames(t *testing.T) {
+	var e bytes.Buffer
+	r, ok := parse("frames", []string{"source/x/video.mp4", "--count", "6"}, &e)
+	if !ok || r.action != "frames" || r.body["in"] != "source/x/video.mp4" || r.body["count"] != 6 {
+		t.Fatalf("%v %+v %s", ok, r, e.String())
+	}
+	for _, a := range [][]string{{"/abs/v.mp4"}, {"../v.mp4"}, {"source/v.mp4", "--count", "0"}, {}} {
+		if _, ok := parse("frames", a, &e); ok {
+			t.Errorf("%v accepted", a)
+		}
+	}
+	f := newFake(t, 200, `{"dir":"frames/x","files":["frames/x/1.jpg","frames/x/2.jpg"]}`)
+	c, o, _ := run("frames", []string{"source/v.mp4"}, envFor(f.sock))
+	if c != 0 || o != "frames/x\nframes/x/1.jpg\nframes/x/2.jpg\n" || f.body["count"] != float64(0) {
+		t.Errorf("%d %q %v", c, o, f.body)
+	}
+	if waitFor("frames") != 16*time.Minute || waitFor("visual-save") != 11*time.Minute {
+		t.Errorf("waits")
+	}
+}
+
+func TestParseCopywriting(t *testing.T) {
+	var e bytes.Buffer
+	r, ok := parse("copywriting", []string{"check", "source/a"}, &e)
+	if !ok || r.action != "copywriting-check" || r.body["source"] != "source/a" {
+		t.Fatalf("check %+v", r)
+	}
+	r, ok = parse("copywriting", []string{"list"}, &e)
+	if !ok || r.action != "copywriting-list" {
+		t.Fatalf("list %+v", r)
+	}
+	if _, ok = parse("copywriting", []string{"list", "--signatures"}, &e); !ok {
+		t.Fatal("signatures")
+	}
+	save := []string{"save", "--source", "source/a", "--name", "N", "--language", "id", "--signature", "s.json", "--format", "f.md", "--transcript", "t.txt"}
+	r, ok = parse("copywriting", save, &e)
+	if !ok || r.action != "copywriting-save" || r.body["transcript"] != "t.txt" || r.body["language"] != "id" || r.body["name"] != "N" {
+		t.Fatalf("save %+v", r)
+	}
+	if _, ok = parse("copywriting", save[:len(save)-2], &e); ok {
+		t.Error("missing transcript accepted")
+	}
+	r, ok = parse("copywriting", []string{"skip", "--source", "source/a, source/b", "--same-as", "id1"}, &e)
+	srcs, _ := r.body["sources"].([]string)
+	if !ok || r.action != "copywriting-skip" || len(srcs) != 2 || srcs[1] != "source/b" || r.body["sameAs"] != "id1" {
+		t.Fatalf("skip %+v", r)
+	}
+	if _, ok = parse("copywriting", []string{"nope"}, &e); ok {
+		t.Error("unknown sub accepted")
+	}
+	if _, ok = parse("copywriting", nil, &e); ok {
+		t.Error("no sub accepted")
+	}
+	f := newFake(t, 200, `[{"id":"i1","name":"A","signature":{"hookType":"x"}}]`)
+	if c, o, _ := run("copywriting", []string{"list"}, envFor(f.sock)); c != 0 || o != "i1\tA\n" {
+		t.Errorf("%d %q", c, o)
+	}
+	if c, o, _ := run("copywriting", []string{"list", "--signatures"}, envFor(f.sock)); c != 0 || !strings.Contains(o, "\n      \"hookType\": \"x\"") {
+		t.Errorf("%d %q", c, o)
+	}
+}
+
+func TestParseVisual(t *testing.T) {
+	var e bytes.Buffer
+	save := []string{"save", "--name", "N", "--summary", "S", "--family", "3D & CGI", "--art-style", "clay", "--signature", "s.json", "--style", "st.md",
+		"--sources", "source/a, source/b", "--frames", "frames/1.jpg,frames/2.jpg"}
+	r, ok := parse("visual", save, &e)
+	srcs, _ := r.body["sources"].([]string)
+	frs, _ := r.body["frames"].([]string)
+	if !ok || r.action != "visual-save" || len(srcs) != 2 || srcs[0] != "source/a" || srcs[1] != "source/b" || len(frs) != 2 ||
+		r.body["artStyle"] != "clay" || r.body["family"] != "3D & CGI" || r.body["style"] != "st.md" {
+		t.Fatalf("%v %+v", ok, r)
+	}
+	bad := append([]string{}, save...)
+	bad[len(bad)-1] = "../x.jpg"
+	if _, ok = parse("visual", bad, &e); ok {
+		t.Error("../ frame accepted")
+	}
+	if _, ok = parse("visual", save[:len(save)-2], &e); ok {
+		t.Error("missing frames accepted")
+	}
+	r, ok = parse("visual", []string{"skip", "--source", "source/a", "--same-as", "v1"}, &e)
+	if !ok || r.action != "visual-skip" {
+		t.Fatalf("skip %+v", r)
+	}
+	r, ok = parse("visual", []string{"check", "source/a"}, &e)
+	if !ok || r.action != "visual-check" {
+		t.Fatalf("check %+v", r)
+	}
+	if _, ok = parse("visual", []string{"check", "/abs"}, &e); ok {
+		t.Error("abs accepted")
+	}
+	f := newFake(t, 200, `{"id":"v1","name":"N"}`)
+	if c, o, _ := run("visual", save, envFor(f.sock)); c != 0 || o != "v1\tN\n" || f.path != "POST /agent/visual-save" {
+		t.Errorf("%d %q %s", c, o, f.path)
+	}
+}
+
+func TestPrintCheck(t *testing.T) {
+	cases := map[string]string{
+		`{"status":"sudah","result":"same","entryName":"X"}`:  "sudah dianalisis: sama dengan X\n",
+		`{"status":"sudah","result":"saved","entryName":"Y"}`: "sudah dianalisis: tersimpan sebagai Y\n",
+		`{"status":"baru"}`: "baru\n",
+	}
+	for in, want := range cases {
+		var out bytes.Buffer
+		if err := printCheck([]byte(in), &out); err != nil || out.String() != want {
+			t.Errorf("%s: %q %v", in, out.String(), err)
+		}
+	}
+	var out bytes.Buffer
+	if err := printSkip([]byte(`{"name":"Z"}`), &out); err != nil || out.String() != "dilewati: sama dengan Z\n" {
+		t.Errorf("%q %v", out.String(), err)
+	}
+}

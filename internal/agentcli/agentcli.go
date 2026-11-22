@@ -159,6 +159,10 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseTranscribe(args, stderr)
 	case "export":
 		return parseExport(args, stderr)
+	case "frames":
+		return parseFrames(args, stderr)
+	case "copywriting", "visual":
+		return parseMaster(cmd, args, stderr)
 
 	case "say":
 		text := strings.TrimSpace(strings.Join(args, " "))
@@ -303,10 +307,10 @@ func call(sock, action string, body map[string]any) ([]byte, error) {
 // waitFor is how long a call may take: tts and image run a provider or a
 // CLI on the server, so they get more than the quick calls.
 func waitFor(action string) time.Duration {
-	if action == "tts" || action == "image" {
+	if action == "tts" || action == "image" || action == "visual-save" {
 		return toolWait
 	}
-	if action == "fetch" || action == "transcribe" || action == "export-pack" || strings.HasPrefix(action, "render-") {
+	if action == "fetch" || action == "transcribe" || action == "frames" || action == "export-pack" || strings.HasPrefix(action, "render-") {
 		return renderWait
 	}
 	return callWait
@@ -776,15 +780,8 @@ func parseTranscribe(args []string, stderr io.Writer) (request, bool) {
 		return request{}, false
 	}
 	f := pos[0]
-	if f == "" || strings.HasPrefix(f, "/") || strings.HasPrefix(f, "\\") || filepath.IsAbs(f) {
-		usage(stderr, "transcribe: path harus relatif terhadap folder produksi")
+	if !relPath("transcribe", f, stderr) {
 		return request{}, false
-	}
-	for _, seg := range strings.FieldsFunc(f, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if seg == ".." {
-			usage(stderr, "transcribe: path tidak boleh berisi ..")
-			return request{}, false
-		}
 	}
 	return request{"transcribe", map[string]any{"file": f, "lang": *lang}, printField("dir")}, true
 }
@@ -898,4 +895,236 @@ func parseDirector(args []string, stderr io.Writer) (request, bool) {
 	}
 	usage(stderr, "director: subperintah tak dikenal %q (status, retry, answer)", sub)
 	return request{}, false
+}
+
+// relPath checks that p is a non-empty path relative to the production
+// folder with no .. segment; otherwise it prints why and returns false.
+func relPath(cmd, p string, stderr io.Writer) bool {
+	if p == "" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") || filepath.IsAbs(p) {
+		usage(stderr, "%s: path harus relatif terhadap folder produksi", cmd)
+		return false
+	}
+	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			usage(stderr, "%s: path tidak boleh berisi ..", cmd)
+			return false
+		}
+	}
+	return true
+}
+
+// relList splits a comma list (spaces trimmed, empties dropped) and checks
+// every item with relPath. It needs at least one item.
+func relList(cmd, flagName, v string, stderr io.Writer) ([]string, bool) {
+	items := []string{}
+	for _, it := range strings.Split(v, ",") {
+		if it = strings.TrimSpace(it); it != "" {
+			if !relPath(cmd, it, stderr) {
+				return nil, false
+			}
+			items = append(items, it)
+		}
+	}
+	if len(items) == 0 {
+		usage(stderr, "%s: --%s wajib diisi", cmd, flagName)
+		return nil, false
+	}
+	return items, true
+}
+
+func parseFrames(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace frames <video> [--count N]"
+	fs := newFlags("frames", stderr)
+	count := fs.Int("count", 0, "jumlah frame merata")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) != 1 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "count" })
+	if set && *count < 1 {
+		usage(stderr, "frames: --count harus 1 atau lebih")
+		return request{}, false
+	}
+	if !relPath("frames", pos[0], stderr) {
+		return request{}, false
+	}
+	return request{"frames", map[string]any{"in": pos[0], "count": *count}, func(data []byte, out io.Writer) error {
+		var r struct {
+			Dir   string   `json:"dir"`
+			Files []string `json:"files"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, r.Dir)
+		for _, f := range r.Files {
+			fmt.Fprintln(out, f)
+		}
+		return nil
+	}}, true
+}
+
+func printCheck(data []byte, out io.Writer) error {
+	var r struct {
+		Status    string `json:"status"`
+		Result    string `json:"result"`
+		EntryName string `json:"entryName"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	var err error
+	switch {
+	case r.Status != "sudah":
+		_, err = fmt.Fprintln(out, "baru")
+	case r.Result == "same":
+		_, err = fmt.Fprintf(out, "sudah dianalisis: sama dengan %s\n", r.EntryName)
+	default:
+		_, err = fmt.Fprintf(out, "sudah dianalisis: tersimpan sebagai %s\n", r.EntryName)
+	}
+	return err
+}
+
+func printSkip(data []byte, out io.Writer) error {
+	var r struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(out, "dilewati: sama dengan %s\n", r.Name)
+	return err
+}
+
+func printIDName(data []byte, out io.Writer) error {
+	var r struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(out, "%s\t%s\n", r.ID, r.Name)
+	return err
+}
+
+// parseMaster handles `openace copywriting ...` and `openace visual ...`:
+// check, list, save and skip against the master data libraries.
+func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
+	use := "pemakaian: openace " + cmd + " <check|list|save|skip> ..."
+	if len(args) == 0 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	sub, rest := args[0], args[1:]
+	name := cmd + " " + sub
+	fs := newFlags(name, stderr)
+	str := map[string]*string{}
+	flags := func(names ...string) {
+		for _, n := range names {
+			str[n] = fs.String(n, "", n)
+		}
+	}
+	switch sub {
+	case "check":
+	case "list":
+		flags()
+	case "save":
+		if cmd == "copywriting" {
+			flags("source", "name", "language", "signature", "format", "transcript")
+		} else {
+			flags("name", "summary", "family", "art-style", "signature", "style", "sources", "frames")
+		}
+	case "skip":
+		flags("source", "same-as")
+	default:
+		usage(stderr, "%s: subperintah tak dikenal %q (check, list, save, skip)", cmd, sub)
+		return request{}, false
+	}
+	var sigs *bool
+	if sub == "list" {
+		sigs = fs.Bool("signatures", false, "tampilkan signature")
+	}
+	pos, err := parseFlags(fs, rest)
+	if err != nil {
+		return request{}, false
+	}
+	switch sub {
+	case "check":
+		if len(pos) != 1 || strings.HasPrefix(pos[0], "-") || !relPath(name, pos[0], stderr) {
+			if len(pos) != 1 {
+				usage(stderr, "pemakaian: openace %s check <folder>", cmd)
+			}
+			return request{}, false
+		}
+		return request{cmd + "-check", map[string]any{"source": pos[0]}, printCheck}, true
+	case "list":
+		if len(pos) != 0 {
+			usage(stderr, "pemakaian: openace %s list [--signatures]", cmd)
+			return request{}, false
+		}
+		if *sigs {
+			return request{cmd + "-list", map[string]any{}, printIndented}, true
+		}
+		return request{cmd + "-list", map[string]any{}, func(data []byte, out io.Writer) error {
+			var items []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(data, &items); err != nil {
+				return err
+			}
+			for _, it := range items {
+				fmt.Fprintf(out, "%s\t%s\n", it.ID, it.Name)
+			}
+			return nil
+		}}, true
+	}
+	if len(pos) != 0 {
+		usage(stderr, "pemakaian: openace %s %s ...", cmd, sub)
+		return request{}, false
+	}
+	for n, v := range str {
+		if strings.TrimSpace(*v) == "" {
+			usage(stderr, "%s: --%s wajib diisi", name, n)
+			return request{}, false
+		}
+	}
+	body := map[string]any{}
+	pathFlag := map[string]bool{"source": sub == "save", "signature": true, "format": true, "transcript": true, "style": true}
+	for n, v := range str {
+		if pathFlag[n] && !relPath(name, *v, stderr) {
+			return request{}, false
+		}
+	}
+	switch {
+	case sub == "skip":
+		srcs, ok := relList(name, "source", *str["source"], stderr)
+		if !ok {
+			return request{}, false
+		}
+		return request{cmd + "-skip", map[string]any{"sources": srcs, "sameAs": *str["same-as"]}, printSkip}, true
+	case cmd == "copywriting":
+		for _, n := range []string{"source", "name", "language", "signature", "format", "transcript"} {
+			body[n] = *str[n]
+		}
+		return request{"copywriting-save", body, printIDName}, true
+	}
+	for _, n := range []string{"name", "summary", "family", "signature", "style"} {
+		body[n] = *str[n]
+	}
+	body["artStyle"] = *str["art-style"]
+	var ok bool
+	if body["sources"], ok = relList(name, "sources", *str["sources"], stderr); !ok {
+		return request{}, false
+	}
+	if body["frames"], ok = relList(name, "frames", *str["frames"], stderr); !ok {
+		return request{}, false
+	}
+	return request{"visual-save", body, printIDName}, true
 }

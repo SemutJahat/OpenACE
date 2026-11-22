@@ -188,3 +188,14 @@ func shortTempDir(t *testing.T) string {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
 }
+
+func TestMainDispatchesMasterCommands(t *testing.T) {
+	for _, args := range [][]string{{"frames", "source/v.mp4"}, {"copywriting", "list"}, {"visual", "list"}} {
+		t.Setenv("OPENACE_TASK", "")
+		var out, errOut bytes.Buffer
+		code := run(args, &out, &errOut)
+		if code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") || strings.Contains(errOut.String(), "tak dikenal") {
+			t.Errorf("%v: exit %d stderr %q", args, code, errOut.String())
+		}
+	}
+}
