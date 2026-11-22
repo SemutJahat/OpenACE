@@ -346,6 +346,16 @@ func TestCreateProductionValidation(t *testing.T) {
 			t.Fatalf("%s: %d %s, want 400", name, code, body)
 		}
 	}
+	// The analysis teams belong to Master Data only.
+	for _, team := range []string{"analisis-copywriting", "analisis-visual"} {
+		m := base()
+		m["teamId"] = team
+		m["roles"] = map[string]string{"copy-analyst": p, "visual-analyst": p}
+		code, body := e.do(t, "POST", "/api/productions", m)
+		if code != http.StatusBadRequest || !strings.Contains(string(body), "team analisis hanya untuk Master Data") {
+			t.Fatalf("%s: %d %s, want 400", team, code, body)
+		}
+	}
 	if code, body := e.do(t, "GET", "/api/productions", nil); code != 200 || strings.TrimSpace(string(body)) != "[]" {
 		t.Fatalf("list after rejects: %d %s", code, body)
 	}

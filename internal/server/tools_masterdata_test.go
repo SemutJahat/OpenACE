@@ -95,6 +95,30 @@ func TestCopywritingSaveDuplicateStyle(t *testing.T) {
 	}
 }
 
+func TestCopywritingSaveDropsBlankStructure(t *testing.T) {
+	e, _ := masterEnv(t)
+	it := e.roleTask(t, "copy-analyst")
+	a := ytMeta(t, it, "youtube-a", "aaaaaaaaaaa")
+	b := ytMeta(t, it, "youtube-b", "bbbbbbbbbbb")
+	writeCopyFiles(t, it, `{"hookType":"Pertanyaan","structure":["Hook","","  ","CTA"],"ctaPattern":"Klik link","length":"short"}`)
+	if code, body := copySave(e, t, it, a, "Hook tanya"); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	code, body := e.agentCall(t, "copywriting-list", it.body(map[string]any{}))
+	var list []struct{ Signature struct{ Structure []string } }
+	if code != 200 || json.Unmarshal([]byte(body), &list) != nil || len(list) != 1 {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	if got := list[0].Signature.Structure; len(got) != 2 || got[0] != "Hook" || got[1] != "CTA" {
+		t.Fatalf("stored structure %q", got)
+	}
+	// The same structure without blanks is the same format.
+	writeProdFile(t, it.dir, "analysis/sig.json", `{"hookType":"Pertanyaan","structure":["Hook","CTA"],"ctaPattern":"Klik link","length":"short"}`)
+	if code, body := copySave(e, t, it, b, "Kembar"); code != http.StatusConflict || !strings.Contains(body, "sama dengan Hook tanya") {
+		t.Fatalf("duplicate: %d %s", code, body)
+	}
+}
+
 func TestCopywritingSaveRejects(t *testing.T) {
 	e, _ := masterEnv(t)
 	it := e.roleTask(t, "copy-analyst")

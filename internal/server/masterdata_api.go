@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -230,6 +231,11 @@ func (s *Server) putVisualStyle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errMasterNameBad)
 		return
 	}
+	// The same cap as the agent's visual save.
+	if utf8.RuneCountInString(req.Summary) > mdMaxSummary {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("summary paling banyak %d karakter", mdMaxSummary))
+		return
+	}
 	v, err := s.cfg.Store.UpdateVisualStyle(r.Context(), r.PathValue("id"), name, req.Summary, req.Style)
 	if err != nil {
 		writeMasterError(w, err, errNoVisualStyle)
@@ -279,7 +285,11 @@ func (s *Server) getVisualFrame(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "frame tidak ditemukan")
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	// Agents wrote these bytes: never sniff them or run them as a page.
+	h := w.Header()
+	h.Set("Content-Type", "image/jpeg")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 

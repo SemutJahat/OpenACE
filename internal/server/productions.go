@@ -283,6 +283,10 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if tpl.ContentType == catalog.AnalysisContentType {
+		writeError(w, http.StatusBadRequest, "team analisis hanya untuk Master Data")
+		return
+	}
 	if len(tpl.Stages) == 0 {
 		writeError(w, http.StatusBadRequest, "team "+tpl.ID+" belum punya tahap")
 		return

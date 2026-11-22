@@ -136,10 +136,27 @@ func TestVisualStyleRoutes(t *testing.T) {
 	if code, _ = e.do(t, "PUT", "/api/visual-styles/"+v.ID, map[string]any{"name": ""}); code != 400 {
 		t.Fatalf("put empty: %d", code)
 	}
+	long := strings.Repeat("é", mdMaxSummary+1)
+	if code, body = e.do(t, "PUT", "/api/visual-styles/"+v.ID, map[string]any{"name": "Clay2", "summary": long}); code != 400 ||
+		!strings.Contains(string(body), "summary paling banyak 1000 karakter") {
+		t.Fatalf("put long summary: %d %s", code, body)
+	}
+	if code, _ = e.do(t, "PUT", "/api/visual-styles/"+v.ID, map[string]any{"name": "Clay2", "summary": long[:2*mdMaxSummary], "style": "# Baru"}); code != 200 {
+		t.Fatalf("put max summary: %d", code)
+	}
 
 	code, body = e.do(t, "GET", "/api/visual-styles/"+v.ID+"/frames/01.jpg", nil)
 	if code != 200 || string(body) != "JPEGDATA" {
 		t.Fatalf("frame: %d %s", code, body)
+	}
+	res, err := http.Get(e.ts.URL + "/api/visual-styles/" + v.ID + "/frames/01.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.Header.Get("Content-Type") != "image/jpeg" || res.Header.Get("X-Content-Type-Options") != "nosniff" ||
+		res.Header.Get("Content-Security-Policy") != "sandbox; default-src 'none'" {
+		t.Fatalf("frame headers: %v", res.Header)
 	}
 	for _, name := range []string{"02.jpg", "..%2Fx", "x.jpg", "01.png"} {
 		if code, _ = e.do(t, "GET", "/api/visual-styles/"+v.ID+"/frames/"+name, nil); code != 404 {

@@ -77,13 +77,17 @@ var Teams = []Team{
 		{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		{ID: "publish", Role: "publisher", After: []string{"review"}},
 	}},
-	{ID: "analisis-copywriting", Name: "Analisis Copywriting", ContentType: "analisis", Builtin: true, Stages: []Stage{
+	{ID: "analisis-copywriting", Name: "Analisis Copywriting", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
 		{ID: "analyze", Role: "copy-analyst"},
 	}},
-	{ID: "analisis-visual", Name: "Analisis Visual", ContentType: "analisis", Builtin: true, Stages: []Stage{
+	{ID: "analisis-visual", Name: "Analisis Visual", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
 		{ID: "analyze", Role: "visual-analyst"},
 	}},
 }
+
+// AnalysisContentType is the content type of the Master Data analysis teams;
+// they never make content productions.
+const AnalysisContentType = "analisis"
 
 // MasterTeam and MasterRole map a master data kind to the team and role
 // that analyse it.

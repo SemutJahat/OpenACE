@@ -59,6 +59,25 @@ func TestCopyKeySameness(t *testing.T) {
 	}
 }
 
+func TestCopyKeyIgnoresBlankStructure(t *testing.T) {
+	a := CopySignature{HookType: "h", Structure: []string{"Hook", "", "  ", "CTA"}, CTAPattern: "c"}
+	b := CopySignature{HookType: "h", Structure: []string{"Hook", "CTA"}, CTAPattern: "c"}
+	if CopyKey(a) != CopyKey(b) {
+		t.Errorf("%q != %q", CopyKey(a), CopyKey(b))
+	}
+}
+
+func TestCopySignatureCompact(t *testing.T) {
+	s := CopySignature{HookType: "h", Structure: []string{" ", "Hook", "", "CTA", "\t"}, CTAPattern: "c", Length: "short"}
+	got := s.Compact()
+	if len(got.Structure) != 2 || got.Structure[0] != "Hook" || got.Structure[1] != "CTA" {
+		t.Errorf("structure %q", got.Structure)
+	}
+	if len(s.Structure) != 5 {
+		t.Errorf("Compact changed its receiver: %q", s.Structure)
+	}
+}
+
 func TestCopySignatureValidate(t *testing.T) {
 	ok := CopySignature{HookType: "h", Structure: []string{"a"}, CTAPattern: "c", Length: "short"}
 	if err := ok.Validate(); err != nil {

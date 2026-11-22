@@ -45,11 +45,26 @@ func (s CopySignature) Validate() error {
 	return nil
 }
 
+// Compact returns s without blank structure items.
+func (s CopySignature) Compact() CopySignature {
+	items := make([]string, 0, len(s.Structure))
+	for _, it := range s.Structure {
+		if Normalize(it) != "" {
+			items = append(items, it)
+		}
+	}
+	s.Structure = items
+	return s
+}
+
 // CopyKey is the sameness key: hook type, structure order and CTA pattern.
+// Blank structure items are ignored.
 func CopyKey(s CopySignature) string {
-	parts := make([]string, len(s.Structure))
-	for i, it := range s.Structure {
-		parts[i] = Normalize(it)
+	parts := make([]string, 0, len(s.Structure))
+	for _, it := range s.Structure {
+		if n := Normalize(it); n != "" {
+			parts = append(parts, n)
+		}
 	}
 	return Normalize(s.HookType) + "|" + strings.Join(parts, ">") + "|" + Normalize(s.CTAPattern)
 }

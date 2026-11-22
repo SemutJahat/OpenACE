@@ -337,12 +337,17 @@ func (s *Server) saveCopywriting(r *http.Request, p store.Production, in copywri
 		return nil, err
 	}
 	var sig masterdata.CopySignature
-	raw, err := mdSignature(p, in.Signature, &sig)
-	if err != nil {
+	if _, err := mdSignature(p, in.Signature, &sig); err != nil {
 		return nil, err
 	}
 	if err := sig.Validate(); err != nil {
 		return nil, badInput{"signature: " + err.Error()}
+	}
+	// Blank structure items are dropped from the stored signature too.
+	sig = sig.Compact()
+	raw, err := json.Marshal(sig)
+	if err != nil {
+		return nil, err
 	}
 	format, err := mdRead(p, in.Format, mdMaxText)
 	if err != nil {
