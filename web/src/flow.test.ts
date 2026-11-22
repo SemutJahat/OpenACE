@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { cleanStages, validateFlow } from "./flow"
+import { cleanStages, toggleAfter, unknownAfter, validateFlow } from "./flow"
 
 const s = (id: string, after: string[] = [], role = "r") => ({ id, role, after })
 
@@ -44,4 +44,27 @@ test("cleanStages keeps stage outputs after an edit", () => {
     { id: "research", role: "researcher", after: [] },
     { id: "compose", role: "composer", after: ["research"], outputs: ["slides/*.png"] },
   ])
+})
+
+test("toggleAfter adds and removes a known id", () => {
+  expect(toggleAfter([], "a", ["a", "b"])).toEqual(["a"])
+  expect(toggleAfter(["a"], "b", ["a", "b"])).toEqual(["a", "b"])
+  expect(toggleAfter(["a", "b"], "a", ["a", "b"])).toEqual(["b"])
+})
+
+test("toggleAfter drops unknown, empty and duplicate ids", () => {
+  expect(toggleAfter(["", "gone", "a", "a"], "b", ["a", "b"])).toEqual(["a", "b"])
+  expect(toggleAfter(["", "a"], "a", ["a"])).toEqual([])
+  // the result always passes the unknown-stage check
+  const after = toggleAfter(["", "x"], "a", ["a"])
+  expect(validateFlow([s("a"), s("b", after)])).toBeNull()
+})
+
+test("toggleAfter treats a null list as empty", () => {
+  expect(toggleAfter(null, "a", ["a"])).toEqual(["a"])
+})
+
+test("unknownAfter lists ids that match no known stage, once each", () => {
+  expect(unknownAfter(["a", "", "gone", "gone"], ["a", "b"])).toEqual(["", "gone"])
+  expect(unknownAfter(null, ["a"])).toEqual([])
 })

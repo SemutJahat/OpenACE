@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
+import { ArrowRightIcon, LayersIcon, PlusIcon } from "@radix-ui/react-icons"
+import { toast } from "sonner"
 import {
   deleteTeam,
   listImageEngines,
@@ -14,6 +16,18 @@ import {
 import { newId } from "../ids"
 import FlowEditor from "../components/FlowEditor"
 import { cleanStages, validateFlow } from "../flow"
+import { PageHeader } from "@/components/app/PageHeader"
+import { EmptyState } from "@/components/app/EmptyState"
+import { ConfirmDialog } from "@/components/app/ConfirmDialog"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Separator } from "@/components/ui/separator"
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
+import { LibraryField, LibrarySelect } from "@/components/libraryFields"
 
 const CONTENT_TYPES = [
   { id: "video", label: "Video" },
@@ -43,6 +57,8 @@ function TeamEditor({
 }) {
   const [t, setT] = useState<Team>(team)
   const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   useEffect(() => {
     setT(team)
     setError("")
@@ -63,21 +79,32 @@ function TeamEditor({
     e.preventDefault()
     setError("")
     const problem = validateFlow(stages)
-    if (problem) return setError(problem)
+    if (problem) {
+      setError(problem)
+      return
+    }
     // buang pemetaan untuk peran yang tidak ada di alur
     const keep = (m: Record<string, string> | null) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => roleIds.includes(k)))
     let id = t.id
     if (isNew) {
       const n = newId(t.name, existingIds)
-      if (n.error) return setError(n.error)
+      if (n.error) {
+        setError(n.error)
+        return
+      }
       id = n.id!
     }
     const clean = cleanStages(stages)
+    setBusy(true)
     try {
       await saveTeam({ ...t, id, stages: clean, roles: keep(t.roles), imageEngines: keep(t.imageEngines) })
+      toast.success("Team disimpan.")
       onSaved()
     } catch (err) {
       setError((err as Error).message)
+      toast.error(`Gagal menyimpan team: ${(err as Error).message}`)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -85,71 +112,107 @@ function TeamEditor({
     setError("")
     try {
       await deleteTeam(t.id)
+      toast.success("Team dihapus.")
       onSaved()
     } catch (err) {
       setError((err as Error).message)
+      toast.error(`Gagal menghapus team: ${(err as Error).message}`)
+      throw err
     }
   }
 
   return (
-    <form className="form wide" onSubmit={submit}>
-      <h3>{isNew ? "Team baru" : `Ubah team: ${team.name}`}</h3>
-      {error && <div className="error">{error}</div>}
-      <label>
-        Nama
-        <input value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} required />
-      </label>
-      <label>
-        Jenis konten
-        <select value={t.contentType} onChange={(e) => setT({ ...t, contentType: e.target.value })}>
-          {CONTENT_TYPES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <h4>Alur</h4>
-      <FlowEditor stages={stages} roles={roles} onChange={(s) => setT({ ...t, stages: s })} />
-      {roleIds.length > 0 && <h4>Peran di alur</h4>}
-      {roleIds.map((r) => (
-        <div className="flow-stage" key={r}>
-          <b>{roleName(r)}</b>
-          <label>
-            Profil
-            <select value={t.roles?.[r] ?? ""} onChange={(e) => setMap("roles", r, e.target.value)}>
-              <option value="">(pilih saat membuat produksi)</option>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.model || "default"})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Mesin gambar
-            <select value={t.imageEngines?.[r] ?? ""} onChange={(e) => setMap("imageEngines", r, e.target.value)}>
-              <option value="">(default)</option>
-              {engines.map((en) => (
-                <option key={en.id} value={en.id}>
-                  {en.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      ))}
-      <div className="row">
-        <button type="submit">Simpan</button>
-        <button type="button" onClick={onCancel}>
-          Batal
-        </button>
-        {!isNew && (
-          <button type="button" onClick={remove} disabled={team.builtin} title={team.builtin ? "Team bawaan tidak bisa dihapus" : ""}>
-            Hapus
-          </button>
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+      <SheetHeader>
+        <SheetTitle>{isNew ? "Team baru" : `Ubah team: ${team.name}`}</SheetTitle>
+        <SheetDescription>Atur alur tahap, peran, profil, dan mesin gambar untuk team ini.</SheetDescription>
+      </SheetHeader>
+      <div className="flex-1 space-y-5 overflow-y-auto px-4 pb-4">
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <LibraryField label="Nama" htmlFor="team-name">
+            <Input id="team-name" value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} required />
+          </LibraryField>
+          <LibraryField label="Jenis konten">
+            <LibrarySelect
+              value={t.contentType}
+              onChange={(v) => setT({ ...t, contentType: v })}
+              options={CONTENT_TYPES.map((c) => ({ value: c.id, label: c.label }))}
+              ariaLabel="Jenis konten"
+            />
+          </LibraryField>
+        </div>
+        <Separator />
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium">Alur</h3>
+          <FlowEditor stages={stages} roles={roles} onChange={(s) => setT({ ...t, stages: s })} />
+        </section>
+        {roleIds.length > 0 && (
+          <section className="space-y-3">
+            <Separator />
+            <h3 className="text-sm font-medium">Peran di alur</h3>
+            {roleIds.map((r) => (
+              <div key={r} className="rounded-lg border bg-card/50 p-3">
+                <div className="mb-2 text-sm font-medium">{roleName(r)}</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <LibraryField label="Profil">
+                    <LibrarySelect
+                      value={t.roles?.[r] ?? ""}
+                      onChange={(v) => setMap("roles", r, v)}
+                      emptyLabel="(pilih saat membuat produksi)"
+                      options={profiles.map((p) => ({ value: p.id, label: `${p.name} (${p.model || "default"})` }))}
+                      ariaLabel={`Profil ${roleName(r)}`}
+                    />
+                  </LibraryField>
+                  <LibraryField label="Mesin gambar">
+                    <LibrarySelect
+                      value={t.imageEngines?.[r] ?? ""}
+                      onChange={(v) => setMap("imageEngines", r, v)}
+                      emptyLabel="(default)"
+                      options={engines.map((en) => ({ value: en.id, label: en.name }))}
+                      ariaLabel={`Mesin gambar ${roleName(r)}`}
+                    />
+                  </LibraryField>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+        {!isNew && team.builtin && <p className="text-sm text-muted-foreground">Team bawaan tidak bisa dihapus.</p>}
       </div>
+      <SheetFooter className="flex-row border-t">
+        <Button type="submit" disabled={busy}>
+          Simpan
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Batal
+        </Button>
+        {!isNew && (
+          <Button
+            type="button"
+            variant="destructive"
+            className="ml-auto"
+            onClick={() => setConfirmDelete(true)}
+            disabled={team.builtin}
+            title={team.builtin ? "Team bawaan tidak bisa dihapus" : ""}
+          >
+            Hapus
+          </Button>
+        )}
+      </SheetFooter>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Hapus team ${team.name}?`}
+        description="Team yang dihapus tidak bisa dikembalikan."
+        confirmLabel="Hapus"
+        destructive
+        onConfirm={remove}
+      />
     </form>
   )
 }
@@ -160,7 +223,12 @@ export default function Teams() {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [engines, setEngines] = useState<ImageEngine[]>([])
   const [error, setError] = useState("")
+  const [loaded, setLoaded] = useState(false)
+  // `editing` stays set while the Sheet slides out, so its content doesn't go blank;
+  // `editSeq` remounts the editor for every open.
   const [editing, setEditing] = useState<Team | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [editSeq, setEditSeq] = useState(0)
   const [isNew, setIsNew] = useState(false)
 
   const load = useCallback(async () => {
@@ -173,59 +241,115 @@ export default function Teams() {
       setError("")
     } catch (e) {
       setError((e as Error).message)
+    } finally {
+      setLoaded(true)
     }
   }, [])
   useEffect(() => {
     load()
   }, [load])
 
+  const openEditor = (t: Team, fresh: boolean) => {
+    setEditing(t)
+    setIsNew(fresh)
+    setEditSeq((n) => n + 1)
+    setSheetOpen(true)
+  }
+  const startNew = () => openEditor({ ...EMPTY }, true)
+  const edit = (t: Team) => openEditor(t, false)
+
   return (
-    <div>
-      <div className="board-head">
-        <h2>Team</h2>
-        <button
-          onClick={() => {
-            setEditing({ ...EMPTY })
-            setIsNew(true)
-          }}
-        >
-          Team baru
-        </button>
-      </div>
-      {error && <div className="error">{error}</div>}
-      <ul className="list">
-        {teams.map((t) => (
-          <li
-            key={t.id}
-            className={editing?.id === t.id && !isNew ? "selected prod-item" : "prod-item"}
-            onClick={() => {
-              setEditing(t)
-              setIsNew(false)
-            }}
-          >
-            <span>
-              <b>{t.name}</b> <span className="muted">· {t.contentType}</span> {t.builtin && <span className="badge">bawaan</span>}
-              <div className="muted">{(t.stages ?? []).map((s) => s.id).join(" → ")}</div>
-            </span>
-          </li>
-        ))}
-        {teams.length === 0 && <li className="muted">Belum ada team.</li>}
-      </ul>
-      {editing && (
-        <TeamEditor
-          team={editing}
-          isNew={isNew}
-          roles={roles}
-          profiles={profiles}
-          engines={engines}
-          existingIds={teams.map((x) => x.id)}
-          onCancel={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null)
-            load()
-          }}
-        />
+    <div data-ui>
+      <PageHeader
+        title="Team"
+        description="Alur tahap dan peran untuk satu jenis konten."
+        actions={
+          <Button onClick={startNew}>
+            <PlusIcon /> Team baru
+          </Button>
+        }
+      />
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
+      {!loaded ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-32 rounded-xl" />
+          ))}
+        </div>
+      ) : teams.length === 0 ? (
+        <EmptyState
+          icon={LayersIcon}
+          title="Belum ada team"
+          description="Buat team untuk menyusun alur tahap dan peran."
+          action={
+            <Button onClick={startNew}>
+              <PlusIcon /> Team baru
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {teams.map((t) => (
+            <Card
+              key={t.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`Ubah team ${t.name}`}
+              className="min-w-0 cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => edit(t)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  edit(t)
+                }
+              }}
+            >
+              <CardContent className="min-w-0 space-y-3 px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium" title={t.name}>
+                    {t.name}
+                  </span>
+                  <Badge variant="secondary">{t.contentType}</Badge>
+                  {t.builtin && <Badge variant="outline">bawaan</Badge>}
+                </div>
+                <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                  {(t.stages ?? []).map((s, i) => (
+                    <span key={`${s.id}-${i}`} className="flex items-center gap-1">
+                      {i > 0 && <ArrowRightIcon aria-hidden className="size-3" />}
+                      <span className="rounded bg-muted px-1.5 py-0.5 break-all">{s.id}</span>
+                    </span>
+                  ))}
+                  {(t.stages ?? []).length === 0 && <span>Belum ada tahap</span>}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+        <SheetContent data-ui className="w-[640px] gap-0 sm:max-w-[640px]">
+          {editing && (
+            <TeamEditor
+              key={editSeq}
+              team={editing}
+              isNew={isNew}
+              roles={roles}
+              profiles={profiles}
+              engines={engines}
+              existingIds={teams.map((x) => x.id)}
+              onCancel={() => setSheetOpen(false)}
+              onSaved={() => {
+                setSheetOpen(false)
+                load()
+              }}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }

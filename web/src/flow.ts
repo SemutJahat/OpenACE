@@ -47,3 +47,20 @@ export function validateFlow(raw: FlowStage[]): string | null {
   if (seen !== stages.length) return "Alur mengandung siklus: tahap saling menunggu."
   return null
 }
+
+/**
+ * Toggles stage `id` in a stage's `after` list. The result keeps only ids of known
+ * stages, once each, so a stale or empty id (e.g. after a rename) is dropped.
+ */
+export function toggleAfter(after: string[] | null, id: string, knownIds: Iterable<string>): string[] {
+  const known = new Set(knownIds)
+  const list = after ?? []
+  const keep = [...new Set(list)].filter((a) => a !== id && known.has(a))
+  return list.includes(id) ? keep : [...keep, id]
+}
+
+/** Ids in `after` that match no known stage (each once), to show them as removable. */
+export function unknownAfter(after: string[] | null, knownIds: Iterable<string>): string[] {
+  const known = new Set(knownIds)
+  return [...new Set((after ?? []).filter((a) => !known.has(a)))]
+}

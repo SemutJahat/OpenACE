@@ -1,5 +1,15 @@
 import type React from "react"
-import { useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import {
+  ArchiveIcon,
+  DesktopIcon,
+  IdCardIcon,
+  ImageIcon,
+  LayersIcon,
+  LightningBoltIcon,
+  MixerHorizontalIcon,
+  VideoIcon,
+} from "@radix-ui/react-icons"
 import Productions from "./pages/Productions"
 import Agents from "./pages/Agents"
 import Sessions from "./pages/Sessions"
@@ -8,19 +18,41 @@ import Teams from "./pages/Teams"
 import Roles from "./pages/Roles"
 import Skills from "./pages/Skills"
 import Gallery from "./pages/Gallery"
+import { listProductions, type ProductionInfo } from "./api"
+import { useEvents } from "./useEvents"
+import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import type { StatusIcon } from "@/statusMeta"
 
-const PAGES = [
-  { id: "productions", label: "Produksi" },
-  { id: "gallery", label: "Galeri" },
-  { id: "assets", label: "Aset" },
-  { id: "teams", label: "Team" },
-  { id: "roles", label: "Peran" },
-  { id: "skills", label: "Skill" },
-  { id: "agents", label: "Agent" },
-  { id: "sessions", label: "Sesi" },
-] as const
+type Page = "productions" | "gallery" | "roles" | "teams" | "skills" | "assets" | "agents" | "sessions"
 
-type Page = (typeof PAGES)[number]["id"]
+const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
+  {
+    group: "Kerja",
+    items: [
+      { id: "productions", label: "Produksi", icon: VideoIcon },
+      { id: "gallery", label: "Galeri", icon: ImageIcon },
+    ],
+  },
+  {
+    group: "Kru",
+    items: [
+      { id: "roles", label: "Peran", icon: IdCardIcon },
+      { id: "teams", label: "Team", icon: LayersIcon },
+      { id: "skills", label: "Skill", icon: LightningBoltIcon },
+      { id: "assets", label: "Aset", icon: ArchiveIcon },
+    ],
+  },
+  {
+    group: "Sistem",
+    items: [
+      { id: "agents", label: "Agent", icon: MixerHorizontalIcon },
+      { id: "sessions", label: "Sesi", icon: DesktopIcon },
+    ],
+  },
+]
 
 const VIEWS: Record<Page, () => React.ReactElement> = {
   productions: Productions,
@@ -33,22 +65,84 @@ const VIEWS: Record<Page, () => React.ReactElement> = {
   sessions: Sessions,
 }
 
+/** Total "Butuh kamu" cards across all productions, from the per-column task counts. */
+function needsYouTotal(list: ProductionInfo[]): number {
+  return list.reduce((n, p) => n + (p.taskCounts?.butuh_kamu ?? 0), 0)
+}
+
+/** The needs-you count for the sidebar, refreshed (debounced) on production and task events. */
+function useNeedsYou(): number {
+  const [count, setCount] = useState(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const load = useCallback(() => {
+    listProductions()
+      .then((p) => setCount(needsYouTotal(p ?? [])))
+      .catch(() => {}) // the badge is a hint; pages show load errors themselves
+  }, [])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEvents((m) => {
+    if (m.type !== "production" && m.type !== "task") return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(load, 500)
+  }, load)
+  return count
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("productions")
+  const needsYou = useNeedsYou()
   const View = VIEWS[page]
   return (
-    <div className="app">
-      <nav className="nav">
-        <h1>OpenACE</h1>
-        {PAGES.map((p) => (
-          <button key={p.id} className={page === p.id ? "active" : ""} onClick={() => setPage(p.id)}>
-            {p.label}
-          </button>
-        ))}
-      </nav>
-      <main className="main">
-        <View />
-      </main>
-    </div>
+    <TooltipProvider>
+      <div className="flex h-screen overflow-hidden">
+        <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+          <div className="flex h-14 items-center gap-2 px-5">
+            <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <VideoIcon className="size-4" />
+            </div>
+            <span className="text-base font-semibold tracking-tight">OpenACE</span>
+          </div>
+          <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3" aria-label="Navigasi utama">
+            {NAV.map((g) => (
+              <div key={g.group} className="flex flex-col gap-0.5">
+                <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{g.group}</div>
+                {g.items.map((item) => {
+                  const active = page === item.id
+                  const Icon = item.icon
+                  return (
+                    <Button
+                      key={item.id}
+                      variant="ghost"
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => setPage(item.id)}
+                      className={cn(
+                        "h-9 w-full justify-start gap-2.5 px-2 font-normal text-sidebar-foreground/80",
+                        active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground hover:bg-sidebar-accent",
+                      )}
+                    >
+                      <Icon className={cn("size-4", active ? "text-sidebar-accent-foreground" : "text-muted-foreground")} />
+                      <span className="flex-1 text-left">{item.label}</span>
+                      {item.id === "productions" && needsYou > 0 && (
+                        <span
+                          className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium tabular-nums text-amber-300"
+                          aria-label={`${needsYou} butuh kamu`}
+                          title={`${needsYou} butuh kamu`}
+                        >
+                          {needsYou}
+                        </span>
+                      )}
+                    </Button>
+                  )
+                })}
+              </div>
+            ))}
+          </nav>
+        </aside>
+        <main className="min-w-0 flex-1 overflow-auto p-6">
+          <View />
+        </main>
+      </div>
+      <Toaster position="bottom-right" richColors />
+    </TooltipProvider>
   )
 }

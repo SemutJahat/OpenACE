@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { getRemotion, setupRemotion, type RemotionStatus } from "../api"
 import { remotionStateLabel } from "../board"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { readyBadge } from "../statusMeta"
 
 export default function RemotionSetup() {
   const [st, setSt] = useState<RemotionStatus | null>(null)
@@ -36,35 +43,54 @@ export default function RemotionSetup() {
     setError("")
     try {
       await setupRemotion()
+      toast.success("Penyiapan Remotion dimulai.")
     } catch (e) {
       setError((e as Error).message)
+      toast.error((e as Error).message)
     }
     await load()
   }
 
   return (
-    <section>
-      <h2>Remotion</h2>
-      {error && <div className="error">{error}</div>}
-      {st && (
-        <>
-          <p>
-            <b>Node.js:</b> {st.node || "Node.js tidak ditemukan"} · <b>Status:</b>{" "}
-            <span className={st.state === "ready" ? "ok" : "warn"}>{remotionStateLabel(st.state)}</span>
-          </p>
-          <p className="row">
-            <button disabled={installing || !st.node} onClick={setup}>
+    <Card>
+      <CardHeader>
+        <CardTitle>Remotion</CardTitle>
+        <CardDescription>Mesin render untuk video slide. Dipasang sekali ke folder OpenACE.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {!st && !error && <Skeleton className="h-16 w-full" />}
+        {st && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">Node.js:</span>
+              <span className="text-muted-foreground">{st.node || "Node.js tidak ditemukan"}</span>
+              <span className="font-medium">Status:</span>
+              <Badge
+                variant="outline"
+                className={readyBadge(st.state === "ready")}
+              >
+                {remotionStateLabel(st.state)}
+              </Badge>
+            </div>
+            <Button disabled={installing || !st.node} onClick={setup}>
               {st.state === "ready" || st.state === "outdated" || st.state === "failed" ? "Siapkan ulang" : "Siapkan Remotion"}
-            </button>
-          </p>
-          <p className="muted">Mengunduh paket Remotion (~200 MB) dan Chrome Headless Shell (~140 MB) ke folder OpenACE.</p>
-          {lines.length > 0 && (
-            <pre ref={logRef} className="remotion-log">
-              {lines.join("\n")}
-            </pre>
-          )}
-        </>
-      )}
-    </section>
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Mengunduh paket Remotion (~200 MB) dan Chrome Headless Shell (~140 MB) ke folder OpenACE.
+            </p>
+            {lines.length > 0 && (
+              <pre ref={logRef} className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">
+                {lines.join("\n")}
+              </pre>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   )
 }

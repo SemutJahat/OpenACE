@@ -14,7 +14,11 @@ export default function Terminal({ sessionId }: { sessionId: string }) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(el)
-    fit.fit()
+    try {
+      fit.fit()
+    } catch {
+      /* elemen belum terlihat (mis. tab yang tersembunyi) */
+    }
 
     const ws = openTerm(sessionId)
     const send = (msg: string) => {
@@ -48,5 +52,5 @@ export default function Terminal({ sessionId }: { sessionId: string }) {
     }
   }, [sessionId])
 
-  return <div className="terminal" ref={host} />
+  return <div data-slot="terminal" className="min-h-0 flex-1 overflow-hidden rounded-md border bg-black p-1.5" ref={host} />
 }
