@@ -1,10 +1,7 @@
-/* Layer order: legacy (old styles.css) sits above Tailwind's base/preflight but
-   below components and utilities, so shadcn classes always win over old rules. */
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "./styles.css" layer(legacy);
 
 @custom-variant dark (&:is(.dark *));
 
