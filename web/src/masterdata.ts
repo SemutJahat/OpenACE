@@ -8,6 +8,7 @@ export function jobState(p: ProductionInfo): { label: string; tone: JobTone; nee
   if (needsYou > 0) return { label: "Butuh kamu", tone: "needs", needsYou }
   if ((p.taskCounts?.gagal ?? 0) > 0) return { label: "Gagal", tone: "failed", needsYou }
   if (p.status === "done") return { label: "Selesai", tone: "done", needsYou }
+  if (p.status === "failed") return { label: "Gagal", tone: "failed", needsYou }
   return { label: "Berjalan", tone: "running", needsYou }
 }
 

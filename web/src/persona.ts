@@ -110,15 +110,25 @@ export const PERSONA_EXAMPLE: { name: string; description: string; identity: Per
   },
 }
 
-/** Isi hanya kolom kosong milik satu seksi dengan contoh. Nama dan deskripsi bukan bagian identitas. */
-export function applySectionExample(identity: PersonaIdentity, sectionId: string): PersonaIdentity {
+export interface PersonaBasics {
+  name: string
+  description: string
+  identity: PersonaIdentity
+}
+
+/** Isi hanya kolom kosong milik satu seksi dengan contoh, termasuk nama dan deskripsi di seksi Dasar. */
+export function applySectionExample(p: PersonaBasics, sectionId: string): PersonaBasics {
   const sec = PERSONA_SECTIONS.find((s) => s.id === sectionId)
-  if (!sec) return identity
-  const out: PersonaIdentity = { ...identity, fonts: { ...identity.fonts }, colors: [...identity.colors] }
+  if (!sec) return p
+  const out: PersonaIdentity = { ...p.identity, fonts: { ...p.identity.fonts }, colors: [...p.identity.colors] }
+  let { name, description } = p
   const ex = PERSONA_EXAMPLE.identity
   for (const { key } of sec.fields) {
-    if (key === "name" || key === "description") continue
-    if (key === "colors") {
+    if (key === "name") {
+      if (!name.trim()) name = PERSONA_EXAMPLE.name
+    } else if (key === "description") {
+      if (!description.trim()) description = PERSONA_EXAMPLE.description
+    } else if (key === "colors") {
       if (out.colors.length === 0) out.colors = ex.colors.map((c) => ({ ...c }))
     } else if (key === "fonts") {
       if (!out.fonts.heading.trim()) out.fonts.heading = ex.fonts.heading
@@ -127,7 +137,7 @@ export function applySectionExample(identity: PersonaIdentity, sectionId: string
       out[key] = ex[key]
     }
   }
-  return out
+  return { name, description, identity: out }
 }
 
 export function validatePersona(p: { name: string; identity: PersonaIdentity }): Record<string, string> {

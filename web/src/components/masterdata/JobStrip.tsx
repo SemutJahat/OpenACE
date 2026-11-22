@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
+import { toast } from "sonner"
 import { getProduction, listProductions, listProfiles, type ArtifactInfo, type MasterKind, type ProductionInfo, type Profile } from "../../api"
 import { emptyProgress, progressReducer, tracksProgress, type TaskInfo } from "../../board"
 import { jobState, type JobTone } from "../../masterdata"
@@ -51,11 +52,14 @@ export default function JobStrip({ kind }: { kind: MasterKind }) {
       .catch(() => {}) // strip hanyalah petunjuk; halaman menampilkan galatnya sendiri
   }, [kind])
 
-  const openJob = useCallback(async (id: string) => {
+  const openJob = useCallback(async (id: string, quiet = false) => {
     try {
       const [r, profiles] = await Promise.all([getProduction(id), listProfiles()])
       const tasks = r.tasks ?? []
-      if (tasks.length === 0) return
+      if (tasks.length === 0) {
+        if (!quiet) toast.error("Job ini gagal dibuat dan tidak punya tugas")
+        return
+      }
       openId.current = id
       setOpen({ task: tasks[0], tasks, artifacts: r.artifacts ?? [], profiles: profiles ?? [] })
     } catch {
@@ -74,7 +78,7 @@ export default function JobStrip({ kind }: { kind: MasterKind }) {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       load()
-      if (openId.current) openJob(openId.current)
+      if (openId.current) openJob(openId.current, true)
     }, 500)
   }, load)
 

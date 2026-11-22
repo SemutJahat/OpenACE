@@ -12,6 +12,7 @@ test("jobState maps counts and status", () => {
   expect(jobState(prod("running", { gagal: 1 }))).toMatchObject({ label: "Gagal", tone: "failed", needsYou: 0 })
   expect(jobState(prod("done", {}))).toMatchObject({ label: "Selesai", tone: "done" })
   expect(jobState(prod("running", null))).toMatchObject({ label: "Berjalan", tone: "running" })
+  expect(jobState(prod("failed", {}))).toMatchObject({ label: "Gagal", tone: "failed", needsYou: 0 })
 })
 
 test("needsYouCount sums butuh_kamu", () => {

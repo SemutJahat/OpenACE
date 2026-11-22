@@ -16,13 +16,25 @@ test("validatePersona", () => {
 
 test("applySectionExample keeps filled fields", () => {
   const id = { ...emptyIdentity(), vision: "Visiku sendiri" }
-  const out = applySectionExample(id, "cerita")
-  expect(out.vision).toBe("Visiku sendiri")
-  expect(out.mission).toBe(PERSONA_EXAMPLE.identity.mission)
-  expect(out.slogan).toBe("")
-  const d = applySectionExample({ ...emptyIdentity(), fonts: { heading: "Mine", body: "" } }, "desain")
-  expect(d.fonts).toEqual({ heading: "Mine", body: PERSONA_EXAMPLE.identity.fonts.body })
-  expect(d.colors).toHaveLength(3)
+  const out = applySectionExample({ name: "", description: "", identity: id }, "cerita")
+  expect(out.identity.vision).toBe("Visiku sendiri")
+  expect(out.identity.mission).toBe(PERSONA_EXAMPLE.identity.mission)
+  expect(out.identity.slogan).toBe("")
+  expect(out.name).toBe("")
+  expect(out.description).toBe("")
+  const d = applySectionExample({ name: "", description: "", identity: { ...emptyIdentity(), fonts: { heading: "Mine", body: "" } } }, "desain")
+  expect(d.identity.fonts).toEqual({ heading: "Mine", body: PERSONA_EXAMPLE.identity.fonts.body })
+  expect(d.identity.colors).toHaveLength(3)
+})
+
+test("applySectionExample fills empty name and description in Dasar", () => {
+  const out = applySectionExample({ name: " ", description: "", identity: emptyIdentity() }, "dasar")
+  expect(out.name).toBe(PERSONA_EXAMPLE.name)
+  expect(out.description).toBe(PERSONA_EXAMPLE.description)
+  expect(out.identity.slogan).toBe(PERSONA_EXAMPLE.identity.slogan)
+  const kept = applySectionExample({ name: "Brandku", description: "Deskripsiku", identity: emptyIdentity() }, "dasar")
+  expect(kept.name).toBe("Brandku")
+  expect(kept.description).toBe("Deskripsiku")
 })
 
 test("filledCount", () => {

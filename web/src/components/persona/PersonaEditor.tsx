@@ -66,6 +66,12 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
   const hasErrors = Object.keys(errors).length > 0
   const logoSrc = preview || (persona?.logo ? personaLogoURL(persona.id, persona.updatedAt) : "")
 
+  const fillExample = (sectionId: string) => {
+    const r = applySectionExample({ name, description, identity }, sectionId)
+    setName(r.name)
+    setDescription(r.description)
+    setIdentity(r.identity)
+  }
   const setText = (k: TextKey, v: string) => setIdentity((i) => ({ ...i, [k]: v }))
   const setColor = (idx: number, patch: Partial<PersonaIdentity["colors"][number]>) =>
     setIdentity((i) => ({ ...i, colors: i.colors.map((c, j) => (j === idx ? { ...c, ...patch } : c)) }))
@@ -229,7 +235,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
                     {isOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
                     {sec.title}
                   </button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setIdentity((i) => applySectionExample(i, sec.id))}>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => fillExample(sec.id)}>
                     <MagicWandIcon />
                     Pakai contoh
                   </Button>
