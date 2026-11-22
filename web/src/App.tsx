@@ -23,8 +23,8 @@ import Roles from "./pages/Roles"
 import Skills from "./pages/Skills"
 import Gallery from "./pages/Gallery"
 import Copywriting from "./pages/Copywriting"
+import Personas from "./pages/Personas"
 import Visual from "./pages/Visual"
-import { EmptyState } from "@/components/app/EmptyState"
 import { listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
@@ -73,16 +73,10 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
   },
 ]
 
-/** Sementara, sampai halamannya jadi. */
-const Soon = (title: string) =>
-  function SoonPage() {
-    return <EmptyState title={title} description="Segera" />
-  }
-
 const VIEWS: Record<Page, () => React.ReactElement> = {
   productions: Productions,
   gallery: Gallery,
-  personas: Soon("Persona"),
+  personas: Personas,
   copywriting: Copywriting,
   visual: Visual,
   assets: Assets,

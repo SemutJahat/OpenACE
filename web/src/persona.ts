@@ -155,3 +155,24 @@ export function filledCount(p: { name: string; description: string; identity: Pe
   }
   return { filled, total: PERSONA_SECTIONS.reduce((n, s) => n + s.fields.length, 0) }
 }
+
+/** Server bisa mengirim identitas dengan `colors: null` atau kunci hilang; samakan bentuknya dengan emptyIdentity(). */
+export function normalizeIdentity(raw: Partial<PersonaIdentity> | null | undefined): PersonaIdentity {
+  const base = emptyIdentity()
+  const r = (raw ?? {}) as Record<string, unknown>
+  const out = { ...base } as unknown as Record<string, unknown>
+  for (const k of Object.keys(base)) {
+    if (k === "colors" || k === "fonts") continue
+    if (typeof r[k] === "string") out[k] = r[k]
+  }
+  const colors = Array.isArray(r.colors) ? (r.colors as Partial<PersonaIdentity["colors"][number]>[]) : []
+  const fonts = (r.fonts ?? {}) as Partial<PersonaIdentity["fonts"]>
+  return {
+    ...(out as unknown as PersonaIdentity),
+    colors: colors.map((c) => ({ name: c?.name ?? "", hex: c?.hex ?? "", role: c?.role ?? "" })),
+    fonts: {
+      heading: typeof fonts.heading === "string" ? fonts.heading : "",
+      body: typeof fonts.body === "string" ? fonts.body : "",
+    },
+  }
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { applySectionExample, emptyIdentity, filledCount, normalizeHex, PERSONA_EXAMPLE, validatePersona } from "./persona"
+import { applySectionExample, emptyIdentity, filledCount, normalizeHex, normalizeIdentity, PERSONA_EXAMPLE, validatePersona } from "./persona"
 
 test("normalizeHex", () => {
   expect(normalizeHex("f38020")).toBe("#F38020")
@@ -36,4 +36,16 @@ test("example matches the spec", () => {
   expect(PERSONA_EXAMPLE.identity.slogan).toBe("Sains ringan sebelum kopimu dingin")
   expect(PERSONA_EXAMPLE.identity.audience).toBe("Pekerja 20–35 tahun yang penasaran tapi sibuk")
   expect(PERSONA_EXAMPLE.identity.colors.map((c) => c.role)).toEqual(["utama", "aksen", "latar"])
+})
+
+test("normalizeIdentity fills nulls and missing keys", () => {
+  const a = normalizeIdentity({ colors: null } as never)
+  expect(a).toEqual(emptyIdentity())
+  expect(normalizeIdentity({})).toEqual(emptyIdentity())
+  expect(normalizeIdentity(null)).toEqual(emptyIdentity())
+  const b = normalizeIdentity({ slogan: "x", fonts: { heading: "H" } as never, colors: [{ name: "a", hex: "#000000", role: "" }] })
+  expect(b.slogan).toBe("x")
+  expect(b.fonts).toEqual({ heading: "H", body: "" })
+  expect(b.colors).toHaveLength(1)
+  expect(() => filledCount({ name: "", description: "", identity: normalizeIdentity({ colors: null } as never) })).not.toThrow()
 })
