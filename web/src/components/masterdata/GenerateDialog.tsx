@@ -167,7 +167,7 @@ export default function GenerateDialog({
               <Input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
           )}
-          {problem && total > 0 && (
+          {problem && (parsed.error || total > 0) && (
             <p role="alert" className="text-sm text-destructive">
               {problem}
             </p>
