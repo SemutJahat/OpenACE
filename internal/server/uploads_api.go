@@ -280,8 +280,8 @@ func sourceVideoName(fileName string) string {
 }
 
 // cleanSourceVideoTokens trims a production's upload tokens and drops empty
-// ones: none repeated, at most maxSourceVideos.
-func cleanSourceVideoTokens(in []string) ([]string, error) {
+// ones: none repeated, at most max.
+func cleanSourceVideoTokens(in []string, max int) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
 	for _, raw := range in {
@@ -295,8 +295,8 @@ func cleanSourceVideoTokens(in []string) ([]string, error) {
 		seen[tok] = true
 		out = append(out, tok)
 	}
-	if len(out) > maxSourceVideos {
-		return nil, badInput{fmt.Sprintf("paling banyak %d video referensi", maxSourceVideos)}
+	if len(out) > max {
+		return nil, badInput{fmt.Sprintf("paling banyak %d video referensi", max)}
 	}
 	return out, nil
 }

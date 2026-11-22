@@ -259,7 +259,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Every upload token is checked before anything is written.
-	tokens, err := cleanSourceVideoTokens(req.SourceVideos)
+	tokens, err := cleanSourceVideoTokens(req.SourceVideos, maxSourceVideos)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
