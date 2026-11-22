@@ -234,6 +234,8 @@ export function safeHref(u: string | null | undefined): string | null {
 
 export const MAX_SOURCE_URLS = 5
 export const MAX_SOURCE_VIDEOS = 3
+/** Batas video per job analisis Master Data. */
+export const MAX_JOB_VIDEOS = 10
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024
 
 /** Teks risiko persis seperti di server, tampil di form produksi dan dialog pasang yt-dlp. */
@@ -249,7 +251,7 @@ const SOURCE_HOSTS = new Set([
 export const BAD_SOURCE_HOST = "tautan harus dari YouTube, TikTok, atau Instagram"
 
 /** Satu link per baris: spasi dibuang, baris kosong dan duplikat dilewati; pesan error sama dengan server. */
-export function parseSourceUrls(text: string): { urls: string[]; error: string } {
+export function parseSourceUrls(text: string, limit = MAX_SOURCE_URLS): { urls: string[]; error: string } {
   const urls: string[] = []
   for (const raw of text.split("\n")) {
     const line = raw.trim()
@@ -265,15 +267,15 @@ export function parseSourceUrls(text: string): { urls: string[]; error: string }
     }
     urls.push(line)
   }
-  if (urls.length > MAX_SOURCE_URLS) return { urls: [], error: `paling banyak ${MAX_SOURCE_URLS} tautan referensi` }
+  if (urls.length > limit) return { urls: [], error: `paling banyak ${limit} tautan referensi` }
   return { urls, error: "" }
 }
 
 /** Cek cepat sebelum unggah; "" berarti lolos. `count` = jumlah video yang sudah ada di daftar. */
-export function checkSourceVideo(f: { name: string; size: number }, count: number): string {
+export function checkSourceVideo(f: { name: string; size: number }, count: number, max = MAX_SOURCE_VIDEOS): string {
   if (!/\.(mp4|mov|webm)$/i.test(f.name)) return "file harus video MP4, MOV, atau WebM"
   if (f.size > MAX_VIDEO_BYTES) return "video lebih dari 500 MiB"
-  if (count >= MAX_SOURCE_VIDEOS) return `paling banyak ${MAX_SOURCE_VIDEOS} video referensi`
+  if (count >= max) return `paling banyak ${max} video referensi`
   return ""
 }
 
@@ -600,3 +602,188 @@ export function openTerm(id: string): WebSocket {
   ws.binaryType = "arraybuffer"
   return ws
 }
+
+// ---- Master Data (Copywriting, Visual) dan Persona ----
+
+export type MasterKind = "copywriting" | "visual"
+
+export interface SourceInfo {
+  key: string
+  url: string
+  platform: string
+  creator: string
+  title: string
+}
+
+export interface CopySignature {
+  hookType: string
+  structure: string[]
+  ctaPattern: string
+  persuasion: string
+  length: string
+}
+
+/** `format` dan `transcript` hanya terisi di detail, tidak di daftar. */
+export interface Copywriting {
+  id: string
+  name: string
+  language: string
+  source: SourceInfo
+  signature: CopySignature
+  format?: string
+  transcript?: string
+  productionId: string
+  productionExists: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VisualSignature {
+  palette: string[]
+  typography: string
+  pacing: string
+  camera: string
+}
+
+/** `style` hanya terisi di detail, tidak di daftar. */
+export interface VisualStyle {
+  id: string
+  name: string
+  summary: string
+  family: string
+  artStyle: string
+  signature: VisualSignature
+  style?: string
+  frames: string[]
+  sources: SourceInfo[]
+  productionId: string
+  productionExists: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VisualTaxonomy {
+  families: { name: string; artStyles: string[] }[]
+}
+
+export interface JobSkip {
+  video: string
+  reason: string
+}
+
+export interface MasterJobResult {
+  job: ProductionInfo | null
+  tasks?: TaskInfo[]
+  skipped: JobSkip[]
+}
+
+export interface PersonaColor {
+  name: string
+  hex: string
+  role: string
+}
+
+export interface PersonaIdentity {
+  slogan: string
+  story: string
+  vision: string
+  mission: string
+  culture: string
+  audience: string
+  offerings: string
+  personality: string
+  tone: string
+  language: string
+  communication: string
+  behavior: string
+  colors: PersonaColor[]
+  fonts: { heading: string; body: string }
+  sensory: string
+  designNotes: string
+}
+
+export interface Persona {
+  id: string
+  name: string
+  description: string
+  identity: Partial<PersonaIdentity>
+  logo: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PersonaInput {
+  name: string
+  description: string
+  identity: PersonaIdentity
+}
+
+const qs = (p: Record<string, string | undefined>) => {
+  const u = new URLSearchParams()
+  for (const [k, v] of Object.entries(p)) if (v) u.set(k, v)
+  const s = u.toString()
+  return s ? `?${s}` : ""
+}
+
+export const listCopywritings = (q?: string) => request<Copywriting[]>(`/api/copywritings${qs({ q })}`)
+export const getCopywriting = (id: string) => request<Copywriting>(`/api/copywritings/${encodeURIComponent(id)}`)
+export const updateCopywriting = (id: string, body: { name: string; format: string }) =>
+  request<Copywriting>(`/api/copywritings/${encodeURIComponent(id)}`, json("PUT", body))
+export const deleteCopywriting = (id: string) =>
+  request<void>(`/api/copywritings/${encodeURIComponent(id)}`, { method: "DELETE" })
+
+export const listVisualStyles = (q?: string, family?: string) =>
+  request<VisualStyle[]>(`/api/visual-styles${qs({ q, family })}`)
+export const getVisualStyle = (id: string) => request<VisualStyle>(`/api/visual-styles/${encodeURIComponent(id)}`)
+export const updateVisualStyle = (id: string, body: { name: string; summary: string; style: string }) =>
+  request<VisualStyle>(`/api/visual-styles/${encodeURIComponent(id)}`, json("PUT", body))
+export const deleteVisualStyle = (id: string) =>
+  request<void>(`/api/visual-styles/${encodeURIComponent(id)}`, { method: "DELETE" })
+export const visualFrameURL = (id: string, name: string) =>
+  `/api/visual-styles/${encodeURIComponent(id)}/frames/${encodeURIComponent(name)}`
+export const getVisualTaxonomy = () => request<VisualTaxonomy>("/api/visual-taxonomy")
+
+/** Galat dari startMasterJob; `skipped` terisi saat server menolak job sambil melaporkan video yang dilewati. */
+export class MasterJobError extends Error {
+  skipped: JobSkip[]
+  constructor(message: string, skipped: JobSkip[]) {
+    super(message)
+    this.skipped = skipped
+  }
+}
+
+export async function startMasterJob(
+  kind: MasterKind,
+  body: { sourceUrls: string[]; sourceVideos: string[]; profileId: string; name?: string },
+): Promise<MasterJobResult> {
+  const res = await fetch(`/api/masterdata/${encodeURIComponent(kind)}/jobs`, json("POST", body))
+  let data: unknown
+  try {
+    data = await res.json()
+  } catch {
+    /* body bukan JSON */
+  }
+  const d = (data ?? {}) as { error?: unknown; skipped?: JobSkip[] | null }
+  if (!res.ok) {
+    const msg = typeof d.error === "string" ? d.error : `HTTP ${res.status}`
+    if (Array.isArray(d.skipped)) throw new MasterJobError(msg, d.skipped)
+    throw new Error(msg)
+  }
+  const r = data as MasterJobResult
+  return { ...r, skipped: r.skipped ?? [] }
+}
+
+export const listPersonas = () => request<Persona[]>("/api/personas")
+export const getPersona = (id: string) => request<Persona>(`/api/personas/${encodeURIComponent(id)}`)
+export const createPersona = (p: PersonaInput) => request<Persona>("/api/personas", json("POST", p))
+export const updatePersona = (id: string, p: PersonaInput) =>
+  request<Persona>(`/api/personas/${encodeURIComponent(id)}`, json("PUT", p))
+export const deletePersona = (id: string) =>
+  request<void>(`/api/personas/${encodeURIComponent(id)}`, { method: "DELETE" })
+export const uploadPersonaLogo = (id: string, file: File) => {
+  const fd = new FormData()
+  fd.append("file", file, file.name)
+  return request<Persona>(`/api/personas/${encodeURIComponent(id)}/logo`, { method: "PUT", body: fd })
+}
+export const personaLogoURL = (id: string, version: string) =>
+  `/api/personas/${encodeURIComponent(id)}/logo?v=${encodeURIComponent(version)}`

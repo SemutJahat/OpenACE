@@ -17,7 +17,13 @@ export interface SourceVideoItem {
 export const countable = (items: SourceVideoItem[]) => items.filter((i) => !i.error).length
 
 /** Daftar video referensi: tiap file diunggah sendiri-sendiri. `onChange` melapor token yang siap dan apakah ada unggahan berjalan. */
-export default function SourceVideoInput({ onChange }: { onChange: (tokens: string[], busy: boolean) => void }) {
+export default function SourceVideoInput({
+  onChange,
+  max = MAX_SOURCE_VIDEOS,
+}: {
+  onChange: (tokens: string[], busy: boolean) => void
+  max?: number
+}) {
   const [items, setItems] = useState<SourceVideoItem[]>([])
   const [error, setError] = useState("")
   const ref = useRef<HTMLInputElement>(null)
@@ -52,7 +58,7 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
   function pick(files: FileList | null) {
     setError("")
     for (const f of Array.from(files ?? [])) {
-      const msg = checkSourceVideo(f, countable(live.current))
+      const msg = checkSourceVideo(f, countable(live.current), max)
       if (msg) {
         setError(`${f.name}: ${msg}`)
         continue
@@ -71,14 +77,14 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
 
   return (
     <div className="grid gap-2">
-      <Label htmlFor="source-video-file">Video referensi (file, maks {MAX_SOURCE_VIDEOS}, ≤ 500 MB)</Label>
+      <Label htmlFor="source-video-file">Video referensi (file, maks {max}, ≤ 500 MB)</Label>
       <Input
         id="source-video-file"
         ref={ref}
         type="file"
         multiple
         accept="video/mp4,video/quicktime,video/webm"
-        disabled={countable(items) >= MAX_SOURCE_VIDEOS}
+        disabled={countable(items) >= max}
         onChange={(e) => pick(e.target.files)}
       />
       {error && <p className="text-sm text-destructive">{error}</p>}
