@@ -23,6 +23,7 @@ import Roles from "./pages/Roles"
 import Skills from "./pages/Skills"
 import Gallery from "./pages/Gallery"
 import Copywriting from "./pages/Copywriting"
+import Visual from "./pages/Visual"
 import { EmptyState } from "@/components/app/EmptyState"
 import { listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
@@ -83,7 +84,7 @@ const VIEWS: Record<Page, () => React.ReactElement> = {
   gallery: Gallery,
   personas: Soon("Persona"),
   copywriting: Copywriting,
-  visual: Soon("Visual"),
+  visual: Visual,
   assets: Assets,
   teams: Teams,
   roles: Roles,
