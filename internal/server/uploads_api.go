@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -77,6 +78,7 @@ type uploadMeta struct {
 	Size       int64  `json:"size"`
 	Ext        string `json:"ext"`
 	UploadedAt string `json:"uploadedAt"`
+	SHA256     string `json:"sha256"`
 }
 
 type uploadJSON struct {
@@ -196,7 +198,8 @@ func saveUpload(root string, part *multipart.Part) (uploadJSON, error) {
 	if err != nil {
 		return uploadJSON{}, err
 	}
-	n, err := io.Copy(f, io.LimitReader(part, uploadMaxBytes+1))
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, sum), io.LimitReader(part, uploadMaxBytes+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -216,7 +219,7 @@ func saveUpload(root string, part *multipart.Part) (uploadJSON, error) {
 	if err := os.Rename(partPath, filepath.Join(dir, uploadVideoName+ext)); err != nil {
 		return uploadJSON{}, err
 	}
-	meta, err := json.Marshal(uploadMeta{FileName: name, Size: n, Ext: ext, UploadedAt: time.Now().UTC().Format(time.RFC3339)})
+	meta, err := json.Marshal(uploadMeta{FileName: name, Size: n, Ext: ext, UploadedAt: time.Now().UTC().Format(time.RFC3339), SHA256: hex.EncodeToString(sum.Sum(nil))})
 	if err != nil {
 		return uploadJSON{}, err
 	}
@@ -389,6 +392,7 @@ type sourceVideoMeta struct {
 	Size       int64   `json:"size"`
 	Duration   float64 `json:"duration"`
 	UploadedAt string  `json:"uploadedAt"`
+	SHA256     string  `json:"sha256"`
 }
 
 // placeSourceVideos moves each video into new production p (through an
@@ -441,7 +445,7 @@ func (s *Server) placeSourceVideos(ctx context.Context, p store.Production, vids
 			return fail(err)
 		}
 		meta, err := json.MarshalIndent(sourceVideoMeta{Origin: "upload", FileName: v.meta.FileName, Size: v.meta.Size,
-			Duration: v.duration, UploadedAt: v.meta.UploadedAt}, "", "  ")
+			Duration: v.duration, UploadedAt: v.meta.UploadedAt, SHA256: v.meta.SHA256}, "", "  ")
 		if err != nil {
 			return fail(err)
 		}

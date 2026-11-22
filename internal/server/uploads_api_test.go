@@ -3,6 +3,8 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -436,7 +438,7 @@ func TestProductionMovesSourceVideos(t *testing.T) {
 		t.Fatalf("meta %s", mb)
 	}
 	if meta["origin"] != "upload" || meta["fileName"] != "Iklan Kopi.mp4" || meta["size"] != float64(len(mp4Bytes())) ||
-		meta["duration"] != 12.5 || meta["uploadedAt"] != up.UploadedAt || len(meta) != 5 {
+		meta["duration"] != 12.5 || meta["uploadedAt"] != up.UploadedAt || meta["sha256"] == "" || len(meta) != 6 {
 		t.Fatalf("meta %s", mb)
 	}
 	for _, p := range []string{rel, "source/lokal-iklan-kopi/meta.json"} {
@@ -527,4 +529,29 @@ func TestProductionSourceVideoMoveFailureKeepsTokens(t *testing.T) {
 	renameFile = os.Rename
 	code, body = e.createWithVideos(t, research, script, []string{a.Token, b.Token})
 	wantCode(t, "again", code, body, 201)
+}
+
+func TestUploadRecordsSHA256(t *testing.T) {
+	e := uploadEnv(t, nil, nil, nil)
+	research, script := e.namedProfile(t, "research", "claude"), e.namedProfile(t, "script", "codex")
+	content := mp4Bytes()
+	sum := sha256.Sum256(content)
+	want := hex.EncodeToString(sum[:])
+	a := e.uploadOK(t, "klip.mp4", content)
+	b, err := os.ReadFile(filepath.Join(e.uploadsRoot(), a.Token, "upload.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var up struct{ SHA256 string }
+	if json.Unmarshal(b, &up) != nil || up.SHA256 != want {
+		t.Fatalf("upload.json %s, want sha256 %s", b, want)
+	}
+	code, body := e.createWithVideos(t, research, script, []string{a.Token})
+	wantCode(t, "create", code, body, 201)
+	pid := decode[prodResp](t, body).Production["id"].(string)
+	mb, _ := os.ReadFile(filepath.Join(realHome(t), "productions", pid, "source/lokal-klip/meta.json"))
+	var meta struct{ SHA256 string }
+	if json.Unmarshal(mb, &meta) != nil || meta.SHA256 != want {
+		t.Fatalf("meta.json %s", mb)
+	}
 }
