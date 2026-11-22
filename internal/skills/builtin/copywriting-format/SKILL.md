@@ -7,7 +7,7 @@ description: "Pakai saat membedah naskah video referensi (tautan atau unggahan p
 Kerjakan satu video demi satu video, lalu tulis laporan di akhir.
 
 ## Langkah kerja
-1. **Ambil transkrip.** Baca `brief.md` dan daftar sumbernya. Untuk tiap tautan, jalankan `"$OPENACE_BIN" fetch <url> --meta --transcript`. Untuk tiap video unggahan, jalankan `"$OPENACE_BIN" transcribe <path video>`. Baris pertama keluaran `fetch` adalah folder sumber.
+1. **Ambil transkrip.** Baca `brief.md` dan daftar sumbernya. Untuk tiap tautan, jalankan `"$OPENACE_BIN" fetch <url> --meta --transcript`. Baris pertama keluaran `fetch` adalah folder sumber. Untuk tiap video unggahan, jalankan `"$OPENACE_BIN" transcribe <path video>` dengan berkas `source/lokal-*/video.*`; folder sumbernya adalah `source/lokal-*`, folder yang berisi `meta.json`.
 2. **Lewati video yang sudah dikenal.** Jalankan `"$OPENACE_BIN" copywriting check <folder sumber>`. Kalau hasilnya bukan `baru`, catat `dilewati: sudah dianalisis` dan lanjut ke video berikutnya.
 3. **Tulis formatnya** di `analysis/<folder>/format.md` dengan bagian berikut, berurutan:
    - Ringkasan
