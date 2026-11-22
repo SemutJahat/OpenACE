@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -96,7 +97,43 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 9 || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 10 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
+	}
+}
+
+// Migration 10 adds the production kind: a production from before it reads
+// as content.
+func TestUpgradeAddsProductionKind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "openace.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(store.Migrations) - 1
+	for i, m := range store.Migrations[:n] {
+		if _, err := db.Exec(m); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+	}
+	const at = "2026-10-01T10:00:00Z"
+	for _, q := range []string{
+		fmt.Sprintf(`PRAGMA user_version=%d`, n),
+		`INSERT INTO productions (id, title, brief, template_id, language, dir, status, platforms, roles, created_at)
+		 VALUES ('prod1','Lebah','b','riset-naskah','id','/tmp/x','done','["tiktok"]','{}','` + at + `')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	p, err := st.GetProduction(context.Background(), "prod1")
+	if err != nil || p.Kind != "content" {
+		t.Fatalf("kind %q %v", p.Kind, err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 type Production struct {
 	ID, Title, Brief, TemplateID, Language, Dir, Status string
 	ImageEngine                                         string `json:"imageEngine"`
+	Kind                                                string
 	Platforms                                           []string
 	SourceURLs                                          []string
 	SourceVideos                                        []string
@@ -19,12 +20,12 @@ type Production struct {
 	CreatedAt                                           time.Time
 }
 
-const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine, source_urls, source_videos`
+const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine, source_urls, source_videos, kind`
 
 func scanProduction(r scanner) (Production, error) {
 	var p Production
 	var platforms, roles, created, urls, videos string
-	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine, &urls, &videos); err != nil {
+	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine, &urls, &videos, &p.Kind); err != nil {
 		return Production{}, err
 	}
 	var err error
@@ -72,6 +73,9 @@ func marshalList(l []string) (string, error) {
 // CreateProduction stores p, filling ID and CreatedAt.
 func (s *Store) CreateProduction(ctx context.Context, p Production) (Production, error) {
 	p.ID = newID()
+	if p.Kind == "" {
+		p.Kind = "content"
+	}
 	p.CreatedAt = time.Now().UTC()
 	platforms, err := json.Marshal(p.Platforms)
 	if err != nil {
@@ -90,8 +94,8 @@ func (s *Store) CreateProduction(ctx context.Context, p Production) (Production,
 		return Production{}, err
 	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine, urls, videos)
+		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine, urls, videos, p.Kind)
 	if err != nil {
 		return Production{}, err
 	}

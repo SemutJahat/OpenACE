@@ -15,6 +15,9 @@ import (
 // ErrNotFound is returned when a row does not exist.
 var ErrNotFound = errors.New("store: not found")
 
+// ErrConflict is the root of errors for rows that clash with existing ones.
+var ErrConflict = errors.New("konflik")
+
 // migrations are applied in order; the applied count is kept in PRAGMA user_version.
 var migrations = []string{
 	`CREATE TABLE profiles (
@@ -195,6 +198,28 @@ var migrations = []string{
 		updated_at TEXT NOT NULL
 	);
 	CREATE INDEX youtube_uploads_production ON youtube_uploads(production_id, created_at);`,
+	`ALTER TABLE productions ADD COLUMN kind TEXT NOT NULL DEFAULT 'content';
+CREATE TABLE copywritings (id TEXT PRIMARY KEY, name TEXT NOT NULL, language TEXT NOT NULL DEFAULT '',
+	source_key TEXT NOT NULL UNIQUE, source_url TEXT NOT NULL DEFAULT '', source_platform TEXT NOT NULL DEFAULT '',
+	source_creator TEXT NOT NULL DEFAULT '', source_title TEXT NOT NULL DEFAULT '',
+	signature TEXT NOT NULL DEFAULT '{}', sig_key TEXT NOT NULL, format TEXT NOT NULL DEFAULT '',
+	transcript TEXT NOT NULL DEFAULT '', production_id TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE UNIQUE INDEX copywritings_sig ON copywritings(sig_key);
+CREATE TABLE visual_styles (id TEXT PRIMARY KEY, name TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',
+	family TEXT NOT NULL, art_style TEXT NOT NULL, signature TEXT NOT NULL DEFAULT '{}', sig_key TEXT NOT NULL,
+	style TEXT NOT NULL DEFAULT '', frames TEXT NOT NULL DEFAULT '[]', production_id TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE UNIQUE INDEX visual_styles_sig ON visual_styles(sig_key);
+CREATE TABLE visual_style_sources (style_id TEXT NOT NULL, source_key TEXT NOT NULL UNIQUE,
+	source_url TEXT NOT NULL DEFAULT '', source_platform TEXT NOT NULL DEFAULT '',
+	source_creator TEXT NOT NULL DEFAULT '', source_title TEXT NOT NULL DEFAULT '');
+CREATE TABLE masterdata_seen (kind TEXT NOT NULL, source_key TEXT NOT NULL, result TEXT NOT NULL,
+	entry_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY (kind, source_key));
+CREATE TABLE masterdata_job_sources (production_id TEXT NOT NULL, kind TEXT NOT NULL, source_key TEXT NOT NULL,
+	PRIMARY KEY (production_id, source_key));
+CREATE TABLE personas (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+	identity TEXT NOT NULL DEFAULT '{}', logo TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`,
 }
 
 type Store struct {
