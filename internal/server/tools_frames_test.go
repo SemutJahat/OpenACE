@@ -58,12 +58,19 @@ func TestAgentFramesWrites(t *testing.T) {
 	if out, err := exec.Command(p, "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=duration=4:size=640x360:rate=10", "-pix_fmt", "yuv420p", vid).CombinedOutput(); err != nil {
 		t.Fatalf("make video: %v %s", err, out)
 	}
-	// An earlier frame stays no longer than this run.
-	writeProdFile(t, it.dir, "analysis/frames/x/99.jpg", "old")
+	// A production made before this feature has no analysis/ at all.
+	if err := os.RemoveAll(filepath.Join(it.dir, "analysis")); err != nil {
+		t.Fatal(err)
+	}
 
 	code, body := e.agentCall(t, "frames", it.body(map[string]any{"in": "source/x/video.mp4", "count": 3}))
 	if code != http.StatusOK {
 		t.Fatalf("frames: %d %s", code, body)
+	}
+	// An earlier frame stays no longer than the next run.
+	writeProdFile(t, it.dir, "analysis/frames/x/99.jpg", "old")
+	if code, body = e.agentCall(t, "frames", it.body(map[string]any{"in": "source/x/video.mp4", "count": 3})); code != http.StatusOK {
+		t.Fatalf("frames again: %d %s", code, body)
 	}
 	r := decode[struct {
 		Dir   string

@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -117,6 +119,9 @@ func (s *Server) framesInto(ctx, lctx context.Context, t store.Task, p store.Pro
 		return nil, err
 	}
 	parent := filepath.Join("analysis", "frames")
+	if err := mkdirInProduction(p, parent); err != nil {
+		return nil, err
+	}
 	tmpRel, tmpAbs, err := transcribeTemp(p, parent)
 	if err != nil {
 		return nil, err
@@ -156,15 +161,44 @@ func (s *Server) framesInto(ctx, lctx context.Context, t store.Task, p store.Pro
 	}
 	defer root.Close()
 	dst := filepath.Join(parent, name)
-	if err := root.RemoveAll(dst); err != nil {
-		return nil, badInput{"folder frame lama tidak bisa dihapus: " + filepath.ToSlash(dst)}
+	// The old frames move aside first, so a failed rename loses nothing.
+	old := dst + ".lama"
+	if err := root.RemoveAll(old); err != nil {
+		return nil, err
+	}
+	hadOld := true
+	if err := root.Rename(dst, old); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, badInput{"folder frame lama tidak bisa diganti: " + filepath.ToSlash(dst)}
+		}
+		hadOld = false
 	}
 	if err := root.Rename(tmpRel, dst); err != nil {
+		if hadOld {
+			_ = root.Rename(old, dst)
+		}
 		return nil, err
+	}
+	if hadOld {
+		_ = root.RemoveAll(old)
 	}
 	files := make([]string, len(names))
 	for i, n := range names {
 		files[i] = filepath.ToSlash(filepath.Join(dst, n))
 	}
 	return agentFramesResult{Dir: filepath.ToSlash(dst), Files: files}, nil
+}
+
+// mkdirInProduction makes dir (and its parents) in p through an os.Root, so
+// no symlink leads it outside the production.
+func mkdirInProduction(p store.Production, dir string) error {
+	root, err := os.OpenRoot(p.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.MkdirAll(dir, 0o755); err != nil {
+		return badInput{"folder hasil tidak bisa dibuat: " + filepath.ToSlash(dir)}
+	}
+	return nil
 }
