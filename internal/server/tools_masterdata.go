@@ -130,17 +130,23 @@ func mdName(name string, max int) (string, error) {
 	return name, nil
 }
 
-// mdSignature reads the signature file rel into v and returns its JSON.
+// mdSignature reads the signature file rel into v (v a pointer) and returns
+// v's canonical JSON; trailing data after the object is refused.
 func mdSignature(p store.Production, rel string, v any) (json.RawMessage, error) {
 	b, err := mdRead(p, rel, mdMaxSignature)
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(strings.NewReader(string(b)))
-	if err := dec.Decode(v); err != nil {
+	if err := json.Unmarshal(b, v); err != nil {
 		return nil, badInput{"signature bukan JSON yang valid: " + err.Error()}
 	}
-	return json.RawMessage(b), nil
+	// The stored form is the validated struct re-marshalled, never the
+	// file's bytes.
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw), nil
 }
 
 type mdCheckRequest struct {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -285,5 +286,32 @@ func TestCopywritingSkip(t *testing.T) {
 	code, body = e.agentCall(t, "copywriting-check", it.body(map[string]any{"source": b}))
 	if c := decode[struct{ Status, Result string }](t, []byte(body)); code != 200 || c.Status != "sudah" || c.Result != "same" {
 		t.Fatalf("check: %d %s", code, body)
+	}
+}
+
+func TestSignatureTrailingDataRejectedAndCanonical(t *testing.T) {
+	e, _ := masterEnv(t)
+	it := e.roleTask(t, "copy-analyst")
+	a := ytMeta(t, it, "youtube-a", "aaaaaaaaaaa")
+	writeCopyFiles(t, it, copySig+" junk")
+	if code, body := copySave(e, t, it, a, "N"); code != 400 {
+		t.Fatalf("trailing junk: %d %s", code, body)
+	}
+	writeProdFile(t, it.dir, "analysis/sig.json", "\n "+copySig+" \n")
+	code, body := copySave(e, t, it, a, "N")
+	if code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	c, err := e.srv.cfg.Store.GetCopywriting(context.Background(), decode[struct{ ID string }](t, []byte(body)).ID)
+	var back map[string]any
+	if err != nil || json.Unmarshal(c.Signature, &back) != nil || back["hookType"] != "Pertanyaan" || strings.Contains(string(c.Signature), "\n") {
+		t.Fatalf("signature %q %v", c.Signature, err)
+	}
+	// Visual: same rules.
+	vi := e.roleTask(t, "visual-analyst")
+	visualFiles(t, vi)
+	writeProdFile(t, vi.dir, "analysis/vsig.json", visSig+" junk")
+	if code, body := e.agentCall(t, "visual-save", visualBody(vi, nil)); code != 400 {
+		t.Fatalf("visual junk: %d %s", code, body)
 	}
 }
