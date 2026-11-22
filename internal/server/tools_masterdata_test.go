@@ -225,7 +225,7 @@ func TestVisualSaveCopiesFrames(t *testing.T) {
 	noTemp()
 
 	// Same family and art style (different spacing) again: 409, no folder.
-	code, body = e.agentCall(t, "visual-save", visualBody(it, map[string]any{"artStyle": " pixar-style  3d", "sources": []string{"source/youtube-c"}}))
+	code, body = e.agentCall(t, "visual-save", visualBody(it, map[string]any{"artStyle": " pixar-style  3d", "sources": []string{"source/youtube-b", "source/youtube-c"}}))
 	if code != http.StatusConflict || !strings.Contains(body, "sama dengan Pixar") {
 		t.Fatalf("again: %d %s", code, body)
 	}
@@ -260,6 +260,30 @@ func TestVisualSaveCollapsesRepeatedSource(t *testing.T) {
 	code, body := e.agentCall(t, "visual-save", visualBody(it, map[string]any{"sources": []string{"source/youtube-a", "source/youtube-a2", "source/youtube-b"}}))
 	if code != 200 {
 		t.Fatalf("save: %d %s", code, body)
+	}
+}
+
+func TestVisualSaveNeedsTwoSources(t *testing.T) {
+	e, root := masterEnv(t)
+	it := e.roleTask(t, "visual-analyst")
+	visualFiles(t, it)
+	writeProdFile(t, it.dir, "source/youtube-a2/meta.json", `{"platform":"youtube","id":"aaaaaaaaaaa"}`)
+	const msg = "gaya visual butuh minimal 2 video sumber dengan tampilan yang sama"
+	for name, srcs := range map[string][]string{
+		"one":      {"source/youtube-a"},
+		"repeated": {"source/youtube-a", "source/youtube-a2"},
+	} {
+		code, body := e.agentCall(t, "visual-save", visualBody(it, map[string]any{"sources": srcs}))
+		if code != 400 || !strings.Contains(body, msg) {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+	}
+	if ents, _ := os.ReadDir(filepath.Join(root, "visual")); len(ents) != 0 {
+		t.Fatalf("folders %v", ents)
+	}
+	vs, err := e.srv.cfg.Store.ListVisualStyles(context.Background(), "", "")
+	if err != nil || len(vs) != 0 {
+		t.Fatalf("styles %v %v", vs, err)
 	}
 }
 

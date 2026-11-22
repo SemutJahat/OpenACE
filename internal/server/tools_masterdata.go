@@ -23,9 +23,11 @@ const (
 	mdMaxFrame      = 5 << 20
 	mdMaxFrames     = 12
 	mdMaxSources    = 10
-	mdMaxName       = 120
-	mdMaxArtStyle   = 80
-	mdMaxSummary    = 1000
+	// mdMinVisualSources: a visual style is concluded from videos sharing one look.
+	mdMinVisualSources = 2
+	mdMaxName          = 120
+	mdMaxArtStyle      = 80
+	mdMaxSummary       = 1000
 
 	errNoMasterData = "pustaka master data belum tersedia"
 )
@@ -420,6 +422,9 @@ func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRe
 	srcs, err := mdSources(p, in.Sources)
 	if err != nil {
 		return nil, err
+	}
+	if len(srcs) < mdMinVisualSources {
+		return nil, badInput{"gaya visual butuh minimal 2 video sumber dengan tampilan yang sama"}
 	}
 	if len(in.Frames) < 1 || len(in.Frames) > mdMaxFrames {
 		return nil, badInput{fmt.Sprintf("frames harus 1 sampai %d file", mdMaxFrames)}
