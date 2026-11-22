@@ -112,12 +112,12 @@ export default function DirectorPanel({
     end.current?.scrollIntoView?.({ block: "end" })
   }, [messages.length])
 
-  /** Runs an action and reports it with a toast. */
-  const act = async (fn: () => Promise<unknown>, ok: string) => {
+  /** Runs an action; failure always shows a toast, success shows `ok` when given. */
+  const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true)
     try {
       await fn()
-      toast.success(ok)
+      if (ok) toast.success(ok)
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -235,7 +235,7 @@ export default function DirectorPanel({
                       act(async () => {
                         await sendDirectorMessage(productionId, t)
                         setText("")
-                      }, "Pesan terkirim")
+                      }) // no success toast: the message shows up in the chat
                     }}
                   >
                     <Textarea
