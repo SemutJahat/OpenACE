@@ -67,6 +67,9 @@ type Config struct {
 	// MasterDataRoot is <home>/masterdata, where visual styles keep their
 	// frames; "" makes visual-save and the frame routes answer 503.
 	MasterDataRoot string
+	// PersonasRoot is <home>/personas, where persona logos are kept; ""
+	// makes the logo routes answer 503.
+	PersonasRoot string
 	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
 	// https://api.elevenlabs.io.
 	TTSBaseURL string
