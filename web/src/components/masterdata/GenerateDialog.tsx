@@ -47,6 +47,16 @@ export default function GenerateDialog({
   const [busy, setBusy] = useState(false)
   const [skips, setSkips] = useState<JobSkip[]>([])
 
+  // SourceVideoInput remounts empty on reopen and never reports it, so drop the form state when the dialog closes.
+  useEffect(() => {
+    if (open) return
+    setLinks("")
+    setVideos([])
+    setUploading(false)
+    setName("")
+    setSkips([])
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     let live = true
