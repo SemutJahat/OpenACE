@@ -407,7 +407,7 @@ export default function Productions() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {productions.map((p) => {
             const tpl = teams.find((t) => t.id === p.templateId)
             const prog = progressFraction(p.taskCounts)
@@ -425,15 +425,17 @@ export default function Productions() {
                     setOpen(p.id)
                   }
                 }}
-                className="cursor-pointer gap-3 py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="min-w-0 cursor-pointer gap-3 py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
-                <CardContent className="grid gap-3 px-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{p.title}</div>
+                <CardContent className="grid min-w-0 grid-cols-1 gap-3 px-4">
+                  <div className="flex min-w-0 items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium" title={p.title}>
+                        {p.title}
+                      </div>
                       <div className="truncate text-xs text-muted-foreground">{tpl?.name ?? p.templateId}</div>
                     </div>
-                    <StatusBadge kind="production" status={p.status} />
+                    <StatusBadge kind="production" status={p.status} className="shrink-0" />
                   </div>
                   <div className="grid gap-1">
                     <div className="flex justify-between text-xs text-muted-foreground">
@@ -453,15 +455,15 @@ export default function Productions() {
                           </span>
                         ))}
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center justify-between gap-2">
                     {need > 0 ? (
-                      <span className="rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">
+                      <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">
                         {need} butuh kamu
                       </span>
                     ) : (
                       <span />
                     )}
-                    <span className="text-xs text-muted-foreground">{relativeTime(p.createdAt)}</span>
+                    <span className="truncate text-xs text-muted-foreground">{relativeTime(p.createdAt)}</span>
                   </div>
                 </CardContent>
               </Card>

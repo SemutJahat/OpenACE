@@ -292,14 +292,14 @@ export default function Teams() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {teams.map((t) => (
             <Card
               key={t.id}
               role="button"
               tabIndex={0}
               aria-label={`Ubah team ${t.name}`}
-              className="cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-w-0 cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => edit(t)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -308,9 +308,11 @@ export default function Teams() {
                 }
               }}
             >
-              <CardContent className="space-y-3 px-4">
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
+              <CardContent className="min-w-0 space-y-3 px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium" title={t.name}>
+                    {t.name}
+                  </span>
                   <Badge variant="secondary">{t.contentType}</Badge>
                   {t.builtin && <Badge variant="outline">bawaan</Badge>}
                 </div>
@@ -318,7 +320,7 @@ export default function Teams() {
                   {(t.stages ?? []).map((s, i) => (
                     <span key={`${s.id}-${i}`} className="flex items-center gap-1">
                       {i > 0 && <ArrowRightIcon aria-hidden className="size-3" />}
-                      <span className="rounded bg-muted px-1.5 py-0.5">{s.id}</span>
+                      <span className="rounded bg-muted px-1.5 py-0.5 break-all">{s.id}</span>
                     </span>
                   ))}
                   {(t.stages ?? []).length === 0 && <span>Belum ada tahap</span>}

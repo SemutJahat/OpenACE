@@ -77,21 +77,21 @@ export default function Gallery() {
       )}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         {items.map(({ production: p, packages }) => (
-          <Card key={p.id} className="gap-0 overflow-hidden py-0">
+          <Card key={p.id} className="min-w-0 gap-0 overflow-hidden py-0">
             <div className="aspect-[9/16] bg-muted">
               <GalleryMedia productionId={p.id} />
             </div>
-            <div className="grid gap-2 p-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 truncate text-sm font-medium" title={p.title}>
+            <div className="grid min-w-0 grid-cols-1 gap-2 p-3">
+              <div className="flex min-w-0 items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 truncate text-sm font-medium" title={p.title}>
                   {p.title}
                 </div>
-                <StatusBadge kind="production" status={p.status} />
+                <StatusBadge kind="production" status={p.status} className="shrink-0" />
               </div>
               {packages.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {packages.map((k) => (
-                    <Button key={k.platform} asChild variant="outline" size="xs">
+                    <Button key={k.platform} asChild variant="outline" size="xs" className="max-w-full">
                       <a href={exportZipURL(p.id, k.platform)} download>
                         <DownloadIcon />
                         Zip {platformLabel(k.platform)}
