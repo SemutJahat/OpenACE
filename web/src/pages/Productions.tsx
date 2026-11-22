@@ -55,6 +55,7 @@ function NewProduction({
   assets,
   onCreated,
   onCancel,
+  onBusyChange,
 }: {
   teams: Team[]
   profiles: Profile[]
@@ -63,6 +64,8 @@ function NewProduction({
   assets: AssetInfo[]
   onCreated: (id: string) => void
   onCancel: () => void
+  /** Reports whether the form is submitting or a source video is uploading. */
+  onBusyChange?: (busy: boolean) => void
 }) {
   const [title, setTitle] = useState("")
   const [brief, setBrief] = useState("")
@@ -79,6 +82,11 @@ function NewProduction({
   const [videos, setVideos] = useState<string[]>([])
   const [uploading, setUploading] = useState(false)
   const [directorProfileId, setDirectorProfileId] = useState("")
+
+  useEffect(() => {
+    onBusyChange?.(busy || uploading)
+  }, [busy, uploading, onBusyChange])
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
 
   const team = teams.find((t) => t.id === teamId)
   const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
@@ -279,6 +287,8 @@ export default function Productions() {
   const [creating, setCreating] = useState(false)
   const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
   const [open, setOpen] = useState("")
+  // The "Produksi baru" dialog can't be dismissed by outside click or Esc while this is true.
+  const [formBusy, setFormBusy] = useState(false)
   const openRef = useRef("")
   openRef.current = open
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -349,7 +359,16 @@ export default function Productions() {
         </Alert>
       )}
       <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent data-ui className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent
+          data-ui
+          className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+          onInteractOutside={(e) => {
+            if (formBusy) e.preventDefault()
+          }}
+          onEscapeKeyDown={(e) => {
+            if (formBusy) e.preventDefault()
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Produksi baru</DialogTitle>
             <DialogDescription>Isi brief dan pilih team yang mengerjakannya.</DialogDescription>
@@ -365,6 +384,7 @@ export default function Productions() {
               setOpen(id)
             }}
             onCancel={() => setCreating(false)}
+            onBusyChange={setFormBusy}
           />
         </DialogContent>
       </Dialog>

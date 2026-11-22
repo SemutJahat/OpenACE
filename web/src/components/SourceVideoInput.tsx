@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Cross2Icon } from "@radix-ui/react-icons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -24,8 +24,21 @@ export default function SourceVideoInput({ onChange }: { onChange: (tokens: stri
   const seq = useRef(0)
   const live = useRef<SourceVideoItem[]>([])
   const aborts = useRef(new Map<number, AbortController>())
+  const mounted = useRef(true)
+
+  // Unmounting (e.g. the dialog closes) cancels the uploads still running.
+  useEffect(() => {
+    mounted.current = true
+    const running = aborts.current
+    return () => {
+      mounted.current = false
+      for (const ac of running.values()) ac.abort()
+      running.clear()
+    }
+  }, [])
 
   const apply = (next: SourceVideoItem[]) => {
+    if (!mounted.current) return
     live.current = next
     setItems(next)
     onChange(
