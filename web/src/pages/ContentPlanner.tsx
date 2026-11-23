@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@radix-ui/react-icons"
+import { deletePlan, listPersonas, listPlanItems, listPlans, type Persona, type Plan, type PlanItem } from "../api"
+import {
+  DAY_NAMES,
+  MONTH_NAMES,
+  groupByDate,
+  inMonth,
+  monthGrid,
+  personaColor,
+  ribbonDays,
+  splitCards,
+  todayISO,
+} from "../calendar"
+import { useEvents } from "../useEvents"
+import { cn } from "@/lib/utils"
+import { ConfirmDialog } from "@/components/app/ConfirmDialog"
+import { EmptyState } from "@/components/app/EmptyState"
+import { PageHeader } from "@/components/app/PageHeader"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import JobStrip from "../components/masterdata/JobStrip"
+import ItemSheet from "../components/planner/ItemSheet"
+import NewPlanDialog from "../components/planner/NewPlanDialog"
+import PlansSheet from "../components/planner/PlansSheet"
+
+const ALL = "all"
+
+const DOT: Record<PlanItem["status"], string> = {
+  direncanakan: "bg-slate-400",
+  diproduksi: "bg-amber-400",
+  selesai: "bg-emerald-400",
+}
+
+function Card({ item, onOpen }: { item: PlanItem; onOpen: (i: PlanItem) => void }) {
+  const missing = item.personaMissing || item.copywritingMissing || item.visualStyleMissing
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      title={item.title}
+      className={cn(
+        "flex w-full min-w-0 items-center gap-1.5 rounded border px-1.5 py-0.5 text-left text-xs hover:brightness-125 focus-visible:outline-2 focus-visible:outline-ring",
+        personaColor(item.personaId),
+        missing && "ring-1 ring-red-500",
+      )}
+    >
+      <span className={cn("size-1.5 shrink-0 rounded-full", DOT[item.status])} aria-label={item.status} />
+      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+    </button>
+  )
+}
+
+export default function ContentPlanner() {
+  const now = new Date()
+  const [year, setYear] = useState(now.getFullYear())
+  const [month0, setMonth0] = useState(now.getMonth())
+  const [personaId, setPersonaId] = useState(ALL)
+  const [personas, setPersonas] = useState<Persona[]>([])
+  const [items, setItems] = useState<PlanItem[]>([])
+  const [plans, setPlans] = useState<Plan[]>([])
+  const [error, setError] = useState("")
+  const [selected, setSelected] = useState<PlanItem | null>(null)
+  const [newOpen, setNewOpen] = useState(false)
+  const [plansOpen, setPlansOpen] = useState(false)
+  const [plansVersion, setPlansVersion] = useState(0)
+  const [focusId, setFocusId] = useState("")
+  const [failedDelete, setFailedDelete] = useState<Plan | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  const grid = useMemo(() => monthGrid(year, month0), [year, month0])
+  const first = grid[0][0]
+  const last = grid[grid.length - 1][6]
+  const today = todayISO()
+  const byDate = useMemo(() => groupByDate(items), [items])
+
+  const load = useCallback(async () => {
+    try {
+      const [it, pl] = await Promise.all([listPlanItems(first, last, personaId === ALL ? undefined : personaId), listPlans()])
+      setItems(it ?? [])
+      setPlans(pl ?? [])
+      setPlansVersion((v) => v + 1)
+      setError("")
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [first, last, personaId])
+
+  useEffect(() => {
+    load()
+  }, [load])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    listPersonas()
+      .then((p) => setPersonas(p ?? []))
+      .catch(() => {})
+  }, [])
+
+  useEvents((m) => {
+    if (m.type !== "plan" && m.type !== "task" && m.type !== "production") return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(load, 500)
+  }, load)
+
+  const shift = (delta: number) => {
+    const d = new Date(year, month0 + delta, 1)
+    setYear(d.getFullYear())
+    setMonth0(d.getMonth())
+  }
+  const goToday = () => {
+    const d = new Date()
+    setYear(d.getFullYear())
+    setMonth0(d.getMonth())
+  }
+  const viewJob = useCallback((jobId: string) => {
+    setPlansOpen(false)
+    setSelected(null)
+    setFocusId(jobId)
+  }, [])
+  const focusDone = useCallback(() => setFocusId(""), [])
+
+  const empty = items.length === 0 && plans.length === 0 && !error
+  return (
+    <div data-ui className="mx-auto max-w-6xl">
+      <PageHeader
+        title="Content Planner"
+        description="Kalender konten per persona, disusun agent dan bisa kamu ubah."
+        actions={
+          <>
+            <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Bulan sebelumnya">
+              <ChevronLeftIcon />
+            </Button>
+            <span className="min-w-32 text-center text-sm font-medium" aria-live="polite">
+              {MONTH_NAMES[month0]} {year}
+            </span>
+            <Button variant="outline" size="icon" onClick={() => shift(1)} aria-label="Bulan berikutnya">
+              <ChevronRightIcon />
+            </Button>
+            <Button variant="outline" onClick={goToday}>
+              Hari ini
+            </Button>
+            <Select value={personaId} onValueChange={setPersonaId}>
+              <SelectTrigger className="w-44" aria-label="Filter persona">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Semua persona</SelectItem>
+                {personas.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button variant="outline" onClick={() => setPlansOpen(true)}>
+              Rencana
+            </Button>
+            <Button onClick={() => setNewOpen(true)}>
+              <PlusIcon />
+              Rencana baru
+            </Button>
+          </>
+        }
+      />
+      <JobStrip kind="plan" label="Job Content Planner" focusId={focusId} onFocusDone={focusDone} />
+      {error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {empty && (
+        <EmptyState
+          icon={CalendarIcon}
+          title="Belum ada rencana"
+          description="Buat rencana baru, agent akan mengisi kalender dengan ide konten per tanggal."
+          action={
+            <Button onClick={() => setNewOpen(true)}>
+              <PlusIcon />
+              Rencana baru
+            </Button>
+          }
+        />
+      )}
+      <div className="overflow-hidden rounded-lg border" role="grid" aria-label={`Kalender ${MONTH_NAMES[month0]} ${year}`}>
+        <div className="grid grid-cols-7 border-b bg-muted/30 text-center text-xs font-medium text-muted-foreground" role="row">
+          {DAY_NAMES.map((n) => (
+            <div key={n} className="py-1.5" role="columnheader">
+              {n}
+            </div>
+          ))}
+        </div>
+        {grid.map((week) => {
+          const ribbons = plans
+            .map((p) => ({ plan: p, span: ribbonDays(p, week) }))
+            .filter((r) => r.span && (r.plan.status !== "siap" || r.plan.rebuilding))
+          return (
+            <div key={week[0]} className="border-b last:border-b-0">
+              {ribbons.map(({ plan, span }) => (
+                <div key={plan.id} className="grid grid-cols-7 gap-px px-px pt-px">
+                  <div
+                    style={{ gridColumn: `${span!.from + 1} / ${span!.to + 2}` }}
+                    className={cn(
+                      "flex min-w-0 items-center gap-2 rounded px-2 py-0.5 text-xs",
+                      plan.status === "gagal"
+                        ? "bg-red-500/15 text-red-300"
+                        : plan.status === "menyusun"
+                          ? "bg-blue-500/15 text-blue-300"
+                          : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    <span className="truncate">
+                      {plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName}
+                    </span>
+                    {plan.rebuilding && plan.status !== "menyusun" && (
+                      <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                        sedang disusun ulang
+                      </Badge>
+                    )}
+                    {plan.status !== "siap" && plan.jobId && (
+                      <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs" onClick={() => viewJob(plan.jobId)}>
+                        Lihat job
+                      </Button>
+                    )}
+                    {plan.status === "gagal" && (
+                      <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs text-red-300" onClick={() => setFailedDelete(plan)}>
+                        Hapus
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <div className="grid grid-cols-7" role="row">
+                {week.map((date) => {
+                  const list = byDate.get(date) ?? []
+                  const { shown, more } = splitCards(list)
+                  const inside = inMonth(date, year, month0)
+                  return (
+                    <div
+                      key={date}
+                      role="gridcell"
+                      className={cn("min-h-28 min-w-0 border-l p-1 first:border-l-0", date === today && "bg-primary/5")}
+                    >
+                      <div
+                        className={cn(
+                          "mb-1 flex size-5 items-center justify-center rounded-full text-xs",
+                          !inside && "text-muted-foreground/50",
+                          date === today && "bg-primary font-semibold text-primary-foreground",
+                        )}
+                        aria-current={date === today ? "date" : undefined}
+                      >
+                        {Number(date.slice(8))}
+                      </div>
+                      <div className="grid gap-1">
+                        {shown.map((it) => (
+                          <Card key={it.id} item={it} onOpen={setSelected} />
+                        ))}
+                        {more > 0 && (
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <Button variant="ghost" size="sm" className="h-5 justify-start px-1.5 text-xs text-muted-foreground">
+                                +{more} lainnya
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="grid w-64 gap-1 p-2">
+                              <div className="px-1 pb-1 text-xs font-medium text-muted-foreground">{date}</div>
+                              {list.map((it) => (
+                                <Card key={it.id} item={it} onOpen={setSelected} />
+                              ))}
+                            </PopoverContent>
+                          </Popover>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <ItemSheet item={selected} onClose={() => setSelected(null)} onChanged={load} onViewJob={viewJob} />
+      <PlansSheet open={plansOpen} onOpenChange={setPlansOpen} version={plansVersion} onChanged={load} onViewJob={viewJob} />
+      <NewPlanDialog open={newOpen} onOpenChange={setNewOpen} onCreated={load} />
+      <ConfirmDialog
+        open={!!failedDelete}
+        onOpenChange={(o) => !o && setFailedDelete(null)}
+        title="Hapus rencana yang gagal?"
+        description="Rencana ini akan dihapus dari kalender."
+        confirmLabel="Hapus"
+        destructive
+        onConfirm={async () => {
+          if (!failedDelete) return
+          try {
+            await deletePlan(failedDelete.id)
+          } catch (e) {
+            toast.error((e as Error).message)
+            throw e
+          }
+          toast.success("Rencana dihapus")
+          load()
+        }}
+      />
+    </div>
+  )
+}

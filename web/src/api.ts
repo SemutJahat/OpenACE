@@ -588,9 +588,9 @@ export type EventMessage =
   | { type: "director"; data: DirectorEvent }
   | { type: "youtubeUpload"; data: UploadInfo }
   | { type: "youtube"; data: YouTubeStatus }
-  | { type: "copywriting" | "visualStyle" | "persona"; data: { id: string; deleted?: boolean } }
+  | { type: "copywriting" | "visualStyle" | "persona" | "plan"; data: { id: string; deleted?: boolean } }
 
-const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "copywriting", "visualStyle", "persona"])
+const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "copywriting", "visualStyle", "persona", "plan"])
 
 export function parseEvent(raw: string): EventMessage | null {
   try {
@@ -803,3 +803,79 @@ export const uploadPersonaLogo = (id: string, file: File) => {
 }
 export const personaLogoURL = (id: string, version: string) =>
   `/api/personas/${encodeURIComponent(id)}/logo?v=${encodeURIComponent(version)}`
+
+// ---- Content Planner ----
+
+export type PlanStatus = "menyusun" | "siap" | "gagal"
+export type PlanItemStatus = "direncanakan" | "diproduksi" | "selesai"
+
+export interface Plan {
+  id: string
+  personaId: string
+  personaName: string
+  personaMissing: boolean
+  copywritingId: string
+  copywritingName: string
+  copywritingMissing: boolean
+  visualStyleId: string
+  visualStyleName: string
+  visualStyleMissing: boolean
+  startDate: string
+  endDate: string
+  days: number
+  perDay: number
+  generateMode: "now" | "before"
+  generateDaysBefore: number
+  direction: string
+  jobId: string
+  status: PlanStatus
+  rebuilding: boolean
+  itemCount: number
+  createdAt: string
+}
+
+export interface PlanItem {
+  id: string
+  planId: string
+  jobId: string
+  date: string
+  slot: number
+  title: string
+  goal: string
+  personaId: string
+  personaName: string
+  personaMissing: boolean
+  copywritingId: string
+  copywritingName: string
+  copywritingMissing: boolean
+  visualStyleId: string
+  visualStyleName: string
+  visualStyleMissing: boolean
+  status: PlanItemStatus
+  productionId: string
+}
+
+export interface NewPlan {
+  personaId: string
+  copywritingId: string
+  visualStyleId: string
+  startDate: string
+  days: number
+  perDay: number
+  generateMode: "now" | "before"
+  generateDaysBefore: number
+  direction: string
+  profileId: string
+}
+
+export const createPlan = (p: NewPlan) => request<{ plan: Plan; job: ProductionInfo }>("/api/plans", json("POST", p))
+export const listPlans = () => request<Plan[]>("/api/plans")
+export const listPlanItems = (from: string, to: string, personaId?: string) =>
+  request<PlanItem[]>(`/api/plan-items${qs({ from, to, personaId })}`)
+export const updatePlanItem = (
+  id: string,
+  patch: Partial<Pick<PlanItem, "title" | "goal" | "copywritingId" | "visualStyleId">>,
+) => request<PlanItem>(`/api/plan-items/${encodeURIComponent(id)}`, json("PATCH", patch))
+export const deletePlanItem = (id: string) =>
+  request<void>(`/api/plan-items/${encodeURIComponent(id)}`, { method: "DELETE" })
+export const deletePlan = (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" })

@@ -39,7 +39,17 @@ function percent(p: ProductionInfo): number {
 }
 
 /** Daftar job analisis satu jenis Master Data; klik membuka kartu tugasnya. */
-export default function JobStrip({ kind }: { kind: MasterKind }) {
+export default function JobStrip({
+  kind,
+  label = "Job analisis",
+  focusId,
+  onFocusDone,
+}: {
+  kind: MasterKind | "plan"
+  label?: string
+  focusId?: string
+  onFocusDone?: () => void
+}) {
   const [jobs, setJobs] = useState<ProductionInfo[]>([])
   const [open, setOpen] = useState<{ task: TaskInfo; tasks: TaskInfo[]; artifacts: ArtifactInfo[]; profiles: Profile[] } | null>(null)
   const [progress, dispatchProgress] = useReducer(progressReducer, emptyProgress)
@@ -69,6 +79,11 @@ export default function JobStrip({ kind }: { kind: MasterKind }) {
 
   useEffect(() => () => clearTimeout(timer.current), [])
 
+  useEffect(() => {
+    if (!focusId) return
+    openJob(focusId).finally(() => onFocusDone?.())
+  }, [focusId, openJob, onFocusDone])
+
   useEvents((m) => {
     if (m.type === "task") dispatchProgress({ kind: "task", taskId: m.data.id, status: m.data.status })
     else if (m.type === "taskProgress") {
@@ -86,7 +101,7 @@ export default function JobStrip({ kind }: { kind: MasterKind }) {
 
   const live = open ? (open.tasks.find((t) => t.id === open.task.id) ?? open.task) : undefined
   return (
-    <section aria-label="Job analisis" className="mb-4 grid gap-2">
+    <section aria-label={label} className="mb-4 grid gap-2">
       <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {jobs.map((p) => {
           const s = jobState(p)

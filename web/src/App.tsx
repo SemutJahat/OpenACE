@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
   ArchiveIcon,
   BlendingModeIcon,
+  CalendarIcon,
   DesktopIcon,
   FileTextIcon,
   IdCardIcon,
@@ -25,6 +26,7 @@ import Gallery from "./pages/Gallery"
 import Copywriting from "./pages/Copywriting"
 import Personas from "./pages/Personas"
 import Visual from "./pages/Visual"
+import ContentPlanner from "./pages/ContentPlanner"
 import { listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
@@ -34,7 +36,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import type { StatusIcon } from "@/statusMeta"
 
-type Page = "productions" | "gallery" | "personas" | "copywriting" | "visual" | "roles" | "teams" | "skills" | "assets" | "agents" | "sessions"
+type Page = "productions" | "gallery" | "planner" | "personas" | "copywriting" | "visual" | "roles" | "teams" | "skills" | "assets" | "agents" | "sessions"
 
 const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
   {
@@ -42,6 +44,7 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
     items: [
       { id: "productions", label: "Produksi", icon: VideoIcon },
       { id: "gallery", label: "Galeri", icon: ImageIcon },
+      { id: "planner", label: "Content Planner", icon: CalendarIcon },
     ],
   },
   {
@@ -76,6 +79,7 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
 const VIEWS: Record<Page, () => React.ReactElement> = {
   productions: Productions,
   gallery: Gallery,
+  planner: ContentPlanner,
   personas: Personas,
   copywriting: Copywriting,
   visual: Visual,
@@ -111,6 +115,7 @@ export default function App() {
     productions: useNeedsYou("content"),
     copywriting: useNeedsYou("copywriting"),
     visual: useNeedsYou("visual"),
+    planner: useNeedsYou("plan"),
   }
   const View = VIEWS[page]
   return (

@@ -1,0 +1,235 @@
+import { useEffect, useState } from "react"
+import { toast } from "sonner"
+import {
+  deletePlanItem,
+  listCopywritings,
+  listVisualStyles,
+  updatePlanItem,
+  type Copywriting,
+  type PlanItem,
+  type VisualStyle,
+} from "../../api"
+import { ConfirmDialog } from "@/components/app/ConfirmDialog"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Textarea } from "@/components/ui/textarea"
+import { isInsideTerminal } from "../../sheetGuards"
+
+export const ITEM_STATUS_LABEL: Record<PlanItem["status"], string> = {
+  direncanakan: "Direncanakan",
+  diproduksi: "Diproduksi",
+  selesai: "Selesai",
+}
+
+interface Option {
+  id: string
+  name: string
+}
+
+function RefSelect({
+  id,
+  label,
+  value,
+  name,
+  missing,
+  options,
+  disabled,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  name: string
+  missing: boolean
+  options: Option[]
+  disabled: boolean
+  onChange: (v: string) => void
+}) {
+  const listed = options.some((o) => o.id === value)
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger id={id} className="w-full" aria-label={label}>
+          <SelectValue placeholder="Pilih" />
+        </SelectTrigger>
+        <SelectContent>
+          {!listed && value && (
+            <SelectItem value={value}>
+              {name || "?"}
+              {missing ? " (dihapus)" : ""}
+            </SelectItem>
+          )}
+          {options.map((o) => (
+            <SelectItem key={o.id} value={o.id}>
+              {o.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
+function Body({
+  item,
+  onClose,
+  onChanged,
+  onViewJob,
+}: {
+  item: PlanItem
+  onClose: () => void
+  onChanged: () => void
+  onViewJob: (jobId: string) => void
+}) {
+  const [cur, setCur] = useState(item)
+  const [title, setTitle] = useState(item.title)
+  const [goal, setGoal] = useState(item.goal)
+  const [copies, setCopies] = useState<Copywriting[]>([])
+  const [styles, setStyles] = useState<VisualStyle[]>([])
+  const [saving, setSaving] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const planned = cur.status === "direncanakan"
+
+  useEffect(() => {
+    let live = true
+    Promise.all([listCopywritings(), listVisualStyles()])
+      .then(([c, v]) => {
+        if (!live) return
+        setCopies(c ?? [])
+        setStyles(v ?? [])
+      })
+      .catch((e) => live && toast.error((e as Error).message))
+    return () => {
+      live = false
+    }
+  }, [])
+
+  async function save(patch: Parameters<typeof updatePlanItem>[1], ok: string) {
+    setSaving(true)
+    try {
+      const next = await updatePlanItem(item.id, patch)
+      setCur(next)
+      setTitle(next.title)
+      setGoal(next.goal)
+      toast.success(ok)
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <SheetHeader className="gap-1 border-b p-4 pr-12">
+        <SheetTitle className="truncate text-lg">{cur.title}</SheetTitle>
+        <SheetDescription>{cur.date}</SheetDescription>
+      </SheetHeader>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">{ITEM_STATUS_LABEL[cur.status]}</Badge>
+          {cur.jobId && (
+            <Button variant="link" className="h-auto p-0" onClick={() => onViewJob(cur.jobId)}>
+              Lihat job
+            </Button>
+          )}
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="pi-title">Judul</Label>
+          <Input id="pi-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="pi-goal">Tujuan</Label>
+          <Textarea id="pi-goal" value={goal} onChange={(e) => setGoal(e.target.value)} rows={4} />
+        </div>
+        <div className="flex justify-end">
+          <Button disabled={saving || !title.trim() || (title === cur.title && goal === cur.goal)} onClick={() => save({ title: title.trim(), goal }, "Tersimpan")}>
+            {saving ? "Menyimpan..." : "Simpan"}
+          </Button>
+        </div>
+        <p className="text-sm">
+          <span className="text-muted-foreground">Persona: </span>
+          {cur.personaName || "-"}
+          {cur.personaMissing ? " (dihapus)" : ""}
+        </p>
+        <RefSelect
+          id="pi-copy"
+          label="Copywriting"
+          value={cur.copywritingId}
+          name={cur.copywritingName}
+          missing={cur.copywritingMissing}
+          options={copies}
+          disabled={!planned || saving}
+          onChange={(v) => save({ copywritingId: v }, "Copywriting diganti")}
+        />
+        <RefSelect
+          id="pi-visual"
+          label="Gaya visual"
+          value={cur.visualStyleId}
+          name={cur.visualStyleName}
+          missing={cur.visualStyleMissing}
+          options={styles}
+          disabled={!planned || saving}
+          onChange={(v) => save({ visualStyleId: v }, "Gaya visual diganti")}
+        />
+        <div className="flex justify-start">
+          <Button variant="destructive" disabled={!planned} onClick={() => setConfirm(true)}>
+            Hapus
+          </Button>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Hapus item ini?"
+        description={`"${cur.title}" akan dihapus dari kalender.`}
+        confirmLabel="Hapus"
+        destructive
+        onConfirm={async () => {
+          try {
+            await deletePlanItem(item.id)
+          } catch (e) {
+            toast.error((e as Error).message)
+            throw e
+          }
+          toast.success("Item dihapus")
+          onChanged()
+          onClose()
+        }}
+      />
+    </>
+  )
+}
+
+/** Side sheet to edit one calendar item. */
+export default function ItemSheet({
+  item,
+  onClose,
+  onChanged,
+  onViewJob,
+}: {
+  item: PlanItem | null
+  onClose: () => void
+  onChanged: () => void
+  onViewJob: (jobId: string) => void
+}) {
+  return (
+    <Sheet open={!!item} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        data-ui
+        className="w-full gap-0 p-0 sm:max-w-lg"
+        onEscapeKeyDown={(e) => {
+          if (isInsideTerminal(e.target)) e.preventDefault()
+        }}
+      >
+        {item && <Body key={item.id} item={item} onClose={onClose} onChanged={onChanged} onViewJob={onViewJob} />}
+      </SheetContent>
+    </Sheet>
+  )
+}

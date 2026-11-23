@@ -294,6 +294,15 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 - **Dedup.** Video yang sudah dianalisis, sedang dianalisis, atau dobel dalam satu permintaan dilewati. Format atau gaya yang cocok dengan entri yang sudah ada dilaporkan "sama dengan <nama>" dan tidak ditambahkan (copywriting: hook, urutan struktur, dan pola CTA sama; visual: keluarga dan gaya seni sama).
 - **Persona.** Persona menyimpan identitas brand (warna `#RRGGBB`, font, logo PNG/JPEG/SVG/WebP sampai 5 MiB) dan bisa diisi dari template.
 
+### Content Planner
+
+Halaman **Content Planner** menampilkan kalender bulanan (Senin sampai Minggu) berisi ide konten per tanggal, per persona. Header punya navigasi bulan, `Hari ini`, filter persona, `Rencana` (daftar semua rencana) dan `Rencana baru`.
+
+- **Rencana baru.** Pilih persona, copywriting, gaya visual, tanggal mulai, jumlah hari, jumlah konten per hari, kapan konten dibuat (saat itu juga, atau sekian hari sebelum tanggalnya), arahan opsional, dan profil agent. Agent Content Planner lalu menyusun judul dan tujuan untuk tiap tanggal. Selama menyusun, kalender menampilkan pita `Sedang disusun…`; kalau gagal, pita merah `Penyusunan gagal` dengan `Lihat job` dan `Hapus`. Job-nya tampil di strip Job Content Planner di atas kalender.
+- **Yang dibaca job.** Folder `plan/` berisi `persona.md`, `copywriting.md`, `visual.md`, `slots.json` (jumlah konten per tanggal) dan `previous.md` (judul rencana lain untuk persona yang sama, supaya tidak berulang), dirangkum juga di `brief.md`.
+- **Mengubah item.** Klik kartu di kalender untuk mengubah judul dan tujuan, mengganti copywriting atau gaya visual, atau menghapusnya. Semua itu hanya bisa selama item berstatus `direncanakan`; item `diproduksi` atau `selesai` terkunci, dan rencana yang punya item seperti itu tidak bisa dihapus (409). Rujukan yang sudah dihapus tampil sebagai `(dihapus)` dan kartunya diberi cincin merah. Lebih dari tiga kartu sehari dilipat jadi `+N lainnya`.
+- **`plan save`.** Agent menyimpan hasilnya dengan `openace plan save --file plan/plan.json` (isi: `[{date, title, goal}]`, butuh skill `content-planning`). Server menolak dengan pesan galat kalau jumlah item per tanggal tidak sama dengan `slots.json`, ada tanggal di luar rentang, judul ganda, atau batas panjang dilanggar; agent memperbaiki file lalu memanggil ulang. Simpan ulang dari job yang sama mengganti semua item rencana itu.
+
 ### TTS (ElevenLabs)
 
 `openace tts --in script/narasi.txt --out audio/narasi.mp3 --alignment audio/alignment.json` membaca teks dari `--in`, memanggil ElevenLabs dengan kunci yang tersimpan, dan menulis audio (dan alignment kata kalau `--alignment` diisi). Suara diambil dari `--voice`, atau dari suara default di halaman Agent; kalau keduanya kosong, perintah gagal dengan pesan yang menyuruh memilih suara. Batas waktu 120 detik (504 `alat kehabisan waktu`).
