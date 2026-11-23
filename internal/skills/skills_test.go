@@ -510,6 +510,10 @@ func TestNewSkillsContent(t *testing.T) {
 			}
 		}
 	}
+	_, tn, _ := lib.Get("title-narration")
+	if !strings.Contains(tn, `"url"`) || strings.Contains(tn, `{"sources"`) {
+		t.Error("title-narration: sources.json harus larik berisi title, site, url")
+	}
 	_, c, _ := lib.Get("motion-animation")
 	if !strings.Contains(c, "Root.tsx") || !strings.Contains(c, "jangan disunting") {
 		t.Error("motion-animation: Root.tsx jangan disunting")

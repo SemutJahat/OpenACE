@@ -17,9 +17,9 @@ description: "Pakai saat menulis narasi video dari judul dan hasil riset, besert
 - `script/narration.txt`: teks narasi saja, tanpa judul, tanda waktu, atau catatan.
 - `script/sources.json`, ditampilkan sebagai judul dan situs:
 ```json
-{"sources":[{"title":"Judul artikel","site":"situs.com"}]}
+[{"title":"Judul artikel","site":"situs.com","url":"https://situs.com/artikel"}]
 ```
-Tanpa sumber yang dipakai, tulis `{"sources":[]}`.
+Larik kosong `[]` bila tidak ada sumber yang dipakai. Isi 0–5 butir, tiap butir punya `title`, `site`, dan `url`.
 
 ## Aturan
 - Jangan menulis klaim yang tidak ada di `research/research.md`.

@@ -5,7 +5,7 @@ description: "Pakai saat membagi narasi yang sudah bersuara menjadi adegan denga
 # Storyboard dari timestamp
 
 ## Langkah kerja
-1. Baca `script/narration.txt`, `audio/alignment.json` (kata dengan `start` dan `end` dalam detik), `brief/visual.md`, dan `brief/persona.md`.
+1. Baca `script/narration.txt`, `audio/alignment.json` (kata dengan `start` dan `end` dalam detik), dan `brief/visual.md`.
 2. Bagi narasi menjadi adegan sekitar 2–6 detik, di batas kalimat atau jeda. Satu adegan, satu gagasan.
 3. Pasangkan kata-kata adegan ke `audio/alignment.json` urut dari awal; jangan ada kata yang terlewat atau terhitung dua kali.
 4. `start` adegan adalah `start` kata pertamanya. `end` adegan adalah `start` kata pertama adegan berikutnya, jadi adegan bersambung tanpa celah.
