@@ -489,3 +489,29 @@ func TestContentPlanningSkill(t *testing.T) {
 		t.Error("skill tidak boleh menyuruh memakai fetch (diblokir untuk peran ini)")
 	}
 }
+
+func TestNewSkillsContent(t *testing.T) {
+	lib, _ := openTmp(t)
+	want := map[string][]string{
+		"title-narration":   {"brief/item.md", "script/narration.txt", "script/sources.json", "15–30", "30–60", "60–90", "2,3 kata per detik", "maksimal 5"},
+		"storyboard-timing": {"audio/alignment.json", "start", "end", "0,5 detik", "script/storyboard.json"},
+		"motion-animation": {"brief/visual.md", "Frame rate (fixed)", "brief/persona.md", "motion.json", "src/scenes/index.ts",
+			"--composition Motion", "render frames", "sans-serif", "Root.tsx"},
+		"narration-tts": {"script/narration.txt", "brief/voice.txt"},
+	}
+	for name, subs := range want {
+		_, c, err := lib.Get(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, w := range subs {
+			if !strings.Contains(c, w) {
+				t.Errorf("%s kurang %q", name, w)
+			}
+		}
+	}
+	_, c, _ := lib.Get("motion-animation")
+	if !strings.Contains(c, "Root.tsx") || !strings.Contains(c, "jangan disunting") {
+		t.Error("motion-animation: Root.tsx jangan disunting")
+	}
+}

@@ -41,6 +41,7 @@ var oldBuiltinSkills = map[string][]string{
 	"narration-tts": {
 		"a990ed8d839d98044fc1b2970843d5ab56552d09649035c82008e6bd6b55024c", // ddccbe8
 		"b52ef77dabd7ac40144b2fcfbff3e911acde0b94c649ee313409b8d47b382178", // 3d03f1c
+		"a915ad18d6a09e66b8ce20f27989c6962a4908b31669890a99120ef973f56c09", // before judul-ke-video: no brief/voice.txt, storyboard-only narration
 	},
 	// platform-specs before Plan 7: no Facebook Reels row.
 	"platform-specs": {
