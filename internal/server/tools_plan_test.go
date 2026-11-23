@@ -134,7 +134,7 @@ func TestPlanSaveOtherPlanTitle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.ReplacePlanItems(context.Background(), other.ID, []store.PlanItem{{Date: "2026-12-01", Slot: 1, Title: "Kopi Pagi", Goal: "g"}}); err != nil {
+		if _, err := st.ReplacePlanItems(context.Background(), other.ID, []store.PlanItem{{Date: "2026-12-01", Slot: 1, Title: "  kopi   PAGI ", Goal: "g"}}); err != nil {
 			t.Fatal(err)
 		}
 		writePlan(t, it, goodPlan()...)

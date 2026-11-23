@@ -283,6 +283,7 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `render video`, `render still` | `remotion-composition` |
 | `render frames`, `render probe` | salah satu dari `remotion-composition`, `review-rubric` |
 | `fetch`, `transcribe` | salah satu dari `content-blueprint`, `copywriting-format`, `visual-style-analysis` |
+| `plan save` | `content-planning` |
 | `frames`, `visual *` | `visual-style-analysis` |
 | `copywriting *` | `copywriting-format` |
 

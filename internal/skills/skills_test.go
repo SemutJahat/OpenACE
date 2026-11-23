@@ -485,4 +485,7 @@ func TestContentPlanningSkill(t *testing.T) {
 	if !strings.Contains(c, "plan save --file plan/plan.json") || !strings.Contains(s.Description, "Pakai saat") {
 		t.Errorf("isi skill kurang: %q", s.Description)
 	}
+	if strings.Contains(c, `OPENACE_BIN" fetch`) {
+		t.Error("skill tidak boleh menyuruh memakai fetch (diblokir untuk peran ini)")
+	}
 }

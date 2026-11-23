@@ -9,7 +9,7 @@ Kerjakan dari bahan di folder `plan/`, lalu simpan rencananya dan tulis laporan.
 ## Langkah kerja
 1. **Baca bahannya.** Baca `brief.md` (arahan pemilik), `plan/persona.md`, `plan/copywriting.md`, `plan/visual.md`, dan `plan/slots.json` berisi `[{"date": "YYYY-MM-DD", "count": N}]`. Tiap tanggal wajib punya tepat `count` item, tidak lebih dan tidak kurang.
 2. **Pahami persona.** Tangkap bahasa, suara, audiens, dan topik brand dari `plan/persona.md`.
-3. **Opsional: riset topik yang sedang relevan.** Hanya kalau membantu, cari topik terkini lewat pencarian web atau `"$OPENACE_BIN" fetch <url> --meta`. Kerja tetap di dalam folder job ini. Lewati langkah ini kalau persona dan arahan pemilik sudah cukup.
+3. **Opsional: riset topik yang sedang relevan.** Hanya kalau membantu, cari topik terkini lewat pencarian web milikmu sendiri. Tulis apa pun hanya di dalam folder job ini. Lewati langkah ini kalau persona dan arahan pemilik sudah cukup.
 4. **Tulis judul dan goal.** Tiap item punya `title` dan `goal`.
    - `title` (1-150 karakter) mengikuti pola hook dari `plan/copywriting.md`, dan cocok dengan gaya di `plan/visual.md`.
    - `goal` (1-500 karakter) menyatakan apa yang dipahami atau dilakukan penonton setelah menonton.

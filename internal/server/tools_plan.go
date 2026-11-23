@@ -56,7 +56,7 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 	st := s.cfg.Store
 	plan, err := st.GetPlanByProduction(r.Context(), p.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusConflict, "rencana untuk job ini sudah dihapus")
+		writeError(w, http.StatusConflict, errPlanJobGone)
 		return
 	} else if err != nil {
 		s.agentDone(w, err, nil)
@@ -129,7 +129,10 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 		}
 	}
 	if _, err := st.ReplacePlanItems(r.Context(), plan.ID, items); errors.Is(err, store.ErrPlanLocked) {
-		writeError(w, http.StatusConflict, "ada konten rencana ini yang sudah di-generate")
+		writeError(w, http.StatusConflict, errPlanLocked)
+		return
+	} else if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusConflict, errPlanJobGone)
 		return
 	} else if err != nil {
 		s.agentDone(w, err, nil)

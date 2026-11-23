@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { formatDateID } from "../../calendar"
 import { isInsideTerminal } from "../../sheetGuards"
 
 export const PLAN_STATUS: Record<Plan["status"], { label: string; cls: string }> = {
@@ -75,7 +76,7 @@ export default function PlansSheet({
                 </Badge>
               </div>
               <div className="text-sm text-muted-foreground">
-                {p.startDate} – {p.endDate} · {p.itemCount} item
+                {formatDateID(p.startDate)} – {formatDateID(p.endDate)} · {p.itemCount} item
                 {p.rebuilding ? " · sedang disusun ulang" : ""}
               </div>
               <div className="flex justify-end gap-2">
@@ -95,7 +96,7 @@ export default function PlansSheet({
           open={!!target}
           onOpenChange={(o) => !o && setTarget(null)}
           title="Hapus rencana ini?"
-          description={`Rencana ${target?.startDate ?? ""} – ${target?.endDate ?? ""} dan item yang belum diproduksi akan dihapus.`}
+          description={`Rencana ${target ? formatDateID(target.startDate) : ""} – ${target ? formatDateID(target.endDate) : ""} dan item yang belum diproduksi akan dihapus.${target?.status === "menyusun" ? " Job yang sedang berjalan akan dihentikan." : ""}`}
           confirmLabel="Hapus"
           destructive
           onConfirm={async () => {

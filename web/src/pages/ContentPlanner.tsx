@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@radix-ui/react-icons"
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, PlusIcon, TrashIcon } from "@radix-ui/react-icons"
 import { deletePlan, listPersonas, listPlanItems, listPlans, type Persona, type Plan, type PlanItem } from "../api"
 import {
   DAY_NAMES,
@@ -203,47 +203,67 @@ export default function ContentPlanner() {
         </div>
         {grid.map((week) => {
           const ribbons = plans
+            .filter((p) => personaId === ALL || p.personaId === personaId)
             .map((p) => ({ plan: p, span: ribbonDays(p, week) }))
             .filter((r) => r.span && (r.plan.status !== "siap" || r.plan.rebuilding))
           return (
             <div key={week[0]} className="border-b last:border-b-0">
-              {ribbons.map(({ plan, span }) => (
-                <div key={plan.id} className="grid grid-cols-7 gap-px px-px pt-px">
-                  <div
-                    style={{ gridColumn: `${span!.from + 1} / ${span!.to + 2}` }}
-                    className={cn(
-                      "flex min-w-0 items-center gap-2 rounded px-2 py-0.5 text-xs",
-                      plan.status === "gagal"
-                        ? "bg-red-500/15 text-red-300"
-                        : plan.status === "menyusun"
-                          ? "bg-blue-500/15 text-blue-300"
-                          : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    <span
-                      className="truncate"
-                      title={plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName}
+              {ribbons.map(({ plan, span }) => {
+                const label = plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName
+                const compact = span!.from === span!.to
+                const canView = plan.status !== "siap" && !!plan.jobId
+                const canDelete = plan.status === "gagal"
+                return (
+                  <div key={plan.id} className="grid grid-cols-7 gap-px px-px pt-px">
+                    <div
+                      style={{ gridColumn: `${span!.from + 1} / ${span!.to + 2}` }}
+                      title={compact ? (plan.rebuilding && plan.status !== "menyusun" ? `${label} (sedang disusun ulang)` : label) : undefined}
+                      className={cn(
+                        "flex min-w-0 items-center rounded px-2 py-0.5 text-xs",
+                        compact ? "justify-center gap-1" : "gap-2",
+                        plan.status === "gagal"
+                          ? "bg-red-500/15 text-red-300"
+                          : plan.status === "menyusun"
+                            ? "bg-blue-500/15 text-blue-300"
+                            : "bg-muted text-muted-foreground",
+                      )}
                     >
-                      {plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName}
-                    </span>
-                    {plan.rebuilding && plan.status !== "menyusun" && (
-                      <Badge variant="outline" className="h-4 px-1 text-[10px]">
-                        sedang disusun ulang
-                      </Badge>
-                    )}
-                    {plan.status !== "siap" && plan.jobId && (
-                      <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs" onClick={() => viewJob(plan.jobId)}>
-                        Lihat job
-                      </Button>
-                    )}
-                    {plan.status === "gagal" && (
-                      <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs text-red-300" onClick={() => setFailedDelete(plan)}>
-                        Hapus
-                      </Button>
-                    )}
+                      {compact ? (
+                        <span aria-hidden className="size-2 shrink-0 rounded-full bg-current" />
+                      ) : (
+                        <span className="truncate" title={label}>
+                          {label}
+                        </span>
+                      )}
+                      {plan.rebuilding && plan.status !== "menyusun" && !compact && (
+                        <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                          sedang disusun ulang
+                        </Badge>
+                      )}
+                      {canView &&
+                        (compact ? (
+                          <Button variant="ghost" size="icon" className="size-4 shrink-0" title="Lihat job" aria-label="Lihat job" onClick={() => viewJob(plan.jobId)}>
+                            <ExternalLinkIcon className="size-3" />
+                          </Button>
+                        ) : (
+                          <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs" onClick={() => viewJob(plan.jobId)}>
+                            Lihat job
+                          </Button>
+                        ))}
+                      {canDelete &&
+                        (compact ? (
+                          <Button variant="ghost" size="icon" className="size-4 shrink-0 text-red-300" title="Hapus" aria-label="Hapus" onClick={() => setFailedDelete(plan)}>
+                            <TrashIcon className="size-3" />
+                          </Button>
+                        ) : (
+                          <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs text-red-300" onClick={() => setFailedDelete(plan)}>
+                            Hapus
+                          </Button>
+                        ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
               <div className="grid grid-cols-7" role="row">
                 {week.map((date) => {
                   const list = byDate.get(date) ?? []

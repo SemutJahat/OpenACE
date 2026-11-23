@@ -229,13 +229,19 @@ func planLocked(ctx context.Context, tx *sql.Tx, planID string) (bool, error) {
 }
 
 // ReplacePlanItems swaps all items of a plan for items (new IDs, status
-// direncanakan) in one transaction. ErrPlanLocked if any item already moved on.
+// direncanakan) in one transaction. ErrNotFound if the plan is gone, ErrPlanLocked if any item already moved on.
 func (s *Store) ReplacePlanItems(ctx context.Context, planID string, items []PlanItem) ([]PlanItem, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM content_plans WHERE id=?`, planID).Scan(&exists); err != nil {
+		return nil, err
+	} else if exists == 0 {
+		return nil, ErrNotFound
+	}
 	if locked, err := planLocked(ctx, tx, planID); err != nil {
 		return nil, err
 	} else if locked {

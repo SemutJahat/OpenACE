@@ -5,6 +5,7 @@ import {
   listCopywritings,
   listPersonas,
   listProfiles,
+  listRoles,
   listVisualStyles,
   type Copywriting,
   type Persona,
@@ -89,13 +90,14 @@ export default function NewPlanDialog({
     if (!open) return
     setStartDate(todayISO())
     let live = true
-    Promise.all([listPersonas(), listCopywritings(), listVisualStyles(), listProfiles()])
-      .then(([pe, cw, vs, pr]) => {
+    Promise.all([listPersonas(), listCopywritings(), listVisualStyles(), listProfiles(), listRoles()])
+      .then(([pe, cw, vs, pr, roles]) => {
         if (!live) return
         const p = pe ?? []
         const c = cw ?? []
         const v = vs ?? []
         const prof = pr ?? []
+        const def = (roles ?? []).find((r) => r.id === "content-planner")?.defaultProfileId ?? ""
         setPersonas(p)
         setCopies(c)
         setStyles(v)
@@ -103,7 +105,7 @@ export default function NewPlanDialog({
         setPersonaId((cur) => (p.some((x) => x.id === cur) ? cur : (p[0]?.id ?? "")))
         setCopywritingId((cur) => (c.some((x) => x.id === cur) ? cur : (c[0]?.id ?? "")))
         setVisualStyleId((cur) => (v.some((x) => x.id === cur) ? cur : (v[0]?.id ?? "")))
-        setProfileId((cur) => (prof.some((x) => x.id === cur) ? cur : (prof[0]?.id ?? "")))
+        setProfileId((cur) => (prof.some((x) => x.id === cur) ? cur : prof.some((x) => x.id === def) ? def : (prof[0]?.id ?? "")))
       })
       .catch((e) => live && toast.error((e as Error).message))
     return () => {
@@ -112,7 +114,7 @@ export default function NewPlanDialog({
   }, [open])
 
   const disabled =
-    busy || !personaId || !copywritingId || !visualStyleId || !profileId || !startDate || days < 1 || perDay < 1 || (mode === "before" && (daysBefore < 1 || daysBefore > 30))
+    busy || !personaId || !copywritingId || !visualStyleId || !profileId || !startDate || days < 1 || days > 31 || perDay < 1 || perDay > 5 || (mode === "before" && (daysBefore < 1 || daysBefore > 30))
 
   async function submit() {
     setBusy(true)
@@ -179,11 +181,11 @@ export default function NewPlanDialog({
             </div>
             <div className="grid gap-2">
               <Label htmlFor="plan-days">Jumlah hari</Label>
-              <Input id="plan-days" type="number" min={1} value={days} onChange={(e) => setDays(num(e.target.value, 1))} />
+              <Input id="plan-days" type="number" min={1} max={31} value={days} onChange={(e) => setDays(Math.min(31, num(e.target.value, 1)))} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="plan-per">Per hari</Label>
-              <Input id="plan-per" type="number" min={1} value={perDay} onChange={(e) => setPerDay(num(e.target.value, 1))} />
+              <Input id="plan-per" type="number" min={1} max={5} value={perDay} onChange={(e) => setPerDay(Math.min(5, num(e.target.value, 1)))} />
             </div>
           </div>
           <div className="grid gap-2">

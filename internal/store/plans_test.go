@@ -169,3 +169,20 @@ func TestDeletePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplacePlanItemsUnknownPlan(t *testing.T) {
+	s := openTemp(t)
+	if _, err := s.ReplacePlanItems(ctx, "nope", []store.PlanItem{it("2026-11-25", 1, "a")}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	p := mkPlan(t, s, "P1", "j")
+	if err := s.DeletePlan(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-11-25", 1, "a")}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if l, _ := s.ListPlanItems(ctx, p.ID); len(l) != 0 {
+		t.Fatal(l)
+	}
+}

@@ -343,6 +343,7 @@ const (
 	errPlanItemGone   = "konten tidak ditemukan"
 	errPlanItemLocked = "konten ini sudah di-generate"
 	errPlanGone       = "rencana tidak ditemukan"
+	errPlanJobGone    = "rencana untuk job ini sudah dihapus"
 	errPlanLocked     = "ada konten rencana ini yang sudah di-generate"
 	planMaxSpanDays   = 62
 )
