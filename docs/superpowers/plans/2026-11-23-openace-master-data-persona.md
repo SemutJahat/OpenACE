@@ -21,7 +21,7 @@
 - Agents never see provider keys. Agent actions only read and write inside the task's production folder (`inputFile`/`outputFile`/`store.SafeJoin`).
 - Tool access follows skills (`agentToolTask(..., anyOf...)`): `fetch` and `transcribe` accept `content-blueprint`, `copywriting-format` or `visual-style-analysis`; `frames` and `visual *` need `visual-style-analysis`; `copywriting *` needs `copywriting-format`. A caller without the skill gets 403.
 - Production kinds are exactly `content`, `copywriting`, `visual`; the default is `content`.
-- Visual families are exactly: `2D & Anime`, `3D & CGI`, `Tactile & Stop-Motion`, `Painterly & Graphic`, `Live Action & Lainnya`.
+- Visual families are exactly (six): `2D & Anime`, `3D & CGI`, `Tactile & Stop-Motion`, `Painterly & Graphic`, `Motion Graphics`, `Live Action & Lainnya`.
 - Copywriting sameness: same `hookType`, same `structure` order, same `ctaPattern` (normalized: trimmed, lowercased, inner spaces collapsed). Visual sameness: same family and same art style (same normalization).
 - Source keys: `youtube:<id>`, `tiktok:<numeric id>`, `instagram:<shortcode>`, `upload:<sha256 hex>`.
 - Limits: at most 10 videos per job. Visual needs at least 2 videos before dedup and at least 2 new videos after dedup. `frames` gives at most 24 frames per video. A Visual style keeps at most 12 frames. A persona logo is PNG, JPEG, SVG or WebP, at most 5 MiB.
@@ -109,12 +109,13 @@
   - `type VisualSignature struct { Palette []string \`json:"palette"\`; Typography string \`json:"typography"\`; Pacing string \`json:"pacing"\`; Camera string \`json:"camera"\` }`
     - `Validate() error`: every palette item matches `^#[0-9A-Fa-f]{6}$`, palette has 1–12 items, pacing is `slow`, `medium` or `fast`.
   - `func VisualKey(family, artStyle string) string` = `Normalize(family) + "|" + Normalize(artStyle)`.
-  - `var Families []string`: the five families in Global Constraints order.
+  - `var Families []string`: the six families in Global Constraints order.
   - `var ArtStyles map[string][]string`, keyed by family, with these exact values (`Live Action & Lainnya` has none):
     - `2D & Anime`: Cel-shaded 2D, 90s anime, Classical hand-drawn, Rotoscoping, Comic book, Kinetic typography.
     - `3D & CGI`: Pixar-style 3D, Low-poly 3D, Isometric 3D, Raytraced CGI, Miniature diorama.
     - `Tactile & Stop-Motion`: Claymation, Paper cutout, Paper stop-motion, Wooden figurine, Sand, Mixed media.
     - `Painterly & Graphic`: Watercolor, Gouache storybook, Ink wash, Woodcut, Risograph, Neon punk, Graphic noir, Pixel art.
+    - `Motion Graphics`: Frame-by-Frame, Isometric 2.5D, Flat Vector, Line Art, 3D Render, Shape Morph, Sticker Explainer, Cyberpunk HUD, Collage, Aurora & Glassmorphism, Geometric Bauhaus, 80s Synthwave, Pixel Art, Liquid Motion, Variety Captions.
   - `func CanonicalFamily(f string) (string, bool)`: a case-insensitive match against `Families`.
   - `type PersonaColor struct { Name, Hex, Role string }` (json `name`, `hex`, `role`).
   - `type PersonaFonts struct { Heading, Body string }` (json `heading`, `body`).
@@ -525,7 +526,7 @@ git commit -m "feat(cli): openace frames, copywriting and visual commands"
 ```go
 func TestCopywritingRoutes(t *testing.T)  // seed via store; list hides transcript; q filters; GET one has transcript and productionExists false for a gone production; PUT changes name+format and ignores "transcript"; PUT empty name -> 400; DELETE -> 204 then GET 404
 func TestVisualStyleRoutes(t *testing.T)  // seed a style with frames ["01.jpg"] and the file on disk; family filter; frame route serves bytes; "02.jpg" -> 404; "../x" -> 404; DELETE removes the folder
-func TestVisualTaxonomy(t *testing.T)     // five families in order, "Tactile & Stop-Motion" has "Claymation"
+func TestVisualTaxonomy(t *testing.T)     // six families in order, "Tactile & Stop-Motion" has "Claymation"
 func TestMasterdataEvents(t *testing.T)   // subscribe to the hub, PUT a copywriting -> one "copywriting" event with its id
 ```
 

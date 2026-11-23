@@ -104,6 +104,9 @@ func TestVisualKeyAndFamily(t *testing.T) {
 	if f, ok := CanonicalFamily("3d & cgi"); !ok || f != "3D & CGI" {
 		t.Errorf("%q %v", f, ok)
 	}
+	if f, ok := CanonicalFamily("motion  GRAPHICS"); !ok || f != "Motion Graphics" {
+		t.Errorf("%q %v", f, ok)
+	}
 	if _, ok := CanonicalFamily("anime"); ok {
 		t.Error("anime resolved")
 	}

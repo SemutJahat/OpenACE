@@ -114,12 +114,14 @@ Dedup works at two levels. The style level is the rule the owner asked for. The 
       - `3D & CGI`;
       - `Tactile & Stop-Motion`;
       - `Painterly & Graphic`;
-      - `Live Action & Lainnya` (for real footage and anything outside the four families).
+      - `Motion Graphics`;
+      - `Live Action & Lainnya` (for real footage and anything outside the five families).
     - `art_style`, picked from the built-in list when it fits, otherwise free text:
       - **2D & Anime:** Cel-shaded 2D, 90s anime, classical hand-drawn, rotoscoping, comic book, kinetic typography.
       - **3D & CGI:** Pixar-style 3D, low-poly 3D, isometric 3D, raytraced CGI, miniature diorama.
       - **Tactile & Stop-Motion:** claymation, paper cutout, paper stop-motion, wooden figurine, sand, mixed media.
       - **Painterly & Graphic:** watercolor, gouache storybook, ink wash, woodcut, risograph, neon punk, graphic noir, pixel art.
+      - **Motion Graphics:** Frame-by-Frame, Isometric 2.5D, Flat Vector, Line Art, 3D Render, Shape Morph, Sticker Explainer, Cyberpunk HUD, Collage, Aurora & Glassmorphism, Geometric Bauhaus, 80s Synthwave, Pixel Art, Liquid Motion, Variety Captions.
     - `signature`: `palette` (main hex values), `typography`, `pacing` (slow, medium or fast), `camera`.
 
     Two visual styles are the same when family and art style match. For example, two claymation styles are one style, even with different palettes.

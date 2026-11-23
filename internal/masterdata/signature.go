@@ -103,7 +103,7 @@ func VisualKey(family, artStyle string) string {
 }
 
 // Families are the visual style families.
-var Families = []string{"2D & Anime", "3D & CGI", "Tactile & Stop-Motion", "Painterly & Graphic", "Live Action & Lainnya"}
+var Families = []string{"2D & Anime", "3D & CGI", "Tactile & Stop-Motion", "Painterly & Graphic", "Motion Graphics", "Live Action & Lainnya"}
 
 // ArtStyles lists the art styles of each family.
 var ArtStyles = map[string][]string{
@@ -111,6 +111,7 @@ var ArtStyles = map[string][]string{
 	"3D & CGI":              {"Pixar-style 3D", "Low-poly 3D", "Isometric 3D", "Raytraced CGI", "Miniature diorama"},
 	"Tactile & Stop-Motion": {"Claymation", "Paper cutout", "Paper stop-motion", "Wooden figurine", "Sand", "Mixed media"},
 	"Painterly & Graphic":   {"Watercolor", "Gouache storybook", "Ink wash", "Woodcut", "Risograph", "Neon punk", "Graphic noir", "Pixel art"},
+	"Motion Graphics":       {"Frame-by-Frame", "Isometric 2.5D", "Flat Vector", "Line Art", "3D Render", "Shape Morph", "Sticker Explainer", "Cyberpunk HUD", "Collage", "Aurora & Glassmorphism", "Geometric Bauhaus", "80s Synthwave", "Pixel Art", "Liquid Motion", "Variety Captions"},
 }
 
 // CanonicalFamily matches f to a family, ignoring case.

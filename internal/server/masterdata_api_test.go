@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -183,11 +184,15 @@ func TestVisualTaxonomy(t *testing.T) {
 			ArtStyles []string
 		}
 	}
-	if code != 200 || json.Unmarshal(body, &tx) != nil || len(tx.Families) != 5 {
+	if code != 200 || json.Unmarshal(body, &tx) != nil || len(tx.Families) != 6 {
 		t.Fatalf("taxonomy: %d %s", code, body)
 	}
-	if tx.Families[0].Name != "2D & Anime" || tx.Families[4].Name != "Live Action & Lainnya" {
+	if tx.Families[0].Name != "2D & Anime" || tx.Families[4].Name != "Motion Graphics" || tx.Families[5].Name != "Live Action & Lainnya" {
 		t.Fatalf("order: %+v", tx.Families)
+	}
+	wantMG := []string{"Frame-by-Frame", "Isometric 2.5D", "Flat Vector", "Line Art", "3D Render", "Shape Morph", "Sticker Explainer", "Cyberpunk HUD", "Collage", "Aurora & Glassmorphism", "Geometric Bauhaus", "80s Synthwave", "Pixel Art", "Liquid Motion", "Variety Captions"}
+	if got := tx.Families[4].ArtStyles; !reflect.DeepEqual(got, wantMG) {
+		t.Fatalf("motion graphics styles: %v", got)
 	}
 	found := false
 	for _, f := range tx.Families {

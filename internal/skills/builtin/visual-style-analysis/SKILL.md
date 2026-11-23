@@ -27,6 +27,7 @@ Pelajari semua video bersama-sama, lalu simpan satu gaya. Perlu minimal dua vide
    - 3D & CGI: Pixar-style 3D, Low-poly 3D, Isometric 3D, Raytraced CGI, Miniature diorama
    - Tactile & Stop-Motion: Claymation, Paper cutout, Paper stop-motion, Wooden figurine, Sand, Mixed media
    - Painterly & Graphic: Watercolor, Gouache storybook, Ink wash, Woodcut, Risograph, Neon punk, Graphic noir, Pixel art
+   - Motion Graphics: Frame-by-Frame, Isometric 2.5D, Flat Vector, Line Art, 3D Render, Shape Morph, Sticker Explainer, Cyberpunk HUD, Collage, Aurora & Glassmorphism, Geometric Bauhaus, 80s Synthwave, Pixel Art, Liquid Motion, Variety Captions
    - Live Action & Lainnya: teks bebas (mis. "Live action vlog", "Screen recording")
 
    Teks bebas hanya boleh dipakai di bawah `Live Action & Lainnya`. Tulis `analysis/signature.json` berisi `palette` (daftar hex `#RRGGBB`, 1 sampai 12), `typography`, `pacing` (`slow`, `medium`, atau `fast`), dan `camera`.
