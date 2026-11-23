@@ -90,11 +90,11 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
     const body = { name, model, effort, extraArgs: extra.split(/\s+/).filter(Boolean) }
     try {
       if (initial) {
-        await updateProfile(initial.id, body)
-        toast.success(`Profil ${name} diperbarui.`)
+        const saved = await updateProfile(initial.id, body)
+        toast.success(`Profil ${saved.name} diperbarui.`)
       } else {
-        await createProfile({ ...body, agentId })
-        toast.success(`Profil ${name} disimpan.`)
+        const saved = await createProfile({ ...body, agentId })
+        toast.success(`Profil ${saved.name} disimpan.`)
         setName("")
         setModel("")
         setOther(false)
@@ -141,9 +141,12 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
           <SelectContent>
             <SelectItem value={DEFAULT_MODEL}>Default (bawaan CLI)</SelectItem>
             {choices.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
+              <SelectItem
+                key={m.id}
+                value={m.id}
+                suffix={m.label !== m.id ? <span className="text-xs text-muted-foreground">{m.id}</span> : undefined}
+              >
                 {m.label}
-                {m.label !== m.id && <span className="ml-1 text-xs text-muted-foreground">{m.id}</span>}
               </SelectItem>
             ))}
             <SelectItem value={OTHER_MODEL}>Lainnya…</SelectItem>

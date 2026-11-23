@@ -64,6 +64,17 @@ func ListModels(ctx context.Context, p Preset) (models []Model, source string, e
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
 			return nil, "cli", fmt.Errorf("daftar model tidak keluar dalam %d detik", int(modelListTimeout/time.Second))
 		}
+		var exitErr *exec.ExitError
+		if errors.As(rerr, &exitErr) {
+			for _, line := range strings.Split(string(exitErr.Stderr), "\n") {
+				if line = strings.TrimSpace(line); line != "" {
+					if r := []rune(line); len(r) > 200 {
+						line = string(r[:200])
+					}
+					return nil, "cli", fmt.Errorf("gagal mengambil daftar model: %w: %s", rerr, line)
+				}
+			}
+		}
 		return nil, "cli", fmt.Errorf("gagal mengambil daftar model: %w", rerr)
 	}
 	return ParseModels(string(out)), "cli", nil

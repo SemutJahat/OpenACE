@@ -19,7 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PersonIcon } from "@radix-ui/react-icons"
@@ -206,6 +206,7 @@ export default function Agents() {
         <DialogContent data-ui>
           <DialogHeader>
             <DialogTitle>Ubah profil</DialogTitle>
+            <DialogDescription>Ubah nama, model, effort, atau argumen profil ini.</DialogDescription>
           </DialogHeader>
           {editing && (
             <ProfileForm
