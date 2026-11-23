@@ -105,6 +105,70 @@ func (s *Server) createProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, toProfileJSON(p))
 }
 
+func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
+	var req profileJSON
+	if !readJSON(w, r, &req) {
+		return
+	}
+	cur, err := s.cfg.Store.GetProfile(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		if preset, ok := agent.Find(cur.AgentID); ok {
+			name = preset.Name
+		} else {
+			name = cur.Name
+		}
+	}
+	p, err := s.cfg.Store.UpdateProfile(r.Context(), store.AgentProfile{
+		ID: cur.ID, Name: name, Model: strings.TrimSpace(req.Model),
+		Effort: strings.TrimSpace(req.Effort), ExtraArgs: req.ExtraArgs,
+	})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, toProfileJSON(p))
+	}
+}
+
+// agentModels lists the models an agent offers: from its CLI, from the
+// preset's hints, or none. A failing CLI is not an error for the caller:
+// it gets an empty list and the reason.
+func (s *Server) agentModels(w http.ResponseWriter, r *http.Request) {
+	preset, ok := agent.Find(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "agent tidak dikenal")
+		return
+	}
+	ms, source, err := agent.ListModels(r.Context(), preset)
+	type modelJSON struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+	}
+	out := struct {
+		Models []modelJSON `json:"models"`
+		Source string      `json:"source"`
+		Error  string      `json:"error,omitempty"`
+	}{Models: make([]modelJSON, 0, len(ms)), Source: source}
+	for _, m := range ms {
+		out.Models = append(out.Models, modelJSON{ID: m.ID, Label: m.Label})
+	}
+	if err != nil {
+		out.Error = err.Error()
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
 	err := s.cfg.Store.DeleteProfile(r.Context(), r.PathValue("id"))
 	switch {

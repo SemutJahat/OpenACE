@@ -87,3 +87,23 @@ func (s *Store) DeleteProfile(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// UpdateProfile changes the name, model, effort and extra args of
+// profile p.ID, keeping its agent and creation time. It returns the
+// stored row, or ErrNotFound.
+func (s *Store) UpdateProfile(ctx context.Context, p AgentProfile) (AgentProfile, error) {
+	args, err := json.Marshal(p.ExtraArgs)
+	if err != nil {
+		return AgentProfile{}, err
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE profiles SET name=?, model=?, effort=?, extra_args=? WHERE id=?`,
+		p.Name, p.Model, p.Effort, string(args), p.ID)
+	if err != nil {
+		return AgentProfile{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return AgentProfile{}, ErrNotFound
+	}
+	return s.GetProfile(ctx, p.ID)
+}

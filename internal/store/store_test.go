@@ -54,6 +54,29 @@ func TestProfileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestUpdateProfile(t *testing.T) {
+	s := openTemp(t)
+	p, err := s.CreateProfile(ctx, store.AgentProfile{Name: "Old", AgentID: "antigravity", Model: "m0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := s.UpdateProfile(ctx, store.AgentProfile{ID: p.ID, Name: "New", AgentID: "claude", Model: "gemini-4-neon-high", Effort: "high", ExtraArgs: []string{"--x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProfile(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, up) || got.Name != "New" || got.Model != "gemini-4-neon-high" || got.Effort != "high" ||
+		!reflect.DeepEqual(got.ExtraArgs, []string{"--x"}) || got.AgentID != "antigravity" || !got.CreatedAt.Equal(p.CreatedAt) {
+		t.Fatalf("got %+v", got)
+	}
+	if _, err := s.UpdateProfile(ctx, store.AgentProfile{ID: "nope", Name: "x"}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
 func TestMarkOrphansExited(t *testing.T) {
 	s := openTemp(t)
 	if err := s.PutSession(ctx, store.SessionRecord{ID: "a", AgentID: "claude", State: "working"}); err != nil {

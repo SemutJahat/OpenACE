@@ -424,6 +424,63 @@ func TestAgentsAndProfiles(t *testing.T) {
 	}
 }
 
+func TestAgentModels(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n"
+	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	type resp struct {
+		Models []map[string]string `json:"models"`
+		Source string              `json:"source"`
+		Error  string              `json:"error"`
+	}
+	get := func(id string) (int, resp, string) {
+		code, body := e.do(t, "GET", "/api/agents/"+id+"/models", nil)
+		var r resp
+		_ = json.Unmarshal(body, &r)
+		return code, r, string(body)
+	}
+	code, r, body := get("antigravity")
+	if code != 200 || r.Source != "cli" || len(r.Models) != 1 || r.Models[0]["id"] != "gemini-4-neon-high" || r.Models[0]["label"] != "Gemini 4 Neon (High)" {
+		t.Fatalf("cli: %d %s", code, body)
+	}
+	if code, r, body = get("claude"); code != 200 || r.Source != "preset" || len(r.Models) != 4 {
+		t.Fatalf("claude: %d %s", code, body)
+	}
+	if code, r, body = get("codex"); code != 200 || r.Source != "none" || !strings.Contains(body, `"models":[]`) {
+		t.Fatalf("codex: %d %s", code, body)
+	}
+	if code, _, _ = get("nope"); code != http.StatusNotFound {
+		t.Fatalf("nope: %d", code)
+	}
+	t.Setenv("PATH", "")
+	if code, r, body = get("antigravity"); code != 200 || len(r.Models) != 0 || !strings.Contains(r.Error, "agy tidak ditemukan") || !strings.Contains(body, `"models":[]`) {
+		t.Fatalf("missing: %d %s", code, body)
+	}
+}
+
+func TestUpdateProfileAPI(t *testing.T) {
+	e := newEnv(t)
+	id := e.profile(t, "codex")
+	code, body := e.do(t, "PUT", "/api/profiles/"+id, map[string]any{
+		"name": "  ", "agentId": "claude", "model": "m1", "effort": "high", "extraArgs": []string{"--a"}})
+	var p map[string]any
+	if code != 200 || json.Unmarshal(body, &p) != nil || p["name"] != "Codex" || p["agentId"] != "codex" || p["model"] != "m1" || p["effort"] != "high" {
+		t.Fatalf("put: %d %s", code, body)
+	}
+	code, body = e.do(t, "GET", "/api/profiles", nil)
+	var ps []map[string]any
+	if code != 200 || json.Unmarshal(body, &ps) != nil || len(ps) != 1 || ps[0]["model"] != "m1" || ps[0]["name"] != "Codex" {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	if code, _ := e.do(t, "PUT", "/api/profiles/nope", map[string]any{"name": "x"}); code != http.StatusNotFound {
+		t.Fatalf("nope: %d", code)
+	}
+}
+
 func TestHookRevokedAfterExit(t *testing.T) {
 	// It waits for a line, so it is still running when looked up.
 	e := newEnv(t, "/bin/sh", "-c", "read x; exit 3")
