@@ -44,7 +44,7 @@ jadi kosakata bersama: agent yang membedah video ber-gaya serupa memakai nama ya
 
 ## Cara kerja
 
-- Data ada di `internal/masterdata/seed/mg-styles-15/`: `styles.json`, `posters/*.jpg` (15 file, total ±3,4 MB),
+- Data ada di `internal/mdseed/mg-styles-15/` (package `internal/mdseed`): `styles.json`, `posters/*.jpg` (15 file, total ±3,4 MB),
   `LICENSE` (MIT asli). Di-embed dengan `embed.FS`.
 - Saat start, setelah migrasi dan sebelum server melayani: kalau setting `seed.visual.mg-styles-15` belum ada,
   tanam tiap gaya lewat `CreateVisualStyle` plus salin poster ke `<MasterDataRoot>/visual/<id>/01.jpg`
