@@ -833,7 +833,7 @@ git commit -m "feat(web): master data sidebar, job strip, generate dialog and co
 - Consumes: Task 11 visual functions, `getVisualTaxonomy`, and `JobStrip`/`GenerateDialog` (Task 12).
 - Produces:
   - **Layout.** Same as Copywriting: header with search and Generate, plus `JobStrip kind="visual"`.
-  - **Filter chips.** One row of family chips ("Semua" plus the five families). Under the selected family, a row of art-style chips (built-in list) that filters client-side by `artStyle`, case-insensitive.
+  - **Filter chips.** One row of family chips ("Semua" plus the six families). Under the selected family, a row of art-style chips (built-in list) that filters client-side by `artStyle`, case-insensitive.
   - **Cards.** A strip of the first 4 frames (`visualFrameURL`, `object-cover`, 9:16 thumbnails), name, summary, and family and art style badges.
   - **Detail Sheet** (`max-w-3xl`), with tabs:
     - Gaya: editable name, summary and style textarea, plus Simpan;

@@ -256,6 +256,8 @@ Dedup works at two levels. The style level is the rule the owner asked for. The 
   - Generate also skips videos whose key is listed for a still-running job of the same kind, reported as "sedang dianalisis". Keys are kept in `masterdata_job_sources(production_id, kind, source_key)` and stop counting when the job's task is done or failed.
   - Short links that only resolve after fetch can still be skipped late, by the agent. That is acceptable.
   - **Visual threshold:** Visual needs at least 2 new videos after dedup. Otherwise Generate refuses with the skip list.
+  - **Visual save rules (87084ae):** a style needs at least 2 distinct same-look sources (sources that collapse to one video count once), and one job saves at most one style. Videos left out of the saved group are reported `tidak disimpan: tampilannya beda dari video lain` and are not marked seen, so they can be analyzed again.
+  - **One style per job (server guard):** `visual save` refuses with 400 `job ini sudah menyimpan satu gaya visual` when a visual style with that job's production already exists; nothing is created.
 - **Upload hash:** the upload endpoint records the file's SHA-256 in the `meta.json` written next to the video under `source/lokal-*/`. `check` and `save` read the source folder's `meta.json`, which holds either the yt-dlp extractor and id or the upload hash. A folder without a valid `meta.json` is refused with 400.
 - **Kind boundaries:**
   - Analysis productions get an `analysis/` folder. They are only opened through the task Sheet, not the Board page, so they have no Director or Ekspor.
