@@ -683,43 +683,6 @@ func TestRetryTaskOfRetiredTeam(t *testing.T) {
 	}
 }
 
-// An old Clone & Reproduce production: its team is retired and RetireBuiltins
-// ran, yet retrying its cloner task still builds the prompt.
-func TestRetryClonerTaskAfterRetire(t *testing.T) {
-	r := newRig(t, 0)
-	if err := r.e.Library.SaveRole(ctx, catalog.Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i",
-		Outputs: []string{"source/blueprint.md"}}); err != nil {
-		t.Fatal(err)
-	}
-	r.addTeam(t, catalog.Team{ID: "tim-clone", Stages: []catalog.Stage{{ID: "clone", Role: "cloner"}}})
-	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "b", TeamID: "tim-clone",
-		Language: "id", Roles: map[string]string{"cloner": "p3"}, Root: r.root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, p.Dir, "source/blueprint.md")
-	tk := r.task(t, p.ID, "clone")
-	if err := r.e.Report(ctx, tk.SessionID, tk.ID, "done", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.e.Library.DeleteTeam(ctx, "tim-clone"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.e.Library.RetireBuiltins(ctx); err != nil {
-		t.Fatal(err)
-	}
-	before := len(r.fake.starts)
-	if err := r.e.Retry(ctx, tk.ID, ""); err != nil {
-		t.Fatalf("retry tugas cloner: %v", err)
-	}
-	if len(r.fake.starts) <= before {
-		t.Fatal("tugas tidak dimulai ulang")
-	}
-	if last := r.fake.starts[len(r.fake.starts)-1]; !strings.Contains(last.prompt, "source/blueprint.md") {
-		t.Errorf("prompt tanpa output peran: %q", last.prompt)
-	}
-}
-
 func TestAskAnswerInjects(t *testing.T) {
 	r := newRig(t, 0)
 	p := r.newProd(t, "tim-uji")

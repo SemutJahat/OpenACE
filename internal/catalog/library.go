@@ -71,7 +71,7 @@ func (l *Library) Seed(ctx context.Context) error {
 var retiredTeams = []string{"riset-naskah", "riset-visual-narasi", "explainer-pendek", "cerita-pendek", "clone-reproduce"}
 
 // RetireBuiltins deletes the retired built-in teams still stored as built-ins
-// and the cloner role when no team and no task uses it. Running it again does nothing.
+// and the cloner role when no team uses it. Running it again does nothing.
 func (l *Library) RetireBuiltins(ctx context.Context) error {
 	for _, id := range retiredTeams {
 		d, err := l.st.GetTeam(ctx, id)
@@ -97,13 +97,9 @@ func (l *Library) RetireBuiltins(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	// Old productions keep their cloner tasks (retry and recovery need the
-	// role), so a stored task keeps the role as well as a team.
+	// Old Clone & Reproduce productions are deleted at startup before this
+	// runs, so only a stored team keeps the role.
 	used, err := l.st.RoleInUse(ctx, "cloner")
-	if err != nil || used {
-		return err
-	}
-	used, err = l.st.RoleHasTasks(ctx, "cloner")
 	if err != nil || used {
 		return err
 	}

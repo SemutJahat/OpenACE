@@ -79,13 +79,6 @@ func (s *Store) DeleteRole(ctx context.Context, id string) error {
 	return s.deleteDoc(ctx, "roles", id)
 }
 
-// RoleHasTasks reports whether any task row has the role.
-func (s *Store) RoleHasTasks(ctx context.Context, roleID string) (bool, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE role_id=?`, roleID).Scan(&n)
-	return n > 0, err
-}
-
 // RoleInUse reports whether any team has a stage using the role.
 func (s *Store) RoleInUse(ctx context.Context, id string) (bool, error) {
 	teams, err := s.ListTeams(ctx)

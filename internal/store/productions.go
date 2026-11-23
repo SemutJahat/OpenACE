@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -171,4 +172,70 @@ func (s *Store) SetProductionDir(ctx context.Context, id, dir string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// DeleteProductionsByTemplate deletes, in one transaction, every production
+// of templateID and the rows that belong only to it: its tasks with their
+// events, the sessions of those tasks and of its director (unless another
+// production still uses them), artifacts, image log, director, chat,
+// YouTube uploads, asset locks and master data job sources. Copywritings,
+// visual styles, plans and assets that name the production keep their rows;
+// their code already shows a missing production. It returns the deleted
+// productions' dirs; a second call returns none.
+func (s *Store) DeleteProductionsByTemplate(ctx context.Context, templateID string) ([]string, error) {
+	if templateID == "" {
+		return nil, errors.New("store: template produksi kosong")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT dir FROM productions WHERE template_id=? ORDER BY created_at, id`, templateID)
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		dirs = append(dirs, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(dirs) == 0 {
+		return dirs, nil
+	}
+	const ids = `SELECT id FROM productions WHERE template_id=?`
+	for _, q := range []string{
+		`DELETE FROM sessions WHERE id IN (
+			SELECT session_id FROM tasks WHERE production_id IN (` + ids + `)
+			UNION SELECT session_id FROM directors WHERE production_id IN (` + ids + `))
+		 AND id NOT IN (SELECT session_id FROM tasks WHERE production_id NOT IN (` + ids + `))
+		 AND id NOT IN (SELECT session_id FROM directors WHERE production_id NOT IN (` + ids + `))`,
+		`DELETE FROM task_events WHERE task_id IN (SELECT id FROM tasks WHERE production_id IN (` + ids + `))`,
+		`DELETE FROM artifacts WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM image_log WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM directors WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM chat_messages WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM youtube_uploads WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM production_assets WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM masterdata_job_sources WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM tasks WHERE production_id IN (` + ids + `)`,
+		`DELETE FROM productions WHERE template_id=?`,
+	} {
+		args := make([]any, strings.Count(q, "?"))
+		for i := range args {
+			args[i] = templateID
+		}
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return nil, err
+		}
+	}
+	return dirs, tx.Commit()
 }

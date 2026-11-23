@@ -191,6 +191,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
 		return err
 	}
+	// Old Clone & Reproduce productions go first (rows, then folders), so
+	// RetireBuiltins can drop the cloner role. A failure is only logged.
+	cleanupCloneProductions(ctx, st, filepath.Join(home.Dir(), "productions"), stderr)
 	if err := lib.RetireBuiltins(ctx); err != nil {
 		return err
 	}
@@ -265,4 +268,91 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 		err = nil
 	}
 	return err
+}
+
+// cloneTemplate is the retired Clone & Reproduce team whose productions are
+// deleted at startup.
+const cloneTemplate = "clone-reproduce"
+
+// cleanupCloneProductions deletes every Clone & Reproduce production from the
+// store, then removes its folder when it is a real folder inside root.
+// Failures are logged to stderr and never stop the server; a second run
+// finds nothing and logs nothing.
+func cleanupCloneProductions(ctx context.Context, st *store.Store, root string, stderr io.Writer) {
+	dirs, err := st.DeleteProductionsByTemplate(ctx, cloneTemplate)
+	if err != nil {
+		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
+		return
+	}
+	if len(dirs) == 0 {
+		return
+	}
+	fmt.Fprintf(stderr, "openace: %d produksi Clone & Reproduce lama dihapus\n", len(dirs))
+	removeProductionDirs(root, dirs, stderr)
+}
+
+// removeProductionDirs removes each dir that, after resolving symlinks, is a
+// real folder (not a symlink) strictly inside root, and returns the removed
+// paths. Every other dir is skipped and logged.
+func removeProductionDirs(root string, dirs []string, stderr io.Writer) []string {
+	removed := []string{}
+	realRoot, err := filepath.Abs(root)
+	if err == nil {
+		realRoot, err = filepath.EvalSymlinks(realRoot)
+	}
+	if err != nil {
+		for _, d := range dirs {
+			if d != "" {
+				fmt.Fprintf(stderr, "openace: folder %s dilewati: folder produksi tidak terbaca: %v\n", d, err)
+			}
+		}
+		return removed
+	}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		p, why := productionDirToRemove(realRoot, d)
+		if why != "" {
+			fmt.Fprintf(stderr, "openace: folder %s dilewati: %s\n", d, why)
+			continue
+		}
+		if err := os.RemoveAll(p); err != nil {
+			fmt.Fprintf(stderr, "openace: folder %s gagal dihapus: %v\n", p, err)
+			continue
+		}
+		fmt.Fprintf(stderr, "openace: folder %s dihapus\n", p)
+		removed = append(removed, p)
+	}
+	return removed
+}
+
+// productionDirToRemove returns the resolved path of d when it may be
+// removed, or why not. realRoot is already absolute and resolved.
+func productionDirToRemove(realRoot, d string) (string, string) {
+	if !filepath.IsAbs(d) {
+		return "", "bukan path absolut"
+	}
+	fi, err := os.Lstat(d)
+	if err != nil {
+		return "", "tidak ada atau tak terbaca"
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return "", "symlink"
+	}
+	if !fi.IsDir() {
+		return "", "bukan folder"
+	}
+	p, err := filepath.EvalSymlinks(d)
+	if err != nil {
+		return "", "tidak bisa diresolusi"
+	}
+	if p, err = filepath.Abs(p); err != nil {
+		return "", "tidak bisa diresolusi"
+	}
+	rel, err := filepath.Rel(realRoot, p)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", "di luar folder produksi"
+	}
+	return p, ""
 }

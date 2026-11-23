@@ -613,33 +613,37 @@ func TestTitleVideoTeam(t *testing.T) {
 	}
 }
 
-func TestRetireKeepsClonerWithTasks(t *testing.T) {
+// Old cloner tasks no longer keep the role: the Clone & Reproduce
+// productions are deleted at startup before RetireBuiltins runs.
+func TestRetireDeletesClonerWithOldTasks(t *testing.T) {
 	lib, st := newLib(t, nil)
 	if err := lib.putRole(ctx, Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i"}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "clone-reproduce", Status: "active"})
+	p, err := st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "lain", Status: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateTasks(ctx, []store.Task{{ProductionID: p.ID, StageID: "clone", RoleID: "cloner", Status: "done"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := lib.putTeam(ctx, Team{ID: "mine", Name: "Mine", ContentType: "video", Stages: []Stage{{ID: "clone", Role: "cloner"}}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := lib.RetireBuiltins(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := lib.Role(ctx, "cloner"); err != nil {
-		t.Fatalf("cloner punya tugas tapi terhapus: %v", err)
+		t.Fatalf("cloner dipakai team kustom tapi terhapus: %v", err)
 	}
-	// With no team and no task left, the role goes.
-	lib2, _ := newLib(t, nil)
-	if err := lib2.putRole(ctx, Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i"}); err != nil {
+	// Once the custom team is gone, the next start deletes the role.
+	if err := lib.DeleteTeam(ctx, "mine"); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib2.RetireBuiltins(ctx); err != nil {
+	if err := lib.RetireBuiltins(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lib2.Role(ctx, "cloner"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("cloner tak terpakai harus terhapus: %v", err)
+	if _, err := lib.Role(ctx, "cloner"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cloner tanpa team harus terhapus: %v", err)
 	}
 }
