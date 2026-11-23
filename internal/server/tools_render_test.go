@@ -133,7 +133,6 @@ func renderEnv(t *testing.T, f *fakeRender) *prodEnv {
 	})
 }
 
-// roleTask runs a one-stage production whose only task is role's.
 // sourceTask is roleTask for a custom role with the content-blueprint skill,
 // which fetch and transcribe require.
 func (e *prodEnv) sourceTask(t *testing.T) imageTask {
@@ -144,6 +143,7 @@ func (e *prodEnv) sourceTask(t *testing.T) imageTask {
 	return e.roleTask(t, "pengambil")
 }
 
+// roleTask runs a one-stage production whose only task is role's.
 func (e *prodEnv) roleTask(t *testing.T, role string) imageTask {
 	t.Helper()
 	p := e.profile(t, "claude")

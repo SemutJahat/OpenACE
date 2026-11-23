@@ -85,8 +85,9 @@ var (
 // oldBuiltinTeams are the built-in teams as they were before the publish
 // stage was added (the four of Plan 6, with review), then before the review
 // stage was added: the four as of c09480c/1e60bad, then three as first
-// shipped in 45d3d53/f0340a4 (no design outputs, cerita-pendek composing
-// after narration only), stored before any team upgrade existed.
+// shipped in 45d3d53/f0340a4 (no design outputs), stored before any team
+// upgrade existed. Only teams that still ship are listed; the retired ones
+// are removed by RetireBuiltins.
 // UpgradeBuiltinTeams replaces a stored team equal to one of them with the
 // current version.
 var oldBuiltinTeams = []Team{

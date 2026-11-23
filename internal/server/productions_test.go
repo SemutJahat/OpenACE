@@ -107,7 +107,7 @@ type prodResp struct {
 	Artifacts  []map[string]any `json:"artifacts"`
 }
 
-// createProduction makes a riset-naskah production whose researcher runs
+// createProduction makes a tim-uji production whose researcher runs
 // profile research and scriptwriter profile script.
 func (e *testEnv) createProduction(t *testing.T, research, script string) prodResp {
 	t.Helper()

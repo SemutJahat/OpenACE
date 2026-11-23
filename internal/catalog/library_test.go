@@ -612,3 +612,34 @@ func TestTitleVideoTeam(t *testing.T) {
 		}
 	}
 }
+
+func TestRetireKeepsClonerWithTasks(t *testing.T) {
+	lib, st := newLib(t, nil)
+	if err := lib.putRole(ctx, Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "clone-reproduce", Status: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateTasks(ctx, []store.Task{{ProductionID: p.ID, StageID: "clone", RoleID: "cloner", Status: "done"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.RetireBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Role(ctx, "cloner"); err != nil {
+		t.Fatalf("cloner punya tugas tapi terhapus: %v", err)
+	}
+	// With no team and no task left, the role goes.
+	lib2, _ := newLib(t, nil)
+	if err := lib2.putRole(ctx, Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib2.RetireBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib2.Role(ctx, "cloner"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cloner tak terpakai harus terhapus: %v", err)
+	}
+}

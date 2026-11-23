@@ -151,7 +151,7 @@ func uploadDirs(t *testing.T, root string) []string {
 	return out
 }
 
-// createWithVideos makes a riset-naskah production with tokens as its
+// createWithVideos makes a tim-uji production with tokens as its
 // reference videos.
 func (e *prodEnv) createWithVideos(t *testing.T, research, script string, tokens []string) (int, []byte) {
 	t.Helper()
