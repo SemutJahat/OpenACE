@@ -2,6 +2,8 @@ package mdseed
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -172,5 +174,133 @@ func TestSeedVisualRootFailure(t *testing.T) {
 	}
 	if v, _ := st.GetSetting(ctx, SettingKey); v != "" {
 		t.Errorf("setting = %q, want empty", v)
+	}
+}
+
+func sum(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+func TestStylesAreStyleGuides(t *testing.T) {
+	styles, err := Styles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := []string{
+		"\n# Example scene (from the source demo)\n",
+		"\n# Suggested technical route\n",
+		"\n# Signature features and key techniques (the result is judged against these)\n",
+		"\n# How to work\n",
+		"\n# Craft checklist (what to judge the look by)\n",
+	}
+	banned := []string{"10.000 s", "LUFS", "dBTP", "1920×1080", "1080×1920", "# Output", "Sound:",
+		"You are the director", "# Rules", "# Deliver", "score yourself", "CREDITS.md"}
+	for _, s := range styles {
+		fps := "- 30 fps."
+		if s.Name == "Frame-by-Frame" || s.Name == "3D Render" {
+			fps = "- 24 fps."
+		}
+		if !strings.Contains(s.Style, "\n# Frame rate (fixed)\n"+fps) {
+			t.Errorf("%s: frame rate section %q missing", s.Slug, fps)
+		}
+		for _, m := range must {
+			if !strings.Contains(s.Style, m) {
+				t.Errorf("%s: missing %q", s.Slug, m)
+			}
+		}
+		if !strings.Contains(s.Style, "Reference video: "+s.Video+"\n---\n") {
+			t.Errorf("%s: reference video block missing", s.Slug)
+		}
+		for _, b := range banned {
+			if strings.Contains(s.Style, b) {
+				t.Errorf("%s: contains %q", s.Slug, b)
+			}
+		}
+	}
+}
+
+func TestOldStyleSums(t *testing.T) {
+	styles, err := Styles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oldStyleSums) != 15 {
+		t.Fatalf("got %d sums", len(oldStyleSums))
+	}
+	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
+	for _, s := range styles {
+		v, ok := oldStyleSums[s.Slug]
+		if !ok {
+			t.Errorf("%s: no old sum", s.Slug)
+			continue
+		}
+		if !hex64.MatchString(v) {
+			t.Errorf("%s: bad sum %q", s.Slug, v)
+		}
+		if v == sum(s.Style) {
+			t.Errorf("%s: old sum equals current style", s.Slug)
+		}
+	}
+}
+
+func TestUpgradeVisual(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	if _, err := SeedVisual(ctx, st, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	styles, _ := Styles()
+	bySlug := map[string]Style{}
+	for _, s := range styles {
+		bySlug[s.Slug] = s
+	}
+	list := mgStyles(t, st)
+	a, b := list[0], list[1]
+	slugOf := func(name string) string {
+		for _, s := range styles {
+			if s.Name == name {
+				return s.Slug
+			}
+		}
+		t.Fatalf("no slug for %q", name)
+		return ""
+	}
+	slugA := slugOf(a.Name)
+	const text = "old prompt text"
+	saved := oldStyleSums
+	oldStyleSums = map[string]string{slugA: sum(text)}
+	t.Cleanup(func() { oldStyleSums = saved })
+	if _, err := st.UpdateVisualStyle(ctx, a.ID, a.Name, a.Summary, text); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpdateVisualStyle(ctx, b.ID, b.Name, b.Summary, text+"x"); err != nil {
+		t.Fatal(err)
+	}
+	n, err := UpgradeVisual(ctx, st)
+	if err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	got := map[string]store.VisualStyle{}
+	for _, v := range mgStyles(t, st) {
+		got[v.ID] = v
+	}
+	if got[a.ID].Style != bySlug[slugA].Style || got[a.ID].Name != a.Name || got[a.ID].Summary != a.Summary {
+		t.Errorf("first row not upgraded cleanly")
+	}
+	if got[b.ID].Style != text+"x" {
+		t.Errorf("owner-edited row changed")
+	}
+	if n, err := UpgradeVisual(ctx, st); err != nil || n != 0 {
+		t.Fatalf("second: n=%d err=%v", n, err)
+	}
+	if err := st.DeleteVisualStyle(ctx, list[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpgradeVisual(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(mgStyles(t, st)); got != 14 {
+		t.Errorf("rows = %d, want 14", got)
 	}
 }

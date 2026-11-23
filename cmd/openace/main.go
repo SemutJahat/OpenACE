@@ -182,6 +182,9 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 	if _, err := mdseed.SeedVisual(ctx, st, filepath.Join(home.Dir(), "masterdata")); err != nil {
 		fmt.Fprintf(stderr, "openace: gaya visual bawaan: %v\n", err)
 	}
+	if _, err := mdseed.UpgradeVisual(ctx, st); err != nil {
+		fmt.Fprintf(stderr, "openace: pembaruan gaya visual bawaan: %v\n", err)
+	}
 	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
 		return err
 	}
