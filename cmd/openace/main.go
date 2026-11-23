@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -274,27 +275,94 @@ func serve(ctx context.Context, addr string, stderr io.Writer) error {
 // deleted at startup.
 const cloneTemplate = "clone-reproduce"
 
-// cleanupCloneProductions deletes every Clone & Reproduce production from the
-// store, then removes its folder when it is a real folder inside root.
-// Failures are logged to stderr and never stop the server; a second run
-// finds nothing and logs nothing.
-func cleanupCloneProductions(ctx context.Context, st *store.Store, root string, stderr io.Writer) {
+// cleanupKey is the settings key that marks the one-time cleanup as done.
+const cleanupKey = "cleanup.clone-reproduce"
+
+// cleanupStore is what cleanupCloneProductions needs from the store.
+type cleanupStore interface {
+	GetSetting(ctx context.Context, key string) (string, error)
+	PutSetting(ctx context.Context, key, value string) error
+	GetTeam(ctx context.Context, id string) (store.Doc, error)
+	DeleteProductionsByTemplate(ctx context.Context, templateID string) ([]string, error)
+	ListProductions(ctx context.Context) ([]store.Production, error)
+}
+
+// cleanupCloneProductions deletes, once, every Clone & Reproduce production
+// from the store, then removes each folder that is a real folder directly
+// inside root and that no surviving production uses. The settings key
+// cleanupKey is set after the database delete succeeds; while it is set the
+// cleanup does nothing. A stored custom team with the id clone-reproduce
+// blocks the cleanup (its productions are the owner's), without setting the
+// key. Failures are logged to stderr and never stop the server; a failed
+// delete leaves the key unset so the next start tries again.
+func cleanupCloneProductions(ctx context.Context, st cleanupStore, root string, stderr io.Writer) {
+	done, err := st.GetSetting(ctx, cleanupKey)
+	if err != nil {
+		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
+		return
+	}
+	if done != "" {
+		return
+	}
+	custom, err := customCloneTeam(ctx, st)
+	if err != nil {
+		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
+		return
+	}
+	if custom {
+		fmt.Fprintf(stderr, "openace: produksi Clone & Reproduce lama tidak dihapus: ada team buatanmu dengan id %s\n", cloneTemplate)
+		return
+	}
 	dirs, err := st.DeleteProductionsByTemplate(ctx, cloneTemplate)
 	if err != nil {
 		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
 		return
 	}
+	if err := st.PutSetting(ctx, cleanupKey, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		fmt.Fprintf(stderr, "openace: tanda pembersihan Clone & Reproduce gagal disimpan: %v\n", err)
+	}
 	if len(dirs) == 0 {
 		return
 	}
 	fmt.Fprintf(stderr, "openace: %d produksi Clone & Reproduce lama dihapus\n", len(dirs))
-	removeProductionDirs(root, dirs, stderr)
+	prods, err := st.ListProductions(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "openace: folder produksi Clone & Reproduce dilewati: daftar produksi tak terbaca: %v\n", err)
+		return
+	}
+	keep := make([]string, 0, len(prods))
+	for _, p := range prods {
+		if p.Dir != "" {
+			keep = append(keep, p.Dir)
+		}
+	}
+	removeProductionDirs(root, dirs, keep, stderr)
 }
 
-// removeProductionDirs removes each dir that, after resolving symlinks, is a
-// real folder (not a symlink) strictly inside root, and returns the removed
-// paths. Every other dir is skipped and logged.
-func removeProductionDirs(root string, dirs []string, stderr io.Writer) []string {
+// customCloneTeam reports whether a stored team with the id cloneTemplate
+// is not a built-in.
+func customCloneTeam(ctx context.Context, st cleanupStore) (bool, error) {
+	d, err := st.GetTeam(ctx, cloneTemplate)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var t struct {
+		Builtin bool `json:"builtin"`
+	}
+	if err := json.Unmarshal(d.Data, &t); err != nil {
+		return false, err
+	}
+	return !t.Builtin, nil
+}
+
+// removeProductionDirs removes each dir that is a real folder (not a
+// symlink) directly inside root and is neither a surviving production's dir
+// (keep) nor a parent of one, and returns the removed paths. Every other dir
+// is skipped and logged.
+func removeProductionDirs(root string, dirs, keep []string, stderr io.Writer) []string {
 	removed := []string{}
 	realRoot, err := filepath.Abs(root)
 	if err == nil {
@@ -308,11 +376,21 @@ func removeProductionDirs(root string, dirs []string, stderr io.Writer) []string
 		}
 		return removed
 	}
+	realKeep := make([]string, 0, len(keep))
+	for _, k := range keep {
+		k = filepath.Clean(k)
+		if r, err := filepath.EvalSymlinks(k); err == nil {
+			k = r
+		} else if r, err := filepath.EvalSymlinks(filepath.Dir(k)); err == nil {
+			k = filepath.Join(r, filepath.Base(k)) // a missing dir: resolve its parent
+		}
+		realKeep = append(realKeep, k)
+	}
 	for _, d := range dirs {
 		if d == "" {
 			continue
 		}
-		p, why := productionDirToRemove(realRoot, d)
+		p, why := productionDirToRemove(realRoot, d, realKeep)
 		if why != "" {
 			fmt.Fprintf(stderr, "openace: folder %s dilewati: %s\n", d, why)
 			continue
@@ -327,13 +405,17 @@ func removeProductionDirs(root string, dirs []string, stderr io.Writer) []string
 	return removed
 }
 
-// productionDirToRemove returns the resolved path of d when it may be
-// removed, or why not. realRoot is already absolute and resolved.
-func productionDirToRemove(realRoot, d string) (string, string) {
+// productionDirToRemove returns the path to remove for d, or why not.
+// realRoot is absolute and resolved. d qualifies only as a real folder (not
+// a symlink, after cleaning away a trailing / or /.) whose parent resolves
+// to realRoot, as every production dir <root>/<id> does. The returned path
+// is realRoot joined with d's last element, so it has no symlink in it.
+func productionDirToRemove(realRoot, d string, keep []string) (string, string) {
 	if !filepath.IsAbs(d) {
 		return "", "bukan path absolut"
 	}
-	fi, err := os.Lstat(d)
+	c := filepath.Clean(d)
+	fi, err := os.Lstat(c)
 	if err != nil {
 		return "", "tidak ada atau tak terbaca"
 	}
@@ -343,16 +425,19 @@ func productionDirToRemove(realRoot, d string) (string, string) {
 	if !fi.IsDir() {
 		return "", "bukan folder"
 	}
-	p, err := filepath.EvalSymlinks(d)
-	if err != nil {
-		return "", "tidak bisa diresolusi"
+	parent, err := filepath.EvalSymlinks(filepath.Dir(c))
+	if err != nil || parent != realRoot {
+		return "", "bukan folder langsung di folder produksi"
 	}
-	if p, err = filepath.Abs(p); err != nil {
-		return "", "tidak bisa diresolusi"
+	base := filepath.Base(c)
+	if base == "." || base == ".." || base == string(filepath.Separator) {
+		return "", "bukan folder langsung di folder produksi"
 	}
-	rel, err := filepath.Rel(realRoot, p)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", "di luar folder produksi"
+	p := filepath.Join(realRoot, base)
+	for _, k := range keep {
+		if k == p || strings.HasPrefix(k, p+string(filepath.Separator)) {
+			return "", "masih dipakai produksi lain"
+		}
 	}
 	return p, ""
 }
