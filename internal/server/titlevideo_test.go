@@ -578,6 +578,28 @@ func TestReproduceFailedItem(t *testing.T) {
 			t.Fatalf("delete: %d %s", code, body)
 		}
 	})
+	t.Run("old production active again before Prepare", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		if err := st.SetProductionStatus(ctx, first, "failed"); err != nil {
+			t.Fatal(err)
+		}
+		// The owner presses retry between the pre-check and the engine lock.
+		e.srv.testBeforeReproduceCheck = func() {
+			if err := st.SetProductionStatus(ctx, first, "active"); err != nil {
+				t.Error(err)
+			}
+			setTaskStatuses(t, e, first, "running")
+		}
+		defer func() { e.srv.testBeforeReproduceCheck = nil }()
+		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
+		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+			t.Fatalf("race: %d %s", code, body)
+		}
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.Status != store.PlanItemProducing || stored.ProductionID != first {
+			t.Fatalf("item changed: %+v", stored)
+		}
+	})
 	t.Run("validation error keeps the item", func(t *testing.T) {
 		it := tvPlanItem(t, e, pid, cid, vid)
 		first := produceOnce(t, e, it.ID, prof)
@@ -586,7 +608,7 @@ func TestReproduceFailedItem(t *testing.T) {
 		}
 		code, _ := e.do(t, "POST", url(it.ID), map[string]any{"roles": map[string]string{}})
 		if code != 400 {
-			t.Skipf("no validation error (%d)", code)
+			t.Fatalf("want 400 validation error, got %d", code)
 		}
 		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.Status != store.PlanItemProducing || stored.ProductionID != first {
 			t.Fatalf("item changed: %+v", stored)

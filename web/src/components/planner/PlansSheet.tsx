@@ -96,7 +96,7 @@ export default function PlansSheet({
           open={!!target}
           onOpenChange={(o) => !o && setTarget(null)}
           title="Hapus rencana ini?"
-          description={`Rencana ${target ? formatDateID(target.startDate) : ""} – ${target ? formatDateID(target.endDate) : ""} dan item yang belum diproduksi akan dihapus.${target?.status === "menyusun" ? " Job yang sedang berjalan akan dihentikan." : ""}`}
+          description={`Rencana ${target ? formatDateID(target.startDate) : ""} – ${target ? formatDateID(target.endDate) : ""} dan semua itemnya akan dihapus, termasuk item yang belum diproduksi dan yang produksinya gagal. Produksi yang sudah dibuat tetap ada.${target?.status === "menyusun" ? " Job yang sedang berjalan akan dihentikan." : ""}`}
           confirmLabel="Hapus"
           destructive
           onConfirm={async () => {

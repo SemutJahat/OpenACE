@@ -114,6 +114,10 @@ type Server struct {
 	cfg    Config
 	events *hub
 
+	// testBeforeReproduceCheck, when set by a test, runs inside the engine
+	// lock just before the re-produce check.
+	testBeforeReproduceCheck func()
+
 	// mu serializes persisting sessions, so the store always ends up with
 	// a session's latest state, and guards live.
 	mu sync.Mutex

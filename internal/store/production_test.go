@@ -373,11 +373,24 @@ func TestDeletePlanIgnoresFailedProduction(t *testing.T) {
 		}
 		return p
 	}
+	mkTasks := func(prodID string, statuses ...string) string {
+		var in []store.Task
+		for _, st := range statuses {
+			in = append(in, store.Task{ProductionID: prodID, RoleID: "r", Status: st})
+		}
+		if _, err := s.CreateTasks(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+		return prodID
+	}
 	cases := []struct {
 		name   string
 		prodID func() string
 		locked bool
 	}{
+		{"active+failed task", func() string { return mkTasks(mk("active").ID, "failed") }, false},
+		{"active+failed+running", func() string { return mkTasks(mk("active").ID, "failed", "running") }, true},
+		{"active+failed+needs_you", func() string { return mkTasks(mk("active").ID, "failed", "needs_you") }, true},
 		{"failed", func() string { return mk("failed").ID }, false},
 		{"missing", func() string { return "gone" }, false},
 		{"active", func() string { return mk("active").ID }, true},

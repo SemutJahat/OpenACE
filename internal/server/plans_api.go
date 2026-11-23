@@ -652,7 +652,24 @@ func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
 			if it.Status == store.PlanItemPlanned {
 				err = st.LinkPlanItemProduction(ctx, it.ID, p.ID)
 			} else {
-				err = st.RelinkPlanItemProduction(ctx, it.ID, it.ProductionID, p.ID)
+				// Re-check under the engine lock: the owner may have retried the
+				// old production since the pre-check.
+				if s.testBeforeReproduceCheck != nil {
+					s.testBeforeReproduceCheck()
+				}
+				cur, gerr := st.GetPlanItem(ctx, it.ID)
+				if gerr != nil {
+					return gerr
+				}
+				pv, gerr := s.prodView(ctx)
+				if gerr != nil {
+					return gerr
+				}
+				if !pv.canReproduce(cur) {
+					err = fmt.Errorf("%w: item sudah diproduksi", store.ErrConflict)
+				} else {
+					err = st.RelinkPlanItemProduction(ctx, it.ID, it.ProductionID, p.ID)
+				}
 			}
 			raced = errors.Is(err, store.ErrConflict)
 			return err

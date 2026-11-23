@@ -72,7 +72,7 @@ export default function Agents() {
           <TabsTrigger value="gambar">Mesin gambar</TabsTrigger>
           <TabsTrigger value="suara">Suara</TabsTrigger>
           <TabsTrigger value="remotion">Remotion</TabsTrigger>
-          <TabsTrigger value="cloner">Cloner</TabsTrigger>
+          <TabsTrigger value="cloner">Unduh video</TabsTrigger>
           <TabsTrigger value="youtube">YouTube</TabsTrigger>
         </TabsList>
 

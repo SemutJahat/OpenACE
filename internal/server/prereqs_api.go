@@ -36,7 +36,7 @@ type ffmpegJSON struct {
 	Source string `json:"source"`
 }
 
-// getPrereqs reports the Cloner's tools. yt-dlp is installing while an
+// getPrereqs reports the video download tools. yt-dlp is installing while an
 // install runs; otherwise ready when any yt-dlp is found (managed or on
 // PATH, even after a failed update, whose log still shows), failed when
 // none is found and the last install failed, else absent.

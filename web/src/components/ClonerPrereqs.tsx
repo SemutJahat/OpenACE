@@ -83,7 +83,7 @@ export default function ClonerPrereqs() {
     <Card>
       <CardHeader>
         <CardTitle>Prasyarat unduh video</CardTitle>
-        <CardDescription>Alat yang dibutuhkan untuk mengambil dan meniru video: yt-dlp dan ffmpeg.</CardDescription>
+        <CardDescription>Alat untuk mengunduh video referensi yang dianalisis Analis Copywriting dan Analis Visual: yt-dlp dan ffmpeg.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {error && (

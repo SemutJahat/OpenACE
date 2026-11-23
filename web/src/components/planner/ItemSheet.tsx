@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 import { isInsideTerminal } from "../../sheetGuards"
+import { itemSheetNotes } from "../../itemSheetNotes"
 import { openProduction } from "../../nav"
 import ProduceDialog from "./ProduceDialog"
 
@@ -99,6 +100,7 @@ function Body({
   const [producing, setProducing] = useState(false)
   const planned = cur.status === "direncanakan"
   const failed = cur.status === "diproduksi" && cur.canReproduce
+  const notes = itemSheetNotes(cur)
 
   useEffect(() => {
     let live = true
@@ -144,7 +146,7 @@ function Body({
               Lihat job
             </Button>
           )}
-          {cur.productionId && (
+          {notes.showProductionLink && (
             <Button variant="link" className="h-auto p-0" onClick={() => openProduction(cur.productionId)}>
               Lihat produksi
             </Button>
@@ -158,7 +160,7 @@ function Body({
           <Label htmlFor="pi-goal">Tujuan</Label>
           <Textarea id="pi-goal" disabled={!planned} value={goal} onChange={(e) => setGoal(e.target.value)} rows={4} />
         </div>
-        {!planned && <p className="text-sm text-muted-foreground">Konten ini sudah di-generate dan tidak bisa diubah.</p>}
+        {notes.lockedNote && <p className="text-sm text-muted-foreground">{notes.lockedNote}</p>}
         <div className="flex justify-end">
           <Button disabled={!planned || saving || !title.trim() || (title === cur.title && goal === cur.goal)} onClick={() => save({ title: title.trim(), goal }, "Tersimpan")}>
             {saving ? "Menyimpan..." : "Simpan"}
@@ -189,7 +191,7 @@ function Body({
           disabled={!planned || saving}
           onChange={(v) => save({ visualStyleId: v }, "Gaya visual diganti")}
         />
-        {failed && <p className="text-sm text-muted-foreground">Produksi sebelumnya gagal.</p>}
+        {notes.failedNote && <p className="text-sm text-muted-foreground">{notes.failedNote}</p>}
         <div className="flex justify-start gap-2">
           <Button disabled={!planned && !failed} onClick={() => setProducing(true)}>
             {failed ? "Buat video ulang" : "Buat video"}
