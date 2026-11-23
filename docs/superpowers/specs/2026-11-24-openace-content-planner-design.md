@@ -1,6 +1,6 @@
 # OpenACE: Content Planner dan kalender
 
-Status: draf, menunggu persetujuan pemilik.
+Status: disetujui pemilik 2026-11-24.
 
 Ini bagian **A** dari tiga pekerjaan yang disepakati:
 - **A.** Content Planner dan kalender (dokumen ini).
