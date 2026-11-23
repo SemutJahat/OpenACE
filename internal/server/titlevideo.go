@@ -1,0 +1,260 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"openace/internal/catalog"
+	"openace/internal/masterdata"
+	"openace/internal/pipeline"
+	"openace/internal/store"
+)
+
+const (
+	errTitleVideoKey   = "kunci ElevenLabs belum diisi; isi di halaman Agent"
+	errTitleVideoVoice = "pilih suara untuk persona ini, atau suara default di halaman Agent"
+	maxBriefFile       = 10 << 20
+)
+
+// titleVideoInput is what makes a judul-ke-video production. Date and
+// Direction are empty for manual productions.
+type titleVideoInput struct {
+	Title, Goal, Date, Direction, PersonaID, CopywritingID, VisualStyleID, Language, ImageEngine, DirectorProfileID string
+	Platforms                                                                                                       []string
+	Roles                                                                                                           map[string]string
+	// Prepare runs after the brief files are written.
+	Prepare func(ctx context.Context, p store.Production) error
+}
+
+func titleVideoBrief(in titleVideoInput, persona store.Persona, cw store.Copywriting, vs store.VisualStyle) string {
+	goal := strings.TrimSpace(in.Goal)
+	if goal == "" {
+		goal = "(tidak diisi)"
+	}
+	return fmt.Sprintf("Buat video dari judul berikut.\n\nJudul: %s\nGoal: %s\nPersona: %s\nCopywriting: %s\nGaya visual: %s\n\nBahan lengkap ada di folder brief/.",
+		in.Title, goal, persona.Name, cw.Name, vs.Name)
+}
+
+// startTitleVideo checks everything, then creates the production. A failure
+// returns an HTTP code and message and creates nothing; success has code 0.
+func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store.Production, []store.Task, int, string) {
+	fail := func(code int, msg string) (store.Production, []store.Task, int, string) {
+		return store.Production{}, nil, code, msg
+	}
+	internal := func(err error) (store.Production, []store.Task, int, string) {
+		return fail(http.StatusInternalServerError, err.Error())
+	}
+	e, lib, st := s.cfg.Pipeline, s.cfg.Library, s.cfg.Store
+	if e == nil {
+		return fail(http.StatusServiceUnavailable, "pipeline belum tersedia")
+	}
+	if lib == nil {
+		return fail(http.StatusServiceUnavailable, errNoLibrary)
+	}
+	tpl, err := lib.Team(ctx, catalog.TitleVideoTeam)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return fail(http.StatusConflict, "team "+catalog.TitleVideoTeam+" tidak ada; jalankan ulang OpenACE untuk memulihkannya")
+	} else if err != nil {
+		return internal(err)
+	}
+	persona, err := st.GetPersona(ctx, in.PersonaID)
+	if errors.Is(err, store.ErrNotFound) {
+		return fail(http.StatusBadRequest, errNoPersona)
+	} else if err != nil {
+		return internal(err)
+	}
+	cw, err := st.GetCopywriting(ctx, in.CopywritingID)
+	if errors.Is(err, store.ErrNotFound) {
+		return fail(http.StatusBadRequest, errNoCopywriting)
+	} else if err != nil {
+		return internal(err)
+	}
+	vs, err := st.GetVisualStyle(ctx, in.VisualStyleID)
+	if errors.Is(err, store.ErrNotFound) {
+		return fail(http.StatusBadRequest, errNoVisualStyle)
+	} else if err != nil {
+		return internal(err)
+	}
+	if _, err := s.Credential(ctx, "elevenlabs"); errors.Is(err, ErrNoCredential) {
+		return fail(http.StatusBadRequest, errTitleVideoKey)
+	} else if err != nil {
+		return internal(err)
+	}
+	var pid masterdata.PersonaIdentity
+	if len(persona.Identity) > 0 {
+		_ = json.Unmarshal(persona.Identity, &pid)
+	}
+	if strings.TrimSpace(pid.Voice) == "" {
+		if v, err := st.GetSetting(ctx, "tts.voice"); err != nil {
+			return internal(err)
+		} else if strings.TrimSpace(v) == "" {
+			return fail(http.StatusBadRequest, errTitleVideoVoice)
+		}
+	}
+	// Every role of the team gets a profile that exists: the request's, the
+	// team's, then the role's default.
+	roles := map[string]string{}
+	for _, stg := range tpl.Stages {
+		if _, done := roles[stg.Role]; done {
+			continue
+		}
+		id := strings.TrimSpace(in.Roles[stg.Role])
+		if id == "" {
+			id = strings.TrimSpace(tpl.Roles[stg.Role])
+		}
+		if id == "" {
+			role, err := lib.Role(ctx, stg.Role)
+			if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+				return internal(err)
+			}
+			id = strings.TrimSpace(role.DefaultProfileID)
+		}
+		if id == "" {
+			return fail(http.StatusBadRequest, "peran "+stg.Role+" belum punya profil")
+		}
+		if _, err := st.GetProfile(ctx, id); errors.Is(err, store.ErrNotFound) {
+			return fail(http.StatusBadRequest, "profil untuk peran "+stg.Role+" tidak ditemukan")
+		} else if err != nil {
+			return internal(err)
+		}
+		roles[stg.Role] = id
+	}
+	remotion, err := s.teamUsesRemotion(ctx, tpl)
+	if err != nil {
+		return internal(err)
+	}
+	if remotion && s.cfg.Render == nil {
+		log.Printf("openace: team %s memakai Remotion, tetapi Remotion tidak tersedia; remotion/ dibiarkan kosong", tpl.ID)
+		remotion = false
+	}
+	root, err := productionsRoot()
+	if err != nil {
+		return fail(http.StatusInternalServerError, "folder produksi: "+err.Error())
+	}
+	lang := strings.TrimSpace(in.Language)
+	if lang == "" {
+		lang = "id"
+	}
+	np := pipeline.NewProduction{
+		Title: in.Title, Brief: titleVideoBrief(in, persona, cw, vs), TeamID: tpl.ID, Kind: "content", Language: lang,
+		PersonaID: persona.ID, CopywritingID: cw.ID, VisualStyleID: vs.ID, ImageEngine: in.ImageEngine,
+		Platforms: in.Platforms, Roles: roles, Root: root,
+		Prepare: func(ctx context.Context, p store.Production) error {
+			if err := s.writeTitleVideoBrief(p, in, persona, cw, vs, pid.Voice); err != nil {
+				return err
+			}
+			if remotion {
+				if err := s.cfg.Render.PrepareProduction(p.Dir); err != nil {
+					log.Printf("openace: folder remotion produksi %s belum bisa disiapkan: %v", p.ID, err)
+				}
+			}
+			if in.Prepare != nil {
+				return in.Prepare(ctx, p)
+			}
+			return nil
+		},
+	}
+	p, tasks, err := e.NewProduction(ctx, np)
+	defer s.flushProductions()
+	if err != nil && p.ID == "" {
+		var bad badInput
+		if errors.As(err, &bad) || errors.Is(err, pipeline.ErrBadInput) {
+			return fail(http.StatusBadRequest, err.Error())
+		}
+		return internal(err)
+	}
+	// A scheduling error after the production exists is not the request's
+	// fault: its tasks show what happened.
+	if p2, err := st.GetProduction(ctx, p.ID); err == nil {
+		p = p2
+	}
+	if ts, err := st.ListTasks(ctx, p.ID); err == nil {
+		tasks = ts
+	}
+	return p, tasks, 0, ""
+}
+
+// writeTitleVideoBrief writes <production>/brief/. personaVoice is the
+// persona's own voice ID, "" when it has none (the default voice is used).
+func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, persona store.Persona, cw store.Copywriting, vs store.VisualStyle, personaVoice string) error {
+	dir := filepath.Join(p.Dir, "brief")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	goal := strings.TrimSpace(in.Goal)
+	if goal == "" {
+		goal = "(tidak diisi)"
+	}
+	var item strings.Builder
+	fmt.Fprintf(&item, "# %s\n\nGoal: %s\n", in.Title, goal)
+	if in.Date != "" {
+		fmt.Fprintf(&item, "Tanggal tayang: %s\n", in.Date)
+	}
+	if d := strings.TrimSpace(in.Direction); d != "" {
+		fmt.Fprintf(&item, "Arahan: %s\n", d)
+	}
+	for name, content := range map[string]string{
+		"item.md": item.String(), "persona.md": personaMD(persona), "copywriting.md": copywritingMD(cw),
+		"visual.md": visualMD(vs), "voice.txt": strings.TrimSpace(personaVoice),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+	if persona.Logo != "" && persona.Logo == filepath.Base(persona.Logo) {
+		if pd := s.personaDir(persona.ID); pd != "" {
+			if err := copyRegular(filepath.Join(pd, persona.Logo), filepath.Join(dir, "logo"+filepath.Ext(persona.Logo))); err != nil {
+				return err
+			}
+		}
+	}
+	if root, id := s.cfg.MasterDataRoot, vs.ID; root != "" && id != "" && filepath.Base(id) == id && id != "." && id != ".." {
+		src := filepath.Join(root, "visual", id, "frames")
+		if fi, err := os.Lstat(src); err == nil && fi.IsDir() {
+			vdir := filepath.Join(dir, "visual")
+			if err := os.MkdirAll(vdir, 0o755); err != nil {
+				return err
+			}
+			for _, name := range vs.Frames {
+				if !frameNameRe.MatchString(name) {
+					continue
+				}
+				if err := copyRegular(filepath.Join(src, name), filepath.Join(vdir, name)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// copyRegular copies the regular file src to dst. A missing file, a symlink
+// or anything else that is not a regular file is skipped without an error.
+func copyRegular(src, dst string) error {
+	fi, err := os.Lstat(src)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxBriefFile {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return nil
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, io.LimitReader(in, maxBriefFile)); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}

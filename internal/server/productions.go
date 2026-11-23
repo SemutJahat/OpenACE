@@ -244,6 +244,11 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		SourceVideos []string          `json:"sourceVideos"`
 		// DirectorProfileID, when set, starts the production's Director.
 		DirectorProfileID string `json:"directorProfileId"`
+		// The judul-ke-video team's inputs.
+		Goal          string `json:"goal"`
+		PersonaID     string `json:"personaId"`
+		CopywritingID string `json:"copywritingId"`
+		VisualStyleID string `json:"visualStyleId"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -251,6 +256,26 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		writeError(w, http.StatusBadRequest, "judul wajib diisi")
+		return
+	}
+	if strings.TrimSpace(req.TeamID) == catalog.TitleVideoTeam {
+		// This team works from a title and master data: brief, source
+		// links and videos are ignored.
+		plats, err := cleanPlatforms(req.Platforms)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, tasks, code, msg := s.startTitleVideo(r.Context(), titleVideoInput{
+			Title: title, Goal: req.Goal, PersonaID: req.PersonaID, CopywritingID: req.CopywritingID,
+			VisualStyleID: req.VisualStyleID, Language: req.Language, ImageEngine: strings.TrimSpace(req.ImageEngine),
+			DirectorProfileID: req.DirectorProfileID, Platforms: plats, Roles: req.Roles,
+		})
+		if code != 0 {
+			writeError(w, code, msg)
+			return
+		}
+		s.respondProductionCreated(w, r, p, tasks, req.DirectorProfileID)
 		return
 	}
 	sourceURLs, err := cleanSourceURLs(req.SourceURLs)
@@ -291,17 +316,10 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "team "+tpl.ID+" belum punya tahap")
 		return
 	}
-	var plats []string
-	seen := map[string]bool{}
-	for _, p := range req.Platforms {
-		if !platforms[p] {
-			writeError(w, http.StatusBadRequest, "platform tidak dikenal: "+p)
-			return
-		}
-		if !seen[p] {
-			seen[p] = true
-			plats = append(plats, p)
-		}
+	plats, err := cleanPlatforms(req.Platforms)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	// Only the team's roles are kept, each with a profile that exists: the
 	// request's, else the team's default.
@@ -413,9 +431,30 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.respondProductionCreated(w, r, p, tasks, req.DirectorProfileID)
+}
+
+// cleanPlatforms checks the platforms and drops repeats.
+func cleanPlatforms(in []string) ([]string, error) {
+	var plats []string
+	seen := map[string]bool{}
+	for _, p := range in {
+		if !platforms[p] {
+			return nil, errors.New("platform tidak dikenal: " + p)
+		}
+		if !seen[p] {
+			seen[p] = true
+			plats = append(plats, p)
+		}
+	}
+	return plats, nil
+}
+
+// respondProductionCreated starts the Director when asked and answers 201.
+func (s *Server) respondProductionCreated(w http.ResponseWriter, r *http.Request, p store.Production, tasks []store.Task, directorProfileID string) {
 	// A Director that cannot start does not fail the production: its
 	// chat says why.
-	if id := strings.TrimSpace(req.DirectorProfileID); id != "" {
+	if id := strings.TrimSpace(directorProfileID); id != "" {
 		if _, err := s.startDirector(r.Context(), p.ID, id); err != nil {
 			msg := err.Error()
 			if errors.Is(err, store.ErrNotFound) {

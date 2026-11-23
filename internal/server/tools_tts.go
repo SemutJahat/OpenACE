@@ -20,6 +20,9 @@ import (
 func init() {
 	agentTools["tts"] = (*Server).agentTTS
 	agentTools["tts-voices"] = (*Server).agentTTSVoices
+	apiRoutes = append(apiRoutes, func(s *Server, mux *http.ServeMux) {
+		mux.HandleFunc("GET /api/tts/voices", s.ttsVoices)
+	})
 }
 
 const (
@@ -200,6 +203,33 @@ func (s *Server) agentTTSVoices(w http.ResponseWriter, r *http.Request, b agentB
 		return
 	}
 	s.agentDone(w, nil, vs)
+}
+
+// ttsVoices serves GET /api/tts/voices: the voices the stored key can use,
+// for the voice pickers.
+func (s *Server) ttsVoices(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	key, err := s.elevenKey(ctx)
+	if err != nil {
+		var bad badInput
+		if errors.As(err, &bad) {
+			writeError(w, http.StatusBadRequest, err.Error())
+		} else {
+			writeError(w, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
+	defer cancel()
+	vs, err := s.ttsClient().Voices(tctx, key)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, ttsError(tctx, err).Error())
+		return
+	}
+	if vs == nil {
+		vs = []tts.Voice{}
+	}
+	writeJSON(w, http.StatusOK, vs)
 }
 
 // elevenKey is the stored ElevenLabs key; a missing one is the agent's 400.

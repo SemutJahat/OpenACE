@@ -1,0 +1,197 @@
+package server
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"openace/internal/catalog"
+	"openace/internal/store"
+)
+
+var titleVideoRoleIDs = []string{"researcher", "narration-writer", "narrator", "storyboarder", "animator", "reviewer", "publisher"}
+
+func tvRoles(profile string) map[string]string {
+	m := map[string]string{}
+	for _, r := range titleVideoRoleIDs {
+		m[r] = profile
+	}
+	return m
+}
+
+func tvEnv(t *testing.T) (*prodEnv, *fakeEleven) {
+	t.Helper()
+	f := newFakeEleven(t)
+	e := ttsEnv(t, map[string]string{"": sleepScript}, f, false, func(c *Config) { c.MasterDataRoot = t.TempDir(); c.PersonasRoot = t.TempDir() })
+	return e, f
+}
+
+func tvSeed(t *testing.T, e *prodEnv, persona store.Persona) (pid, cid, vid string) {
+	t.Helper()
+	ctx := context.Background()
+	st := e.srv.cfg.Store
+	p, err := st.CreatePersona(ctx, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cw, err := st.CreateCopywriting(ctx, store.Copywriting{Name: "Hook", Format: "# F", SigKey: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs, err := st.CreateVisualStyle(ctx, store.VisualStyle{Name: "Flat", Family: "f", ArtStyle: "a", Summary: "s", Style: "g", SigKey: "v1", Frames: []string{"01.jpg", "02.jpg", "03.jpg"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(e.srv.cfg.MasterDataRoot, "visual", vs.ID, "frames")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"01.jpg", "02.jpg"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("img"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p.ID, cw.ID, vs.ID
+}
+
+func TestTitleVideoChecks(t *testing.T) {
+	e, _ := tvEnv(t)
+	ctx := context.Background()
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "P", Identity: []byte(`{}`)})
+	in := func() titleVideoInput {
+		return titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)}
+	}
+	check := func(name string, in titleVideoInput, code int, msg string) {
+		t.Helper()
+		_, _, c, m := e.srv.startTitleVideo(ctx, in)
+		if c != code || m != msg {
+			t.Fatalf("%s: got %d %q, want %d %q", name, c, m, code, msg)
+		}
+		if n := e.productionCount(t); n != 0 {
+			t.Fatalf("%s: %d productions", name, n)
+		}
+	}
+	x := in()
+	x.PersonaID = "nope"
+	check("persona", x, 400, errNoPersona)
+	x = in()
+	x.CopywritingID = "nope"
+	check("copy", x, 400, errNoCopywriting)
+	x = in()
+	x.VisualStyleID = "nope"
+	check("style", x, 400, errNoVisualStyle)
+	check("key", in(), 400, "kunci ElevenLabs belum diisi; isi di halaman Agent")
+	e.putElevenKey(t)
+	check("voice", in(), 400, "pilih suara untuk persona ini, atau suara default di halaman Agent")
+	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	x = in()
+	x.Roles = nil
+	check("role", x, 400, "peran researcher belum punya profil")
+	x = in()
+	x.Roles = tvRoles("nope")
+	check("profile", x, 400, "profil untuk peran researcher tidak ditemukan")
+	if err := e.srv.cfg.Library.DeleteTeam(ctx, catalog.TitleVideoTeam); err != nil {
+		t.Fatal(err)
+	}
+	check("team", in(), 409, "team judul-ke-video tidak ada; jalankan ulang OpenACE untuk memulihkannya")
+}
+
+func tvPost(t *testing.T, e *prodEnv, pid, cid, vid, prof string) prodResp {
+	t.Helper()
+	code, body := e.do(t, "POST", "/api/productions", map[string]any{"title": "Judul X", "teamId": catalog.TitleVideoTeam,
+		"personaId": pid, "copywritingId": cid, "visualStyleId": vid, "roles": tvRoles(prof), "brief": "diabaikan"})
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	return decode[prodResp](t, body)
+}
+
+func TestTitleVideoBriefFiles(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1","colors":[{"name":"Merah","hex":"#f00","role":"utama"}],"fonts":{"heading":"Inter","body":"Lato"}}`), Logo: "logo.png"})
+	pdir := filepath.Join(e.srv.cfg.PersonasRoot, pid)
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pdir, "logo.png"), []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := tvPost(t, e, pid, cid, vid, prof)
+	got, err := e.srv.cfg.Store.GetProduction(context.Background(), r.Production["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PersonaID != pid || got.CopywritingID != cid || got.VisualStyleID != vid {
+		t.Fatalf("ids: %+v", got)
+	}
+	dir := filepath.Join(realHome(t), "productions", r.Production["id"].(string), "brief")
+	read := func(n string) string {
+		b, err := os.ReadFile(filepath.Join(dir, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if s := read("item.md"); !strings.Contains(s, "# Judul X") || !strings.Contains(s, "Goal: (tidak diisi)") {
+		t.Fatalf("item.md: %q", s)
+	}
+	if read("voice.txt") != "v1" {
+		t.Fatalf("voice.txt: %q", read("voice.txt"))
+	}
+	for _, n := range []string{"persona.md", "copywriting.md", "visual.md", "logo.png"} {
+		read(n)
+	}
+	ents, err := os.ReadDir(filepath.Join(dir, "visual"))
+	if err != nil || len(ents) != 2 {
+		t.Fatalf("visual/: %v %v", ents, err)
+	}
+}
+
+func TestTitleVideoBarePersona(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	if err := e.srv.cfg.Store.PutSetting(context.Background(), "tts.voice", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Polos", Identity: []byte(`{}`)})
+	r := tvPost(t, e, pid, cid, vid, prof)
+	dir := filepath.Join(realHome(t), "productions", r.Production["id"].(string), "brief")
+	b, err := os.ReadFile(filepath.Join(dir, "persona.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "## Warna") || strings.Contains(string(b), "## Font") {
+		t.Fatalf("persona.md: %s", b)
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, "logo.*")); len(m) != 0 {
+		t.Fatalf("logo: %v", m)
+	}
+	if v, err := os.ReadFile(filepath.Join(dir, "voice.txt")); err != nil || len(v) != 0 {
+		t.Fatalf("voice.txt: %q %v", v, err)
+	}
+}
+
+func TestTTSVoicesRoute(t *testing.T) {
+	e, _ := tvEnv(t)
+	code, body := e.do(t, "GET", "/api/tts/voices", nil)
+	if code != 400 {
+		t.Fatalf("no key: %d %s", code, body)
+	}
+	e.putElevenKey(t)
+	code, body = e.do(t, "GET", "/api/tts/voices", nil)
+	if code != 200 {
+		t.Fatalf("voices: %d %s", code, body)
+	}
+	vs := decode[[]map[string]any](t, body)
+	if len(vs) != 2 || vs[0]["id"] != "v1" || vs[0]["name"] != "Rani" {
+		t.Fatalf("voices: %s", body)
+	}
+}
