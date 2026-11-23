@@ -31,6 +31,10 @@ func init() {
 	apiRoutes = append(apiRoutes, func(s *Server, mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/plans", s.createPlan)
 		mux.HandleFunc("GET /api/plans", s.listPlans)
+		mux.HandleFunc("DELETE /api/plans/{id}", s.deletePlan)
+		mux.HandleFunc("GET /api/plan-items", s.listPlanItems)
+		mux.HandleFunc("PATCH /api/plan-items/{id}", s.patchPlanItem)
+		mux.HandleFunc("DELETE /api/plan-items/{id}", s.deletePlanItem)
 	})
 }
 
@@ -333,4 +337,266 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"plan": pj, "job": s.productionWithTasks(p, tasks)})
 	s.publishPlan(plan.ID, false)
+}
+
+const (
+	errPlanItemGone   = "konten tidak ditemukan"
+	errPlanItemLocked = "konten ini sudah di-generate"
+	errPlanGone       = "rencana tidak ditemukan"
+	errPlanLocked     = "ada konten rencana ini yang sudah di-generate"
+	planMaxSpanDays   = 62
+)
+
+type planItemJSON struct {
+	ID                 string `json:"id"`
+	PlanID             string `json:"planId"`
+	JobID              string `json:"jobId"`
+	Date               string `json:"date"`
+	Slot               int    `json:"slot"`
+	Title              string `json:"title"`
+	Goal               string `json:"goal"`
+	PersonaID          string `json:"personaId"`
+	PersonaName        string `json:"personaName"`
+	PersonaMissing     bool   `json:"personaMissing"`
+	CopywritingID      string `json:"copywritingId"`
+	CopywritingName    string `json:"copywritingName"`
+	CopywritingMissing bool   `json:"copywritingMissing"`
+	VisualStyleID      string `json:"visualStyleId"`
+	VisualStyleName    string `json:"visualStyleName"`
+	VisualStyleMissing bool   `json:"visualStyleMissing"`
+	Status             string `json:"status"`
+	ProductionID       string `json:"productionId"`
+}
+
+// itemLookup holds the names an item's references resolve to, read once per
+// request.
+type itemLookup struct {
+	plans              map[string]store.ContentPlan
+	personas, cws, vss map[string]string
+}
+
+func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
+	st := s.cfg.Store
+	l := &itemLookup{plans: map[string]store.ContentPlan{}, personas: map[string]string{}, cws: map[string]string{}, vss: map[string]string{}}
+	plans, err := st.ListPlans(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range plans {
+		l.plans[p.ID] = p
+	}
+	ps, err := st.ListPersonas(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		l.personas[p.ID] = p.Name
+	}
+	cs, err := st.ListCopywritings(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cs {
+		l.cws[c.ID] = c.Name
+	}
+	vs, err := st.ListVisualStyles(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vs {
+		l.vss[v.ID] = v.Name
+	}
+	return l, nil
+}
+
+func (l *itemLookup) out(it store.PlanItem) planItemJSON {
+	p := l.plans[it.PlanID]
+	j := planItemJSON{ID: it.ID, PlanID: it.PlanID, JobID: p.ProductionID, Date: it.Date, Slot: it.Slot, Title: it.Title, Goal: it.Goal,
+		PersonaID: p.PersonaID, CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Status: it.Status, ProductionID: it.ProductionID}
+	var ok bool
+	j.PersonaName, ok = l.personas[p.PersonaID]
+	j.PersonaMissing = !ok
+	j.CopywritingName, ok = l.cws[it.CopywritingID]
+	j.CopywritingMissing = !ok
+	j.VisualStyleName, ok = l.vss[it.VisualStyleID]
+	j.VisualStyleMissing = !ok
+	return j
+}
+
+func (s *Server) listPlanItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	from, to := q.Get("from"), q.Get("to")
+	if !validDate(from) || !validDate(to) {
+		writeError(w, http.StatusBadRequest, "from dan to harus berformat YYYY-MM-DD")
+		return
+	}
+	if from > to || addDays(from, planMaxSpanDays-1) < to {
+		writeError(w, http.StatusBadRequest, "rentang tanggal maksimal 62 hari")
+		return
+	}
+	ctx := r.Context()
+	items, err := s.cfg.Store.PlanItemsInRange(ctx, from, to, q.Get("personaId"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	l, err := s.itemLookup(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]planItemJSON, len(items))
+	for i, it := range items {
+		out[i] = l.out(it)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// itemError answers a store error for a plan item.
+func itemError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, errPlanItemGone)
+	case errors.Is(err, store.ErrPlanLocked):
+		writeError(w, http.StatusConflict, errPlanItemLocked)
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+func (s *Server) patchPlanItem(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title         *string `json:"title"`
+		Goal          *string `json:"goal"`
+		CopywritingID *string `json:"copywritingId"`
+		VisualStyleID *string `json:"visualStyleId"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	st := s.cfg.Store
+	it, err := st.GetPlanItem(ctx, r.PathValue("id"))
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	if it.Status != store.PlanItemPlanned {
+		itemError(w, store.ErrPlanLocked)
+		return
+	}
+	changed := false
+	if req.Title != nil {
+		it.Title, changed = strings.TrimSpace(*req.Title), true
+	}
+	if req.Goal != nil {
+		it.Goal, changed = strings.TrimSpace(*req.Goal), true
+	}
+	if msg := titleGoalError(it.Title, it.Goal); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if req.CopywritingID != nil {
+		if _, err := st.GetCopywriting(ctx, *req.CopywritingID); errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, errNoCopywriting)
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		it.CopywritingID, changed = *req.CopywritingID, true
+	}
+	if req.VisualStyleID != nil {
+		if _, err := st.GetVisualStyle(ctx, *req.VisualStyleID); errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusBadRequest, errNoVisualStyle)
+			return
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		it.VisualStyleID, changed = *req.VisualStyleID, true
+	}
+	if changed {
+		if it, err = st.UpdatePlanItem(ctx, it); err != nil {
+			itemError(w, err)
+			return
+		}
+	}
+	l, err := s.itemLookup(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, l.out(it))
+	if changed {
+		s.publishPlan(it.PlanID, false)
+	}
+}
+
+func (s *Server) deletePlanItem(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	it, err := s.cfg.Store.GetPlanItem(ctx, r.PathValue("id"))
+	if err == nil {
+		err = s.cfg.Store.DeletePlanItem(ctx, it.ID)
+	}
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+	s.publishPlan(it.PlanID, false)
+}
+
+// deletePlan drops a plan and cancels its job's unfinished tasks. Locked items
+// are checked first so nothing is stopped for a plan that cannot be deleted.
+func (s *Server) deletePlan(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	st := s.cfg.Store
+	fail := func(err error) { writeError(w, http.StatusInternalServerError, err.Error()) }
+	plan, err := st.GetPlan(ctx, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, errPlanGone)
+		return
+	} else if err != nil {
+		fail(err)
+		return
+	}
+	items, err := st.ListPlanItems(ctx, plan.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	for _, it := range items {
+		if it.Status != store.PlanItemPlanned {
+			writeError(w, http.StatusConflict, errPlanLocked)
+			return
+		}
+	}
+	if e := s.cfg.Pipeline; e != nil && plan.ProductionID != "" {
+		tasks, err := st.ListTasks(ctx, plan.ProductionID)
+		if err != nil {
+			fail(err)
+			return
+		}
+		for _, t := range tasks {
+			if err := e.Cancel(ctx, t.ID); err != nil {
+				s.flushProductions()
+				fail(err)
+				return
+			}
+		}
+		s.flushProductions()
+	}
+	if err := st.DeletePlan(ctx, plan.ID); errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, errPlanGone)
+		return
+	} else if errors.Is(err, store.ErrPlanLocked) {
+		writeError(w, http.StatusConflict, errPlanLocked)
+		return
+	} else if err != nil {
+		fail(err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+	s.publishPlan(plan.ID, true)
 }

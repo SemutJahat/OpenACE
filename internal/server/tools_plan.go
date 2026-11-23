@@ -18,6 +18,17 @@ const (
 	planMaxGoal   = 500
 )
 
+// titleGoalError checks a trimmed title and goal; "" means both are fine.
+func titleGoalError(title, goal string) string {
+	if c := utf8.RuneCountInString(title); c < 1 || c > planMaxTitle {
+		return fmt.Sprintf("judul wajib 1 sampai %d karakter", planMaxTitle)
+	}
+	if c := utf8.RuneCountInString(goal); c < 1 || c > planMaxGoal {
+		return fmt.Sprintf("goal wajib 1 sampai %d karakter", planMaxGoal)
+	}
+	return ""
+}
+
 func init() {
 	agentTools["plan-save"] = (*Server).agentPlanSave
 }
@@ -79,12 +90,8 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 			return
 		}
 		title, goal := strings.TrimSpace(f.Title), strings.TrimSpace(f.Goal)
-		if c := utf8.RuneCountInString(title); c < 1 || c > planMaxTitle {
-			s.agentDone(w, badInput{fmt.Sprintf("item %d: judul wajib 1 sampai %d karakter", n, planMaxTitle)}, nil)
-			return
-		}
-		if c := utf8.RuneCountInString(goal); c < 1 || c > planMaxGoal {
-			s.agentDone(w, badInput{fmt.Sprintf("item %d: goal wajib 1 sampai %d karakter", n, planMaxGoal)}, nil)
+		if msg := titleGoalError(title, goal); msg != "" {
+			s.agentDone(w, badInput{fmt.Sprintf("item %d: %s", n, msg)}, nil)
 			return
 		}
 		perDate[f.Date]++

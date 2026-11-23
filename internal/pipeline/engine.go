@@ -1227,6 +1227,28 @@ func (e *Engine) Stop(ctx context.Context, taskID string) error {
 	if t.Status != StatusRunning && t.Status != StatusNeedsYou {
 		return ErrConflict
 	}
+	return e.failStopped(ctx, t)
+}
+
+// Cancel ends a task that is not finished, for the owner dropping its job: a
+// running or needs_you task behaves like Stop, a queued or backlog task fails
+// at once, and a done or failed task is left as it is.
+func (e *Engine) Cancel(ctx context.Context, taskID string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, err := e.Store.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t.Status == StatusDone || t.Status == StatusFailed {
+		return nil
+	}
+	return e.failStopped(ctx, t)
+}
+
+// failStopped kills t's session, fails it as stopped by the owner and runs the
+// schedule. The caller holds e.mu.
+func (e *Engine) failStopped(ctx context.Context, t store.Task) error {
 	if t.SessionID != "" {
 		e.forget(t.SessionID)
 		e.Starter.StopSession(t.SessionID, false)

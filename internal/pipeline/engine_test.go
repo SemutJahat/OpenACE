@@ -1654,3 +1654,37 @@ func TestNewProductionAnalysisKind(t *testing.T) {
 		t.Error("content instructions mention analysis/")
 	}
 }
+
+func TestCancel(t *testing.T) {
+	r := newRig(t, 1)
+	pa := r.newProd(t, "riset-naskah")
+	pb := r.newProd(t, "riset-naskah")
+	wantStatus(t, r.task(t, pa.ID, "research"), "running")
+	q := r.task(t, pb.ID, "research")
+	wantStatus(t, q, "queued")
+
+	if err := r.e.Cancel(ctx, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := r.task(t, pb.ID, "research")
+	wantStatus(t, got, "failed")
+	if got.Note != "dihentikan pemilik" || got.EndedAt == nil {
+		t.Fatalf("%+v", got)
+	}
+
+	run := r.task(t, pa.ID, "research")
+	writeFile(t, pa.Dir, "research/research.md")
+	if err := r.e.Report(ctx, run.SessionID, run.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.task(t, pa.ID, "research"), "done")
+	if err := r.e.Cancel(ctx, run.ID); err != nil {
+		t.Fatalf("cancel done: %v", err)
+	}
+	if after := r.task(t, pa.ID, "research"); after.Status != "done" || after.Note != "" {
+		t.Fatalf("done task changed: %+v", after)
+	}
+	if err := r.e.Cancel(ctx, "tidak-ada"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+}

@@ -56,7 +56,7 @@ func seedPlanRefs(t *testing.T, e *prodEnv) planSeed {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.ReplacePlanItems(ctx, pl.ID, []store.PlanItem{{Date: "2026-11-01", Slot: 1, Title: x.title, Goal: "g"}}); err != nil {
+		if _, err := st.ReplacePlanItems(ctx, pl.ID, []store.PlanItem{{Date: "2026-11-01", Slot: 1, Title: x.title, Goal: "g", CopywritingID: cw.ID, VisualStyleID: vs.ID}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -213,5 +213,239 @@ func TestPlanFailedWithoutItems(t *testing.T) {
 		if p.ID == r.Plan.ID && p.Status != "gagal" {
 			t.Fatalf("status %s: %s", p.Status, body)
 		}
+	}
+}
+
+type itemResp struct {
+	ID, PlanID, JobID, Date, Title, Goal, PersonaID, PersonaName   string
+	CopywritingID, CopywritingName, VisualStyleID, VisualStyleName string
+	Status, ProductionID, Error                                    string
+	Slot                                                           int
+	PersonaMissing, CopywritingMissing, VisualStyleMissing         bool
+}
+
+func getItems(t *testing.T, e *prodEnv, query string) []itemResp {
+	t.Helper()
+	code, body := e.do(t, "GET", "/api/plan-items"+query, nil)
+	wantCode(t, "items "+query, code, body, 200)
+	return decode[[]itemResp](t, body)
+}
+
+func TestPlanItemsRange(t *testing.T) {
+	e, s := plansEnv(t)
+	for name, q := range map[string]string{
+		"no to":    "?from=2026-11-01",
+		"bad from": "?from=2026-11-5&to=2026-11-30",
+		"reversed": "?from=2026-11-30&to=2026-11-01",
+		"63 days":  "?from=2026-11-01&to=2027-01-02",
+	} {
+		code, body := e.do(t, "GET", "/api/plan-items"+q, nil)
+		want := "from dan to harus berformat YYYY-MM-DD"
+		if name == "reversed" || name == "63 days" {
+			want = "rentang tanggal maksimal 62 hari"
+		}
+		if code != 400 || decode[itemResp](t, body).Error != want {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+	}
+	// 62 days inclusive is fine
+	getItems(t, e, "?from=2026-11-01&to=2027-01-01")
+
+	items := getItems(t, e, "?from=2026-11-01&to=2026-11-30")
+	if len(items) != 2 {
+		t.Fatalf("items: %+v", items)
+	}
+	titles := map[string]itemResp{}
+	for _, it := range items {
+		titles[it.Title] = it
+	}
+	a := titles["Judul Lama"]
+	if a.PersonaID != s.p1 || a.PersonaName != "Brand Satu" || a.CopywritingName != "Hook tanya" || a.VisualStyleName != "Flat" ||
+		a.PersonaMissing || a.Status != "direncanakan" || a.Date != "2026-11-01" || a.Slot != 1 || a.PlanID == "" {
+		t.Fatalf("item: %+v", a)
+	}
+	if got := getItems(t, e, "?from=2026-11-01&to=2026-11-30&personaId="+s.p2); len(got) != 1 || got[0].Title != "Judul Lain" {
+		t.Fatalf("filter: %+v", got)
+	}
+	code, body := e.do(t, "GET", "/api/plan-items?from=2026-12-01&to=2026-12-02", nil)
+	if code != 200 || string(body) != "[]\n" && string(body) != "[]" {
+		t.Fatalf("empty: %d %q", code, body)
+	}
+}
+
+func TestPlanItemsDeletedRefs(t *testing.T) {
+	e, s := plansEnv(t)
+	code, body := e.do(t, "DELETE", "/api/personas/"+s.p1, nil)
+	wantCode(t, "del persona", code, body, 204)
+	code, body = e.do(t, "DELETE", "/api/copywritings/"+s.cw, nil)
+	wantCode(t, "del copywriting", code, body, 204)
+	items := getItems(t, e, "?from=2026-11-01&to=2026-11-30")
+	if len(items) != 2 {
+		t.Fatalf("items: %+v", items)
+	}
+	for _, it := range items {
+		if !it.CopywritingMissing || it.CopywritingName != "" || it.VisualStyleMissing {
+			t.Fatalf("copywriting refs: %+v", it)
+		}
+		if it.Title == "Judul Lama" && (!it.PersonaMissing || it.PersonaName != "") {
+			t.Fatalf("persona refs: %+v", it)
+		}
+		if it.Title == "Judul Lain" && it.PersonaMissing {
+			t.Fatalf("other persona: %+v", it)
+		}
+	}
+}
+
+func firstItem(t *testing.T, e *prodEnv, title string) itemResp {
+	t.Helper()
+	for _, it := range getItems(t, e, "?from=2026-11-01&to=2026-11-30") {
+		if it.Title == title {
+			return it
+		}
+	}
+	t.Fatalf("no item %q", title)
+	return itemResp{}
+}
+
+func TestPatchPlanItem(t *testing.T) {
+	e, s := plansEnv(t)
+	it := firstItem(t, e, "Judul Lama")
+	path := "/api/plan-items/" + it.ID
+
+	code, body := e.do(t, "PATCH", path, map[string]any{"title": "  Baru  ", "goal": "  tujuan baru "})
+	wantCode(t, "patch", code, body, 200)
+	if r := decode[itemResp](t, body); r.Title != "Baru" || r.Goal != "tujuan baru" || r.ID != it.ID {
+		t.Fatalf("patched: %s", body)
+	}
+	if got := firstItem(t, e, "Baru"); got.Goal != "tujuan baru" {
+		t.Fatalf("saved: %+v", got)
+	}
+
+	code, body = e.do(t, "PATCH", path, map[string]any{"title": "   "})
+	if want := "judul wajib 1 sampai 150 karakter"; code != 400 || decode[itemResp](t, body).Error != want {
+		t.Fatalf("blank title: %d %s", code, body)
+	}
+	code, body = e.do(t, "PATCH", path, map[string]any{"goal": strings.Repeat("x", 501)})
+	if want := "goal wajib 1 sampai 500 karakter"; code != 400 || decode[itemResp](t, body).Error != want {
+		t.Fatalf("long goal: %d %s", code, body)
+	}
+	code, body = e.do(t, "PATCH", path, map[string]any{"copywritingId": "nope"})
+	if code != 400 || decode[itemResp](t, body).Error != errNoCopywriting {
+		t.Fatalf("copywriting: %d %s", code, body)
+	}
+	code, body = e.do(t, "PATCH", path, map[string]any{"visualStyleId": "nope"})
+	if code != 400 || decode[itemResp](t, body).Error != errNoVisualStyle {
+		t.Fatalf("visual: %d %s", code, body)
+	}
+	vs2, err := e.srv.cfg.Store.CreateVisualStyle(context.Background(), store.VisualStyle{Name: "Retro", Family: "retro", ArtStyle: "cat", Summary: "r", Style: "s", SigKey: "v2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body = e.do(t, "PATCH", path, map[string]any{"visualStyleId": vs2.ID})
+	wantCode(t, "visual patch", code, body, 200)
+	if r := decode[itemResp](t, body); r.VisualStyleID != vs2.ID || r.VisualStyleName != "Retro" || r.Title != "Baru" || r.CopywritingID != s.cw {
+		t.Fatalf("visual patched: %s", body)
+	}
+	code, body = e.do(t, "PATCH", path, map[string]any{})
+	wantCode(t, "empty patch", code, body, 200)
+
+	code, body = e.do(t, "PATCH", "/api/plan-items/nope", map[string]any{"title": "x"})
+	if code != 404 || decode[itemResp](t, body).Error != "konten tidak ditemukan" {
+		t.Fatalf("unknown: %d %s", code, body)
+	}
+	if err := e.srv.cfg.Store.SetPlanItemStatus(context.Background(), it.ID, "diproduksi", "x"); err != nil {
+		t.Fatal(err)
+	}
+	code, body = e.do(t, "PATCH", path, map[string]any{"title": "Lagi"})
+	if code != 409 || decode[itemResp](t, body).Error != "konten ini sudah di-generate" {
+		t.Fatalf("locked: %d %s", code, body)
+	}
+}
+
+func TestDeletePlanItem(t *testing.T) {
+	e, _ := plansEnv(t)
+	it := firstItem(t, e, "Judul Lama")
+	locked := firstItem(t, e, "Judul Lain")
+	code, body := e.do(t, "DELETE", "/api/plan-items/"+it.ID, nil)
+	wantCode(t, "delete", code, body, 204)
+	code, body = e.do(t, "DELETE", "/api/plan-items/"+it.ID, nil)
+	if code != 404 || decode[itemResp](t, body).Error != "konten tidak ditemukan" {
+		t.Fatalf("again: %d %s", code, body)
+	}
+	if err := e.srv.cfg.Store.SetPlanItemStatus(context.Background(), locked.ID, "diproduksi", "x"); err != nil {
+		t.Fatal(err)
+	}
+	code, body = e.do(t, "DELETE", "/api/plan-items/"+locked.ID, nil)
+	if code != 409 || decode[itemResp](t, body).Error != "konten ini sudah di-generate" {
+		t.Fatalf("locked: %d %s", code, body)
+	}
+}
+
+func createdPlan(t *testing.T, e *prodEnv, s planSeed) planResp {
+	t.Helper()
+	code, body := e.do(t, "POST", "/api/plans", planBody(s, map[string]any{"profileId": e.profile(t, "claude")}))
+	wantCode(t, "create", code, body, 201)
+	return decode[planResp](t, body)
+}
+
+func jobTasks(t *testing.T, e *prodEnv, jobID string) []map[string]any {
+	t.Helper()
+	code, body := e.do(t, "GET", "/api/productions/"+jobID, nil)
+	wantCode(t, "job", code, body, 200)
+	return decode[prodResp](t, body).Tasks
+}
+
+func TestDeletePlanStopsJob(t *testing.T) {
+	e, s := plansEnv(t)
+	r := createdPlan(t, e, s)
+	job := r.Job["id"].(string)
+	if ts := jobTasks(t, e, job); len(ts) == 0 || ts[0]["status"] != "running" {
+		t.Fatalf("tasks: %v", ts)
+	}
+	code, body := e.do(t, "DELETE", "/api/plans/"+r.Plan.ID, nil)
+	wantCode(t, "delete", code, body, 204)
+	for _, tk := range jobTasks(t, e, job) {
+		if tk["status"] != "failed" {
+			t.Fatalf("task not failed: %v", tk)
+		}
+	}
+	code, body = e.do(t, "GET", "/api/plans", nil)
+	wantCode(t, "list", code, body, 200)
+	for _, p := range decode[[]struct{ ID string }](t, body) {
+		if p.ID == r.Plan.ID {
+			t.Fatalf("plan still listed: %s", body)
+		}
+	}
+	code, body = e.do(t, "DELETE", "/api/plans/"+r.Plan.ID, nil)
+	if code != 404 || decode[itemResp](t, body).Error != "rencana tidak ditemukan" {
+		t.Fatalf("again: %d %s", code, body)
+	}
+}
+
+func TestDeletePlanLocked(t *testing.T) {
+	e, s := plansEnv(t)
+	r := createdPlan(t, e, s)
+	ctx := context.Background()
+	st := e.srv.cfg.Store
+	items, err := st.ReplacePlanItems(ctx, r.Plan.ID, []store.PlanItem{
+		{Date: "2026-11-24", Slot: 1, Title: "A", Goal: "g"}, {Date: "2026-11-24", Slot: 2, Title: "B", Goal: "g"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPlanItemStatus(ctx, items[0].ID, "diproduksi", "x"); err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.do(t, "DELETE", "/api/plans/"+r.Plan.ID, nil)
+	if code != 409 || decode[itemResp](t, body).Error != "ada konten rencana ini yang sudah di-generate" {
+		t.Fatalf("locked: %d %s", code, body)
+	}
+	if left, _ := st.ListPlanItems(ctx, r.Plan.ID); len(left) != 2 {
+		t.Fatalf("items changed: %+v", left)
+	}
+	if _, err := st.GetPlan(ctx, r.Plan.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ts := jobTasks(t, e, r.Job["id"].(string)); ts[0]["status"] != "running" {
+		t.Fatalf("task touched: %v", ts)
 	}
 }
