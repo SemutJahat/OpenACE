@@ -220,6 +220,18 @@ CREATE TABLE masterdata_job_sources (production_id TEXT NOT NULL, kind TEXT NOT 
 	PRIMARY KEY (production_id, source_key));
 CREATE TABLE personas (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
 	identity TEXT NOT NULL DEFAULT '{}', logo TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`,
+	`CREATE TABLE content_plans (id TEXT PRIMARY KEY, persona_id TEXT NOT NULL, copywriting_id TEXT NOT NULL DEFAULT '',
+	visual_style_id TEXT NOT NULL DEFAULT '', start_date TEXT NOT NULL, days INTEGER NOT NULL, per_day INTEGER NOT NULL,
+	generate_mode TEXT NOT NULL DEFAULT 'now', generate_days_before INTEGER NOT NULL DEFAULT 0,
+	direction TEXT NOT NULL DEFAULT '', production_id TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX content_plans_production ON content_plans(production_id);
+CREATE TABLE plan_items (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, date TEXT NOT NULL, slot INTEGER NOT NULL,
+	title TEXT NOT NULL, goal TEXT NOT NULL, copywriting_id TEXT NOT NULL DEFAULT '',
+	visual_style_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'direncanakan',
+	production_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX plan_items_plan ON plan_items(plan_id);
+CREATE INDEX plan_items_date ON plan_items(date);`,
 }
 
 type Store struct {
