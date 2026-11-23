@@ -27,7 +27,7 @@ jadi kosakata bersama: agent yang membedah video ber-gaya serupa memakai nama ya
 ## Bukan tujuan
 
 - Fitur impor umum (paket gaya lain): kalau perlu nanti, dirancang terpisah.
-- Video sumber: gaya bawaan tidak punya sumber video dan tidak menandai apa pun sebagai "sudah dianalisis".
+- Mengunduh video contoh: hanya URL-nya yang disimpan sebagai referensi (lihat `sources`).
 - Mengubah gaya bawaan saat versi aplikasi berganti (tidak ada sinkronisasi ulang).
 
 ## Bentuk data tiap gaya
@@ -40,7 +40,11 @@ jadi kosakata bersama: agent yang membedah video ber-gaya serupa memakai nama ya
   `pacing` (`slow`/`medium`/`fast`), `camera`, disusun dari isi prompt. Harus lolos `VisualSignature.Validate`.
 - `frames`: satu poster (`01.jpg`) dari situs sumber. Poster 16:9 kecuali Variety Captions (9:16); kartu memotongnya
   dengan `object-cover` seperti frame lain.
-- `sources`: kosong. `productionId`: kosong.
+- `sources`: satu entri, video contoh gaya itu di situs sumber (permintaan pemilik, ditambahkan setelah Task 2):
+  `url` = `https://vincentwei1021.github.io/mg-styles-15/videos/<slug>.mp4`, `key` = `web:` + url,
+  `platform` = `web`, `creator` = `Vincentwei1021`, `title` = judul film (`work_en`). Kunci `web:` tidak pernah
+  dihasilkan dari video yang dianalisis, jadi tidak bentrok dengan dedup. `style` juga mendapat baris
+  `Reference video: <url>` sebelum baris atribusi. `productionId`: kosong.
 
 ## Cara kerja
 

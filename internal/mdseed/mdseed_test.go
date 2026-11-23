@@ -56,6 +56,10 @@ func TestStylesDataValid(t *testing.T) {
 		if !strings.HasSuffix(s.Style, attribution) || !strings.Contains(s.Style, "\n## Prompt\n") {
 			t.Errorf("%s: style lacks prompt heading or attribution", s.Slug)
 		}
+		wantVideo := "https://vincentwei1021.github.io/mg-styles-15/videos/" + s.Slug + ".mp4"
+		if s.Video != wantVideo || s.Title == "" || !strings.Contains(s.Style, "Reference video: "+s.Video) {
+			t.Errorf("%s: bad video %q / title %q / style reference", s.Slug, s.Video, s.Title)
+		}
 		if s.Summary == "" || len([]rune(s.Summary)) > 1000 {
 			t.Errorf("%s: bad summary length", s.Slug)
 		}
@@ -88,12 +92,23 @@ func TestSeedVisualOnce(t *testing.T) {
 		t.Fatalf("got %d styles", len(list))
 	}
 	for _, v := range list {
-		if len(v.Frames) != 1 || v.Frames[0] != "01.jpg" || len(v.Sources) != 0 {
-			t.Errorf("%s: frames %v sources %v", v.Name, v.Frames, v.Sources)
+		if len(v.Frames) != 1 || v.Frames[0] != "01.jpg" {
+			t.Errorf("%s: frames %v", v.Name, v.Frames)
+		}
+		if len(v.Sources) != 1 {
+			t.Fatalf("%s: sources %v", v.Name, v.Sources)
+		}
+		src := v.Sources[0]
+		if src.Key != "web:"+src.URL || !strings.HasPrefix(src.URL, "https://vincentwei1021.github.io/mg-styles-15/videos/") ||
+			src.Platform != "web" || src.Creator != "Vincentwei1021" || src.Title == "" {
+			t.Errorf("%s: source %+v", v.Name, src)
 		}
 		if _, err := os.Stat(filepath.Join(root, "visual", v.ID, "01.jpg")); err != nil {
 			t.Errorf("%s: %v", v.Name, err)
 		}
+	}
+	if list[0].Name != "Frame-by-Frame" || list[14].Name != "Variety Captions" {
+		t.Errorf("order: first %q last %q", list[0].Name, list[14].Name)
 	}
 	if v, _ := st.GetSetting(ctx, SettingKey); v != "done" {
 		t.Errorf("setting = %q", v)

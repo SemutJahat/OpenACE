@@ -33,6 +33,8 @@ type Style struct {
 	ArtStyle  string                     `json:"artStyle"`
 	Style     string                     `json:"style"`
 	Poster    string                     `json:"poster"`
+	Video     string                     `json:"video"`
+	Title     string                     `json:"title"`
 	Signature masterdata.VisualSignature `json:"signature"`
 }
 
@@ -66,7 +68,9 @@ func SeedVisual(ctx context.Context, st *store.Store, root string) (added int, e
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return 0, err
 	}
-	for _, s := range styles {
+	// Insert in reverse so the list (newest first) shows the site order.
+	for i := len(styles) - 1; i >= 0; i-- {
+		s := styles[i]
 		ok, err := seedOne(ctx, st, base, s)
 		if err != nil {
 			return added, fmt.Errorf("%s: %w", s.Name, err)
@@ -103,6 +107,7 @@ func seedOne(ctx context.Context, st *store.Store, base string, s Style) (bool, 
 	v, err := st.CreateVisualStyle(ctx, store.VisualStyle{
 		Name: s.Name, Summary: s.Summary, Family: family, ArtStyle: s.ArtStyle, Signature: sig,
 		SigKey: masterdata.VisualKey(family, s.ArtStyle), Style: s.Style, Frames: []string{"01.jpg"},
+		Sources: []store.SourceInfo{{Key: "web:" + s.Video, URL: s.Video, Platform: "web", Creator: "Vincentwei1021", Title: s.Title}},
 	})
 	var dup *store.DuplicateStyleError
 	if errors.As(err, &dup) {
