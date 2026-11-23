@@ -176,6 +176,11 @@ export default function Board({
             {production && (
               <p className="truncate text-sm text-muted-foreground">Team {teamName || production.templateId || "-"}</p>
             )}
+            {production?.persona && (
+              <p className="truncate text-sm text-muted-foreground">
+                {production.persona.name} · {production.copywriting?.name ?? "-"} · {production.visualStyle?.name ?? "-"}
+              </p>
+            )}
           </div>
         </div>
 

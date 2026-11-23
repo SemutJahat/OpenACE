@@ -19,6 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 import { isInsideTerminal } from "../../sheetGuards"
+import { openProduction } from "../../nav"
+import ProduceDialog from "./ProduceDialog"
 
 export const ITEM_STATUS_LABEL: Record<PlanItem["status"], string> = {
   direncanakan: "Direncanakan",
@@ -94,6 +96,7 @@ function Body({
   const [styles, setStyles] = useState<VisualStyle[]>([])
   const [saving, setSaving] = useState(false)
   const [confirm, setConfirm] = useState(false)
+  const [producing, setProducing] = useState(false)
   const planned = cur.status === "direncanakan"
 
   useEffect(() => {
@@ -140,6 +143,11 @@ function Body({
               Lihat job
             </Button>
           )}
+          {cur.productionId && (
+            <Button variant="link" className="h-auto p-0" onClick={() => openProduction(cur.productionId)}>
+              Lihat produksi
+            </Button>
+          )}
         </div>
         <div className="grid gap-2">
           <Label htmlFor="pi-title">Judul</Label>
@@ -180,12 +188,25 @@ function Body({
           disabled={!planned || saving}
           onChange={(v) => save({ visualStyleId: v }, "Gaya visual diganti")}
         />
-        <div className="flex justify-start">
+        <div className="flex justify-start gap-2">
+          <Button disabled={!planned} onClick={() => setProducing(true)}>
+            Buat video
+          </Button>
           <Button variant="destructive" disabled={!planned} onClick={() => setConfirm(true)}>
             Hapus
           </Button>
         </div>
       </div>
+      <ProduceDialog
+        item={cur}
+        open={producing}
+        onOpenChange={setProducing}
+        onDone={() => {
+          // Server sets the item to diproduksi: reload so the card and this sheet show it.
+          onChanged()
+          onClose()
+        }}
+      />
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}

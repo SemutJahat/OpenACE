@@ -2,13 +2,13 @@ import { expect, test } from "vitest"
 import { newId, slug } from "./ids"
 
 test("slug normalizes names", () => {
-  expect(slug(" Riset & Naskah! ")).toBe("riset-naskah")
+  expect(slug(" Judul & Video! ")).toBe("judul-video")
   expect(slug("???")).toBe("")
 })
 
 test("newId rejects empty slug and collisions", () => {
   expect(newId("???", ["a"]).error).toMatch(/kosong|huruf/)
-  expect(newId("Riset Naskah", ["riset-naskah"]).error).toMatch(/sudah ada/)
+  expect(newId("Judul Video", ["judul-video"]).error).toMatch(/sudah ada/)
   expect(newId("Baru", ["lama"])).toEqual({ id: "baru" })
 })
 

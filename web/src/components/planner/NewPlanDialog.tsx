@@ -25,7 +25,7 @@ interface Option {
   name: string
 }
 
-function Pick({
+export function Pick({
   id,
   label,
   value,

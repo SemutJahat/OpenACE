@@ -80,7 +80,7 @@ export const PERSONA_SECTIONS: PersonaSection[] = [
 export const emptyIdentity = (): PersonaIdentity => ({
   slogan: "", story: "", vision: "", mission: "", culture: "", audience: "", offerings: "",
   personality: "", tone: "", language: "", communication: "", behavior: "",
-  colors: [], fonts: { heading: "", body: "" }, sensory: "", designNotes: "",
+  colors: [], fonts: { heading: "", body: "" }, sensory: "", designNotes: "", voice: "",
 })
 
 export const PERSONA_EXAMPLE: { name: string; description: string; identity: PersonaIdentity } = {
@@ -107,6 +107,7 @@ export const PERSONA_EXAMPLE: { name: string; description: string; identity: Per
     fonts: { heading: "Poppins Bold", body: "Inter Regular" },
     sensory: "Jingle pendek bunyi sendok di cangkir, musik lo-fi akustik, uap kopi di tiap pembuka.",
     designNotes: "Sudut membulat, banyak ruang kosong, ikon garis tipis, teks tidak lebih dari dua baris.",
+    voice: "",
   },
 }
 

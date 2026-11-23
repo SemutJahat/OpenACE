@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
   createProduction,
-  parseSourceUrls,
-  RISK_TEXT,
+  listCopywritings,
+  listPersonas,
+  listVisualStyles,
   listProductions,
   listProfiles,
   listAssets,
@@ -10,6 +11,9 @@ import {
   listRoles,
   listTeams,
   type AssetInfo,
+  type Copywriting,
+  type Persona,
+  type VisualStyle,
   type ImageEngine,
   type ProductionInfo,
   type Profile,
@@ -17,7 +21,7 @@ import {
   type Team,
 } from "../api"
 import { toast } from "sonner"
-import { ExclamationTriangleIcon, PlusIcon, VideoIcon } from "@radix-ui/react-icons"
+import { PlusIcon, VideoIcon } from "@radix-ui/react-icons"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -37,8 +41,11 @@ import { useEvents } from "../useEvents"
 import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
 import { AssetThumb } from "./Assets"
 import Board from "./Board"
-import SourceVideoInput from "../components/SourceVideoInput"
+import { Pick } from "../components/planner/NewPlanDialog"
+import { takePendingProduction, OPEN_PRODUCTION_EVENT } from "../nav"
 import { roleProfile } from "../roleProfile"
+
+const TITLE_TEAM = "judul-ke-video"
 
 const PLATFORMS = [
   { id: "youtube-shorts", label: "YouTube Shorts" },
@@ -64,7 +71,7 @@ function NewProduction({
   assets: AssetInfo[]
   onCreated: (id: string) => void
   onCancel: () => void
-  /** Reports whether the form is submitting or a source video is uploading. */
+  /** Reports whether the form is submitting. */
   onBusyChange?: (busy: boolean) => void
 }) {
   const [title, setTitle] = useState("")
@@ -80,17 +87,37 @@ function NewProduction({
   const [roles, setRoles] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const [links, setLinks] = useState("")
-  const [videos, setVideos] = useState<string[]>([])
-  const [uploading, setUploading] = useState(false)
   const [directorProfileId, setDirectorProfileId] = useState("")
+  const [goal, setGoal] = useState("")
+  const [personas, setPersonas] = useState<Persona[]>([])
+  const [copies, setCopies] = useState<Copywriting[]>([])
+  const [styles, setStyles] = useState<VisualStyle[]>([])
+  const [personaId, setPersonaId] = useState("")
+  const [copywritingId, setCopywritingId] = useState("")
+  const [visualStyleId, setVisualStyleId] = useState("")
 
   useEffect(() => {
-    onBusyChange?.(busy || uploading)
-  }, [busy, uploading, onBusyChange])
+    onBusyChange?.(busy)
+  }, [busy, onBusyChange])
   useEffect(() => () => onBusyChange?.(false), [onBusyChange])
 
   const team = teams.find((t) => t.id === teamId)
+  const titleVideo = teamId === TITLE_TEAM
+  useEffect(() => {
+    if (!titleVideo) return
+    let live = true
+    Promise.all([listPersonas(), listCopywritings(), listVisualStyles()])
+      .then(([pe, cw, vs]) => {
+        if (!live) return
+        setPersonas(pe ?? [])
+        setCopies(cw ?? [])
+        setStyles(vs ?? [])
+      })
+      .catch((e) => live && toast.error((e as Error).message))
+    return () => {
+      live = false
+    }
+  }, [titleVideo])
   const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
   // pilihan pemilik, lalu default team, lalu default peran, lalu profil pertama (string kosong dilewati)
   const profileFor = (r: string) => roleProfile(r, roles, team, roleInfos, profiles)
@@ -98,17 +125,11 @@ function NewProduction({
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError("")
-    const parsed = parseSourceUrls(links)
-    if (parsed.error) {
-      setError(parsed.error)
-      toast.error(parsed.error)
-      return
-    }
     setBusy(true)
     try {
       const map: Record<string, string> = {}
       for (const r of roleIds) map[r] = profileFor(r)
-      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, sourceUrls: parsed.urls, sourceVideos: videos, ...(directorProfileId ? { directorProfileId } : {}) })
+      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, ...(directorProfileId ? { directorProfileId } : {}), ...(titleVideo ? { goal: goal.trim(), personaId, copywritingId, visualStyleId } : {}) })
       toast.success("Produksi dibuat")
       onCreated(res.production.id)
     } catch (err) {
@@ -131,10 +152,43 @@ function NewProduction({
         <Label htmlFor="prod-title">Judul</Label>
         <Input id="prod-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor="prod-brief">Brief</Label>
-        <Textarea id="prod-brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} required />
-      </div>
+      {titleVideo ? (
+        <>
+          <div className="grid gap-2">
+            <Label htmlFor="prod-goal">Goal (opsional)</Label>
+            <Textarea id="prod-goal" value={goal} onChange={(e) => setGoal(e.target.value)} rows={3} />
+          </div>
+          <Pick
+            id="prod-persona"
+            label="Persona"
+            value={personaId}
+            onChange={setPersonaId}
+            options={personas}
+            empty="Belum ada persona — buat di halaman Persona."
+          />
+          <Pick
+            id="prod-copy"
+            label="Copywriting"
+            value={copywritingId}
+            onChange={setCopywritingId}
+            options={copies}
+            empty="Belum ada copywriting — tambahkan di Master Data › Copywriting."
+          />
+          <Pick
+            id="prod-visual"
+            label="Gaya visual"
+            value={visualStyleId}
+            onChange={setVisualStyleId}
+            options={styles}
+            empty="Belum ada gaya visual — tambahkan di Master Data › Visual."
+          />
+        </>
+      ) : (
+        <div className="grid gap-2">
+          <Label htmlFor="prod-brief">Brief</Label>
+          <Textarea id="prod-brief" value={brief} onChange={(e) => setBrief(e.target.value)} rows={5} required />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-4">
         <div className="grid gap-2">
           <Label>Team</Label>
@@ -227,28 +281,6 @@ function NewProduction({
           </Select>
         </div>
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor="prod-links">Tautan referensi (satu per baris, maks 5)</Label>
-        <Textarea
-          id="prod-links"
-          value={links}
-          onChange={(e) => setLinks(e.target.value)}
-          rows={3}
-          placeholder="https://www.youtube.com/watch?v=..."
-        />
-      </div>
-      {links.trim() && (
-        <Alert>
-          <ExclamationTriangleIcon />
-          <AlertDescription>{RISK_TEXT}</AlertDescription>
-        </Alert>
-      )}
-      <SourceVideoInput
-        onChange={(tokens, busyNow) => {
-          setVideos(tokens)
-          setUploading(busyNow)
-        }}
-      />
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Aset (opsional)</legend>
         <div className="grid max-h-56 gap-2 overflow-auto sm:grid-cols-2">
@@ -270,7 +302,7 @@ function NewProduction({
         <Button type="button" variant="outline" onClick={onCancel}>
           Batal
         </Button>
-        <Button type="submit" disabled={busy || uploading || !teamId || profiles.length === 0}>
+        <Button type="submit" disabled={busy || !teamId || profiles.length === 0 || (titleVideo && (!personaId || !copywritingId || !visualStyleId))}>
           {busy ? "Membuat..." : "Buat produksi"}
         </Button>
       </DialogFooter>
@@ -323,6 +355,17 @@ export default function Productions() {
     load()
     return () => clearTimeout(timer.current)
   }, [load])
+
+  // "Lihat produksi" from the calendar: open that board on mount and whenever asked again.
+  useEffect(() => {
+    const take = () => {
+      const id = takePendingProduction()
+      if (id) setOpen(id)
+    }
+    take()
+    window.addEventListener(OPEN_PRODUCTION_EVENT, take)
+    return () => window.removeEventListener(OPEN_PRODUCTION_EVENT, take)
+  }, [])
 
   const refreshList = useCallback(() => {
     clearTimeout(timer.current)

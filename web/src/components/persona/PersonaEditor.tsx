@@ -4,11 +4,13 @@ import { ChevronDownIcon, ChevronRightIcon, MagicWandIcon, PlusIcon, TrashIcon }
 import {
   createPersona,
   deletePersona,
+  listTTSVoices,
   personaLogoURL,
   updatePersona,
   uploadPersonaLogo,
   type Persona,
   type PersonaIdentity,
+  type TTSVoice,
 } from "../../api"
 import { applySectionExample, normalizeHex, normalizeIdentity, PERSONA_SECTIONS, validatePersona, type PersonaField } from "../../persona"
 import { isInsideTerminal } from "../../sheetGuards"
@@ -16,6 +18,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -39,6 +42,9 @@ export interface PersonaEditorProps {
 
 type TextKey = Exclude<keyof PersonaIdentity, "colors" | "fonts">
 
+// Radix Select has no empty-string item value, so the default voice uses a sentinel.
+const DEFAULT_VOICE = "__default"
+
 function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initial?: PersonaDraft; onClose: () => void; onSaved: () => void }) {
   const src = persona ?? initial
   const [name, setName] = useState(src?.name ?? "")
@@ -51,6 +57,23 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
   const [tried, setTried] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirm, setConfirm] = useState(false)
+  const [voices, setVoices] = useState<TTSVoice[]>([])
+  const [voicesError, setVoicesError] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    listTTSVoices()
+      .then((v) => live && setVoices(v ?? []))
+      .catch((e) => {
+        if (!live) return
+        setVoicesError(true)
+        // A missing ElevenLabs key is explained inline; other failures also get a toast.
+        if (!/elevenlabs/i.test((e as Error).message)) toast.error((e as Error).message)
+      })
+    return () => {
+      live = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!logo) {
@@ -159,6 +182,32 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
     )
   }
 
+  function renderVoice() {
+    const cur = identity.voice
+    const listed = voices.some((v) => v.id === cur)
+    return (
+      <div key="voice" className="grid gap-1.5">
+        <Label htmlFor="pf-voice">Suara</Label>
+        <p className="text-xs text-muted-foreground">Suara narasi untuk video persona ini.</p>
+        <Select value={cur || DEFAULT_VOICE} onValueChange={(v) => setText("voice", v === DEFAULT_VOICE ? "" : v)} disabled={voicesError}>
+          <SelectTrigger id="pf-voice" className="w-full" aria-label="Suara">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={DEFAULT_VOICE}>(suara default)</SelectItem>
+            {cur && !listed && <SelectItem value={cur}>{cur}</SelectItem>}
+            {voices.map((v) => (
+              <SelectItem key={v.id} value={v.id}>
+                {v.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {voicesError && <p className="text-xs text-muted-foreground">Isi kunci ElevenLabs di halaman Agent</p>}
+      </div>
+    )
+  }
+
   function renderColors(f: PersonaField) {
     return (
       <div key="colors" className="grid gap-1.5">
@@ -256,6 +305,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
                       </div>
                     )}
                     {sec.fields.map(renderField)}
+                    {sec.id === "dasar" && renderVoice()}
                   </div>
                 )}
               </section>

@@ -152,6 +152,9 @@ export interface ProductionInfo {
   status: string
   createdAt: string
   taskCounts: Record<string, number> | null
+  persona?: { id: string; name: string } | null
+  copywriting?: { id: string; name: string } | null
+  visualStyle?: { id: string; name: string } | null
 }
 
 export interface NewProduction {
@@ -166,6 +169,10 @@ export interface NewProduction {
   sourceUrls?: string[]
   sourceVideos?: string[]
   directorProfileId?: string
+  goal?: string
+  personaId?: string
+  copywritingId?: string
+  visualStyleId?: string
 }
 
 export interface ChatMessage {
@@ -716,6 +723,8 @@ export interface PersonaIdentity {
   fonts: { heading: string; body: string }
   sensory: string
   designNotes: string
+  /** ID suara ElevenLabs; kosong berarti suara default. */
+  voice: string
 }
 
 export interface Persona {
@@ -879,3 +888,16 @@ export const updatePlanItem = (
 export const deletePlanItem = (id: string) =>
   request<void>(`/api/plan-items/${encodeURIComponent(id)}`, { method: "DELETE" })
 export const deletePlan = (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" })
+
+export const produceItem = (id: string, roles: Record<string, string>) =>
+  request<{ production: ProductionInfo; tasks: TaskInfo[]; item: PlanItem }>(
+    `/api/plan-items/${encodeURIComponent(id)}/produce`,
+    json("POST", { roles }),
+  )
+
+export interface TTSVoice {
+  id: string
+  name: string
+  labels: Record<string, string>
+}
+export const listTTSVoices = () => request<TTSVoice[]>("/api/tts/voices")
