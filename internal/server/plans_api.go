@@ -78,6 +78,17 @@ func planStatus(itemCount int, prod *store.Production, tasks []store.Task) (stat
 	return planStatusFail, false
 }
 
+// validDate reports whether s is a canonical YYYY-MM-DD date.
+func validDate(s string) bool {
+	d, err := time.Parse("2006-01-02", s)
+	return err == nil && d.Format("2006-01-02") == s
+}
+
+// normTitle folds case and whitespace so titles compare loosely.
+func normTitle(s string) string {
+	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
+}
+
 func addDays(date string, n int) string {
 	d, err := time.Parse("2006-01-02", date)
 	if err != nil {
@@ -213,8 +224,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	start, err := time.Parse("2006-01-02", req.StartDate)
-	if err != nil || start.Format("2006-01-02") != req.StartDate {
+	if !validDate(req.StartDate) {
 		bad("tanggal mulai harus berformat YYYY-MM-DD")
 		return
 	}

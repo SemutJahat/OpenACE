@@ -163,6 +163,8 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseFrames(args, stderr)
 	case "copywriting", "visual":
 		return parseMaster(cmd, args, stderr)
+	case "plan":
+		return parsePlan(args, stderr)
 
 	case "say":
 		text := strings.TrimSpace(strings.Join(args, " "))
@@ -1127,4 +1129,36 @@ func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return request{}, false
 	}
 	return request{"visual-save", body, printIDName}, true
+}
+
+// parsePlan handles `openace plan save --file plan/plan.json`.
+func parsePlan(args []string, stderr io.Writer) (request, bool) {
+	const use = "pemakaian: openace plan save --file plan/plan.json"
+	if len(args) == 0 || args[0] != "save" {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	fs := newFlags("plan save", stderr)
+	file := fs.String("file", "", "file rencana")
+	pos, err := parseFlags(fs, args[1:])
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) != 0 || *file == "" {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	if !relPath("plan save", *file, stderr) {
+		return request{}, false
+	}
+	return request{"plan-save", map[string]any{"file": *file}, func(data []byte, out io.Writer) error {
+		var r struct {
+			Saved int `json:"saved"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(out, "tersimpan: %d konten\n", r.Saved)
+		return err
+	}}, true
 }

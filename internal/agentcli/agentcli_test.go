@@ -756,3 +756,23 @@ func TestPrintCheck(t *testing.T) {
 		t.Errorf("%q %v", out.String(), err)
 	}
 }
+
+func TestParsePlan(t *testing.T) {
+	var e bytes.Buffer
+	r, ok := parse("plan", []string{"save", "--file", "plan/plan.json"}, &e)
+	if !ok || r.action != "plan-save" || r.body["file"] != "plan/plan.json" || len(r.body) != 1 {
+		t.Fatalf("save %+v", r)
+	}
+	for _, args := range [][]string{{"save"}, {"save", "--file", "/etc/x"}, {"foo"}, nil} {
+		if _, ok := parse("plan", args, &e); ok {
+			t.Errorf("%v accepted", args)
+		}
+	}
+	if !strings.Contains(e.String(), "pemakaian: openace plan save --file plan/plan.json") {
+		t.Errorf("usage %q", e.String())
+	}
+	f := newFake(t, 200, `{"saved":4}`)
+	if c, o, _ := run("plan", []string{"save", "--file", "plan/plan.json"}, envFor(f.sock)); c != 0 || o != "tersimpan: 4 konten\n" {
+		t.Errorf("%d %q", c, o)
+	}
+}
