@@ -44,7 +44,7 @@ func tvSeed(t *testing.T, e *prodEnv, persona store.Persona) (pid, cid, vid stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(e.srv.cfg.MasterDataRoot, "visual", vs.ID, "frames")
+	dir := filepath.Join(e.srv.cfg.MasterDataRoot, "visual", vs.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestTitleVideoBarePersona(t *testing.T) {
 func TestTTSVoicesRoute(t *testing.T) {
 	e, _ := tvEnv(t)
 	code, body := e.do(t, "GET", "/api/tts/voices", nil)
-	if code != 400 {
+	if code != 400 || decode[map[string]string](t, body)["error"] != "kunci elevenlabs belum diisi di halaman Agent" {
 		t.Fatalf("no key: %d %s", code, body)
 	}
 	e.putElevenKey(t)

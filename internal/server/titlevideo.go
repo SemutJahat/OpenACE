@@ -217,7 +217,7 @@ func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, pe
 		}
 	}
 	if root, id := s.cfg.MasterDataRoot, vs.ID; root != "" && id != "" && filepath.Base(id) == id && id != "." && id != ".." {
-		src := filepath.Join(root, "visual", id, "frames")
+		src := filepath.Join(root, "visual", id)
 		if fi, err := os.Lstat(src); err == nil && fi.IsDir() {
 			vdir := filepath.Join(dir, "visual")
 			if err := os.MkdirAll(vdir, 0o755); err != nil {
