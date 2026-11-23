@@ -29,6 +29,17 @@ export interface NewProfile {
   extraArgs: string[]
 }
 
+export interface AgentModel {
+  id: string
+  label: string
+}
+
+export interface AgentModels {
+  models: AgentModel[]
+  source: "cli" | "preset" | "none"
+  error?: string
+}
+
 export interface SessionInfo {
   id: string
   profileId: string
@@ -368,6 +379,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 export const listAgents = () => request<AgentInfo[]>("/api/agents")
 export const listProfiles = () => request<Profile[]>("/api/profiles")
 export const createProfile = (p: NewProfile) => request<Profile>("/api/profiles", json("POST", p))
+export const updateProfile = (id: string, p: Omit<NewProfile, "agentId">) =>
+  request<Profile>(`/api/profiles/${encodeURIComponent(id)}`, json("PUT", p))
+export const listAgentModels = (agentId: string) =>
+  request<AgentModels>(`/api/agents/${encodeURIComponent(agentId)}/models`)
 export const deleteProfile = (id: string) =>
   request<void>(`/api/profiles/${encodeURIComponent(id)}`, { method: "DELETE" })
 export const listSessions = () => request<SessionInfo[]>("/api/sessions")

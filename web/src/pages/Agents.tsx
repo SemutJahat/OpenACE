@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import {
-  createProfile,
   deleteProfile,
   listAgents,
   listProfiles,
   type AgentInfo,
   type Profile,
 } from "../api"
+import ProfileForm from "../components/ProfileForm"
 import ClonerPrereqs from "../components/ClonerPrereqs"
 import RemotionSetup from "../components/RemotionSetup"
 import { Credentials, ImageEngines, Voice } from "../components/ToolSettings"
@@ -19,9 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PersonIcon } from "@radix-ui/react-icons"
@@ -32,18 +30,13 @@ export default function Agents() {
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [name, setName] = useState("")
-  const [agentId, setAgentId] = useState("")
-  const [model, setModel] = useState("")
-  const [effort, setEffort] = useState("")
-  const [extra, setExtra] = useState("")
+  const [editing, setEditing] = useState<Profile | null>(null)
 
   const load = useCallback(async () => {
     try {
       const [a, p] = await Promise.all([listAgents(), listProfiles()])
       setAgents(a ?? [])
       setProfiles(p ?? [])
-      setAgentId((cur) => cur || (a?.[0]?.id ?? ""))
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -54,29 +47,6 @@ export default function Agents() {
   useEffect(() => {
     load()
   }, [load])
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setError("")
-    try {
-      await createProfile({
-        name,
-        agentId,
-        model,
-        effort,
-        extraArgs: extra.split(/\s+/).filter(Boolean),
-      })
-      toast.success(`Profil ${name} disimpan.`)
-      setName("")
-      setModel("")
-      setEffort("")
-      setExtra("")
-      await load()
-    } catch (err) {
-      setError((err as Error).message)
-      toast.error((err as Error).message)
-    }
-  }
 
   async function remove(id: string) {
     setError("")
@@ -186,9 +156,14 @@ export default function Agents() {
                           </div>
                         </div>
                       </div>
-                      <Button size="sm" variant="outline" onClick={() => remove(p.id)}>
-                        Hapus
-                      </Button>
+                      <div className="flex shrink-0 gap-2">
+                        <Button size="sm" variant="outline" onClick={() => setEditing(p)}>
+                          Ubah
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => remove(p.id)}>
+                          Hapus
+                        </Button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -202,44 +177,7 @@ export default function Agents() {
               <CardDescription>Buat profil agent baru.</CardDescription>
             </CardHeader>
             <CardContent>
-              <form className="grid max-w-md gap-4" onSubmit={submit}>
-                <div className="grid gap-2">
-                  <Label htmlFor="prof-name">Nama</Label>
-                  <Input id="prof-name" value={name} onChange={(e) => setName(e.target.value)} required />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="prof-agent">Agent</Label>
-                  <Select value={agentId} onValueChange={setAgentId} required>
-                    <SelectTrigger id="prof-agent" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {agents.map((a) => (
-                        <SelectItem key={a.id} value={a.id}>
-                          {a.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="prof-model">Model</Label>
-                  <Input id="prof-model" value={model} onChange={(e) => setModel(e.target.value)} />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="prof-effort">Effort</Label>
-                  <Input id="prof-effort" value={effort} onChange={(e) => setEffort(e.target.value)} />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="prof-extra">Argumen tambahan</Label>
-                  <Input id="prof-extra" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="--debug --foo" />
-                </div>
-                <div>
-                  <Button type="submit" disabled={!agentId}>
-                    Simpan profil
-                  </Button>
-                </div>
-              </form>
+              <ProfileForm agents={agents} onSaved={load} />
             </CardContent>
           </Card>
         </TabsContent>
@@ -263,6 +201,25 @@ export default function Agents() {
           <YouTubeSettings />
         </TabsContent>
       </Tabs>
+
+      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+        <DialogContent data-ui>
+          <DialogHeader>
+            <DialogTitle>Ubah profil</DialogTitle>
+          </DialogHeader>
+          {editing && (
+            <ProfileForm
+              key={editing.id}
+              agents={agents}
+              initial={editing}
+              onSaved={() => {
+                setEditing(null)
+                load()
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

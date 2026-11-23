@@ -228,6 +228,8 @@ Halaman **Aset** adalah perpustakaan karakter, lokasi, dan materi lain yang dipa
 
 ### Halaman Agent
 
+Profil agent bisa diubah lewat tombol **Ubah**. Kolom Model berupa dropdown dari daftar model CLI (misalnya `agy models`), dengan pilihan **Default** dan **Lainnya…** untuk mengetik sendiri.
+
 Selain profil agent, halaman Agent punya enam bagian:
 
 - **Kunci layanan:** kunci `gemini`, `elevenlabs`, dan `openai`. Hanya status "terisi" dan waktu ubah yang ditampilkan.
