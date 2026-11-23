@@ -9,6 +9,7 @@ import {
   type PlanItem,
   type VisualStyle,
 } from "../../api"
+import { formatDateID } from "../../calendar"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -129,7 +130,7 @@ function Body({
     <>
       <SheetHeader className="gap-1 border-b p-4 pr-12">
         <SheetTitle className="truncate text-lg">{cur.title}</SheetTitle>
-        <SheetDescription>{cur.date}</SheetDescription>
+        <SheetDescription>{formatDateID(cur.date)}</SheetDescription>
       </SheetHeader>
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -142,14 +143,15 @@ function Body({
         </div>
         <div className="grid gap-2">
           <Label htmlFor="pi-title">Judul</Label>
-          <Input id="pi-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <Input id="pi-title" disabled={!planned} value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="pi-goal">Tujuan</Label>
-          <Textarea id="pi-goal" value={goal} onChange={(e) => setGoal(e.target.value)} rows={4} />
+          <Textarea id="pi-goal" disabled={!planned} value={goal} onChange={(e) => setGoal(e.target.value)} rows={4} />
         </div>
+        {!planned && <p className="text-sm text-muted-foreground">Konten ini sudah di-generate dan tidak bisa diubah.</p>}
         <div className="flex justify-end">
-          <Button disabled={saving || !title.trim() || (title === cur.title && goal === cur.goal)} onClick={() => save({ title: title.trim(), goal }, "Tersimpan")}>
+          <Button disabled={!planned || saving || !title.trim() || (title === cur.title && goal === cur.goal)} onClick={() => save({ title: title.trim(), goal }, "Tersimpan")}>
             {saving ? "Menyimpan..." : "Simpan"}
           </Button>
         </div>

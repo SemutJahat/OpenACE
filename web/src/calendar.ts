@@ -26,6 +26,14 @@ export const MONTH_NAMES = [
   "Desember",
 ]
 
+const DAY_LONG = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"]
+
+/** "Selasa, 24 November 2026" from a YYYY-MM-DD string, local date. */
+export function formatDateID(date: string): string {
+  const d = parse(date)
+  return `${DAY_LONG[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`
+}
+
 export const DAY_NAMES = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
 
 export function addDays(date: string, n: number): string {

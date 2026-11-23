@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Plan, PlanItem } from "./api"
-import { PERSONA_COLORS, addDays, groupByDate, inMonth, monthGrid, personaColor, ribbonDays, splitCards, todayISO } from "./calendar"
+import { PERSONA_COLORS, addDays, formatDateID, groupByDate, inMonth, monthGrid, personaColor, ribbonDays, splitCards, todayISO } from "./calendar"
 
 describe("calendar", () => {
   it("monthGrid covers November 2026 in 6 Monday-first weeks", () => {
@@ -23,6 +23,10 @@ describe("calendar", () => {
   })
   it("todayISO uses the local date", () => {
     expect(todayISO(new Date(2026, 10, 24, 23, 59))).toBe("2026-11-24")
+  })
+  it("formatDateID", () => {
+    expect(formatDateID("2026-11-24")).toBe("Selasa, 24 November 2026")
+    expect(formatDateID("2027-01-01")).toBe("Jumat, 1 Januari 2027")
   })
   it("inMonth", () => {
     expect(inMonth("2026-11-30", 2026, 10)).toBe(true)

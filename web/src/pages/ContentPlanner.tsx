@@ -4,6 +4,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@radi
 import { deletePlan, listPersonas, listPlanItems, listPlans, type Persona, type Plan, type PlanItem } from "../api"
 import {
   DAY_NAMES,
+  formatDateID,
   MONTH_NAMES,
   groupByDate,
   inMonth,
@@ -70,7 +71,9 @@ export default function ContentPlanner() {
   const [plansVersion, setPlansVersion] = useState(0)
   const [focusId, setFocusId] = useState("")
   const [failedDelete, setFailedDelete] = useState<Plan | null>(null)
+  const [popover, setPopover] = useState("")
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const reqId = useRef(0)
 
   const grid = useMemo(() => monthGrid(year, month0), [year, month0])
   const first = grid[0][0]
@@ -79,14 +82,16 @@ export default function ContentPlanner() {
   const byDate = useMemo(() => groupByDate(items), [items])
 
   const load = useCallback(async () => {
+    const id = ++reqId.current
     try {
       const [it, pl] = await Promise.all([listPlanItems(first, last, personaId === ALL ? undefined : personaId), listPlans()])
+      if (id !== reqId.current) return
       setItems(it ?? [])
       setPlans(pl ?? [])
       setPlansVersion((v) => v + 1)
       setError("")
     } catch (e) {
-      setError((e as Error).message)
+      if (id === reqId.current) setError((e as Error).message)
     }
   }, [first, last, personaId])
 
@@ -100,10 +105,12 @@ export default function ContentPlanner() {
       .catch(() => {})
   }, [])
 
+  const loadRef = useRef(load)
+  loadRef.current = load
   useEvents((m) => {
     if (m.type !== "plan" && m.type !== "task" && m.type !== "production") return
     clearTimeout(timer.current)
-    timer.current = setTimeout(load, 500)
+    timer.current = setTimeout(() => loadRef.current(), 500)
   }, load)
 
   const shift = (delta: number) => {
@@ -127,10 +134,11 @@ export default function ContentPlanner() {
   return (
     <div data-ui className="mx-auto max-w-6xl">
       <PageHeader
+        className="flex-col items-stretch"
         title="Content Planner"
         description="Kalender konten per persona, disusun agent dan bisa kamu ubah."
         actions={
-          <>
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Bulan sebelumnya">
               <ChevronLeftIcon />
             </Button>
@@ -163,7 +171,7 @@ export default function ContentPlanner() {
               <PlusIcon />
               Rencana baru
             </Button>
-          </>
+          </div>
         }
       />
       <JobStrip kind="plan" label="Job Content Planner" focusId={focusId} onFocusDone={focusDone} />
@@ -212,7 +220,10 @@ export default function ContentPlanner() {
                           : "bg-muted text-muted-foreground",
                     )}
                   >
-                    <span className="truncate">
+                    <span
+                      className="truncate"
+                      title={plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName}
+                    >
                       {plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName}
                     </span>
                     {plan.rebuilding && plan.status !== "menyusun" && (
@@ -259,16 +270,23 @@ export default function ContentPlanner() {
                           <Card key={it.id} item={it} onOpen={setSelected} />
                         ))}
                         {more > 0 && (
-                          <Popover>
+                          <Popover open={popover === date} onOpenChange={(o) => setPopover(o ? date : "")}>
                             <PopoverTrigger asChild>
                               <Button variant="ghost" size="sm" className="h-5 justify-start px-1.5 text-xs text-muted-foreground">
                                 +{more} lainnya
                               </Button>
                             </PopoverTrigger>
                             <PopoverContent className="grid w-64 gap-1 p-2">
-                              <div className="px-1 pb-1 text-xs font-medium text-muted-foreground">{date}</div>
+                              <div className="px-1 pb-1 text-xs font-medium text-muted-foreground">{formatDateID(date)}</div>
                               {list.map((it) => (
-                                <Card key={it.id} item={it} onOpen={setSelected} />
+                                <Card
+                                  key={it.id}
+                                  item={it}
+                                  onOpen={(i) => {
+                                    setPopover("")
+                                    setSelected(i)
+                                  }}
+                                />
                               ))}
                             </PopoverContent>
                           </Popover>

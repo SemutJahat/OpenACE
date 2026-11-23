@@ -112,7 +112,7 @@ export default function NewPlanDialog({
   }, [open])
 
   const disabled =
-    busy || !personaId || !copywritingId || !visualStyleId || !profileId || !startDate || days < 1 || perDay < 1 || (mode === "before" && daysBefore < 0)
+    busy || !personaId || !copywritingId || !visualStyleId || !profileId || !startDate || days < 1 || perDay < 1 || (mode === "before" && (daysBefore < 1 || daysBefore > 30))
 
   async function submit() {
     setBusy(true)
@@ -204,9 +204,10 @@ export default function NewPlanDialog({
               {mode === "before" && (
                 <Input
                   type="number"
-                  min={0}
+                  min={1}
+                  max={30}
                   value={daysBefore}
-                  onChange={(e) => setDaysBefore(num(e.target.value, 0))}
+                  onChange={(e) => setDaysBefore(Math.min(30, num(e.target.value, 1)))}
                   aria-label="Jumlah hari sebelum tanggalnya"
                   className="w-20"
                 />
