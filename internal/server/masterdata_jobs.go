@@ -279,27 +279,9 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	profile := strings.TrimSpace(req.ProfileID)
-	if profile == "" {
-		role, err := lib.Role(ctx, roleID)
-		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		profile = strings.TrimSpace(role.DefaultProfileID)
-	}
-	if profile == "" {
-		profile = strings.TrimSpace(tpl.Roles[roleID])
-	}
-	if profile == "" {
-		writeError(w, http.StatusBadRequest, errPickProfile)
-		return
-	}
-	if _, err := s.cfg.Store.GetProfile(ctx, profile); errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusBadRequest, errNoProfile)
-		return
-	} else if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	profile, code, msg := s.jobProfile(ctx, tpl, roleID, req.ProfileID)
+	if code != 0 {
+		writeError(w, code, msg)
 		return
 	}
 
@@ -387,4 +369,30 @@ func writeJobErr(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
+}
+
+// jobProfile picks the agent profile of a job's role: the requested one, else
+// the role's default, else the team's. A failure comes back as an HTTP code and
+// message; success has code 0.
+func (s *Server) jobProfile(ctx context.Context, tpl catalog.Team, roleID, requested string) (string, int, string) {
+	profile := strings.TrimSpace(requested)
+	if profile == "" {
+		role, err := s.cfg.Library.Role(ctx, roleID)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			return "", http.StatusInternalServerError, err.Error()
+		}
+		profile = strings.TrimSpace(role.DefaultProfileID)
+	}
+	if profile == "" {
+		profile = strings.TrimSpace(tpl.Roles[roleID])
+	}
+	if profile == "" {
+		return "", http.StatusBadRequest, errPickProfile
+	}
+	if _, err := s.cfg.Store.GetProfile(ctx, profile); errors.Is(err, store.ErrNotFound) {
+		return "", http.StatusBadRequest, errNoProfile
+	} else if err != nil {
+		return "", http.StatusInternalServerError, err.Error()
+	}
+	return profile, 0, ""
 }
