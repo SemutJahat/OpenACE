@@ -2,7 +2,7 @@
 
 *Open Agentic Creator Environment.* Aplikasi web lokal yang menjalankan agent CLI (Claude Code, Codex, Antigravity CLI, OpenCode) sebagai satu kru untuk membuat konten pendek 9:16. Rancangan lengkap ada di [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
 
-Status: **Plan 7 (ekspor dan unggah YouTube), plan terakhir v1.** Fondasinya: Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), Plan 4 (render video dan carousel dengan Remotion), Plan 5 (Cloner: `openace fetch` dan `openace transcribe`, team Clone & Reproduce), dan Plan 6 (Reviewer dan Director). Plan 7 menambah Publisher: ia menyusun teks dan file per platform di `export/<platform>/`, tiap paket bisa diunduh sebagai zip, ada halaman Galeri, dan paket YouTube Shorts bisa diunggah langsung dari UI. Ada enam team bawaan.
+Status: **Plan 7 (ekspor dan unggah YouTube), plan terakhir v1.** Fondasinya: Plan 1 (server, penyimpanan, sesi agent di PTY, terminal live di web), Plan 2 (produksi, papan kanban, mesin pipeline), Plan 3 (peran, skill, team, kunci layanan, mesin gambar, TTS, perpustakaan aset), Plan 4 (render video dan carousel dengan Remotion), Plan 5 (`openace fetch` dan `openace transcribe`), dan Plan 6 (Reviewer dan Director). Plan 7 menambah Publisher: ia menyusun teks dan file per platform di `export/<platform>/`, tiap paket bisa diunduh sebagai zip, ada halaman Galeri, dan paket YouTube Shorts bisa diunggah langsung dari UI. Fitur Judul ke Video menambah team bawaan baru yang membuat video dari judul; team bawaan sekarang Carousel dan Judul ke Video.
 
 ## Yang dibuat sekarang
 
@@ -65,17 +65,15 @@ Tombol **Produksi baru** membuka form:
 
 | Isian | Keterangan |
 |---|---|
-| Judul dan brief | Brief ditulis ke `brief.md` di folder produksi. |
+| Judul dan brief | Brief ditulis ke `brief.md` di folder produksi. Untuk team Judul ke Video, brief disembunyikan dan form meminta Judul, Goal (opsional), serta Persona, Copywriting, dan Gaya visual (ketiganya wajib). |
 | Team | Pilih salah satu team (bawaan atau buatanmu). Alur peran mengikuti team itu. |
 | Bahasa | Default `id`. |
 | Platform | YouTube Shorts, Instagram, Facebook, TikTok. |
 | Profil per peran | Satu dropdown profil agent untuk tiap peran di team. Isian awalnya dari pemetaan team, lalu profil default peran, lalu profil pertama. Pemetaan disimpan per produksi. |
 | Mesin gambar | Pilihan mesin gambar untuk produksi ini (kosong: ikut team atau default). |
 | Aset | Pilih aset aktif dari perpustakaan. Versi terbarunya disalin ke `assets/<id>/v<n>/` dan dikunci untuk produksi ini. |
-| Tautan referensi | Satu link per baris, paling banyak 5, hanya YouTube, TikTok, atau Instagram. Prompt tugas menampilkannya di bawah `Tautan referensi:`. Saat terisi, form menampilkan peringatan risiko hak cipta (lihat bagian Cloner). |
-| Video referensi | File MP4, MOV, atau WebM dari komputermu, paling banyak 3, masing-masing paling besar 500 MB. Tiap file langsung diunggah dengan progres; tombol Buat menunggu unggahan selesai. Lihat bagian Cloner. |
 
-Setelah dibuat, papan produksi itu langsung terbuka dan tugas yang siap langsung antre. Sembilan peran bawaan (Researcher, Cloner, Scriptwriter, Designer, Narrator, Composer, Publisher, Reviewer, Director) ada di halaman Peran. Team dengan Reviewer atau Publisher baru ditambahkan oleh plan yang membawa alatnya; sementara itu kamu bisa membuatnya sendiri di halaman Team.
+Setelah dibuat, papan produksi itu langsung terbuka dan tugas yang siap langsung antre. Peran bawaan (antara lain Researcher, Penulis Narasi, Storyboarder, Animator, Scriptwriter, Designer, Narrator, Composer, Publisher, Reviewer, Director) ada di halaman Peran. Team dengan Reviewer atau Publisher baru ditambahkan oleh plan yang membawa alatnya; sementara itu kamu bisa membuatnya sendiri di halaman Team.
 
 ### Kolom papan
 
@@ -143,7 +141,7 @@ Director adalah satu sesi agent per produksi yang memantau produksi dan bisa kam
 
 ### Publisher dan ekspor
 
-Team bawaan Explainer Pendek, Cerita Pendek, Carousel, dan Clone & Reproduce punya tahap `publish` (peran Publisher) setelah `review`. Karena Reviewer berhenti di persetujuan akhir, Publisher baru jalan setelah kamu menekan **Setujui**. Team bawaan yang belum kamu ubah dan peran Publisher di-upgrade otomatis saat server dinyalakan.
+Team bawaan Carousel dan Judul ke Video punya tahap `publish` (peran Publisher) setelah `review`. Karena Reviewer berhenti di persetujuan akhir, Publisher baru jalan setelah kamu menekan **Setujui**. Team bawaan yang belum kamu ubah dan peran Publisher di-upgrade otomatis saat server dinyalakan.
 
 Publisher menulis teks tiap platform ke `export/<platform>/post.json` (paling besar 64 KiB, UTF-8, field lain ditolak), lalu menjalankan `openace export pack --platform <id>`. ID platform: `youtube-shorts`, `instagram`, `facebook`, `tiktok`.
 
@@ -187,7 +185,7 @@ Menu di samping sekarang berisi Produksi, Peran, Skill, Team, Aset, dan Agent.
 
 ### Peran
 
-Halaman **Peran** mengelola sembilan peran bawaan dan peran buatanmu: nama, instruksi, pola output wajib, profil default, dan daftar skill. Peran yang dipakai sebuah team tidak bisa dihapus.
+Halaman **Peran** mengelola peran bawaan dan peran buatanmu: nama, instruksi, pola output wajib, profil default, dan daftar skill. Peran yang dipakai sebuah team tidak bisa dihapus.
 
 ### Skill
 
@@ -195,24 +193,20 @@ Halaman **Skill** mengelola perpustakaan skill (format Claude: folder berisi `SK
 
 - Skill disimpan di `<OPENACE_HOME>/skills/<nama>/`. Agent membacanya lewat `"$OPENACE_BIN" skill show <nama>` atau `skill path <nama>`.
 - Skill bawaan disalin ke folder itu kalau foldernya belum ada. Saat start, skill bawaan yang isinya masih persis salah satu versi bawaan lama diperbarui ke versi terbaru; skill yang sudah kamu ubah **tidak pernah ditimpa**. Skill bawaan tidak bisa dihapus, tetapi tombol **Kembalikan ke bawaan** menimpanya dengan versi yang tertanam di binary.
-- Skill bawaan: `research-sources`, `content-blueprint`, `script-short-explainer`, `script-short-story`, `storyboard-format`, `character-sheet`, `visual-style`, `carousel-design`, `narration-tts`, `platform-specs`, `review-rubric`, `remotion-composition`.
+- Skill bawaan: `research-sources`, `content-blueprint`, `script-short-explainer`, `script-short-story`, `storyboard-format`, `character-sheet`, `visual-style`, `carousel-design`, `narration-tts`, `platform-specs`, `review-rubric`, `remotion-composition`, `title-narration`, `storyboard-timing`, `motion-animation`.
 
 ### Team
 
-Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, dan mesin gambar per peran. Enam team bawaan:
+Halaman **Team** mengatur alur peran (tahap dan urutannya), profil per peran, dan mesin gambar per peran. Dua team bawaan:
 
 | Team | Alur |
 |---|---|
-| Riset & Naskah (`riset-naskah`) | Researcher, lalu Scriptwriter. |
-| Riset, Naskah, Visual & Narasi (`riset-visual-narasi`) | Researcher, Scriptwriter, lalu Designer dan Narrator berjalan paralel. |
-| Explainer Pendek (`explainer-pendek`) | Researcher, Scriptwriter, lalu Designer (panduan gaya dan satu gambar per adegan) dan Narrator paralel, lalu Composer merender `renders/*.mp4`, lalu Reviewer. |
-| Cerita Pendek (`cerita-pendek`) | Scriptwriter, Designer (panduan gaya dan gambar adegan), Narrator, lalu Composer merender video, lalu Reviewer. |
 | Carousel (`carousel`) | Researcher, Scriptwriter, Designer (`design/carousel.md` dan gambar slide), lalu Composer merender `slides/*.png`, lalu Reviewer. |
-| Clone & Reproduce (`clone-reproduce`) | Cloner (fetch atau transcribe, lalu `source/blueprint.md`), Scriptwriter, lalu Designer (panduan gaya dan gambar adegan) dan Narrator paralel, lalu Composer merender video, lalu Reviewer. |
+| Judul ke Video (`judul-ke-video`) | Researcher, Penulis Narasi (narasi dan `script/sources.json`), Narrator (suara dan alignment kata), Storyboarder (`script/storyboard.json`), Animator (adegan Remotion, render `renders/video.mp4`), Reviewer, lalu Publisher. Tahap: `research`, `narration-script`, `voice`, `storyboard`, `animate`, `review`, `publish`. |
 
-Sebuah tahap bisa punya **output wajib sendiri** yang menggantikan output peran (mis. Designer di Explainer Pendek wajib menghasilkan `design/*.png`, Composer di Carousel wajib `slides/*.png`). Output tahap belum bisa diatur dari halaman Team; editor menyimpannya apa adanya. Output tahap dibaca dari team saat dipakai, jadi mengubah team juga mengubah pemeriksaan selesai pada produksi yang sedang berjalan.
+Sebuah tahap bisa punya **output wajib sendiri** yang menggantikan output peran (mis. Composer di Carousel wajib `slides/*.png`). Output tahap belum bisa diatur dari halaman Team; editor menyimpannya apa adanya. Output tahap dibaca dari team saat dipakai, jadi mengubah team juga mengubah pemeriksaan selesai pada produksi yang sedang berjalan.
 
-Team bawaan dibuat kalau belum ada. Saat start, team bawaan yang alurnya (nama, jenis konten, dan tahap) masih persis versi bawaan lama diperbarui ke versi terbaru, mis. ditambah tahap review; profil dan mesin gambar per peran yang kamu pilih tetap. Team yang tahapnya sudah kamu ubah tidak disentuh. Tugas review menerima input dari semua tahap hulunya. Instruksi peran bawaan yang belum kamu ubah diperbarui otomatis saat start (profil default yang kamu pilih tetap).
+Team bawaan Explainer Pendek, Cerita Pendek, Riset & Naskah, Riset, Naskah, Visual & Narasi, dan Clone & Reproduce sudah dihapus (peran Cloner ikut dihapus selama tidak ada team atau tugas lama yang memakainya); hanya yang masih tersimpan sebagai bawaan yang dihapus, team buatanmu tidak disentuh. Team bawaan dibuat kalau belum ada. Saat start, team bawaan yang alurnya (nama, jenis konten, dan tahap) masih persis versi bawaan lama diperbarui ke versi terbaru, mis. ditambah tahap review; profil dan mesin gambar per peran yang kamu pilih tetap. Team yang tahapnya sudah kamu ubah tidak disentuh. Tugas review menerima input dari semua tahap hulunya. Instruksi peran bawaan yang belum kamu ubah diperbarui otomatis saat start (profil default yang kamu pilih tetap).
 
 ### Aset
 
@@ -223,7 +217,7 @@ Halaman **Aset** adalah perpustakaan karakter, lokasi, dan materi lain yang dipa
 - **Versi:** tiap perubahan file menambah versi baru; versi lama tetap tersimpan.
 - **Produksi mengunci versi.** Aset yang dipilih di form produksi (atau dipakai agent lewat `asset use`) disalin ke `assets/<id>/v<n>/` di folder produksi dan versinya dikunci. Perubahan aset sesudahnya tidak mengubah produksi yang berjalan; hanya `asset use --version <n>` yang menggeser kunci.
 - **Batas unggah:** hanya file gambar atau audio, paling besar 25 MiB per file dan 100 MiB per permintaan.
-- **Asal (origin):** `upload` (Unggahan), `role` (Buatan peran), atau `external` (Dari luar). Menyimpan file yang diambil Cloner dari luar (lewat "Simpan ke aset" maupun `openace asset save`) membuat aset `external` dengan URL sumbernya; kreator dan waktu ambil disimpan di meta versi itu.
+- **Asal (origin):** `upload` (Unggahan), `role` (Buatan peran), atau `external` (Dari luar). Menyimpan file yang diambil `openace fetch` dari luar (lewat "Simpan ke aset" maupun `openace asset save`) membuat aset `external` dengan URL sumbernya; kreator dan waktu ambil disimpan di meta versi itu.
 - Draf yang disimpan peran di sebuah produksi bisa dihapus sekaligus lewat API `DELETE /api/productions/<id>/draft-assets` (belum ada tombolnya di UI).
 
 ### Halaman Agent
@@ -236,7 +230,7 @@ Selain profil agent, halaman Agent punya enam bagian:
 - **Mesin gambar:** tambah, ubah, hapus, dan pilih mesin default.
 - **Suara narasi:** suara dan model ElevenLabs default (model awal `eleven_multilingual_v2`; `--voice` di `openace tts` menimpa suara default), dan model transkripsi (`stt.model`, awal `scribe_v2`).
 - **Remotion:** versi Node, status (`Belum disiapkan`, `Sedang disiapkan…`, `Siap`, `Gagal`, `Perlu disiapkan ulang`), log setup, dan tombol **Siapkan Remotion** (lihat bagian Render).
-- **Prasyarat Cloner:** status, versi, dan asal yt-dlp (terkelola OpenACE atau dari sistem) dengan tombol **Pasang yt-dlp** / **Perbarui yt-dlp**, serta asal ffmpeg (sistem atau bawaan Remotion). Lihat bagian Cloner.
+- **Prasyarat unduh video:** status, versi, dan asal yt-dlp (terkelola OpenACE atau dari sistem) dengan tombol **Pasang yt-dlp** / **Perbarui yt-dlp**, serta asal ffmpeg (sistem atau bawaan Remotion). Lihat bagian Unduh video.
 - **YouTube:** OAuth client milikmu dan tombol sambung ke kanal (lihat bagian Unggah ke YouTube).
 
 ## Alat untuk agent
@@ -280,7 +274,7 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 | `tts` | `narration-tts` |
 | `image` | salah satu dari `character-sheet`, `visual-style`, `carousel-design` |
 | `asset save` | salah satu dari `character-sheet`, `visual-style` |
-| `render video`, `render still` | `remotion-composition` |
+| `render video`, `render still` | `remotion-composition` (Animator punya skill ini bersama `motion-animation`; `motion-animation` saja tidak membuka `render`) |
 | `render frames`, `render probe` | salah satu dari `remotion-composition`, `review-rubric` |
 | `fetch`, `transcribe` | salah satu dari `content-blueprint`, `copywriting-format`, `visual-style-analysis` |
 | `plan save` | `content-planning` |
@@ -293,7 +287,7 @@ Server menolak dengan 403 `peran ini tidak boleh memakai <alat>` kalau peran tug
 
 - **Generate.** Di halaman Copywriting dan Visual, Generate memulai job analisis: paling banyak 10 video per job, dan Visual butuh minimal 2 video. Job analisis tidak muncul di daftar Produksi, Galeri, maupun badge Produksi.
 - **Dedup.** Video yang sudah dianalisis, sedang dianalisis, atau dobel dalam satu permintaan dilewati. Format atau gaya yang cocok dengan entri yang sudah ada dilaporkan "sama dengan <nama>" dan tidak ditambahkan (copywriting: hook, urutan struktur, dan pola CTA sama; visual: keluarga dan gaya seni sama).
-- **Persona.** Persona menyimpan identitas brand (warna `#RRGGBB`, font, logo PNG/JPEG/SVG/WebP sampai 5 MiB) dan bisa diisi dari template.
+- **Persona.** Persona menyimpan identitas brand (warna `#RRGGBB`, font, logo PNG/JPEG/SVG/WebP sampai 5 MiB, dan **Suara**) dan bisa diisi dari template. Suara adalah suara ElevenLabs yang dipilih dari `GET /api/tts/voices`; `(suara default)` berarti memakai suara default di halaman Agent. Tanpa kunci ElevenLabs, form menampilkan `Isi kunci ElevenLabs di halaman Agent`.
 
 ### Content Planner
 
@@ -302,6 +296,7 @@ Halaman **Content Planner** menampilkan kalender bulanan (Senin sampai Minggu) b
 - **Rencana baru.** Pilih persona, copywriting, gaya visual, tanggal mulai, jumlah hari, jumlah konten per hari, kapan konten dibuat (saat itu juga, atau sekian hari sebelum tanggalnya), arahan opsional, dan profil agent. Agent Content Planner lalu menyusun judul dan tujuan untuk tiap tanggal. Selama menyusun, kalender menampilkan pita `Sedang disusun…`; kalau gagal, pita merah `Penyusunan gagal` dengan `Lihat job` dan `Hapus`. Job-nya tampil di strip Job Content Planner di atas kalender.
 - **Yang dibaca job.** Folder `plan/` berisi `persona.md`, `copywriting.md`, `visual.md`, `slots.json` (jumlah konten per tanggal) dan `previous.md` (judul rencana lain untuk persona yang sama, supaya tidak berulang), dirangkum juga di `brief.md`.
 - **Mengubah item.** Klik kartu di kalender untuk mengubah judul dan tujuan, mengganti copywriting atau gaya visual, atau menghapusnya. Semua itu hanya bisa selama item berstatus `direncanakan`; item `diproduksi` atau `selesai` terkunci, dan rencana yang punya item seperti itu tidak bisa dihapus (409). Rujukan yang sudah dihapus tampil sebagai `(dihapus)` dan kartunya diberi cincin merah. Lebih dari tiga kartu sehari dilipat jadi `+N lainnya`.
+- **Buat video.** Tombol **Buat video** di item hanya aktif saat statusnya `direncanakan`. Dialog meminta konfirmasi profil agent per peran, lalu produksi team Judul ke Video dimulai dengan judul, tujuan, persona, copywriting, dan gaya visual item itu. Item menjadi `diproduksi` dan menampilkan **Lihat produksi**; saat produksinya selesai (`done`), item menjadi `selesai`. Menekan sekali lagi dijawab 409 `item ini sudah diproduksi`. Saat produksi dibuat, server memeriksa dulu kunci ElevenLabs (kosong: 400 `kunci ElevenLabs belum diisi; isi di halaman Agent`) dan adanya suara persona atau suara default.
 - **`plan save`.** Agent menyimpan hasilnya dengan `openace plan save --file plan/plan.json` (isi: `[{date, title, goal}]`, butuh skill `content-planning`). Server menolak dengan pesan galat kalau jumlah item per tanggal tidak sama dengan `slots.json`, ada tanggal di luar rentang, judul ganda, atau batas panjang dilanggar; agent memperbaiki file lalu memanggil ulang. Simpan ulang dari job yang sama mengganti semua item rencana itu.
 
 ### TTS (ElevenLabs)
@@ -338,7 +333,7 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 
 **Per produksi.** Produksi yang team-nya punya peran ber-skill `remotion-composition` mendapat `remotion/` berisi salinan sumber template (`src/`, `package.json`, `tsconfig.json`, `remotion.config.ts`) dan symlink `node_modules` ke template bersama. Salinan di produksi tidak pernah ditimpa, jadi editan Composer aman. Sebelum tiap render, media produksi (gambar, audio, video, font, dan JSON seperti `alignment.json` dari `design/`, `audio/`, `assets/`, `slides/`) disalin ke `remotion/public/` dengan struktur yang sama; symlink dan file di luar produksi tidak pernah diikuti.
 
-**Komposisi.** `Main` 1080×1920 @30fps dari `remotion/src/data/video.json` (adegan: gambar, durasi, gerak, teks layar; narasi dan subtitle per kata dari `alignment.json`). `Slide` 1080×1350 dan `SlideSquare` 1080×1080 dari `remotion/src/data/carousel.json`, satu slide per render (`--props '{"index":N}'`), dengan gambar sebagai latar penuh (`layout: background`, bawaan) atau kartu (`layout: card`). Teks dijaga di dalam safe zone: 250 px dari atas, 420 px dari bawah, 80 px kiri-kanan. Skill `remotion-composition` menjelaskan semuanya ke Composer.
+**Komposisi.** `Motion` (team Judul ke Video) 1080×1920 dengan fps dari data (bilangan bulat 24 sampai 60), pindah adegan dengan potongan keras, subtitle per kata dari `audio/alignment.json`, dan kartu akhir **Sumber** selama 3,5 detik berisi paling banyak 5 sumber (`judul — situs`) beserta logo persona; tanpa sumber tidak ada kartu. Animator menulis `remotion/src/data/motion.json` dan komponen adegan di `remotion/src/scenes/`, didaftarkan di `src/scenes/index.ts`. Warna persona menggantikan palet gaya (`colors[0]` aksen, `colors[1]` latar kartu). Font persona dimuat langsung dari Google Fonts saat render; nama yang tidak dikenal atau gagal dimuat jatuh ke `sans-serif`. Tidak ada paket npm baru, jadi instalasi Remotion yang sudah ada tidak perlu **Siapkan Remotion** lagi. `Main` 1080×1920 @30fps dari `remotion/src/data/video.json` (adegan: gambar, durasi, gerak, teks layar; narasi dan subtitle per kata dari `alignment.json`). `Slide` 1080×1350 dan `SlideSquare` 1080×1080 dari `remotion/src/data/carousel.json`, satu slide per render (`--props '{"index":N}'`), dengan gambar sebagai latar penuh (`layout: background`, bawaan) atau kartu (`layout: card`). Teks dijaga di dalam safe zone: 250 px dari atas, 420 px dari bawah, 80 px kiri-kanan. Skill `remotion-composition` menjelaskan semuanya ke Composer.
 
 **Aturan:**
 
@@ -349,7 +344,7 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 - **Hentikan atau Ulangi** di tengah render membatalkan render itu dalam sekitar satu detik (proses node, Chrome, dan anak-anaknya dimatikan) dan panggilannya dijawab 409.
 - Remotion belum siap → 400 `Remotion belum disiapkan; tekan "Siapkan Remotion" di halaman Agent`. Render gagal → 502 dengan pesan galatnya.
 
-### Cloner (fetch dan video referensi lokal)
+### Unduh video (`openace fetch` dan `transcribe`)
 
 **Risiko yang perlu kamu ketahui.** Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar.
 
@@ -359,7 +354,7 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 - **ffmpeg:** dari PATH (`ffmpeg` dan `ffprobe`), atau bawaan Remotion kalau Remotion sudah disiapkan. Tanpa ffmpeg, fetch tetap bisa mengambil meta dan subtitle, tetapi video terbaik (gabungan stream) dan transkripsi audio butuh ffmpeg (mis. `brew install ffmpeg`).
 - **Kunci `elevenlabs`:** untuk transkripsi audio (ElevenLabs Scribe, model `stt.model`, awal `scribe_v2`), dipakai kalau video tidak punya subtitle dan untuk `openace transcribe`.
 
-**`openace fetch <url>`** (hanya peran ber-skill `content-blueprint`, mis. Cloner):
+**`openace fetch <url>`** (hanya peran ber-skill `content-blueprint`, `copywriting-format`, atau `visual-style-analysis`):
 
 - **Link** harus `http(s)` dengan host persis `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtu.be`, `tiktok.com`, `www.tiktok.com`, `m.tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com`, `instagram.com`, atau `www.instagram.com`. Port, user info, playlist, kanal, dan siaran langsung ditolak.
 - **Hasil** di `source/<platform>-<id>/`: `meta.json` (judul, deskripsi, kreator, tanggal unggah, durasi, statistik, tag, hashtag, waktu ambil), `transcript.json` dan `transcript.txt` (`[m:ss] teks` per segmen), `video.mp4`, dan `audio.mp3` kalau transkripsi audio dipakai. Mengambil ulang menimpa file dan menaikkan versi artefaknya.
@@ -367,8 +362,6 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 - **Batas:** video lebih dari 20 menit hanya boleh `--meta --transcript` (tanpa video dan tanpa transkripsi audio). Waktu per langkah: meta 60 detik, subtitle 120 detik, audio dan transkripsi 420 detik, video 600 detik; seluruh panggilan paling lama 900 detik termasuk antre (504). Video paling besar 500 MB. Paling banyak 2 fetch atau transcribe berjalan bersamaan.
 - **Keamanan:** yt-dlp dijalankan dengan `--ignore-config --no-playlist --no-cookies-from-browser`, tanpa cookie browser, dan URL selalu sesudah `--`. Semua unduhan masuk folder sementara `source/.fetch-<acak>/` dulu, lalu dipindah; folder sementara dihapus di semua jalur. Hentikan atau Ulangi mematikan yt-dlp beserta anak-anaknya.
 - **Progres** tampil di kartu: Metadata, Subtitle, Transkrip, Unduh (dengan persen).
-
-**Video referensi lokal.** File dari form produksi diunggah ke `<OPENACE_HOME>/uploads/<token>/` dulu (isi file dicek: MP4/MOV harus punya `ftyp`, WebM harus berawalan EBML). Saat produksi dibuat, file dipindah ke `source/lokal-<nama>/video.<ext>` beserta `meta.json`, sebelum tugas pertama mulai, dan prompt tugas menampilkannya di bawah `Video referensi (unggahan pemilik):`. Tiap token hanya bisa dipakai sekali; unggahan yang tidak dipakai dihapus setelah 24 jam. Agent tidak pernah melihat disk-mu di luar folder produksi.
 
 **`openace transcribe <file>`** mentranskrip file `mp4`, `mov`, `webm`, `mp3`, `wav`, atau `m4a` di dalam folder produksi: ffmpeg mengambil audionya ke folder sementara, ElevenLabs Scribe mentranskrip, lalu `transcript.json` dan `transcript.txt` ditulis di samping file itu. Batas 20 menit dan 420 detik. Kalau file itu hasil fetch, transkripnya ikut tercatat dari luar.
 
@@ -379,7 +372,7 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 - Go 1.27
 - Node 22 atau lebih baru
 - CLI agent yang mau dipakai, dipasang dan sudah login sendiri oleh pengguna. OpenACE tidak memasang atau me-login-kan agent.
-- Untuk Cloner: yt-dlp (bisa dipasang dari halaman Agent) dan ffmpeg (atau Remotion yang sudah disiapkan).
+- Untuk `openace fetch`: yt-dlp (bisa dipasang dari halaman Agent) dan ffmpeg (atau Remotion yang sudah disiapkan).
 
 ## Build dan jalan
 
@@ -570,14 +563,13 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - Director cenderung membalas setiap pemberitahuan dengan `say`, jadi chat bisa ramai. Pemberitahuan beruntun yang datang saat Director sedang diam masih memakan dua giliran: yang pertama dikirim sendiri, sisanya digabung di giliran berikutnya.
 - `tts` tidak punya opsi tempo. Narasi yang lebih panjang dari storyboard harus diatasi dengan memangkas naskah (Narrator melapor `partly`), atau diterima dengan Setujui.
 - Memulai Director dari form produksi baru belum ada di UI (hanya lewat API `directorProfileId`, atau tombol Director di papan).
-- Cloner: konten yang butuh login (Instagram sering menolak tanpa login) belum bisa diambil, karena yt-dlp sengaja tidak diberi cookie browser. Memotong klip dari video sumber ke komposisi Remotion belum ada (video sumber tetap ada di `source/` untuk kode React). Whisper lokal belum didukung.
+- Unduh video: konten yang butuh login (Instagram sering menolak tanpa login) belum bisa diambil, karena yt-dlp sengaja tidak diberi cookie browser. Memotong klip dari video sumber ke komposisi Remotion belum ada (video sumber tetap ada di `source/` untuk kode React). Whisper lokal belum didukung.
 - Video hasil fetch memakai codec yang dipilih YouTube (sering AV1). Chrome dan Remotion bisa memutarnya, tetapi QuickTime di Mac lama mungkin tidak.
 - Mengambil ulang link yang sama bisa meninggalkan file lama yang tidak dipakai lagi (mis. `video.webm` di samping `video.mp4` baru, atau `audio.mp3` saat transkrip kini dari subtitle).
 - Video yang durasinya tidak diketahui (0 di metadata) tidak terkena batas 20 menit saat fetch; ukuran video tetap dibatasi 500 MB.
 - Bahasa transkrip dicatat berbeda menurut sumbernya: kode subtitle yt-dlp (mis. `id`, `en`) atau kode tiga huruf dari Scribe (mis. `ind`).
 - Aset `external` hanya mencatat kreator dan waktu ambil di versi pertamanya; versi berikutnya tetap `external` dengan URL sumbernya.
 - "Simpan ke aset" hanya menerima gambar dan audio, jadi video hasil fetch atau unggahan tidak bisa disimpan ke perpustakaan aset.
-- Tidak ada batas total ruang disk untuk unggahan video referensi (tiap file tetap paling besar 500 MB dan hilang setelah 24 jam).
 - Output wajib per tahap belum bisa diatur dari halaman Team. Team bawaan yang tahapnya sudah kamu ubah tidak mendapat tahap review otomatis; tambahkan sendiri lewat editor team.
 - Kalau node mati sendiri (bukan karena dibatalkan), Chrome milik Remotion bisa tertinggal. Pembatalan, batas waktu, Hentikan, Ulangi, dan server mati sudah mematikannya.
 - Batas waktu Bash yang lebih panjang hanya diatur untuk Claude Code. Codex dan Antigravity bisa memotong `openace render` yang lama lalu mengulanginya; server tetap menyelesaikan render pertama.
