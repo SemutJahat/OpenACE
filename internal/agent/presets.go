@@ -11,7 +11,9 @@ type Preset struct {
 	ModelFlag         []string
 	EffortFlag        []string
 	SignIn            []string
-	Install, Homepage string
+	// ModelList prints the model ids; ModelHints is a fixed list for agents without one.
+	ModelList, ModelHints []string
+	Install, Homepage     string
 }
 
 // Presets are the built-in agents, in display order.
@@ -22,6 +24,7 @@ var Presets = []Preset{
 		ModelFlag:       []string{"--model", "%s"},
 		EffortFlag:      []string{"--effort", "%s"},
 		SignIn:          []string{"claude", "auth", "login"},
+		ModelHints:      []string{"fable", "opus", "sonnet", "haiku"},
 		Install:         "curl -fsSL https://claude.ai/install.sh | bash",
 		Homepage:        "https://code.claude.com/docs",
 	},
@@ -41,9 +44,10 @@ var Presets = []Preset{
 		ModelFlag:       []string{"--model", "%s"},
 		EffortFlag:      []string{"--effort", "%s"},
 		// No login command: it opens the browser on first run.
-		SignIn:   []string{"agy"},
-		Install:  "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-		Homepage: "https://antigravity.google/docs/cli/",
+		SignIn:    []string{"agy"},
+		ModelList: []string{"agy", "models"},
+		Install:   "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+		Homepage:  "https://antigravity.google/docs/cli/",
 	},
 	{
 		ID: "opencode", Name: "OpenCode", Command: "opencode",
@@ -51,6 +55,7 @@ var Presets = []Preset{
 		SkipPermissions: []string{"--auto"},
 		ModelFlag:       []string{"--model", "%s"},
 		SignIn:          []string{"opencode", "auth", "login"},
+		ModelList:       []string{"opencode", "models"},
 		Install:         "curl -fsSL https://opencode.ai/install | bash",
 		Homepage:        "https://opencode.ai/docs/cli/",
 	},
