@@ -70,3 +70,23 @@ jadi kosakata bersama: agent yang membedah video ber-gaya serupa memakai nama ya
 
 - Gaya bawaan memakai nama bahasa Inggris dari sumber, bukan terjemahan Indonesia.
 - Poster sebagai satu-satunya frame (tidak mengekstrak frame dari video MP4 sumber).
+
+## Revisi 1: prompt jadi panduan gaya visual (disetujui pemilik 2026-11-23)
+
+Maksud: gaya bawaan hanya dipakai untuk menyalin gaya visual ke konten yang akan dibuat, bukan tugas membuat showreel
+10 detik. Keputusan pemilik:
+- Tidak ada kewajiban ukuran layar; fps tetap mengikuti aturan prompt aslinya (24 fps untuk Frame-by-Frame dan
+  3D Render, 30 fps untuk sisanya).
+- Tidak ada batas durasi.
+
+Isi baru tiap prompt (deskripsi di atas `## Prompt`, `summary`, `signature`, poster dan sumber tidak berubah):
+- Tetap: `Style`, `Suggested technical route`, `Signature features and key techniques`.
+- `Output (fixed)` diganti `Frame rate (fixed)`: fps wajib, resolusi, rasio dan durasi mengikuti konten.
+- `Creative seed` jadi `Example scene (from the source demo)`: catatan bahwa cerita, teks, merek dan timing hanya ilustrasi
+  dari demo 10 detik; baris `Sound:` dan paragraf "You are the director" dibuang.
+- `How to work` tinggal tiga langkah visual (key frame, gerak, cek tampilan). `Craft checklist` tinggal empat butir visual.
+- Dibuang: spesifikasi audio dan loudness, durasi 10 detik, resolusi, langkah suara, `Rules` (determinisme, lisensi aset,
+  `CREDITS.md`, salah ketik), nilai diri, dan `Deliver` (laporan). Baris `Reference video:` dan atribusi tetap.
+
+Database lama: setiap start, gaya keluarga Motion Graphics yang teks `style`-nya persis teks versi pertama (dicek lewat
+SHA-256) diganti teks baru. Gaya yang sudah diedit pemilik tidak disentuh; yang dihapus tidak kembali.
