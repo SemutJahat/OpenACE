@@ -30,6 +30,8 @@ type titleVideoInput struct {
 	Title, Goal, Date, Direction, PersonaID, CopywritingID, VisualStyleID, Language, ImageEngine, DirectorProfileID string
 	Platforms                                                                                                       []string
 	Roles                                                                                                           map[string]string
+	// AssetIDs are copied into the production and locked, as for every team.
+	AssetIDs []string
 	// Prepare runs after the brief files are written.
 	Prepare func(ctx context.Context, p store.Production) error
 }
@@ -127,6 +129,9 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 		}
 		roles[stg.Role] = id
 	}
+	if code, msg := s.checkAssetsAndEngine(ctx, in.AssetIDs, in.ImageEngine); code != 0 {
+		return fail(code, msg)
+	}
 	remotion, err := s.teamUsesRemotion(ctx, tpl)
 	if err != nil {
 		return internal(err)
@@ -145,11 +150,16 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	}
 	np := pipeline.NewProduction{
 		Title: in.Title, Brief: titleVideoBrief(in, persona, cw, vs), TeamID: tpl.ID, Kind: "content", Language: lang,
-		PersonaID: persona.ID, CopywritingID: cw.ID, VisualStyleID: vs.ID, ImageEngine: in.ImageEngine,
+		PersonaID: persona.ID, CopywritingID: cw.ID, VisualStyleID: vs.ID, ImageEngine: strings.TrimSpace(in.ImageEngine),
 		Platforms: in.Platforms, Roles: roles, Root: root,
 		Prepare: func(ctx context.Context, p store.Production) error {
 			if err := s.writeTitleVideoBrief(p, in, persona, cw, vs, pid.Voice); err != nil {
 				return err
+			}
+			if len(in.AssetIDs) > 0 {
+				if err := lockAssets(s, ctx, p, in.AssetIDs); err != nil {
+					return err
+				}
 			}
 			if remotion {
 				if err := s.cfg.Render.PrepareProduction(p.Dir); err != nil {

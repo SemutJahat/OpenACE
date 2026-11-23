@@ -338,7 +338,8 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.TeamID) == catalog.TitleVideoTeam {
 		// This team works from a title and master data: brief, source
-		// links and videos are ignored.
+		// links and videos are ignored; assets and the image engine are
+		// checked and used as for every team.
 		plats, err := cleanPlatforms(req.Platforms)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -347,7 +348,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		p, tasks, code, msg := s.startTitleVideo(r.Context(), titleVideoInput{
 			Title: title, Goal: req.Goal, PersonaID: req.PersonaID, CopywritingID: req.CopywritingID,
 			VisualStyleID: req.VisualStyleID, Language: req.Language, ImageEngine: strings.TrimSpace(req.ImageEngine),
-			DirectorProfileID: req.DirectorProfileID, Platforms: plats, Roles: req.Roles,
+			AssetIDs: req.AssetIDs, DirectorProfileID: req.DirectorProfileID, Platforms: plats, Roles: req.Roles,
 		})
 		if code != 0 {
 			writeError(w, code, msg)
@@ -370,11 +371,6 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	vids, err := s.loadUploads(tokens)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	lock := lockAssets
-	if len(req.AssetIDs) > 0 && lock == nil {
-		writeError(w, http.StatusBadRequest, "perpustakaan aset belum tersedia")
 		return
 	}
 	tpl, err := lib.Team(r.Context(), req.TeamID)
@@ -423,27 +419,9 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		}
 		roles[st.Role] = id
 	}
-	// Checked before anything is created: every asset must exist and be
-	// active, and a named image engine must exist.
-	for _, id := range req.AssetIDs {
-		if _, err := s.activeAsset(r.Context(), id); err != nil {
-			var bad badInput
-			if errors.As(err, &bad) {
-				writeError(w, http.StatusBadRequest, err.Error())
-			} else {
-				writeError(w, http.StatusInternalServerError, err.Error())
-			}
-			return
-		}
-	}
-	if eng := strings.TrimSpace(req.ImageEngine); eng != "" {
-		if _, err := s.cfg.Store.GetImageEngine(r.Context(), eng); errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusBadRequest, "mesin gambar tidak dikenal: "+eng)
-			return
-		} else if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
+	if code, msg := s.checkAssetsAndEngine(r.Context(), req.AssetIDs, req.ImageEngine); code != 0 {
+		writeError(w, code, msg)
+		return
 	}
 	lang := strings.TrimSpace(req.Language)
 	if lang == "" {
@@ -481,7 +459,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 				undo = u
 			}
 			if len(ids) > 0 {
-				if err := lock(s, ctx, p, ids); err != nil {
+				if err := lockAssets(s, ctx, p, ids); err != nil {
 					undo()
 					return err
 				}
@@ -510,6 +488,33 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.respondProductionCreated(w, r, p, tasks, req.DirectorProfileID)
+}
+
+// checkAssetsAndEngine runs before anything is created: assets need the
+// asset library, every asset must exist and be active, and a named image
+// engine must exist. It returns an HTTP code and message, or 0 when all is
+// well.
+func (s *Server) checkAssetsAndEngine(ctx context.Context, assetIDs []string, imageEngine string) (int, string) {
+	if len(assetIDs) > 0 && lockAssets == nil {
+		return http.StatusBadRequest, "perpustakaan aset belum tersedia"
+	}
+	for _, id := range assetIDs {
+		if _, err := s.activeAsset(ctx, id); err != nil {
+			var bad badInput
+			if errors.As(err, &bad) {
+				return http.StatusBadRequest, err.Error()
+			}
+			return http.StatusInternalServerError, err.Error()
+		}
+	}
+	if eng := strings.TrimSpace(imageEngine); eng != "" {
+		if _, err := s.cfg.Store.GetImageEngine(ctx, eng); errors.Is(err, store.ErrNotFound) {
+			return http.StatusBadRequest, "mesin gambar tidak dikenal: " + eng
+		} else if err != nil {
+			return http.StatusInternalServerError, err.Error()
+		}
+	}
+	return 0, ""
 }
 
 // cleanPlatforms checks the platforms and drops repeats.

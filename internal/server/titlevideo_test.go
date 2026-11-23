@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"openace/internal/catalog"
 	"openace/internal/store"
+	"openace/internal/tools/image"
 )
 
 var titleVideoRoleIDs = []string{"researcher", "narration-writer", "narrator", "storyboarder", "animator", "reviewer", "publisher"}
@@ -151,6 +154,68 @@ func TestTitleVideoBriefFiles(t *testing.T) {
 	ents, err := os.ReadDir(filepath.Join(dir, "visual"))
 	if err != nil || len(ents) != 2 {
 		t.Fatalf("visual/: %v %v", ents, err)
+	}
+}
+
+// A title-video production copies and locks the chosen assets and checks the
+// image engine, like every other team; a bad asset or engine creates nothing.
+func TestTitleVideoAssetsAndEngine(t *testing.T) {
+	f := newFakeEleven(t)
+	e := ttsEnv(t, map[string]string{"": sleepScript}, f, false, func(c *Config) {
+		c.MasterDataRoot = t.TempDir()
+		c.PersonasRoot = t.TempDir()
+		c.AssetsRoot = filepath.Join(t.TempDir(), "assets")
+	})
+	e.putElevenKey(t)
+	ctx := context.Background()
+	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "d1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.srv.cfg.Store.SeedImageEngines(ctx, image.Builtins()); err != nil {
+		t.Fatal(err)
+	}
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "P", Identity: []byte(`{}`)})
+	a := e.mkAsset(t, "Lebah", upFile{"a.png", png("1")})
+	post := func(extra map[string]any) (int, []byte) {
+		body := map[string]any{"title": "Judul X", "teamId": catalog.TitleVideoTeam,
+			"personaId": pid, "copywritingId": cid, "visualStyleId": vid, "roles": tvRoles(prof)}
+		for k, v := range extra {
+			body[k] = v
+		}
+		return e.do(t, "POST", "/api/productions", body)
+	}
+	code, body := post(map[string]any{"assetIds": []string{"nope"}})
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "aset tidak ditemukan atau belum aktif: nope") {
+		t.Fatalf("bad asset: %d %s", code, body)
+	}
+	code, body = post(map[string]any{"imageEngine": "nope"})
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "mesin gambar tidak dikenal: nope") {
+		t.Fatalf("bad engine: %d %s", code, body)
+	}
+	if n := e.productionCount(t); n != 0 {
+		t.Fatalf("%d productions after refused requests", n)
+	}
+	code, body = post(map[string]any{"assetIds": []string{a.ID}, "imageEngine": "codex-cli"})
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	id, _ := decode[prodResp](t, body).Production["id"].(string)
+	p, err := e.st.GetProduction(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ImageEngine != "codex-cli" {
+		t.Fatalf("image engine %q", p.ImageEngine)
+	}
+	if got, err := os.ReadFile(filepath.Join(p.Dir, "assets", a.ID, "v1", "a.png")); err != nil || !bytes.Equal(got, png("1")) {
+		t.Fatalf("asset not copied: %v", err)
+	}
+	if l, _ := e.st.ListProductionAssets(ctx, id); len(l) != 1 || l[0].AssetID != a.ID {
+		t.Fatalf("locks: %+v", l)
+	}
+	if _, err := os.Stat(filepath.Join(p.Dir, "brief", "item.md")); err != nil {
+		t.Fatal("brief not written:", err)
 	}
 }
 

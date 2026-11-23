@@ -224,6 +224,17 @@ sleep 30`,
 	}
 }
 
+// The Animator (motion-animation) may make images, as the judul-ke-video
+// spec allows: its call passes the role gate and reaches request checks.
+func TestImageAllowedForAnimator(t *testing.T) {
+	e := newImageEnv(t, nil, nil)
+	it := e.roleTask(t, "animator")
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": " ", "out": "design/a.png"}))
+	if code != http.StatusBadRequest || !strings.Contains(body, "prompt tidak boleh kosong") {
+		t.Fatalf("animator image: %d %s", code, body)
+	}
+}
+
 func TestImageEnginesAgent(t *testing.T) {
 	e := newImageEnv(t, nil, nil)
 	it := e.imageTask(t)

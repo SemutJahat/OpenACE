@@ -71,7 +71,7 @@ func (s *Server) agentImage(w http.ResponseWriter, r *http.Request, b agentBody)
 		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
 		return
 	}
-	t, p, err := s.agentToolTask(ctx, b, "image", "character-sheet", "visual-style", "carousel-design")
+	t, p, err := s.agentToolTask(ctx, b, "image", "character-sheet", "visual-style", "carousel-design", "motion-animation")
 	if err != nil {
 		s.agentDone(w, err, nil)
 		return
