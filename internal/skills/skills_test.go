@@ -473,6 +473,32 @@ func TestOldPlatformSpecsRefreshed(t *testing.T) {
 	}
 }
 
+// The narration-tts shipped before judul-ke-video (storyboard-only narration,
+// no brief/voice.txt) is replaced when untouched.
+func TestOldNarrationTTSRefreshed(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "narration-tts-old.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(oldBuiltinSkills["narration-tts"], sha256Hex(old)) {
+		t.Fatal("narration-tts lama tidak terdaftar")
+	}
+	_, root := openTmp(t)
+	md := filepath.Join(root, "narration-tts", "SKILL.md")
+	if err := os.WriteFile(md, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("narration-tts")
+	emb, _ := builtinSkillMD("narration-tts")
+	if err != nil || content != string(emb) || s.Edited || !s.Builtin || content == string(old) || !strings.Contains(content, "brief/item.md") {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+}
+
 func TestContentPlanningSkill(t *testing.T) {
 	lib, _ := openTmp(t)
 	s, c, err := lib.Get("content-planning")
@@ -497,7 +523,7 @@ func TestNewSkillsContent(t *testing.T) {
 		"storyboard-timing": {"audio/alignment.json", "start", "end", "0,5 detik", "script/storyboard.json"},
 		"motion-animation": {"brief/visual.md", "Frame rate (fixed)", "brief/persona.md", "motion.json", "src/scenes/index.ts",
 			"--composition Motion", "render frames", "sans-serif", "Root.tsx"},
-		"narration-tts": {"script/narration.txt", "brief/voice.txt"},
+		"narration-tts": {"script/narration.txt", "brief/voice.txt", "brief/item.md", "juga saat file itu sudah ada"},
 	}
 	for name, subs := range want {
 		_, c, err := lib.Get(name)

@@ -6,13 +6,13 @@ description: "Pakai saat mengubah naskah menjadi audio narasi MP3 dengan timesta
 
 ## Langkah kerja
 1. Lihat suara yang tersedia: `"$OPENACE_BIN" tts voices`. Kolomnya `voice_id`, nama, label. Pakai suara default kalau pemilik tidak menyebut yang lain.
-2. Pakai `script/narration.txt` bila sudah ada. Kalau belum, ambil narasi dari `script/storyboard.json` (kolom `narration`, urut `id`) dan gabung menjadi `script/narration.txt`. Satu kalimat per baris.
+2. Kalau `brief/item.md` ada (alur Judul ke Video), narasi sudah ditulis Penulis Narasi: pakai `script/narration.txt` apa adanya. Kalau tidak ada, ambil narasi dari `script/storyboard.json` (kolom `narration`, urut `id`) dan gabung menjadi `script/narration.txt`, juga saat file itu sudah ada. Satu kalimat per baris.
 3. Bersihkan teks: tulis angka, singkatan, dan simbol dengan ejaan yang diucapkan (`2025` jadi "dua ribu dua puluh lima", `%` jadi "persen").
 4. Buat audio dan alignment dalam satu panggilan:
    `"$OPENACE_BIN" tts --in script/narration.txt --out audio/narration.mp3 --alignment audio/alignment.json`
    Kalau `brief/voice.txt` ada dan tidak kosong, tambahkan `--voice $(cat brief/voice.txt)`. Pakai `--voice <voice_id>` untuk suara tertentu lain.
    `openace tts` bisa makan waktu sampai 2 menit: jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah `audio/narration.mp3` sudah ada sebelum mengulang.
-5. Periksa durasi `audio/narration.mp3`. Dengan storyboard, bandingkan dengan total `durationSec`. Tanpa storyboard, bandingkan dengan rentang target di `brief/copywriting.md` (short 15–30 detik, medium 30–60, long 60–90, selain itu 30–60). Selisih lebih dari 10 persen berarti naskah perlu dipangkas atau tempo diatur; laporkan ke penulis naskah dan report `partly`.
+5. Periksa durasi `audio/narration.mp3`. Kalau `brief/item.md` ada, bandingkan hanya dengan panjang target di `brief/item.md` dan `brief/copywriting.md` (short 15–30 detik, medium 30–60, long 60–90, selain itu 30–60), jangan dengan `script/storyboard.json` yang sudah ada (storyboard dibuat sesudah suara); selisih lebih dari 10 persen: laporkan ke Penulis Narasi dan report `partly`. Kalau tidak ada, bandingkan dengan total `durationSec` storyboard; selisih lebih dari 10 persen berarti naskah perlu dipangkas atau tempo diatur, laporkan ke Scriptwriter.
 6. Dengarkan atau cek `audio/alignment.json`: setiap kata punya `start` dan `end` yang naik terus.
 
 ## Output
