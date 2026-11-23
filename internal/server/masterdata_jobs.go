@@ -350,8 +350,13 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 	if ts, err := s.cfg.Store.ListTasks(ctx, p.ID); err == nil {
 		tasks = ts
 	}
+	pj, err := s.productionWithTasks(ctx, p, tasks)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"job":     s.productionWithTasks(p, tasks),
+		"job":     pj,
 		"tasks":   s.tasksJSON(tasks),
 		"skipped": skipped,
 	})

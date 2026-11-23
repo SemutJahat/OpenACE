@@ -40,6 +40,58 @@ type productionJSON struct {
 	Status       string            `json:"status"`
 	CreatedAt    time.Time         `json:"createdAt"`
 	TaskCounts   map[string]int    `json:"taskCounts"`
+	Persona      *masterRef        `json:"persona"`
+	Copywriting  *masterRef        `json:"copywriting"`
+	VisualStyle  *masterRef        `json:"visualStyle"`
+}
+
+// masterRef names a master-data entry a production was made with.
+type masterRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+const masterGone = "(dihapus)"
+
+// masterNames maps master-data IDs to names, read once per request.
+type masterNames struct{ personas, cws, vss map[string]string }
+
+func (s *Server) loadMasterNames(ctx context.Context) (*masterNames, error) {
+	st := s.cfg.Store
+	m := &masterNames{personas: map[string]string{}, cws: map[string]string{}, vss: map[string]string{}}
+	ps, err := st.ListPersonas(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		m.personas[p.ID] = p.Name
+	}
+	cs, err := st.ListCopywritings(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cs {
+		m.cws[c.ID] = c.Name
+	}
+	vs, err := st.ListVisualStyles(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vs {
+		m.vss[v.ID] = v.Name
+	}
+	return m, nil
+}
+
+func masterRefOf(names map[string]string, id string) *masterRef {
+	if id == "" {
+		return nil
+	}
+	n, ok := names[id]
+	if !ok {
+		n = masterGone
+	}
+	return &masterRef{ID: id, Name: n}
 }
 
 type taskJSON struct {
@@ -160,10 +212,25 @@ func (s *Server) productionJSON(ctx context.Context, p store.Production) (produc
 	if err != nil {
 		return productionJSON{}, err
 	}
-	return s.productionWithTasks(p, tasks), nil
+	return s.productionWithTasks(ctx, p, tasks)
 }
 
-func (s *Server) productionWithTasks(p store.Production, tasks []store.Task) productionJSON {
+// productionWithTasks loads the master-data names itself, and only when the
+// production uses any.
+func (s *Server) productionWithTasks(ctx context.Context, p store.Production, tasks []store.Task) (productionJSON, error) {
+	var md *masterNames
+	if p.PersonaID != "" || p.CopywritingID != "" || p.VisualStyleID != "" {
+		var err error
+		if md, err = s.loadMasterNames(ctx); err != nil {
+			return productionJSON{}, err
+		}
+	}
+	return s.productionWithNames(p, tasks, md), nil
+}
+
+// productionWithNames builds the JSON with names from md, which may be nil
+// when p uses no master data.
+func (s *Server) productionWithNames(p store.Production, tasks []store.Task, md *masterNames) productionJSON {
 	counts := make(map[string]int, len(columns))
 	for _, c := range columns {
 		counts[c] = 0
@@ -176,10 +243,16 @@ func (s *Server) productionWithTasks(p store.Production, tasks []store.Task) pro
 	if roles == nil {
 		roles = map[string]string{}
 	}
-	return productionJSON{
+	pj := productionJSON{
 		ID: p.ID, Kind: p.Kind, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, ImageEngine: p.ImageEngine, Language: p.Language,
 		Platforms: orEmpty(p.Platforms), SourceURLs: orEmpty(p.SourceURLs), SourceVideos: orEmpty(p.SourceVideos), Roles: roles, Status: p.Status, CreatedAt: p.CreatedAt, TaskCounts: counts,
 	}
+	if md != nil {
+		pj.Persona = masterRefOf(md.personas, p.PersonaID)
+		pj.Copywriting = masterRefOf(md.cws, p.CopywritingID)
+		pj.VisualStyle = masterRefOf(md.vss, p.VisualStyleID)
+	}
+	return pj
 }
 
 // pipelineOr503 returns the pipeline, or writes 503 when there is none.
@@ -206,17 +279,22 @@ func (s *Server) listProductions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	md, err := s.loadMasterNames(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	out := make([]productionJSON, 0, len(ps))
 	for _, p := range ps {
 		if p.Kind != kind {
 			continue
 		}
-		pj, err := s.productionJSON(r.Context(), p)
+		tasks, err := s.cfg.Store.ListTasks(r.Context(), p.ID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		out = append(out, pj)
+		out = append(out, s.productionWithNames(p, tasks, md))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -471,8 +549,13 @@ func (s *Server) respondProductionCreated(w http.ResponseWriter, r *http.Request
 	if ts, err := s.cfg.Store.ListTasks(r.Context(), p.ID); err == nil {
 		tasks = ts
 	}
+	pj, err := s.productionWithTasks(r.Context(), p, tasks)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"production": s.productionWithTasks(p, tasks),
+		"production": pj,
 		"tasks":      s.tasksJSON(tasks),
 	})
 }
@@ -502,8 +585,13 @@ func (s *Server) getProduction(w http.ResponseWriter, r *http.Request) {
 	for _, a := range arts {
 		aj = append(aj, toArtifactJSON(a))
 	}
+	pj, err := s.productionWithTasks(ctx, p, tasks)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"production": s.productionWithTasks(p, tasks),
+		"production": pj,
 		"tasks":      s.tasksJSON(tasks),
 		"artifacts":  aj,
 	})

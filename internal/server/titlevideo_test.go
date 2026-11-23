@@ -195,3 +195,126 @@ func TestTTSVoicesRoute(t *testing.T) {
 		t.Fatalf("voices: %s", body)
 	}
 }
+
+func tvPlanItem(t *testing.T, e *prodEnv, pid, cid, vid string) store.PlanItem {
+	t.Helper()
+	ctx := context.Background()
+	st := e.srv.cfg.Store
+	pl, err := st.CreatePlan(ctx, store.ContentPlan{PersonaID: pid, CopywritingID: cid, VisualStyleID: vid,
+		StartDate: "2026-11-24", Days: 1, PerDay: 1, GenerateMode: "now", Direction: "fokus promo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.ReplacePlanItems(ctx, pl.ID, []store.PlanItem{{Date: "2026-11-25", Slot: 1, Title: "Tiga Kebiasaan Kopi", Goal: "ajak coba kopi susu", CopywritingID: cid, VisualStyleID: vid}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items[0]
+}
+
+func TestProducePlanItem(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	it := tvPlanItem(t, e, pid, cid, vid)
+	url := "/api/plan-items/" + it.ID + "/produce"
+
+	code, body := e.do(t, "POST", url, map[string]any{"roles": tvRoles(prof)})
+	if code != 201 {
+		t.Fatalf("produce: %d %s", code, body)
+	}
+	got := decode[struct {
+		Production map[string]any   `json:"production"`
+		Tasks      []map[string]any `json:"tasks"`
+		Item       struct {
+			Status       string `json:"status"`
+			ProductionID string `json:"productionId"`
+		} `json:"item"`
+	}](t, body)
+	prodID, _ := got.Production["id"].(string)
+	if prodID == "" || got.Production["title"] != "Tiga Kebiasaan Kopi" || len(got.Tasks) == 0 {
+		t.Fatalf("production: %s", body)
+	}
+	if got.Item.Status != store.PlanItemProducing || got.Item.ProductionID != prodID {
+		t.Fatalf("item: %+v", got.Item)
+	}
+	stored, err := e.srv.cfg.Store.GetPlanItem(context.Background(), it.ID)
+	if err != nil || stored.Status != store.PlanItemProducing || stored.ProductionID != prodID {
+		t.Fatalf("stored item: %+v %v", stored, err)
+	}
+	b, err := os.ReadFile(filepath.Join(realHome(t), "productions", prodID, "brief", "item.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ajak coba kopi susu", "2026-11-25", "fokus promo"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("item.md lacks %q: %s", want, b)
+		}
+	}
+
+	code, body = e.do(t, "POST", url, map[string]any{"roles": tvRoles(prof)})
+	if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+		t.Fatalf("second: %d %s", code, body)
+	}
+	if n := e.productionCount(t); n != 1 {
+		t.Fatalf("%d productions", n)
+	}
+	if code, _ := e.do(t, "POST", "/api/plan-items/nope/produce", map[string]any{}); code != 404 {
+		t.Fatalf("unknown: %d", code)
+	}
+}
+
+func TestProductionMasterDataNames(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	r := tvPost(t, e, pid, cid, vid, prof)
+	prodID := r.Production["id"].(string)
+	ref := func(m map[string]any, key string) map[string]any {
+		t.Helper()
+		v, ok := m[key].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: %v", key, m[key])
+		}
+		return v
+	}
+	if ref(r.Production, "persona")["name"] != "Brand" || ref(r.Production, "persona")["id"] != pid ||
+		ref(r.Production, "copywriting")["name"] != "Hook" || ref(r.Production, "visualStyle")["name"] != "Flat" {
+		t.Fatalf("names: %v", r.Production)
+	}
+	if err := e.srv.cfg.Store.DeleteCopywriting(context.Background(), cid); err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.do(t, "GET", "/api/productions/"+prodID, nil)
+	if code != 200 {
+		t.Fatalf("get: %d %s", code, body)
+	}
+	if got := ref(decode[prodResp](t, body).Production, "copywriting"); got["name"] != "(dihapus)" || got["id"] != cid {
+		t.Fatalf("deleted: %v", got)
+	}
+	// A production without master data has null refs, in the list too.
+	plain := e.createProduction(t, prof, prof)
+	for _, key := range []string{"persona", "copywriting", "visualStyle"} {
+		if v, ok := plain.Production[key]; !ok || v != nil {
+			t.Fatalf("%s: %v %v", key, v, ok)
+		}
+	}
+	code, body = e.do(t, "GET", "/api/productions", nil)
+	if code != 200 {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	named := 0
+	for _, p := range decode[[]map[string]any](t, body) {
+		if p["id"] == prodID {
+			named++
+			if ref(p, "visualStyle")["name"] != "Flat" {
+				t.Fatalf("list: %v", p)
+			}
+		}
+	}
+	if named != 1 {
+		t.Fatalf("list missing production: %s", body)
+	}
+}

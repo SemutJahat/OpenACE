@@ -35,6 +35,7 @@ func init() {
 		mux.HandleFunc("GET /api/plan-items", s.listPlanItems)
 		mux.HandleFunc("PATCH /api/plan-items/{id}", s.patchPlanItem)
 		mux.HandleFunc("DELETE /api/plan-items/{id}", s.deletePlanItem)
+		mux.HandleFunc("POST /api/plan-items/{id}/produce", s.producePlanItem)
 	})
 }
 
@@ -335,7 +336,12 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"plan": pj, "job": s.productionWithTasks(p, tasks)})
+	job, err := s.productionWithTasks(ctx, p, tasks)
+	if err != nil {
+		fail(err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"plan": pj, "job": job})
 	s.publishPlan(plan.ID, false)
 }
 
@@ -532,6 +538,69 @@ func (s *Server) patchPlanItem(w http.ResponseWriter, r *http.Request) {
 	if changed {
 		s.publishPlan(it.PlanID, false)
 	}
+}
+
+const errPlanItemProduced = "item ini sudah diproduksi"
+
+// producePlanItem makes a video from a planned item. A plan has no director
+// profile, so none is started.
+func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Roles map[string]string `json:"roles"`
+	}
+	if r.Body != nil && r.Body != http.NoBody && !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	st := s.cfg.Store
+	it, err := st.GetPlanItem(ctx, r.PathValue("id"))
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	if it.Status != store.PlanItemPlanned {
+		writeError(w, http.StatusConflict, errPlanItemProduced)
+		return
+	}
+	plan, err := st.GetPlan(ctx, it.PlanID)
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	raced := false
+	p, tasks, code, msg := s.startTitleVideo(ctx, titleVideoInput{
+		Title: it.Title, Goal: it.Goal, Date: it.Date, Direction: plan.Direction, PersonaID: plan.PersonaID,
+		CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Language: "id", Roles: req.Roles,
+		Prepare: func(ctx context.Context, p store.Production) error {
+			err := st.LinkPlanItemProduction(ctx, it.ID, p.ID)
+			raced = errors.Is(err, store.ErrConflict)
+			return err
+		},
+	})
+	if code != 0 {
+		if raced {
+			code, msg = http.StatusConflict, errPlanItemProduced
+		}
+		writeError(w, code, msg)
+		return
+	}
+	it, err = st.GetPlanItem(ctx, it.ID)
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	pj, err := s.productionWithTasks(ctx, p, tasks)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	l, err := s.itemLookup(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"production": pj, "tasks": s.tasksJSON(tasks), "item": l.out(it)})
+	s.publishPlan(it.PlanID, false)
 }
 
 func (s *Server) deletePlanItem(w http.ResponseWriter, r *http.Request) {
