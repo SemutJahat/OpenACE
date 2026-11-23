@@ -125,14 +125,15 @@ type Engine struct {
 
 // NewProduction is the input of Engine.NewProduction.
 type NewProduction struct {
-	Title, Brief, TeamID, Language string
-	Kind                           string // content (default), copywriting, visual or plan
-	ImageEngine                    string // image engine for the whole production; "" picks per role
-	Platforms                      []string
-	SourceURLs                     []string          // reference video links, already checked
-	SourceVideos                   []string          // uploaded reference videos' paths in the folder, placed by Prepare
-	Roles                          map[string]string // role ID -> profile ID
-	Root                           string            // <home>/productions, absolute and symlink-resolved
+	Title, Brief, TeamID, Language          string
+	Kind                                    string // content (default), copywriting, visual or plan
+	PersonaID, CopywritingID, VisualStyleID string // master data the production was made from
+	ImageEngine                             string // image engine for the whole production; "" picks per role
+	Platforms                               []string
+	SourceURLs                              []string          // reference video links, already checked
+	SourceVideos                            []string          // uploaded reference videos' paths in the folder, placed by Prepare
+	Roles                                   map[string]string // role ID -> profile ID
+	Root                                    string            // <home>/productions, absolute and symlink-resolved
 	// Prepare, when set, runs once the production's folder and record
 	// exist and before its tasks are created, with the engine's lock held:
 	// it must not call the Engine. An error fails the production.
@@ -286,7 +287,8 @@ func (e *Engine) NewProduction(ctx context.Context, in NewProduction) (store.Pro
 	// TemplateID keeps the team's ID: team IDs match the Plan 2 templates.
 	p, err := e.Store.CreateProduction(ctx, store.Production{Title: in.Title, Brief: in.Brief, TemplateID: tpl.ID,
 		Language: in.Language, Status: ProductionActive, Platforms: in.Platforms, Roles: in.Roles, ImageEngine: in.ImageEngine,
-		SourceURLs: in.SourceURLs, SourceVideos: in.SourceVideos, Kind: in.Kind})
+		SourceURLs: in.SourceURLs, SourceVideos: in.SourceVideos, Kind: in.Kind,
+		PersonaID: in.PersonaID, CopywritingID: in.CopywritingID, VisualStyleID: in.VisualStyleID})
 	if err != nil {
 		return store.Production{}, nil, err
 	}

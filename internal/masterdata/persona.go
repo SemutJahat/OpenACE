@@ -4,6 +4,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -38,6 +39,7 @@ type PersonaIdentity struct {
 	Fonts         PersonaFonts   `json:"fonts"`
 	Sensory       string         `json:"sensory"`
 	DesignNotes   string         `json:"designNotes"`
+	Voice         string         `json:"voice"`
 }
 
 const maxPersonaText = 4000
@@ -66,6 +68,10 @@ func (p *PersonaIdentity) Clean() error {
 		if utf8.RuneCountInString(*f.v) > maxPersonaText {
 			return errors.New(f.key + " terlalu panjang")
 		}
+	}
+	p.Voice = strings.TrimSpace(p.Voice)
+	if utf8.RuneCountInString(p.Voice) > 100 || strings.IndexFunc(p.Voice, unicode.IsSpace) >= 0 {
+		return errors.New("suara tidak valid")
 	}
 	for i := range p.Colors {
 		c := &p.Colors[i]

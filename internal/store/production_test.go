@@ -232,3 +232,98 @@ func TestProductionSourceURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionMasterDataIDs(t *testing.T) {
+	s := openTemp(t)
+	p, err := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active", Roles: map[string]string{},
+		PersonaID: "per1", CopywritingID: "cw1", VisualStyleID: "vs1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.CreateProduction(ctx, store.Production{Title: "Old", Status: "active", Roles: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.GetProduction(ctx, p.ID)
+	if err != nil || g.PersonaID != "per1" || g.CopywritingID != "cw1" || g.VisualStyleID != "vs1" {
+		t.Fatal(g, err)
+	}
+	l, err := s.ListProductions(ctx)
+	if err != nil || len(l) != 2 {
+		t.Fatal(l, err)
+	}
+	for _, x := range l {
+		switch x.ID {
+		case p.ID:
+			if x.PersonaID != "per1" || x.CopywritingID != "cw1" || x.VisualStyleID != "vs1" {
+				t.Fatal(x)
+			}
+		case old.ID:
+			if x.PersonaID != "" || x.CopywritingID != "" || x.VisualStyleID != "" {
+				t.Fatal(x)
+			}
+		}
+	}
+}
+
+func TestLinkPlanItemProduction(t *testing.T) {
+	s := openTemp(t)
+	p := mkPlan(t, s, "P1", "job1")
+	ins, err := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-11-25", 1, "a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkPlanItemProduction(ctx, ins[0].ID, "prod1"); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := s.GetPlanItem(ctx, ins[0].ID)
+	if g.Status != store.PlanItemProducing || g.ProductionID != "prod1" {
+		t.Fatal(g)
+	}
+	if err := s.LinkPlanItemProduction(ctx, ins[0].ID, "prod2"); !errors.Is(err, store.ErrConflict) {
+		t.Fatal(err)
+	}
+	if g, _ := s.GetPlanItem(ctx, ins[0].ID); g.ProductionID != "prod1" {
+		t.Fatal(g)
+	}
+	if err := s.LinkPlanItemProduction(ctx, "nope", "prod1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestProductionDoneSyncsItems(t *testing.T) {
+	s := openTemp(t)
+	mk := func() store.Production {
+		p, err := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active", Roles: map[string]string{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p1, p2 := mk(), mk()
+	pl := mkPlan(t, s, "P1", "job1")
+	ins, err := s.ReplacePlanItems(ctx, pl.ID, []store.PlanItem{it("2026-11-25", 1, "a"), it("2026-11-25", 2, "b"), it("2026-11-26", 1, "c")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := ins[0], ins[1], ins[2]
+	if err := s.LinkPlanItemProduction(ctx, a.ID, p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkPlanItemProduction(ctx, b.ID, p2.ID); err != nil {
+		t.Fatal(err)
+	}
+	status := func(id string) string { g, _ := s.GetPlanItem(ctx, id); return g.Status }
+	if err := s.SetProductionStatus(ctx, p1.ID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if status(a.ID) != store.PlanItemDone || status(b.ID) != store.PlanItemProducing || status(c.ID) != store.PlanItemPlanned {
+		t.Fatal(status(a.ID), status(b.ID), status(c.ID))
+	}
+	if err := s.SetProductionStatus(ctx, p2.ID, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	if status(b.ID) != store.PlanItemProducing {
+		t.Fatal(status(b.ID))
+	}
+}

@@ -13,6 +13,7 @@ type Production struct {
 	ID, Title, Brief, TemplateID, Language, Dir, Status string
 	ImageEngine                                         string `json:"imageEngine"`
 	Kind                                                string
+	PersonaID, CopywritingID, VisualStyleID             string
 	Platforms                                           []string
 	SourceURLs                                          []string
 	SourceVideos                                        []string
@@ -20,12 +21,12 @@ type Production struct {
 	CreatedAt                                           time.Time
 }
 
-const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine, source_urls, source_videos, kind`
+const productionCols = `id, title, brief, template_id, language, dir, status, platforms, roles, created_at, image_engine, source_urls, source_videos, kind, persona_id, copywriting_id, visual_style_id`
 
 func scanProduction(r scanner) (Production, error) {
 	var p Production
 	var platforms, roles, created, urls, videos string
-	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine, &urls, &videos, &p.Kind); err != nil {
+	if err := r.Scan(&p.ID, &p.Title, &p.Brief, &p.TemplateID, &p.Language, &p.Dir, &p.Status, &platforms, &roles, &created, &p.ImageEngine, &urls, &videos, &p.Kind, &p.PersonaID, &p.CopywritingID, &p.VisualStyleID); err != nil {
 		return Production{}, err
 	}
 	var err error
@@ -94,8 +95,8 @@ func (s *Store) CreateProduction(ctx context.Context, p Production) (Production,
 		return Production{}, err
 	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine, urls, videos, p.Kind)
+		`INSERT INTO productions (`+productionCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.Title, p.Brief, p.TemplateID, p.Language, p.Dir, p.Status, string(platforms), string(roles), formatTime(p.CreatedAt), p.ImageEngine, urls, videos, p.Kind, p.PersonaID, p.CopywritingID, p.VisualStyleID)
 	if err != nil {
 		return Production{}, err
 	}
@@ -134,15 +135,29 @@ func (s *Store) ListProductions(ctx context.Context) ([]Production, error) {
 	return out, rows.Err()
 }
 
+// SetProductionStatus sets the status. When it becomes "done", plan items
+// linked to the production and still diproduksi become selesai, in the same
+// transaction.
 func (s *Store) SetProductionStatus(ctx context.Context, id, status string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE productions SET status=? WHERE id=?`, status, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE productions SET status=? WHERE id=?`, status, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if status == "done" {
+		if _, err := tx.ExecContext(ctx, `UPDATE plan_items SET status=?, updated_at=? WHERE production_id=? AND status=?`,
+			PlanItemDone, formatTime(time.Now()), id, PlanItemProducing); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // SetProductionDir records the production folder. The folder is named after the

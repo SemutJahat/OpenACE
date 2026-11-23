@@ -296,6 +296,24 @@ func (s *Store) UpdatePlanItem(ctx context.Context, it PlanItem) (PlanItem, erro
 	return s.GetPlanItem(ctx, it.ID)
 }
 
+// LinkPlanItemProduction links a direncanakan item to the production made
+// from it and marks it diproduksi. ErrNotFound for an unknown item, an error
+// wrapping ErrConflict when the item is not direncanakan.
+func (s *Store) LinkPlanItemProduction(ctx context.Context, itemID, productionID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET status=?, production_id=?, updated_at=? WHERE id=? AND status=?`,
+		PlanItemProducing, productionID, formatTime(time.Now()), itemID, PlanItemPlanned)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.GetPlanItem(ctx, itemID); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: item sudah diproduksi", ErrConflict)
+	}
+	return nil
+}
+
 func (s *Store) SetPlanItemStatus(ctx context.Context, id, status, productionID string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET status=?, production_id=?, updated_at=? WHERE id=?`,
 		status, productionID, formatTime(time.Now()), id)

@@ -232,6 +232,9 @@ CREATE TABLE plan_items (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, date TEXT N
 	production_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX plan_items_plan ON plan_items(plan_id);
 CREATE INDEX plan_items_date ON plan_items(date);`,
+	`ALTER TABLE productions ADD COLUMN persona_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE productions ADD COLUMN copywriting_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE productions ADD COLUMN visual_style_id TEXT NOT NULL DEFAULT '';`,
 }
 
 type Store struct {
