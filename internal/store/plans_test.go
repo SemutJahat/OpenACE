@@ -59,11 +59,15 @@ func TestPlanLocked(t *testing.T) {
 	s := openTemp(t)
 	p := mkPlan(t, s, "P1", "job1")
 	ins, _ := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-11-25", 1, "a"), it("2026-11-25", 2, "b")})
-	if err := s.SetPlanItemStatus(ctx, ins[0].ID, store.PlanItemProducing, "p9"); err != nil {
+	pr, err := s.CreateProduction(ctx, store.Production{Title: "T", Status: "active", Roles: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPlanItemStatus(ctx, ins[0].ID, store.PlanItemProducing, pr.ID); err != nil {
 		t.Fatal(err)
 	}
 	g, _ := s.GetPlanItem(ctx, ins[0].ID)
-	if g.Status != "diproduksi" || g.ProductionID != "p9" {
+	if g.Status != "diproduksi" || g.ProductionID != pr.ID {
 		t.Fatal(g)
 	}
 	errs := map[string]error{}

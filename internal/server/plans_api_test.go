@@ -432,7 +432,11 @@ func TestDeletePlanLocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetPlanItemStatus(ctx, items[0].ID, "diproduksi", "x"); err != nil {
+	pr, err := st.CreateProduction(ctx, store.Production{Title: "T", Status: "active", Roles: map[string]string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPlanItemStatus(ctx, items[0].ID, "diproduksi", pr.ID); err != nil {
 		t.Fatal(err)
 	}
 	code, body := e.do(t, "DELETE", "/api/plans/"+r.Plan.ID, nil)

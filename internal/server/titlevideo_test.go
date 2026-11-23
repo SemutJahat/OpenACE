@@ -383,3 +383,133 @@ func TestProductionMasterDataNames(t *testing.T) {
 		t.Fatalf("list missing production: %s", body)
 	}
 }
+
+type reproduceItem struct {
+	Status           string `json:"status"`
+	ProductionID     string `json:"productionId"`
+	ProductionStatus string `json:"productionStatus"`
+}
+
+// produceOnce produces the item and returns the new production ID.
+func produceOnce(t *testing.T, e *prodEnv, itemID, prof string) string {
+	t.Helper()
+	code, body := e.do(t, "POST", "/api/plan-items/"+itemID+"/produce", map[string]any{"roles": tvRoles(prof)})
+	if code != 201 {
+		t.Fatalf("produce: %d %s", code, body)
+	}
+	got := decode[struct {
+		Production struct {
+			ID string `json:"id"`
+		} `json:"production"`
+	}](t, body)
+	return got.Production.ID
+}
+
+func TestReproduceFailedItem(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	ctx := context.Background()
+	st := e.srv.cfg.Store
+	url := func(id string) string { return "/api/plan-items/" + id + "/produce" }
+	listItem := func(id string) reproduceItem {
+		code, body := e.do(t, "GET", "/api/plan-items?from=2026-11-25&to=2026-11-25", nil)
+		if code != 200 {
+			t.Fatalf("list: %d %s", code, body)
+		}
+		for _, it := range decode[[]struct {
+			ID string `json:"id"`
+			reproduceItem
+		}](t, body) {
+			if it.ID == id {
+				return it.reproduceItem
+			}
+		}
+		t.Fatalf("item %s not listed: %s", id, body)
+		return reproduceItem{}
+	}
+
+	t.Run("failed production", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		if got := listItem(it.ID); got.ProductionStatus != "active" || got.ProductionID != first {
+			t.Fatalf("active: %+v", got)
+		}
+		if err := st.SetProductionStatus(ctx, first, "failed"); err != nil {
+			t.Fatal(err)
+		}
+		if got := listItem(it.ID); got.Status != "diproduksi" || got.ProductionStatus != "failed" {
+			t.Fatalf("failed: %+v", got)
+		}
+		second := produceOnce(t, e, it.ID, prof)
+		if second == first {
+			t.Fatal("same production")
+		}
+		stored, err := st.GetPlanItem(ctx, it.ID)
+		if err != nil || stored.Status != store.PlanItemProducing || stored.ProductionID != second {
+			t.Fatalf("item: %+v %v", stored, err)
+		}
+		// the new production is active, so the item is locked again
+		if code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)}); code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+			t.Fatalf("again: %d %s", code, body)
+		}
+	})
+	t.Run("active production", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
+		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+			t.Fatalf("active: %d %s", code, body)
+		}
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != first || stored.Status != store.PlanItemProducing {
+			t.Fatalf("item changed: %+v", stored)
+		}
+	})
+	t.Run("done production", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		if err := st.SetProductionStatus(ctx, first, "done"); err != nil {
+			t.Fatal(err)
+		}
+		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
+		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+			t.Fatalf("done: %d %s", code, body)
+		}
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != first || stored.Status != store.PlanItemDone {
+			t.Fatalf("item changed: %+v", stored)
+		}
+	})
+	t.Run("missing production", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		if err := st.SetPlanItemStatus(ctx, it.ID, store.PlanItemProducing, "gone"); err != nil {
+			t.Fatal(err)
+		}
+		if got := listItem(it.ID); got.ProductionStatus != "missing" {
+			t.Fatalf("missing: %+v", got)
+		}
+		second := produceOnce(t, e, it.ID, prof)
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != second || stored.Status != store.PlanItemProducing {
+			t.Fatalf("item: %+v", stored)
+		}
+	})
+	t.Run("planned item has no status", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		if got := listItem(it.ID); got.ProductionStatus != "" {
+			t.Fatalf("planned: %+v", got)
+		}
+	})
+	t.Run("delete plan", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		if code, _ := e.do(t, "DELETE", "/api/plans/"+it.PlanID, nil); code != 409 {
+			t.Fatalf("active delete: %d", code)
+		}
+		if err := st.SetProductionStatus(ctx, first, "failed"); err != nil {
+			t.Fatal(err)
+		}
+		if code, body := e.do(t, "DELETE", "/api/plans/"+it.PlanID, nil); code != 204 {
+			t.Fatalf("failed delete: %d %s", code, body)
+		}
+	})
+}

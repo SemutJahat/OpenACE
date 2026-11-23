@@ -314,6 +314,24 @@ func (s *Store) LinkPlanItemProduction(ctx context.Context, itemID, productionID
 	return nil
 }
 
+// ReleasePlanItem puts a diproduksi item back to direncanakan and drops its
+// production link, only while it is still linked to productionID. ErrNotFound
+// for an unknown item, an error wrapping ErrConflict otherwise.
+func (s *Store) ReleasePlanItem(ctx context.Context, itemID, productionID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET status=?, production_id='', updated_at=? WHERE id=? AND status=? AND production_id=?`,
+		PlanItemPlanned, formatTime(time.Now()), itemID, PlanItemProducing, productionID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.GetPlanItem(ctx, itemID); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: item sudah diproduksi", ErrConflict)
+	}
+	return nil
+}
+
 func (s *Store) SetPlanItemStatus(ctx context.Context, id, status, productionID string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET status=?, production_id=?, updated_at=? WHERE id=?`,
 		status, productionID, formatTime(time.Now()), id)
@@ -347,9 +365,13 @@ func (s *Store) DeletePlan(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if locked, err := planLocked(ctx, tx, id); err != nil {
+	// An item whose production failed or is gone does not hold the plan.
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plan_items i WHERE plan_id=? AND status<>? AND NOT (status=? AND
+		COALESCE((SELECT p.status FROM productions p WHERE p.id=i.production_id), 'failed')='failed')`,
+		id, PlanItemPlanned, PlanItemProducing).Scan(&n); err != nil {
 		return err
-	} else if locked {
+	} else if n > 0 {
 		return ErrPlanLocked
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM plan_items WHERE plan_id=?`, id); err != nil {

@@ -373,6 +373,43 @@ type planItemJSON struct {
 	VisualStyleMissing bool   `json:"visualStyleMissing"`
 	Status             string `json:"status"`
 	ProductionID       string `json:"productionId"`
+	// ProductionStatus is "" without a link, the linked production's status,
+	// or "missing" when that production is gone.
+	ProductionStatus string `json:"productionStatus"`
+}
+
+// productionStatuses maps every production ID to its status, one query.
+func (s *Server) productionStatuses(ctx context.Context) (map[string]string, error) {
+	ps, err := s.cfg.Store.ListProductions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(ps))
+	for _, p := range ps {
+		m[p.ID] = p.Status
+	}
+	return m, nil
+}
+
+// itemProductionStatus is the productionStatus of an item.
+func itemProductionStatus(it store.PlanItem, prods map[string]string) string {
+	if it.ProductionID == "" {
+		return ""
+	}
+	if st, ok := prods[it.ProductionID]; ok {
+		return st
+	}
+	return "missing"
+}
+
+// itemReleasable reports whether a diproduksi item may be produced again: its
+// production failed or is gone.
+func itemReleasable(it store.PlanItem, prods map[string]string) bool {
+	if it.Status != store.PlanItemProducing {
+		return false
+	}
+	st := itemProductionStatus(it, prods)
+	return st == "" || st == "missing" || st == pipeline.ProductionFailed
 }
 
 // itemLookup holds the names an item's references resolve to, read once per
@@ -380,6 +417,7 @@ type planItemJSON struct {
 type itemLookup struct {
 	plans              map[string]store.ContentPlan
 	personas, cws, vss map[string]string
+	prods              map[string]string
 }
 
 func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
@@ -391,6 +429,9 @@ func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
 	}
 	for _, p := range plans {
 		l.plans[p.ID] = p
+	}
+	if l.prods, err = s.productionStatuses(ctx); err != nil {
+		return nil, err
 	}
 	ps, err := st.ListPersonas(ctx)
 	if err != nil {
@@ -419,7 +460,8 @@ func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
 func (l *itemLookup) out(it store.PlanItem) planItemJSON {
 	p := l.plans[it.PlanID]
 	j := planItemJSON{ID: it.ID, PlanID: it.PlanID, JobID: p.ProductionID, Date: it.Date, Slot: it.Slot, Title: it.Title, Goal: it.Goal,
-		PersonaID: p.PersonaID, CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Status: it.Status, ProductionID: it.ProductionID}
+		PersonaID: p.PersonaID, CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Status: it.Status, ProductionID: it.ProductionID,
+		ProductionStatus: itemProductionStatus(it, l.prods)}
 	var ok bool
 	j.PersonaName, ok = l.personas[p.PersonaID]
 	j.PersonaMissing = !ok
@@ -559,8 +601,24 @@ func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if it.Status != store.PlanItemPlanned {
-		writeError(w, http.StatusConflict, errPlanItemProduced)
-		return
+		prods, err := s.productionStatuses(ctx)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !itemReleasable(it, prods) {
+			writeError(w, http.StatusConflict, errPlanItemProduced)
+			return
+		}
+		// The production failed or is gone: free the item, then the normal flow
+		// relinks it. A concurrent press loses the conditional UPDATE.
+		if err := st.ReleasePlanItem(ctx, it.ID, it.ProductionID); errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, errPlanItemProduced)
+			return
+		} else if err != nil {
+			itemError(w, err)
+			return
+		}
 	}
 	plan, err := st.GetPlan(ctx, it.PlanID)
 	if err != nil {
@@ -636,8 +694,13 @@ func (s *Server) deletePlan(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
+	prods, err := s.productionStatuses(ctx)
+	if err != nil {
+		fail(err)
+		return
+	}
 	for _, it := range items {
-		if it.Status != store.PlanItemPlanned {
+		if it.Status != store.PlanItemPlanned && !itemReleasable(it, prods) {
 			writeError(w, http.StatusConflict, errPlanLocked)
 			return
 		}

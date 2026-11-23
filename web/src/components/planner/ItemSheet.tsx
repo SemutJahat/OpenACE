@@ -98,6 +98,7 @@ function Body({
   const [confirm, setConfirm] = useState(false)
   const [producing, setProducing] = useState(false)
   const planned = cur.status === "direncanakan"
+  const failed = cur.status === "diproduksi" && (cur.productionStatus === "failed" || cur.productionStatus === "missing")
 
   useEffect(() => {
     let live = true
@@ -188,9 +189,10 @@ function Body({
           disabled={!planned || saving}
           onChange={(v) => save({ visualStyleId: v }, "Gaya visual diganti")}
         />
+        {failed && <p className="text-sm text-muted-foreground">Produksi sebelumnya gagal.</p>}
         <div className="flex justify-start gap-2">
-          <Button disabled={!planned} onClick={() => setProducing(true)}>
-            Buat video
+          <Button disabled={!planned && !failed} onClick={() => setProducing(true)}>
+            {failed ? "Buat video ulang" : "Buat video"}
           </Button>
           <Button variant="destructive" disabled={!planned} onClick={() => setConfirm(true)}>
             Hapus

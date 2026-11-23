@@ -327,3 +327,74 @@ func TestProductionDoneSyncsItems(t *testing.T) {
 		t.Fatal(status(b.ID))
 	}
 }
+
+func TestReleasePlanItem(t *testing.T) {
+	s := openTemp(t)
+	p := mkPlan(t, s, "P1", "job1")
+	ins, err := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-11-25", 1, "a"), it("2026-11-26", 1, "b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkPlanItemProduction(ctx, ins[0].ID, "prod1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleasePlanItem(ctx, ins[0].ID, "other"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("wrong production: %v", err)
+	}
+	if g, _ := s.GetPlanItem(ctx, ins[0].ID); g.Status != store.PlanItemProducing || g.ProductionID != "prod1" {
+		t.Fatal(g)
+	}
+	if err := s.ReleasePlanItem(ctx, ins[0].ID, "prod1"); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := s.GetPlanItem(ctx, ins[0].ID); g.Status != store.PlanItemPlanned || g.ProductionID != "" {
+		t.Fatal(g)
+	}
+	if err := s.ReleasePlanItem(ctx, ins[0].ID, "prod1"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("planned item: %v", err)
+	}
+	if err := s.SetPlanItemStatus(ctx, ins[1].ID, store.PlanItemDone, "prod2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleasePlanItem(ctx, ins[1].ID, "prod2"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("selesai item: %v", err)
+	}
+	if err := s.ReleasePlanItem(ctx, "nope", "prod1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestDeletePlanIgnoresFailedProduction(t *testing.T) {
+	s := openTemp(t)
+	mk := func(status string) store.Production {
+		p, err := s.CreateProduction(ctx, store.Production{Title: "T", Status: status, Roles: map[string]string{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cases := []struct {
+		name   string
+		prodID func() string
+		locked bool
+	}{
+		{"failed", func() string { return mk("failed").ID }, false},
+		{"missing", func() string { return "gone" }, false},
+		{"active", func() string { return mk("active").ID }, true},
+		{"done", func() string { return mk("done").ID }, true},
+	}
+	for _, c := range cases {
+		p := mkPlan(t, s, "P-"+c.name, "job-"+c.name)
+		ins, err := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-11-25", 1, "a")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.LinkPlanItemProduction(ctx, ins[0].ID, c.prodID()); err != nil {
+			t.Fatal(err)
+		}
+		err = s.DeletePlan(ctx, p.ID)
+		if c.locked != errors.Is(err, store.ErrPlanLocked) || (!c.locked && err != nil) {
+			t.Fatalf("%s: locked=%v err=%v", c.name, c.locked, err)
+		}
+	}
+}

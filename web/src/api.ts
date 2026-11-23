@@ -877,6 +877,8 @@ export interface PlanItem {
   visualStyleMissing: boolean
   status: PlanItemStatus
   productionId: string
+  /** "" without a link, else the linked production's status, or "missing" when it is gone. */
+  productionStatus: string
 }
 
 export interface NewPlan {
