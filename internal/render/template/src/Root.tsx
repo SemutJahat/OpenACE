@@ -15,6 +15,10 @@ import type {Alignment, CarouselData, MainProps, MotionData, MotionProps, SlideP
 const video = videoJson as VideoData;
 const carousel = carouselJson as CarouselData;
 const motion = motionJson as MotionData;
+// Remotion checks a composition's fps when it is registered, before
+// calculateMetadata runs. A bad motion.json fps is registered as FPS here so
+// calculateMotion's validateMotion reports it in Indonesian instead.
+const motionFps = Number.isInteger(motion.fps) && motion.fps >= 24 && motion.fps <= 60 ? motion.fps : FPS;
 
 export const toCaptions = (alignment: Alignment): Caption[] =>
   alignment.words.map((w) => ({
@@ -90,8 +94,8 @@ export const RemotionRoot: React.FC = () => (
       component={Motion}
       width={1080}
       height={1920}
-      fps={motion.fps}
-      durationInFrames={motion.fps}
+      fps={motionFps}
+      durationInFrames={motionFps}
       defaultProps={{motion, pages: []} satisfies MotionProps}
       calculateMetadata={calculateMotion}
     />
