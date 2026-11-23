@@ -3,7 +3,7 @@ import {AbsoluteFill, Audio, Sequence, cancelRender, continueRender, delayRender
 import {MotionCaptions} from './components/MotionCaptions';
 import {SourcesCard} from './components/SourcesCard';
 import {loadThemeFonts} from './fonts';
-import {motionTimeline} from './motion.ts';
+import {motionTimeline} from './motionData';
 import {scenes} from './scenes';
 import type {MotionProps, Theme} from './types';
 

@@ -703,7 +703,7 @@ echo '{"type":"done","durationInFrames":1,"fps":30,"width":1,"height":1,"files":
 
 func TestTemplateHasMotion(t *testing.T) {
 	for _, p := range []string{
-		"src/Motion.tsx", "src/motion.ts", "src/fonts.ts",
+		"src/Motion.tsx", "src/motionData.ts", "src/fonts.ts",
 		"src/data/motion.json", "src/scenes/index.ts",
 	} {
 		if _, err := templateFS.ReadFile("template/" + p); err != nil {

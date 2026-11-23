@@ -7,6 +7,7 @@ description: "Pakai saat membuat video motion graphics dengan Remotion dari stor
 ## Langkah kerja
 1. Baca `brief/visual.md` dan ambil fps dari bagian "# Frame rate (fixed)" (mis. "24 fps"). Tanpa bagian itu, pakai 30. fps harus bilangan bulat 24–60.
 2. Warna: pakai warna di bagian `## Warna` `brief/persona.md`; bila kosong, pakai palet dari `brief/visual.md`.
+   Urutkan `theme.colors` dengan aksen utama persona di depan: `colors[0]` adalah warna aksen (kata subtitle yang aktif dan sorotan), `colors[1]` adalah latar kartu "Sumber" dan adegan contoh (cadangan `#101820`).
 3. Font: pakai nama `- Judul:` dan `- Isi:` di bagian `## Font` `brief/persona.md` (heading dan body); bila kosong, ikuti font di gaya visual; bila keduanya tidak menyebut font, pakai `sans-serif`.
 4. Tulis `remotion/src/data/motion.json` dari `script/storyboard.json`, `audio/alignment.json`, dan `script/sources.json`:
    `{"fps":30,"audio":"audio/narration.mp3","alignment":"audio/alignment.json","scenes":[{"id":"s1","start":0,"end":3.2}],"captions":{"enabled":true,"combineMs":800},"theme":{"colors":["#112233"],"headingFont":"Poppins","bodyFont":"Inter"},"logo":"brief/logo.png","sources":[{"title":"…","site":"…"}],"endCardSeconds":3.5}`
