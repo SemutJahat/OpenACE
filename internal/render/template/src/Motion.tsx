@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {AbsoluteFill, Audio, Sequence, cancelRender, continueRender, delayRender, staticFile} from 'remotion';
+import {AbsoluteFill, Audio, Sequence, continueRender, delayRender, staticFile} from 'remotion';
 import {MotionCaptions} from './components/MotionCaptions';
 import {SourcesCard} from './components/SourcesCard';
 import {loadThemeFonts} from './fonts';
@@ -11,12 +11,11 @@ export const Motion: React.FC<MotionProps> = ({motion, pages}) => {
   const [fonts, setFonts] = useState<{heading: string; body: string} | null>(null);
   useEffect(() => {
     const handle = delayRender('fonts');
-    loadThemeFonts(motion.theme)
-      .then((f) => {
-        setFonts(f);
-        continueRender(handle);
-      })
-      .catch((e) => cancelRender(e));
+    // loadThemeFonts never throws; every failure is already sans-serif.
+    loadThemeFonts(motion.theme).then((f) => {
+      setFonts(f);
+      continueRender(handle);
+    });
   }, [motion.theme]);
   if (!fonts) return null;
 

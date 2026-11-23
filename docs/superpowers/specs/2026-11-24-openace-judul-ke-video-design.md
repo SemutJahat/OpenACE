@@ -137,11 +137,11 @@ plus sekitar 0,5 detik. Tiap adegan juga punya arahan visual (apa yang tampil da
   seperti Canvas2D, SVG, atau 3D; semuanya ditulis di dalam Remotion dan digerakkan per frame (`useCurrentFrame`),
   supaya hasil render selalu sama.
 - **Warna:** palet persona menggantikan palet gaya. Kalau persona tidak punya warna, palet signature gaya dipakai.
-- **Font:** font persona (`fonts.heading`, `fonts.body`) adalah nama bebas, biasanya nama Google Font. Template Remotion
-  mendapat paket `@remotion/google-fonts` (versi sama dengan Remotion, 4.0.545), dipasang lewat **Siapkan Remotion**
-  yang sudah ada; instalasi lama jadi "Perlu disiapkan ulang". Nama yang dikenal paket itu dimuat lewat paket tersebut
-  (font diunduh saat render). Nama yang tidak dikenal, atau font yang gagal dimuat, selalu jatuh ke `sans-serif`
-  (tidak menebak font "mirip"), dan Animator menyebutnya di laporan.
+- **Font:** font persona (`fonts.heading`, `fonts.body`) adalah nama bebas, biasanya nama Google Font. Font dimuat
+  langsung dari Google Fonts saat render, lewat kode template sendiri: tidak ada paket npm baru dan tidak ada
+  "Perlu disiapkan ulang". Nama yang tidak dikenal, atau font yang gagal dimuat (jaringan, batas waktu 15 detik),
+  selalu jatuh ke `sans-serif` (tidak menebak font "mirip"), dan Animator menyebutnya di laporan.
+  (diubah 2026-11-24: paket @remotion/google-fonts membuat bundle 45–55 dtk dan render macet saat font gagal)
 - **fps** mengikuti gaya: Animator membaca bagian "Frame rate (fixed)" di `brief/visual.md` (gaya bawaan: 24 untuk
   Frame-by-Frame dan 3D Render, 30 untuk yang lain). Gaya tanpa bagian itu memakai 30. Animator menulis fps ke data
   komposisi; komposisi menerima bilangan bulat 24–60 dan menolak nilai lain dengan pesan jelas. Resolusi 1080×1920.
@@ -240,8 +240,9 @@ item mana pun.
 - Pemeriksaan kunci ElevenLabs dan suara dilakukan saat produksi dibuat, bukan saat Narrator gagal di tengah.
 - Persetujuan akhir pemilik tetap ada sebelum Publisher; item jadi `selesai` sesudahnya.
 - Durasi narasi yang meleset ditangani seperti sekarang (Butuh kamu), tanpa loop ulang otomatis baru.
-- Font persona lewat paket `@remotion/google-fonts` (diunduh saat Siapkan Remotion dan saat render), dengan cadangan
-  tetap `sans-serif`.
+- Font persona dimuat langsung dari Google Fonts saat render (tanpa paket npm baru, tanpa "Perlu disiapkan ulang"),
+  dengan cadangan tetap `sans-serif`. (diubah 2026-11-24: paket @remotion/google-fonts membuat bundle 45–55 dtk dan
+  render macet saat font gagal)
 - Struktur animasi: data `motion.json` plus registri komponen adegan, potong langsung antaradegan.
 
 ## Diserahkan ke builder

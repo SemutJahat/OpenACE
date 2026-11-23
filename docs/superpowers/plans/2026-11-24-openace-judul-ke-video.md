@@ -17,7 +17,7 @@
 
 - UI copy, skill text and server error messages are in Indonesian.
 - No new Go dependencies.
-- No new npm dependencies in `web/`. The Remotion template (`internal/render/template`) gains exactly one: `@remotion/google-fonts` `4.0.545`.
+- No new npm dependencies in `web/`. The Remotion template (`internal/render/template`) gains none either (changed 2026-11-24: `@remotion/google-fonts` made bundles 45-55 s and a failed font load hung the render; fonts load straight from Google Fonts).
 - Radix Icons only, and the existing shadcn components.
 - Agents never see provider keys.
 - Team `judul-ke-video`, name "Judul ke Video", stages in order: `research` → `narration-script` → `voice` → `storyboard` → `animate` → `review` → `publish`.
@@ -29,7 +29,7 @@
   - empty or unknown is 30–60 s.
 - `script/sources.json` is an array of 0–5 `{title, site, url}` objects. The end card shows "Sumber", lists `judul — situs`, shows the persona logo when there is one, and lasts 3.5 s. With 0 sources there is no card.
 - Motion video is 1080×1920. fps is an integer from 24 to 60. Styles: Frame-by-Frame and 3D Render use 24, others 30, and a style without a "Frame rate (fixed)" section uses 30.
-- Persona colors replace the style palette. Persona fonts come from `@remotion/google-fonts`. An unknown or failed font becomes `sans-serif`.
+- Persona colors replace the style palette. Persona fonts load straight from Google Fonts at render time. An unknown or failed font becomes `sans-serif`.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Never stage `.DS_Store`, `.claude/`, `.superpowers/`, `web/tsconfig.tsbuildinfo`. Stage files by name.
 - After a web build, run `git checkout web/dist/.gitkeep`.
@@ -317,16 +317,15 @@
       - `sumber maksimal 5`.
     - `motionTimeline(d)` returns, per scene, `{from: round(start*fps), duration: round(end*fps) - round(start*fps)}`, and `total`, which is the last scene's end frame plus `round(endCardSeconds*fps)` when `sources.length > 0`.
   - Composition `Motion`: 1080×1920, `fps` from data. `calculateMetadata` validates, loads caption pages like `calculateMain`, and returns `durationInFrames: total` and `fps`. Scenes are plain `Sequence`s (hard cuts). Audio comes from `<Audio>` when `audio` is non-empty.
-  - `fonts.ts`: `loadThemeFonts(theme): Promise<{heading: string; body: string}>` uses `getAvailableFonts()` from `@remotion/google-fonts`. A name not found, or a failed load, gives `sans-serif`.
+  - `fonts.ts`: `loadThemeFonts(theme): Promise<{heading: string; body: string}>` loads the font straight from the Google Fonts css2 endpoint with `FontFace` (15 s timeout, never throws). An empty or unknown name, or any failed load, gives `sans-serif`. No npm package (changed 2026-11-24, see Global Constraints).
   - `MotionCaptions` uses the same safe zone as `Captions`, body font, white text with shadow, and the active word in `theme.colors[0]` (white if none).
   - `SourcesCard`: heading `Sumber` in the heading font, rows `judul — situs`, logo when set, and background and colors from `theme`.
   - `Main`, `Slide` and `SlideSquare` are unchanged.
 - [ ] **Step 1: Write the failing Go test** `TestTemplateHasMotion` in `render_test.go`:
   - the embedded template holds `src/Motion.tsx`, `src/motion.ts`, `src/fonts.ts`, `src/data/motion.json` and `src/scenes/index.ts`;
-  - `package.json` dependencies contain `"@remotion/google-fonts": "4.0.545"`;
-  - `package-lock.json` contains `node_modules/@remotion/google-fonts`.
+  - `package.json` does NOT contain `@remotion/google-fonts`, and `src/fonts.ts` does not import it (changed 2026-11-24).
 - [ ] **Step 2: Run** `go test ./internal/render/ -run TemplateHasMotion`. Expect FAIL.
-- [ ] **Step 3: Add the dependency.** This needs network access to the npm registry; the controller confirms with the owner before this step.
+- [ ] **Step 3: (dropped 2026-11-24: no dependency is added; package.json and the lock stay unchanged.)** Was: Add the dependency. This needs network access to the npm registry; the controller confirms with the owner before this step.
   - Add the line to `package.json`.
   - Regenerate the lock with `npm install --package-lock-only --ignore-scripts` inside a scratch copy of the template (never inside the repo's `node_modules`).
   - Copy back only `package-lock.json`.
@@ -410,7 +409,7 @@
   - Content Planner: Buat video, item status sync, and Lihat produksi;
   - Persona: the Suara field;
   - Halaman Agent: "Prasyarat unduh video";
-  - Render: the Motion composition, `@remotion/google-fonts`, and the font fallback;
+  - Render: the Motion composition, direct Google Fonts loading, and the font fallback;
   - the roles list: Penulis Narasi, Storyboarder, Animator; Cloner removed;
   - the tool permissions table: `render` is also open to `motion-animation` roles through `remotion-composition`.
 - [ ] **Step 2: Controller E2E (no provider keys).**

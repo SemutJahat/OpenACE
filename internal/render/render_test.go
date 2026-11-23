@@ -712,12 +712,12 @@ func TestTemplateHasMotion(t *testing.T) {
 	}
 	pkg, err := templateFS.ReadFile("template/package.json")
 	mustT(t, err)
-	if !strings.Contains(string(pkg), `"@remotion/google-fonts": "4.0.545"`) {
-		t.Error("package.json tanpa @remotion/google-fonts 4.0.545")
+	if strings.Contains(string(pkg), "@remotion/google-fonts") {
+		t.Error("package.json tidak boleh memakai @remotion/google-fonts")
 	}
-	lock, err := templateFS.ReadFile("template/package-lock.json")
+	fonts, err := templateFS.ReadFile("template/src/fonts.ts")
 	mustT(t, err)
-	if !strings.Contains(string(lock), "node_modules/@remotion/google-fonts") {
-		t.Error("package-lock.json tanpa node_modules/@remotion/google-fonts")
+	if strings.Contains(string(fonts), "@remotion/google-fonts") {
+		t.Error("src/fonts.ts tidak boleh mengimpor @remotion/google-fonts")
 	}
 }
