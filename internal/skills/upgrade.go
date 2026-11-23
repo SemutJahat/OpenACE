@@ -33,6 +33,10 @@ var oldBuiltinSkills = map[string][]string{
 		"b0fc5a0ecb2d1e31189f85be14dba687676d73d36ce1701a75e672c382ef297f", // ddccbe8, be1ae26
 		"e9589d7efd9b1649e1aadbc7a32384db424ae2ade110217791db4208157f79d7", // 3d03f1c
 	},
+	// copywriting-format: the first version (5e53257).
+	"copywriting-format": {
+		"be002a71237cd546fa379acaf44a09b30e61745120d5414d42fc33711b4e5851", // 5e53257
+	},
 	// narration-tts: earlier versions.
 	"narration-tts": {
 		"a990ed8d839d98044fc1b2970843d5ab56552d09649035c82008e6bd6b55024c", // ddccbe8
@@ -55,6 +59,13 @@ var oldBuiltinSkills = map[string][]string{
 	"visual-style": {
 		"61b184114aff27183bff5f5ea43ccb6d45567bdb7c552e79e2d7807622c350be", // ddccbe8
 		"0bd9da140aaf68fc5d0ce5baa496f17aeeafd9b01ed7560c4ed41210e7634381", // 3d03f1c
+	},
+	// visual-style-analysis: earlier versions.
+	"visual-style-analysis": {
+		"80b0f310edcc0138f4a8699456d32fa96ddbba5b80299d7f26b8398c6e462c03", // 5e53257
+		"43a230130a5a64de5d4ec8d3d6b658844755215dcef69b2b4b80eb85d555aef3", // 0ec1c5a
+		"6c09390de1674ad55998d16efc18dc801d55aaa2968aa97649f547e7607ab79b", // 87084ae
+		"8796cd05a1a325f332d0cc105962e7baaf1441157c021548ec08114f2bd026f9", // 1d484a9
 	},
 }
 
