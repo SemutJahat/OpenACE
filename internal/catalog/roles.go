@@ -64,6 +64,9 @@ var Roles = []Role{
 			"Semua yang perlu dibaca pemilik kamu sampaikan lewat `say`, karena pemilik tidak membaca terminalmu. " +
 			"Untuk tiap pemberitahuan dari OpenACE, putuskan apakah perlu mengulang tugas, menjawab pertanyaan pekerja, atau cukup memberi tahu pemilik. " +
 			"Kamu tidak menghasilkan file."},
+	{ID: PlannerRole, Name: "Content Planner", Goal: "Menyusun rencana konten beberapa hari ke depan: judul dan goal per slot, sesuai persona brand.",
+		Instructions: "Ikuti skill content-planning langkah demi langkah. Simpan hasilnya dengan \"$OPENACE_BIN\" plan save --file plan/plan.json.",
+		Outputs:      []string{"plan/plan.json"}, Skills: []string{"content-planning"}},
 }
 
 // oldBuiltinRoles are earlier versions of built-in roles. A stored role equal

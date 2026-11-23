@@ -83,11 +83,22 @@ var Teams = []Team{
 	{ID: "analisis-visual", Name: "Analisis Visual", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
 		{ID: "analyze", Role: "visual-analyst"},
 	}},
+	{ID: PlannerTeam, Name: "Content Planner", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
+		{ID: "plan", Role: PlannerRole},
+	}},
 }
 
 // AnalysisContentType is the content type of the Master Data analysis teams;
 // they never make content productions.
 const AnalysisContentType = "analisis"
+
+// The Content Planner team, role and production kind. They are separate from
+// Master Data and never enter MasterTeam/MasterRole.
+const (
+	PlannerTeam = "content-planner"
+	PlannerRole = "content-planner"
+	PlanKind    = "plan"
+)
 
 // MasterTeam and MasterRole map a master data kind to the team and role
 // that analyse it.

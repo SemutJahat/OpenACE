@@ -56,8 +56,8 @@ func TestValidateRejectsMissingAfterAndDuplicate(t *testing.T) {
 }
 
 func TestRolesHaveOutputs(t *testing.T) {
-	if len(Roles) != 11 {
-		t.Fatalf("want 11 roles, got %d", len(Roles))
+	if len(Roles) != 12 {
+		t.Fatalf("want 12 roles, got %d", len(Roles))
 	}
 	for _, r := range Roles {
 		if r.ID != "director" && len(r.Outputs) == 0 {
@@ -134,6 +134,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 		"riset-visual-narasi":  {"Riset, Naskah, Visual & Narasi", "video", nil},
 		"analisis-copywriting": {"Analisis Copywriting", "analisis", []Stage{{ID: "analyze", Role: "copy-analyst"}}},
 		"analisis-visual":      {"Analisis Visual", "analisis", []Stage{{ID: "analyze", Role: "visual-analyst"}}},
+		"content-planner":      {"Content Planner", "analisis", []Stage{{ID: "plan", Role: "content-planner"}}},
 		"explainer-pendek": {"Explainer Pendek", "video", []Stage{
 			{ID: "research", Role: "researcher"},
 			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
@@ -472,5 +473,37 @@ func TestBuiltinAnalysisTeams(t *testing.T) {
 			tm.Stages[0].ID != "analyze" || tm.Stages[0].Role != MasterRole[kind] {
 			t.Errorf("%s: %+v", kind, tm)
 		}
+	}
+}
+
+func TestPlannerCatalog(t *testing.T) {
+	r, ok := FindRole(PlannerRole)
+	if !ok || !reflect.DeepEqual(r.Skills, []string{"content-planning"}) || !reflect.DeepEqual(r.Outputs, []string{"plan/plan.json"}) {
+		t.Fatalf("%+v", r)
+	}
+	var tm *Team
+	for i := range Teams {
+		if Teams[i].ID == PlannerTeam {
+			tm = &Teams[i]
+		}
+	}
+	if tm == nil || tm.ContentType != AnalysisContentType || len(tm.Stages) != 1 || tm.Stages[0].ID != "plan" || tm.Stages[0].Role != PlannerRole {
+		t.Fatalf("%+v", tm)
+	}
+	if err := tm.Validate(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range MasterTeam {
+		if v == PlannerTeam {
+			t.Error("MasterTeam memuat planner")
+		}
+	}
+	for _, v := range MasterRole {
+		if v == PlannerRole {
+			t.Error("MasterRole memuat planner")
+		}
+	}
+	if PlanKind != "plan" {
+		t.Error(PlanKind)
 	}
 }

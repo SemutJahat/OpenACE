@@ -10,7 +10,7 @@ import (
 )
 
 var wantNames = []string{
-	"carousel-design", "character-sheet", "content-blueprint", "copywriting-format", "export-package", "narration-tts",
+	"carousel-design", "character-sheet", "content-blueprint", "content-planning", "copywriting-format", "export-package", "narration-tts",
 	"platform-specs", "remotion-composition", "research-sources", "review-rubric", "script-short-explainer",
 	"script-short-story", "storyboard-format", "visual-style", "visual-style-analysis",
 }
@@ -470,5 +470,19 @@ func TestOldPlatformSpecsRefreshed(t *testing.T) {
 	emb, _ := builtinSkillMD("platform-specs")
 	if err != nil || content != string(emb) || s.Edited || !s.Builtin || content == string(old) || !strings.Contains(content, "Facebook Reels") {
 		t.Fatalf("skill %+v err %v", s, err)
+	}
+}
+
+func TestContentPlanningSkill(t *testing.T) {
+	lib, _ := openTmp(t)
+	s, c, err := lib.Get("content-planning")
+	if err != nil || !s.Builtin {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if _, _, err := validate(c); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c, "plan save --file plan/plan.json") || !strings.Contains(s.Description, "Pakai saat") {
+		t.Errorf("isi skill kurang: %q", s.Description)
 	}
 }

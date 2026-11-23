@@ -196,7 +196,7 @@ func (s *Server) listProductions(w http.ResponseWriter, r *http.Request) {
 		kind = "content"
 	}
 	switch kind {
-	case "content", "copywriting", "visual":
+	case "content", "copywriting", "visual", catalog.PlanKind:
 	default:
 		writeError(w, http.StatusBadRequest, "jenis produksi tidak dikenal")
 		return

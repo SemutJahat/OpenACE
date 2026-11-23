@@ -170,6 +170,9 @@ func ProductionInstructions(p store.Production) string {
 	if p.Kind == "copywriting" || p.Kind == "visual" {
 		b.WriteString("- Hasil analisis ditulis di analysis/.\n")
 	}
+	if p.Kind == PlanKind {
+		b.WriteString("- Hasil rencana ditulis di plan/.\n")
+	}
 	b.WriteString("- Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok dan daftarkan tiap file dengan artifact put.\n")
 	b.WriteString("- " + longTools + "\n")
 	b.WriteString("## Membaca ulang tugas\n")

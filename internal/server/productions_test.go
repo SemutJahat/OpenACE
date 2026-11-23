@@ -930,3 +930,14 @@ func TestListProductionsKind(t *testing.T) {
 		t.Fatalf("%s", body)
 	}
 }
+
+func TestListProductionsPlanKind(t *testing.T) {
+	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
+	code, body := e.do(t, "GET", "/api/productions?kind=plan", nil)
+	wantCode(t, "plan", code, body, 200)
+	if l := decode[[]map[string]any](t, body); len(l) != 0 {
+		t.Fatalf("%s", body)
+	}
+	code, body = e.do(t, "GET", "/api/productions?kind=bogus", nil)
+	wantCode(t, "bogus", code, body, 400)
+}

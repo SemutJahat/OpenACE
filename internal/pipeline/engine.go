@@ -126,7 +126,7 @@ type Engine struct {
 // NewProduction is the input of Engine.NewProduction.
 type NewProduction struct {
 	Title, Brief, TeamID, Language string
-	Kind                           string // content (default), copywriting or visual
+	Kind                           string // content (default), copywriting, visual or plan
 	ImageEngine                    string // image engine for the whole production; "" picks per role
 	Platforms                      []string
 	SourceURLs                     []string          // reference video links, already checked
@@ -346,6 +346,11 @@ func writeProductionFolder(p store.Production) error {
 	}
 	if p.Kind == "copywriting" || p.Kind == "visual" {
 		if err := os.Mkdir(filepath.Join(p.Dir, "analysis"), 0o755); err != nil {
+			return err
+		}
+	}
+	if p.Kind == catalog.PlanKind {
+		if err := os.Mkdir(filepath.Join(p.Dir, "plan"), 0o755); err != nil {
 			return err
 		}
 	}
