@@ -4,6 +4,7 @@ import { ChevronDownIcon, ChevronRightIcon, MagicWandIcon, PlusIcon, TrashIcon }
 import {
   createPersona,
   deletePersona,
+  httpStatus,
   listTTSVoices,
   personaLogoURL,
   updatePersona,
@@ -58,7 +59,8 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
   const [saving, setSaving] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [voices, setVoices] = useState<TTSVoice[]>([])
-  const [voicesError, setVoicesError] = useState(false)
+  // "nokey": the server answered 400 (no ElevenLabs key); "failed": any other error.
+  const [voicesError, setVoicesError] = useState<"" | "nokey" | "failed">("")
 
   useEffect(() => {
     let live = true
@@ -66,9 +68,14 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
       .then((v) => live && setVoices(v ?? []))
       .catch((e) => {
         if (!live) return
-        setVoicesError(true)
-        // A missing ElevenLabs key is explained inline; other failures also get a toast.
-        if (!/elevenlabs/i.test((e as Error).message)) toast.error((e as Error).message)
+        // A missing key is explained inline; other failures get a toast and
+        // keep the select usable with the saved value.
+        if (httpStatus(e) === 400) {
+          setVoicesError("nokey")
+        } else {
+          setVoicesError("failed")
+          toast.error((e as Error).message)
+        }
       })
     return () => {
       live = false
@@ -189,7 +196,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
       <div key="voice" className="grid gap-1.5">
         <Label htmlFor="pf-voice">Suara</Label>
         <p className="text-xs text-muted-foreground">Suara narasi untuk video persona ini.</p>
-        <Select value={cur || DEFAULT_VOICE} onValueChange={(v) => setText("voice", v === DEFAULT_VOICE ? "" : v)} disabled={voicesError}>
+        <Select value={cur || DEFAULT_VOICE} onValueChange={(v) => setText("voice", v === DEFAULT_VOICE ? "" : v)} disabled={voicesError === "nokey"}>
           <SelectTrigger id="pf-voice" className="w-full" aria-label="Suara">
             <SelectValue />
           </SelectTrigger>
@@ -203,7 +210,8 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
             ))}
           </SelectContent>
         </Select>
-        {voicesError && <p className="text-xs text-muted-foreground">Isi kunci ElevenLabs di halaman Agent</p>}
+        {voicesError === "nokey" && <p className="text-xs text-muted-foreground">Isi kunci ElevenLabs di halaman Agent</p>}
+        {voicesError === "failed" && <p className="text-xs text-muted-foreground">Daftar suara gagal dimuat; suara yang tersimpan tetap dipakai.</p>}
       </div>
     )
   }

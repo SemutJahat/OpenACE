@@ -361,6 +361,21 @@ export function encodeResize(cols: number, rows: number): string {
   return JSON.stringify({ type: "resize", cols, rows })
 }
 
+/** HTTPError is what request() throws for a non-OK answer: the server's
+ * message, plus the HTTP status for callers that need it. */
+export class HTTPError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = "HTTPError"
+    this.status = status
+  }
+}
+
+/** httpStatus is the HTTP status of a failed request, or undefined for
+ * other errors (e.g. no network). */
+export const httpStatus = (e: unknown): number | undefined => (e instanceof HTTPError ? e.status : undefined)
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
   if (!res.ok) {
@@ -371,7 +386,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* body bukan JSON */
     }
-    throw new Error(msg)
+    throw new HTTPError(msg, res.status)
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
+import { HTTPError, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -14,6 +14,21 @@ test("apiError surfaces server message", async () => {
     vi.fn(async () => new Response(JSON.stringify({ error: "agy tidak ditemukan di PATH" }), { status: 400 })),
   )
   await expect(createSession({ profileId: "p1" })).rejects.toThrow("agy tidak ditemukan di PATH")
+})
+
+test("failed requests carry the HTTP status", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify({ error: "kunci ElevenLabs belum diisi" }), { status: 400 })),
+  )
+  const err = await listTTSVoices().catch((e: unknown) => e)
+  expect(err).toBeInstanceOf(HTTPError)
+  expect(err).toBeInstanceOf(Error)
+  expect((err as Error).message).toBe("kunci ElevenLabs belum diisi")
+  expect(httpStatus(err)).toBe(400)
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("bad gateway", { status: 502 })))
+  expect(httpStatus(await listTTSVoices().catch((e: unknown) => e))).toBe(502)
+  expect(httpStatus(new Error("jaringan putus"))).toBeUndefined()
 })
 
 test("closeMessage distinguishes normal close from drops", () => {
