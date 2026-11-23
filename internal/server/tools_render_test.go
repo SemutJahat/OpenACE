@@ -181,6 +181,7 @@ func TestRenderVideoWritesArtifact(t *testing.T) {
 	e := renderEnv(t, f)
 	it := e.roleTask(t, "composer")
 	writeProdFile(t, it.dir, "design/a.png", "png")
+	writeProdFile(t, it.dir, "brief/logo.png", "logo")
 	events, stop := e.srv.events.subscribe()
 	defer stop()
 
@@ -209,6 +210,9 @@ func TestRenderVideoWritesArtifact(t *testing.T) {
 	// Media is synced to public before rendering; props and composition reach render.mjs.
 	if _, err := os.Stat(filepath.Join(it.dir, "remotion", "public", "design", "a.png")); err != nil {
 		t.Fatal("media not synced:", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(it.dir, "remotion", "public", "brief", "logo.png")); err != nil || string(b) != "logo" {
+		t.Fatal("persona logo not synced:", err)
 	}
 	var arg struct {
 		Mode, Composition, BundleDir string

@@ -11,7 +11,9 @@ import (
 
 const maxMediaBytes = 200 << 20
 
-var mediaDirs = []string{"design", "audio", "assets", "slides"}
+// brief/ holds the title-video persona logo and style frames; its .md and
+// .txt files are not media and are skipped.
+var mediaDirs = []string{"design", "audio", "assets", "slides", "brief"}
 
 var mediaExts = map[string]bool{
 	".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".svg": true,
@@ -151,7 +153,7 @@ func copyTemplateTree(src, dst string) error {
 	})
 }
 
-// SyncPublic copies media from <prod>/{design,audio,assets,slides} into
+// SyncPublic copies media from <prod>/{design,audio,assets,slides,brief} into
 // <prod>/remotion/public/<same path>. Symlinks (files and source folders), other
 // extensions and files over 200 MiB are skipped; unchanged files (same size and
 // mtime) are not recopied. All writes go through an os.Root on remotion/public,

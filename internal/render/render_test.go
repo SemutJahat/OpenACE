@@ -248,6 +248,35 @@ func TestPrepareProductionRefusesSymlinkedRemotion(t *testing.T) {
 	}
 }
 
+// The title-video persona logo in brief/ reaches public/ (staticFile in the
+// Sumber card); the brief's text files stay out.
+func TestSyncPublicCopiesBriefLogo(t *testing.T) {
+	prod := t.TempDir()
+	mustT(t, os.MkdirAll(filepath.Join(prod, "brief", "visual"), 0o755))
+	mustT(t, os.MkdirAll(filepath.Join(prod, "remotion"), 0o755))
+	for name, body := range map[string]string{
+		"brief/logo.png": "png", "brief/visual/01.jpg": "jpg",
+		"brief/item.md": "# T", "brief/persona.md": "# P", "brief/voice.txt": "v1",
+	} {
+		mustT(t, os.WriteFile(filepath.Join(prod, filepath.FromSlash(name)), []byte(body), 0o644))
+	}
+	if err := SyncPublic(prod); err != nil {
+		t.Fatal(err)
+	}
+	pub := filepath.Join(prod, "remotion", "public")
+	if readFile(t, filepath.Join(pub, "brief", "logo.png")) != "png" {
+		t.Fatal("logo not synced")
+	}
+	if _, err := os.Stat(filepath.Join(pub, "brief", "visual", "01.jpg")); err != nil {
+		t.Fatal("style frame not synced")
+	}
+	for _, f := range []string{"item.md", "persona.md", "voice.txt"} {
+		if _, err := os.Lstat(filepath.Join(pub, "brief", f)); err == nil {
+			t.Fatalf("brief/%s should not be copied", f)
+		}
+	}
+}
+
 func TestSyncPublicSkipsSymlinks(t *testing.T) {
 	prod, outside := t.TempDir(), t.TempDir()
 	mustT(t, os.MkdirAll(filepath.Join(prod, "design", "sub"), 0o755))
