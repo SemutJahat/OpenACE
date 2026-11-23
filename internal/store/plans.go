@@ -314,12 +314,12 @@ func (s *Store) LinkPlanItemProduction(ctx context.Context, itemID, productionID
 	return nil
 }
 
-// ReleasePlanItem puts a diproduksi item back to direncanakan and drops its
-// production link, only while it is still linked to productionID. ErrNotFound
-// for an unknown item, an error wrapping ErrConflict otherwise.
-func (s *Store) ReleasePlanItem(ctx context.Context, itemID, productionID string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET status=?, production_id='', updated_at=? WHERE id=? AND status=? AND production_id=?`,
-		PlanItemPlanned, formatTime(time.Now()), itemID, PlanItemProducing, productionID)
+// RelinkPlanItemProduction points a diproduksi item at a new production, only
+// while it is still linked to oldProductionID. ErrNotFound for an unknown item,
+// an error wrapping ErrConflict otherwise.
+func (s *Store) RelinkPlanItemProduction(ctx context.Context, itemID, oldProductionID, newProductionID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET production_id=?, updated_at=? WHERE id=? AND status=? AND production_id=?`,
+		newProductionID, formatTime(time.Now()), itemID, PlanItemProducing, oldProductionID)
 	if err != nil {
 		return err
 	}
@@ -365,10 +365,14 @@ func (s *Store) DeletePlan(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	// An item whose production failed or is gone does not hold the plan.
+	// An item that can be produced again (its production failed, is gone, or is
+	// active with a failed task and nothing running) does not hold the plan.
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plan_items i WHERE plan_id=? AND status<>? AND NOT (status=? AND
-		COALESCE((SELECT p.status FROM productions p WHERE p.id=i.production_id), 'failed')='failed')`,
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plan_items i WHERE plan_id=? AND status<>? AND NOT (status=? AND (
+		COALESCE((SELECT p.status FROM productions p WHERE p.id=i.production_id), 'failed')='failed' OR (
+		(SELECT p.status FROM productions p WHERE p.id=i.production_id)='active'
+		AND EXISTS (SELECT 1 FROM tasks t WHERE t.production_id=i.production_id AND t.status='failed')
+		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.production_id=i.production_id AND t.status IN ('running','needs_you')))))`,
 		id, PlanItemPlanned, PlanItemProducing).Scan(&n); err != nil {
 		return err
 	} else if n > 0 {

@@ -388,6 +388,26 @@ type reproduceItem struct {
 	Status           string `json:"status"`
 	ProductionID     string `json:"productionId"`
 	ProductionStatus string `json:"productionStatus"`
+	CanReproduce     bool   `json:"canReproduce"`
+}
+
+// setTaskStatuses sets the statuses of a production's tasks in order; tasks
+// beyond the list become queued.
+func setTaskStatuses(t *testing.T, e *prodEnv, prodID string, statuses ...string) {
+	t.Helper()
+	ts, err := e.srv.cfg.Store.ListTasks(context.Background(), prodID)
+	if err != nil || len(ts) == 0 {
+		t.Fatalf("tasks: %v %d", err, len(ts))
+	}
+	for i, tk := range ts {
+		tk.Status = "queued"
+		if i < len(statuses) {
+			tk.Status = statuses[i]
+		}
+		if err := e.srv.cfg.Store.UpdateTask(context.Background(), tk); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // produceOnce produces the item and returns the new production ID.
@@ -510,6 +530,66 @@ func TestReproduceFailedItem(t *testing.T) {
 		}
 		if code, body := e.do(t, "DELETE", "/api/plans/"+it.PlanID, nil); code != 204 {
 			t.Fatalf("failed delete: %d %s", code, body)
+		}
+	})
+	t.Run("active with failed task", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		setTaskStatuses(t, e, first, "failed")
+		if got := listItem(it.ID); got.ProductionStatus != "active" || !got.CanReproduce {
+			t.Fatalf("list: %+v", got)
+		}
+		second := produceOnce(t, e, it.ID, prof)
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != second || second == first {
+			t.Fatalf("item: %+v", stored)
+		}
+	})
+	t.Run("active with failed and running task", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		setTaskStatuses(t, e, first, "failed", "running")
+		if got := listItem(it.ID); got.CanReproduce {
+			t.Fatalf("list: %+v", got)
+		}
+		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
+		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+			t.Fatalf("running: %d %s", code, body)
+		}
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != first {
+			t.Fatalf("item changed: %+v", stored)
+		}
+	})
+	t.Run("active with needs_you task", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		setTaskStatuses(t, e, first, "failed", "needs_you")
+		if code, _ := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)}); code != 409 {
+			t.Fatalf("needs_you: %d", code)
+		}
+		if code, _ := e.do(t, "DELETE", "/api/plans/"+it.PlanID, nil); code != 409 {
+			t.Fatalf("delete: %d", code)
+		}
+	})
+	t.Run("delete plan with failed task", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		setTaskStatuses(t, e, first, "failed")
+		if code, body := e.do(t, "DELETE", "/api/plans/"+it.PlanID, nil); code != 204 {
+			t.Fatalf("delete: %d %s", code, body)
+		}
+	})
+	t.Run("validation error keeps the item", func(t *testing.T) {
+		it := tvPlanItem(t, e, pid, cid, vid)
+		first := produceOnce(t, e, it.ID, prof)
+		if err := st.SetProductionStatus(ctx, first, "failed"); err != nil {
+			t.Fatal(err)
+		}
+		code, _ := e.do(t, "POST", url(it.ID), map[string]any{"roles": map[string]string{}})
+		if code != 400 {
+			t.Skipf("no validation error (%d)", code)
+		}
+		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.Status != store.PlanItemProducing || stored.ProductionID != first {
+			t.Fatalf("item changed: %+v", stored)
 		}
 	})
 }

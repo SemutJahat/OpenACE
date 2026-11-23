@@ -328,38 +328,38 @@ func TestProductionDoneSyncsItems(t *testing.T) {
 	}
 }
 
-func TestReleasePlanItem(t *testing.T) {
+func TestRelinkPlanItemProduction(t *testing.T) {
 	s := openTemp(t)
 	p := mkPlan(t, s, "P1", "job1")
 	ins, err := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-11-25", 1, "a"), it("2026-11-26", 1, "b")})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.RelinkPlanItemProduction(ctx, ins[0].ID, "prod1", "prod2"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("planned item: %v", err)
+	}
 	if err := s.LinkPlanItemProduction(ctx, ins[0].ID, "prod1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleasePlanItem(ctx, ins[0].ID, "other"); !errors.Is(err, store.ErrConflict) {
+	if err := s.RelinkPlanItemProduction(ctx, ins[0].ID, "other", "prod2"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("wrong production: %v", err)
 	}
-	if g, _ := s.GetPlanItem(ctx, ins[0].ID); g.Status != store.PlanItemProducing || g.ProductionID != "prod1" {
-		t.Fatal(g)
-	}
-	if err := s.ReleasePlanItem(ctx, ins[0].ID, "prod1"); err != nil {
+	if err := s.RelinkPlanItemProduction(ctx, ins[0].ID, "prod1", "prod2"); err != nil {
 		t.Fatal(err)
 	}
-	if g, _ := s.GetPlanItem(ctx, ins[0].ID); g.Status != store.PlanItemPlanned || g.ProductionID != "" {
+	if g, _ := s.GetPlanItem(ctx, ins[0].ID); g.Status != store.PlanItemProducing || g.ProductionID != "prod2" {
 		t.Fatal(g)
 	}
-	if err := s.ReleasePlanItem(ctx, ins[0].ID, "prod1"); !errors.Is(err, store.ErrConflict) {
-		t.Fatalf("planned item: %v", err)
+	if err := s.RelinkPlanItemProduction(ctx, ins[0].ID, "prod1", "prod3"); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("stale old id: %v", err)
 	}
-	if err := s.SetPlanItemStatus(ctx, ins[1].ID, store.PlanItemDone, "prod2"); err != nil {
+	if err := s.SetPlanItemStatus(ctx, ins[1].ID, store.PlanItemDone, "prod9"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleasePlanItem(ctx, ins[1].ID, "prod2"); !errors.Is(err, store.ErrConflict) {
+	if err := s.RelinkPlanItemProduction(ctx, ins[1].ID, "prod9", "prod10"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("selesai item: %v", err)
 	}
-	if err := s.ReleasePlanItem(ctx, "nope", "prod1"); !errors.Is(err, store.ErrNotFound) {
+	if err := s.RelinkPlanItemProduction(ctx, "nope", "a", "b"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 }

@@ -376,40 +376,67 @@ type planItemJSON struct {
 	// ProductionStatus is "" without a link, the linked production's status,
 	// or "missing" when that production is gone.
 	ProductionStatus string `json:"productionStatus"`
+	// CanReproduce is true when the item may be produced again.
+	CanReproduce bool `json:"canReproduce"`
 }
 
-// productionStatuses maps every production ID to its status, one query.
-func (s *Server) productionStatuses(ctx context.Context) (map[string]string, error) {
+// prodView is what the item routes need to know about productions: each
+// one's status and whether it has failed or still-moving tasks. Read with two
+// queries per request.
+type prodView struct {
+	status         map[string]string
+	failed, moving map[string]bool
+}
+
+func (s *Server) prodView(ctx context.Context) (*prodView, error) {
 	ps, err := s.cfg.Store.ListProductions(ctx)
 	if err != nil {
 		return nil, err
 	}
-	m := make(map[string]string, len(ps))
+	v := &prodView{status: make(map[string]string, len(ps)), failed: map[string]bool{}, moving: map[string]bool{}}
 	for _, p := range ps {
-		m[p.ID] = p.Status
+		v.status[p.ID] = p.Status
 	}
-	return m, nil
+	ts, err := s.cfg.Store.ListTasksByStatus(ctx, pipeline.StatusFailed, pipeline.StatusRunning, pipeline.StatusNeedsYou)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range ts {
+		if t.Status == pipeline.StatusFailed {
+			v.failed[t.ProductionID] = true
+		} else {
+			v.moving[t.ProductionID] = true
+		}
+	}
+	return v, nil
 }
 
-// itemProductionStatus is the productionStatus of an item.
-func itemProductionStatus(it store.PlanItem, prods map[string]string) string {
+// productionStatus is the productionStatus of an item: "" without a link, the
+// linked production's status, or "missing" when it is gone.
+func (v *prodView) productionStatus(it store.PlanItem) string {
 	if it.ProductionID == "" {
 		return ""
 	}
-	if st, ok := prods[it.ProductionID]; ok {
+	if st, ok := v.status[it.ProductionID]; ok {
 		return st
 	}
 	return "missing"
 }
 
-// itemReleasable reports whether a diproduksi item may be produced again: its
-// production failed or is gone.
-func itemReleasable(it store.PlanItem, prods map[string]string) bool {
+// canReproduce reports whether a diproduksi item may be produced again: its
+// production failed, is gone, or is active with a failed task and nothing
+// running or waiting for the owner (queued tasks behind a failure never start).
+func (v *prodView) canReproduce(it store.PlanItem) bool {
 	if it.Status != store.PlanItemProducing {
 		return false
 	}
-	st := itemProductionStatus(it, prods)
-	return st == "" || st == "missing" || st == pipeline.ProductionFailed
+	switch st := v.productionStatus(it); st {
+	case "", "missing", pipeline.ProductionFailed:
+		return true
+	case pipeline.ProductionActive:
+		return v.failed[it.ProductionID] && !v.moving[it.ProductionID]
+	}
+	return false
 }
 
 // itemLookup holds the names an item's references resolve to, read once per
@@ -417,7 +444,7 @@ func itemReleasable(it store.PlanItem, prods map[string]string) bool {
 type itemLookup struct {
 	plans              map[string]store.ContentPlan
 	personas, cws, vss map[string]string
-	prods              map[string]string
+	prods              *prodView
 }
 
 func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
@@ -430,7 +457,7 @@ func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
 	for _, p := range plans {
 		l.plans[p.ID] = p
 	}
-	if l.prods, err = s.productionStatuses(ctx); err != nil {
+	if l.prods, err = s.prodView(ctx); err != nil {
 		return nil, err
 	}
 	ps, err := st.ListPersonas(ctx)
@@ -461,7 +488,7 @@ func (l *itemLookup) out(it store.PlanItem) planItemJSON {
 	p := l.plans[it.PlanID]
 	j := planItemJSON{ID: it.ID, PlanID: it.PlanID, JobID: p.ProductionID, Date: it.Date, Slot: it.Slot, Title: it.Title, Goal: it.Goal,
 		PersonaID: p.PersonaID, CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Status: it.Status, ProductionID: it.ProductionID,
-		ProductionStatus: itemProductionStatus(it, l.prods)}
+		ProductionStatus: l.prods.productionStatus(it), CanReproduce: l.prods.canReproduce(it)}
 	var ok bool
 	j.PersonaName, ok = l.personas[p.PersonaID]
 	j.PersonaMissing = !ok
@@ -601,22 +628,13 @@ func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if it.Status != store.PlanItemPlanned {
-		prods, err := s.productionStatuses(ctx)
+		pv, err := s.prodView(ctx)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if !itemReleasable(it, prods) {
+		if !pv.canReproduce(it) {
 			writeError(w, http.StatusConflict, errPlanItemProduced)
-			return
-		}
-		// The production failed or is gone: free the item, then the normal flow
-		// relinks it. A concurrent press loses the conditional UPDATE.
-		if err := st.ReleasePlanItem(ctx, it.ID, it.ProductionID); errors.Is(err, store.ErrConflict) {
-			writeError(w, http.StatusConflict, errPlanItemProduced)
-			return
-		} else if err != nil {
-			itemError(w, err)
 			return
 		}
 	}
@@ -630,7 +648,12 @@ func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
 		Title: it.Title, Goal: it.Goal, Date: it.Date, Direction: plan.Direction, PersonaID: plan.PersonaID,
 		CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Language: "id", Roles: req.Roles,
 		Prepare: func(ctx context.Context, p store.Production) error {
-			err := st.LinkPlanItemProduction(ctx, it.ID, p.ID)
+			var err error
+			if it.Status == store.PlanItemPlanned {
+				err = st.LinkPlanItemProduction(ctx, it.ID, p.ID)
+			} else {
+				err = st.RelinkPlanItemProduction(ctx, it.ID, it.ProductionID, p.ID)
+			}
 			raced = errors.Is(err, store.ErrConflict)
 			return err
 		},
@@ -694,13 +717,13 @@ func (s *Server) deletePlan(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	prods, err := s.productionStatuses(ctx)
+	pv, err := s.prodView(ctx)
 	if err != nil {
 		fail(err)
 		return
 	}
 	for _, it := range items {
-		if it.Status != store.PlanItemPlanned && !itemReleasable(it, prods) {
+		if it.Status != store.PlanItemPlanned && !pv.canReproduce(it) {
 			writeError(w, http.StatusConflict, errPlanLocked)
 			return
 		}

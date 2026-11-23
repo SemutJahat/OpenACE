@@ -879,6 +879,8 @@ export interface PlanItem {
   productionId: string
   /** "" without a link, else the linked production's status, or "missing" when it is gone. */
   productionStatus: string
+  /** The item may be produced again (its video failed). */
+  canReproduce: boolean
 }
 
 export interface NewPlan {

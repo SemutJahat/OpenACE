@@ -98,7 +98,7 @@ function Body({
   const [confirm, setConfirm] = useState(false)
   const [producing, setProducing] = useState(false)
   const planned = cur.status === "direncanakan"
-  const failed = cur.status === "diproduksi" && (cur.productionStatus === "failed" || cur.productionStatus === "missing")
+  const failed = cur.status === "diproduksi" && cur.canReproduce
 
   useEffect(() => {
     let live = true
