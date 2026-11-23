@@ -224,8 +224,10 @@ func TestVisualSaveCopiesFrames(t *testing.T) {
 	}
 	noTemp()
 
-	// Same family and art style (different spacing) again: 409, no folder.
-	code, body = e.agentCall(t, "visual-save", visualBody(it, map[string]any{"artStyle": " pixar-style  3d", "sources": []string{"source/youtube-b", "source/youtube-c"}}))
+	// Same family and art style (different spacing) from another job: 409, no folder.
+	it2 := e.roleTask(t, "visual-analyst")
+	visualFiles(t, it2)
+	code, body = e.agentCall(t, "visual-save", visualBody(it2, map[string]any{"artStyle": " pixar-style  3d", "sources": []string{"source/youtube-b", "source/youtube-c"}}))
 	if code != http.StatusConflict || !strings.Contains(body, "sama dengan Pixar") {
 		t.Fatalf("again: %d %s", code, body)
 	}
@@ -249,6 +251,26 @@ func TestVisualSaveCopiesFrames(t *testing.T) {
 	noTemp()
 	if ents, _ := os.ReadDir(filepath.Join(root, "visual")); len(ents) != 1 {
 		t.Fatalf("folders %v", ents)
+	}
+}
+
+func TestVisualSaveOnePerJob(t *testing.T) {
+	e, root := masterEnv(t)
+	it := e.roleTask(t, "visual-analyst")
+	visualFiles(t, it)
+	if code, body := e.agentCall(t, "visual-save", visualBody(it, nil)); code != 200 {
+		t.Fatalf("first: %d %s", code, body)
+	}
+	code, body := e.agentCall(t, "visual-save", visualBody(it, map[string]any{"name": "Lain", "artStyle": "Lain", "sources": []string{"source/youtube-b", "source/youtube-c"}}))
+	if code != 400 || !strings.Contains(body, "job ini sudah menyimpan satu gaya visual") {
+		t.Fatalf("second: %d %s", code, body)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(root, "visual")); len(ents) != 1 {
+		t.Fatalf("folders %v", ents)
+	}
+	vs, err := e.srv.cfg.Store.ListVisualStyles(context.Background(), "", "")
+	if err != nil || len(vs) != 1 {
+		t.Fatalf("styles %v %v", vs, err)
 	}
 }
 

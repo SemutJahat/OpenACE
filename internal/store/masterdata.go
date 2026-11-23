@@ -413,6 +413,14 @@ func (s *Store) ListVisualStyles(ctx context.Context, q, family string) ([]Visua
 	return out, nil
 }
 
+// HasVisualStyleForProduction reports whether a visual style was already
+// saved by the given production.
+func (s *Store) HasVisualStyleForProduction(ctx context.Context, productionID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM visual_styles WHERE production_id=?`, productionID).Scan(&n)
+	return n > 0, err
+}
+
 func (s *Store) GetVisualStyle(ctx context.Context, id string) (VisualStyle, error) {
 	v, err := scanVisualStyle(s.db.QueryRowContext(ctx, `SELECT `+visualCols+` FROM visual_styles WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {

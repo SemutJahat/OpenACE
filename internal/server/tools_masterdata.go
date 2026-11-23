@@ -403,6 +403,11 @@ func (s *Server) agentVisualSave(w http.ResponseWriter, r *http.Request, b agent
 }
 
 func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRequest) (any, error) {
+	if has, err := s.cfg.Store.HasVisualStyleForProduction(r.Context(), p.ID); err != nil {
+		return nil, err
+	} else if has {
+		return nil, badInput{"job ini sudah menyimpan satu gaya visual"}
+	}
 	name, err := mdName(in.Name, mdMaxName)
 	if err != nil {
 		return nil, err
