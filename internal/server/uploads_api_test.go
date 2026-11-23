@@ -156,7 +156,7 @@ func uploadDirs(t *testing.T, root string) []string {
 func (e *prodEnv) createWithVideos(t *testing.T, research, script string, tokens []string) (int, []byte) {
 	t.Helper()
 	return e.do(t, "POST", "/api/productions", map[string]any{
-		"title": "Kopi", "brief": "b", "teamId": "riset-naskah", "platforms": []string{"tiktok"},
+		"title": "Kopi", "brief": "b", "teamId": "tim-uji", "platforms": []string{"tiktok"},
 		"roles": map[string]string{"researcher": research, "scriptwriter": script}, "sourceVideos": tokens,
 	})
 }

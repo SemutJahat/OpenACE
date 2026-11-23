@@ -257,7 +257,7 @@ func TestEngineSelectionOrder(t *testing.T) {
 		}
 	}
 	lib := e.srv.cfg.Library
-	team, err := lib.Team(ctx, "riset-naskah")
+	team, err := lib.Team(ctx, "tim-uji")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +267,8 @@ func TestEngineSelectionOrder(t *testing.T) {
 	}
 	researcher := store.Task{RoleID: "researcher"}
 	writer := store.Task{RoleID: "scriptwriter"}
-	inTeam := store.Production{TemplateID: "riset-naskah"}
-	withProd := store.Production{TemplateID: "riset-naskah", ImageEngine: "prod-eng"}
+	inTeam := store.Production{TemplateID: "tim-uji"}
+	withProd := store.Production{TemplateID: "tim-uji", ImageEngine: "prod-eng"}
 	for _, c := range []struct {
 		name, flag string
 		p          store.Production

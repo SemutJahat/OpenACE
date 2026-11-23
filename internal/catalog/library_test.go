@@ -45,12 +45,12 @@ func TestSeedInsertsBuiltinsOnce(t *testing.T) {
 	if err := lib.SaveRole(ctx, r); err != nil {
 		t.Fatal(err)
 	}
-	tm, _ := lib.Team(ctx, "riset-naskah")
+	tm, _ := lib.Team(ctx, "carousel")
 	tm.Name = "Nama baru"
 	if err := lib.SaveTeam(ctx, tm); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.DeleteTeam(ctx, "riset-visual-narasi"); err != nil {
+	if err := lib.DeleteTeam(ctx, TitleVideoTeam); err != nil {
 		t.Fatal(err)
 	}
 	if err := lib.Seed(ctx); err != nil {
@@ -60,12 +60,12 @@ func TestSeedInsertsBuiltinsOnce(t *testing.T) {
 	if r2.Goal != "diubah pemilik" || len(r2.Skills) != 0 {
 		t.Fatalf("seed menimpa peran: %+v", r2)
 	}
-	tm2, _ := lib.Team(ctx, "riset-naskah")
+	tm2, _ := lib.Team(ctx, "carousel")
 	if tm2.Name != "Nama baru" {
 		t.Fatalf("seed menimpa team: %+v", tm2)
 	}
 	// A deleted builtin comes back only because its ID is absent again (never overwritten).
-	if _, err := lib.Team(ctx, "riset-visual-narasi"); err != nil {
+	if _, err := lib.Team(ctx, TitleVideoTeam); err != nil {
 		t.Fatalf("team terhapus harus diisi ulang: %v", err)
 	}
 }
@@ -154,7 +154,7 @@ func TestTeamEditDoesNotTouchProductions(t *testing.T) {
 	if err := lib.Seed(ctx); err != nil {
 		t.Fatal(err)
 	}
-	p, err := st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "riset-naskah", Status: "active"})
+	p, err := st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "carousel", Status: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,16 +163,16 @@ func TestTeamEditDoesNotTouchProductions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tm, _ := lib.Team(ctx, "riset-naskah")
+	tm, _ := lib.Team(ctx, "carousel")
 	tm.Stages = []Stage{{ID: "baru", Role: "reviewer"}}
 	if err := lib.SaveTeam(ctx, tm); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.DeleteTeam(ctx, "riset-naskah"); err != nil {
+	if err := lib.DeleteTeam(ctx, "carousel"); err != nil {
 		t.Fatal(err)
 	}
 	gp, err := st.GetProduction(ctx, p.ID)
-	if err != nil || gp.TemplateID != "riset-naskah" {
+	if err != nil || gp.TemplateID != "carousel" {
 		t.Fatalf("produksi berubah: %+v %v", gp, err)
 	}
 	tasks, err := st.ListTasks(ctx, p.ID)
@@ -204,7 +204,7 @@ func plan3DB(t *testing.T, lib *Library, composer Role) {
 			t.Fatal(err)
 		}
 	}
-	for _, tm := range Teams[:2] {
+	for _, tm := range Teams[:1] {
 		if err := lib.putTeam(ctx, tm); err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +223,7 @@ func TestUpgradeBuiltinComposer(t *testing.T) {
 	if err := lib.Seed(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"explainer-pendek", "cerita-pendek", "carousel"} {
+	for _, id := range []string{TitleVideoTeam, "analisis-visual"} {
 		if _, err := lib.Team(ctx, id); err != nil {
 			t.Errorf("team %s tidak ditambahkan: %v", id, err)
 		}
@@ -332,8 +332,8 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 			t.Errorf("%d: %s tidak diperbarui: %+v", i, old.ID, got)
 		}
 	}
-	if !ids["designer"] || !ids["composer"] || !ids["cloner"] || !ids["publisher"] {
-		t.Fatalf("versi lama Designer, Composer, Cloner, dan Publisher harus terdaftar: %v", ids)
+	if !ids["designer"] || !ids["composer"] || !ids["publisher"] {
+		t.Fatalf("versi lama Designer, Composer, dan Publisher harus terdaftar: %v", ids)
 	}
 	lib, _ := newLib(t, nil)
 	edited, _ := FindRole("designer")
@@ -354,55 +354,6 @@ func TestUpgradeEveryOldBuiltinRole(t *testing.T) {
 	}
 }
 
-func TestUpgradeBuiltinCloner(t *testing.T) {
-	var old Role
-	for _, o := range oldBuiltinRoles {
-		if o.ID == "cloner" {
-			old = o
-		}
-	}
-	if old.ID == "" {
-		t.Fatal("oldBuiltinRoles tanpa cloner")
-	}
-	cur, _ := FindRole("cloner")
-	lib, _ := newLib(t, nil)
-	if err := lib.putRole(ctx, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := lib.Role(ctx, "cloner"); !reflect.DeepEqual(got, cur) {
-		t.Fatalf("cloner tidak diperbarui: %+v", got)
-	}
-	libP, _ := newLib(t, nil)
-	wp := old
-	wp.DefaultProfileID = "p1"
-	if err := libP.putRole(ctx, wp); err != nil {
-		t.Fatal(err)
-	}
-	if err := libP.UpgradeBuiltinRoles(ctx); err != nil {
-		t.Fatal(err)
-	}
-	want := cur
-	want.DefaultProfileID = "p1"
-	if got, _ := libP.Role(ctx, "cloner"); !reflect.DeepEqual(got, want) {
-		t.Fatalf("profil: %+v", got)
-	}
-	libE, _ := newLib(t, nil)
-	ed := old
-	ed.Instructions += " Tambahan."
-	if err := libE.putRole(ctx, ed); err != nil {
-		t.Fatal(err)
-	}
-	if err := libE.UpgradeBuiltinRoles(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := libE.Role(ctx, "cloner"); !reflect.DeepEqual(got, ed) {
-		t.Fatalf("editan tertimpa: %+v", got)
-	}
-}
-
 func storedTeam(t *testing.T, lib *Library, id string) Team {
 	t.Helper()
 	tm, err := lib.Team(ctx, id)
@@ -413,7 +364,7 @@ func storedTeam(t *testing.T, lib *Library, id string) Team {
 }
 
 func TestUpgradeBuiltinTeamsKeepsRolesAndEngines(t *testing.T) {
-	if len(oldBuiltinTeams) != 11 {
+	if len(oldBuiltinTeams) != 3 {
 		t.Fatalf("oldBuiltinTeams %d", len(oldBuiltinTeams))
 	}
 	for _, old := range oldBuiltinTeams {
@@ -444,7 +395,7 @@ func TestUpgradeBuiltinTeamsSkipsEdited(t *testing.T) {
 	old := oldBuiltinTeams[0]
 	for name, edit := range map[string]func(*Team){
 		"nama": func(tm *Team) { tm.Name += " saya" },
-		"tipe": func(tm *Team) { tm.ContentType = "carousel" },
+		"tipe": func(tm *Team) { tm.ContentType = "video" },
 		"tahap": func(tm *Team) {
 			tm.Stages = append(slices.Clone(tm.Stages), Stage{ID: "x", Role: "publisher", After: []string{"compose"}})
 		},
@@ -530,29 +481,6 @@ func findTeam(id string) (Team, bool) {
 	return Team{}, false
 }
 
-// A team stored before c09480c (no design outputs; cerita-pendek's compose
-// after narration only) is upgraded too.
-func TestUpgradeBuiltinTeamsFromFirstRenderTeams(t *testing.T) {
-	lib, _ := newLib(t, nil)
-	first := Team{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "script", Role: "scriptwriter"},
-		{ID: "design", Role: "designer", After: []string{"script"}},
-		{ID: "narration", Role: "narrator", After: []string{"design"}},
-		{ID: "compose", Role: "composer", After: []string{"narration"}},
-	}, Roles: map[string]string{"narrator": "p3"}}
-	if err := lib.putTeam(ctx, first); err != nil {
-		t.Fatal(err)
-	}
-	if err := lib.UpgradeBuiltinTeams(ctx); err != nil {
-		t.Fatal(err)
-	}
-	cur, _ := findTeam("cerita-pendek")
-	got := storedTeam(t, lib, "cerita-pendek")
-	if !sameTeam(got, cur) || got.Roles["narrator"] != "p3" {
-		t.Fatalf("%+v", got)
-	}
-}
-
 func TestSeedRecreatesDeletedAnalysisTeam(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
@@ -571,5 +499,116 @@ func TestSeedRecreatesDeletedAnalysisTeam(t *testing.T) {
 	}
 	if tm, err := lib.Team(context.Background(), "analisis-visual"); err != nil || tm.ContentType != "analisis" {
 		t.Fatalf("%v %+v", err, tm)
+	}
+}
+
+func retiredStored(t *testing.T, lib *Library) {
+	t.Helper()
+	for _, id := range retiredTeams {
+		tm := Team{ID: id, Name: id, ContentType: "video", Builtin: true, Stages: []Stage{{ID: "a", Role: "researcher"}}}
+		if id == "explainer-pendek" {
+			tm.Name = "Diedit pemilik"
+		}
+		if err := lib.putTeam(ctx, tm); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRetireBuiltins(t *testing.T) {
+	lib, _ := newLib(t, nil)
+	retiredStored(t, lib)
+	if err := lib.putTeam(ctx, Team{ID: "my-team", Name: "Punyaku", ContentType: "video", Stages: []Stage{{ID: "a", Role: "researcher"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.putRole(ctx, Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.RetireBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range retiredTeams {
+		if _, err := lib.Team(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s masih ada: %v", id, err)
+		}
+	}
+	if _, err := lib.Team(ctx, "my-team"); err != nil {
+		t.Errorf("my-team hilang: %v", err)
+	}
+	if _, err := lib.Role(ctx, "cloner"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("cloner masih ada: %v", err)
+	}
+	if err := lib.RetireBuiltins(ctx); err != nil {
+		t.Fatalf("kedua kali: %v", err)
+	}
+	if err := lib.Seed(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range retiredTeams {
+		if _, err := lib.Team(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s kembali setelah Seed: %v", id, err)
+		}
+	}
+}
+
+func TestRetireKeepsCustomTeamWithRetiredID(t *testing.T) {
+	lib, _ := newLib(t, nil)
+	if err := lib.putTeam(ctx, Team{ID: "cerita-pendek", Name: "Punyaku", ContentType: "video", Stages: []Stage{{ID: "a", Role: "researcher"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.RetireBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Team(ctx, "cerita-pendek"); err != nil {
+		t.Fatalf("team kustom terhapus: %v", err)
+	}
+}
+
+func TestRetireKeepsClonerInUse(t *testing.T) {
+	lib, _ := newLib(t, nil)
+	if err := lib.putRole(ctx, Role{ID: "cloner", Name: "Cloner", Goal: "g", Instructions: "i"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.putTeam(ctx, Team{ID: "mine", Name: "Mine", ContentType: "video", Stages: []Stage{{ID: "clone", Role: "cloner"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.RetireBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Role(ctx, "cloner"); err != nil {
+		t.Fatalf("cloner dipakai tapi terhapus: %v", err)
+	}
+}
+
+func TestTitleVideoTeam(t *testing.T) {
+	tm, ok := findTeam(TitleVideoTeam)
+	if !ok || tm.Name != "Judul ke Video" || tm.ContentType != "video" || !tm.Builtin {
+		t.Fatalf("%+v", tm)
+	}
+	want := []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "narration-script", Role: "narration-writer", After: []string{"research"}},
+		{ID: "voice", Role: "narrator", After: []string{"narration-script"}},
+		{ID: "storyboard", Role: "storyboarder", After: []string{"voice", "narration-script"}},
+		{ID: "animate", Role: "animator", After: []string{"storyboard", "voice", "narration-script"}},
+		{ID: "review", Role: "reviewer", After: []string{"animate"}},
+		{ID: "publish", Role: "publisher", After: []string{"review"}},
+	}
+	if !reflect.DeepEqual(tm.Stages, want) {
+		t.Fatalf("tahap: %+v", tm.Stages)
+	}
+	if err := tm.Validate(roleOK); err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]struct{ outputs, skills []string }{
+		"narration-writer": {[]string{"script/narration.txt", "script/sources.json"}, []string{"title-narration"}},
+		"storyboarder":     {[]string{"script/storyboard.json"}, []string{"storyboard-timing", "storyboard-format"}},
+		"animator":         {[]string{"renders/video.mp4"}, []string{"motion-animation", "remotion-composition", "platform-specs"}},
+	}
+	for id, w := range roles {
+		r, ok := FindRole(id)
+		if !ok || !reflect.DeepEqual(r.Outputs, w.outputs) || !reflect.DeepEqual(r.Skills, w.skills) {
+			t.Errorf("%s: %+v", id, r)
+		}
 	}
 }

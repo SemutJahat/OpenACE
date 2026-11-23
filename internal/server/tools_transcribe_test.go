@@ -52,7 +52,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 	sc := newFakeScribe(t)
 	e := transcribeEnv(t, ff, sc)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/lokal-x/video.mp4", mp4Bytes())
 
 	code, body := e.transcribe(t, it, "source/lokal-x/video.mp4", "")
@@ -149,7 +149,7 @@ func TestTranscribeRejectsOutsidePath(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	outside := t.TempDir()
 	writeProdFileBytes(t, outside, "x.mp4", mp4Bytes())
 	writeProdFileBytes(t, it.dir, "source/ok.mp4", mp4Bytes())
@@ -182,7 +182,7 @@ func TestTranscribeInheritsSource(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, newFakeScribe(t))
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/youtube-abc/video.mp4", mp4Bytes())
 	src := store.ArtifactSource{URL: fetchURL, Creator: "Barista", FetchedAt: "2026-11-21T00:00:00Z"}
 	if _, err := e.st.PutArtifact(context.Background(), store.Artifact{ProductionID: it.pid, TaskID: it.id,
@@ -210,7 +210,7 @@ func TestTranscribeNeedsFFmpeg(t *testing.T) {
 			}
 		})
 		e.putElevenKey(t)
-		it := e.roleTask(t, "cloner")
+		it := e.sourceTask(t)
 		writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 		code, body := e.transcribe(t, it, "source/v.mp4", "")
 		if code != http.StatusBadRequest || !strings.Contains(body, msg) {
@@ -239,7 +239,7 @@ func TestTranscribeRequiresSkill(t *testing.T) {
 func TestTranscribeNoKey(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 	code, body := e.transcribe(t, it, "source/v.mp4", "")
 	if code != http.StatusBadRequest || !strings.Contains(body, "kunci ElevenLabs belum diisi") {
@@ -255,7 +255,7 @@ func TestTranscribeLimitsAndFailures(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 
 	ff.set(t, "duration", "1200.5\n")
@@ -287,7 +287,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 	sc := newFakeScribe(t)
 	e := transcribeEnv(t, ff, sc)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/lokal-rekam/video.webm", []byte("\x1aE\xdf\xa3webm"))
 	ff.set(t, "duration", "N/A\n")
 	ff.set(t, "duration-mp3", "30.0\n")

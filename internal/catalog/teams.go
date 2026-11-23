@@ -32,34 +32,6 @@ type Team struct {
 // one per storyboard scene for a video, the slide copy and images for a
 // carousel.
 var Teams = []Team{
-	{ID: "riset-naskah", Name: "Riset & Naskah", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "research", Role: "researcher"},
-		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-	}},
-	{ID: "riset-visual-narasi", Name: "Riset, Naskah, Visual & Narasi", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "research", Role: "researcher"},
-		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-	}},
-	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "research", Role: "researcher"},
-		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-		{ID: "review", Role: "reviewer", After: []string{"compose"}},
-		{ID: "publish", Role: "publisher", After: []string{"review"}},
-	}},
-	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "script", Role: "scriptwriter"},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"design"}},
-		// design too, so its scene images are among the Composer's inputs.
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-		{ID: "review", Role: "reviewer", After: []string{"compose"}},
-		{ID: "publish", Role: "publisher", After: []string{"review"}},
-	}},
 	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
@@ -68,13 +40,13 @@ var Teams = []Team{
 		{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		{ID: "publish", Role: "publisher", After: []string{"review"}},
 	}},
-	{ID: "clone-reproduce", Name: "Clone & Reproduce", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "clone", Role: "cloner"},
-		{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-		{ID: "review", Role: "reviewer", After: []string{"compose"}},
+	{ID: TitleVideoTeam, Name: "Judul ke Video", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "narration-script", Role: "narration-writer", After: []string{"research"}},
+		{ID: "voice", Role: "narrator", After: []string{"narration-script"}},
+		{ID: "storyboard", Role: "storyboarder", After: []string{"voice", "narration-script"}},
+		{ID: "animate", Role: "animator", After: []string{"storyboard", "voice", "narration-script"}},
+		{ID: "review", Role: "reviewer", After: []string{"animate"}},
 		{ID: "publish", Role: "publisher", After: []string{"review"}},
 	}},
 	{ID: "analisis-copywriting", Name: "Analisis Copywriting", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
@@ -91,6 +63,9 @@ var Teams = []Team{
 // AnalysisContentType is the content type of the Master Data analysis teams;
 // they never make content productions.
 const AnalysisContentType = "analisis"
+
+// TitleVideoTeam is the built-in team that makes a video from a title.
+const TitleVideoTeam = "judul-ke-video"
 
 // The Content Planner team, role and production kind. They are separate from
 // Master Data and never enter MasterTeam/MasterRole.
@@ -115,22 +90,6 @@ var (
 // UpgradeBuiltinTeams replaces a stored team equal to one of them with the
 // current version.
 var oldBuiltinTeams = []Team{
-	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "research", Role: "researcher"},
-		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-		{ID: "review", Role: "reviewer", After: []string{"compose"}},
-	}},
-	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "script", Role: "scriptwriter"},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"design"}},
-		// design too, so its scene images are among the Composer's inputs.
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-		{ID: "review", Role: "reviewer", After: []string{"compose"}},
-	}},
 	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
@@ -138,53 +97,11 @@ var oldBuiltinTeams = []Team{
 		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
 		{ID: "review", Role: "reviewer", After: []string{"compose"}},
 	}},
-	{ID: "clone-reproduce", Name: "Clone & Reproduce", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "clone", Role: "cloner"},
-		{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-		{ID: "review", Role: "reviewer", After: []string{"compose"}},
-	}},
-	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "research", Role: "researcher"},
-		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-	}},
-	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "script", Role: "scriptwriter"},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"design"}},
-		// design too, so its scene images are among the Composer's inputs.
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-	}},
 	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
 		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 		{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
-	}},
-	{ID: "clone-reproduce", Name: "Clone & Reproduce", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "clone", Role: "cloner"},
-		{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
-		{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-	}},
-	{ID: "explainer-pendek", Name: "Explainer Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "research", Role: "researcher"},
-		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-		{ID: "design", Role: "designer", After: []string{"script"}},
-		{ID: "narration", Role: "narrator", After: []string{"script"}},
-		{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-	}},
-	{ID: "cerita-pendek", Name: "Cerita Pendek", ContentType: "video", Builtin: true, Stages: []Stage{
-		{ID: "script", Role: "scriptwriter"},
-		{ID: "design", Role: "designer", After: []string{"script"}},
-		{ID: "narration", Role: "narrator", After: []string{"design"}},
-		{ID: "compose", Role: "composer", After: []string{"narration"}},
 	}},
 	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},

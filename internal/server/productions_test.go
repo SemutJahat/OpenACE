@@ -112,7 +112,7 @@ type prodResp struct {
 func (e *testEnv) createProduction(t *testing.T, research, script string) prodResp {
 	t.Helper()
 	code, body := e.do(t, "POST", "/api/productions", map[string]any{
-		"title": "Lebah", "brief": "kenapa lebah menari", "teamId": "riset-naskah",
+		"title": "Lebah", "brief": "kenapa lebah menari", "teamId": "tim-uji",
 		"platforms": []string{"tiktok"}, "roles": map[string]string{"researcher": research, "scriptwriter": script},
 	})
 	if code != http.StatusCreated {
@@ -326,7 +326,7 @@ func TestCreateProductionValidation(t *testing.T) {
 	p := e.profile(t, "claude")
 	roles := map[string]string{"researcher": p, "scriptwriter": p}
 	base := func() map[string]any {
-		return map[string]any{"title": "x", "brief": "b", "teamId": "riset-naskah", "platforms": []string{"instagram"}, "roles": roles}
+		return map[string]any{"title": "x", "brief": "b", "teamId": "tim-uji", "platforms": []string{"instagram"}, "roles": roles}
 	}
 	for name, edit := range map[string]func(map[string]any){
 		"blank title":  func(m map[string]any) { m["title"] = "  " },
@@ -900,7 +900,7 @@ func TestTaskJSONReviewFields(t *testing.T) {
 func TestListProductionsKind(t *testing.T) {
 	e := newProdEnv(t, map[string]string{"": sleepScript}, nil)
 	ctx := context.Background()
-	if _, err := e.st.CreateProduction(ctx, store.Production{Title: "isi", TemplateID: "riset-naskah", Status: "active"}); err != nil {
+	if _, err := e.st.CreateProduction(ctx, store.Production{Title: "isi", TemplateID: "tim-uji", Status: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.st.CreateProduction(ctx, store.Production{Title: "analisis", TemplateID: "analisis-visual", Status: "active", Kind: "visual"}); err != nil {

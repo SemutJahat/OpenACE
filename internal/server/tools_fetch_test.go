@@ -270,7 +270,7 @@ func (e *prodEnv) noSourceArtifacts(t *testing.T, pid string) {
 func TestFetchWritesSourceFolder(t *testing.T) {
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	events, stop := e.srv.events.subscribe()
 	defer stop()
 
@@ -399,7 +399,7 @@ func TestFetchWritesSourceFolder(t *testing.T) {
 func TestFetchMetaOnlyAndFlags(t *testing.T) {
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, map[string]any{"transcript": false, "video": false})
 	if code != http.StatusOK || !strings.Contains(body, `"transcript":"none"`) || !strings.Contains(body, `"files":["source/youtube-abc/meta.json"]`) {
 		t.Fatalf("meta only: %d %s", code, body)
@@ -428,7 +428,7 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 	sc := newFakeScribe(t)
 	e := fetchEnv(t, f, sc, nil)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
 	if code != http.StatusOK {
@@ -488,7 +488,7 @@ func TestFetchPrefersSourceLanguage(t *testing.T) {
 	vtt := []any{map[string]any{"ext": "vtt"}}
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	readLang := func() string {
 		var tr struct{ Language string }
 		b, _ := os.ReadFile(filepath.Join(it.dir, "source", "youtube-abc", "transcript.json"))
@@ -541,7 +541,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	sc := newFakeScribe(t)
 	e := fetchEnv(t, f, sc, nil)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
 	if code != http.StatusOK || !strings.Contains(body, `"transcript":"stt"`) || !strings.Contains(body, "source/youtube-abc/audio.mp3") {
 		t.Fatalf("fallback: %d %s", code, body)
@@ -555,7 +555,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	g := newFakeYtDlp(t, true)
 	g.touch(t, "fail-subs")
 	e2 := fetchEnv(t, g, nil, nil)
-	it2 := e2.roleTask(t, "cloner")
+	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, map[string]any{"video": false})
 	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
 		t.Fatalf("no key: %d %s", code, body)
@@ -573,7 +573,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	h.touch(t, "fail-subs")
 	e3 := fetchEnv(t, h, nil, nil)
 	e3.putElevenKey(t)
-	it3 := e3.roleTask(t, "cloner")
+	it3 := e3.sourceTask(t)
 	code, body = e3.fetchCall(t, it3, map[string]any{"video": false})
 	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
 		t.Fatalf("no ffmpeg: %d %s", code, body)
@@ -586,7 +586,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	k.setMeta(t, map[string]any{"duration": 1500.0})
 	e4 := fetchEnv(t, k, nil, nil)
 	e4.putElevenKey(t)
-	it4 := e4.roleTask(t, "cloner")
+	it4 := e4.sourceTask(t)
 	code, body = e4.fetchCall(t, it4, map[string]any{"video": false})
 	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
 		t.Fatalf("too long: %d %s", code, body)
@@ -601,7 +601,7 @@ func TestFetchRejectsLive(t *testing.T) {
 		f := newFakeYtDlp(t, true)
 		f.setMeta(t, over)
 		e := fetchEnv(t, f, nil, nil)
-		it := e.roleTask(t, "cloner")
+		it := e.sourceTask(t)
 		code, body := e.fetchCall(t, it, nil)
 		if code != http.StatusBadRequest || !strings.Contains(body, "siaran langsung tidak bisa diambil; tunggu sampai selesai") {
 			t.Fatalf("%v: %d %s", over, code, body)
@@ -618,7 +618,7 @@ func TestFetchNoCaptionsNoKey(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.setMeta(t, map[string]any{"subtitles": map[string]any{}})
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 
 	code, body := e.fetchCall(t, it, nil)
 	if code != http.StatusBadRequest || !strings.Contains(body, "video ini tidak punya subtitle dan kunci ElevenLabs belum diisi untuk transkripsi") {
@@ -644,7 +644,7 @@ func TestFetchNoCaptionsNoKey(t *testing.T) {
 	g.setMeta(t, map[string]any{"subtitles": map[string]any{}})
 	e2 := fetchEnv(t, g, nil, nil)
 	e2.putElevenKey(t)
-	it2 := e2.roleTask(t, "cloner")
+	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, map[string]any{"video": false})
 	if code != http.StatusBadRequest || !strings.Contains(body, "ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion") {
 		t.Fatalf("no ffmpeg: %d %s", code, body)
@@ -672,7 +672,7 @@ func TestFetchRequiresSkill(t *testing.T) {
 func TestFetchRejectsBadURL(t *testing.T) {
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	for _, u := range []string{
 		"http://127.0.0.1/watch?v=abc", "file:///etc/passwd", "https://youtube.com.evil.test/watch?v=abc",
 		"-o/tmp/x", "--exec=touch /tmp/pwned", "https://www.youtube.com:8080/watch?v=abc", "https://u@www.youtube.com/watch",
@@ -702,13 +702,13 @@ func TestFetchRejectsBadURL(t *testing.T) {
 	none := newFakeYtDlp(t, false)
 	none.bin = ""
 	e2 := fetchEnv(t, none, nil, nil)
-	it2 := e2.roleTask(t, "cloner")
+	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, nil)
 	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp belum terpasang; pasang di halaman Agent") {
 		t.Fatalf("no yt-dlp: %d %s", code, body)
 	}
 	e3 := fetchEnv(t, nil, nil, nil)
-	it3 := e3.roleTask(t, "cloner")
+	it3 := e3.sourceTask(t)
 	code, body = e3.fetchCall(t, it3, nil)
 	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp belum terpasang") {
 		t.Fatalf("nil tools: %d %s", code, body)
@@ -720,7 +720,7 @@ func TestFetchRejectsLongVideo(t *testing.T) {
 	f.setMeta(t, map[string]any{"duration": 1500.0})
 	e := fetchEnv(t, f, nil, nil)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, nil)
 	if code != http.StatusBadRequest || !strings.Contains(body, "video lebih dari 20 menit; ambil meta dan subtitle saja") {
 		t.Fatalf("long: %d %s", code, body)
@@ -754,7 +754,7 @@ func TestFetchDroppedWhenStopped(t *testing.T) {
 	t.Cleanup(func() { renderWatchEvery = old })
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	f.touch(t, "hold-video")
 
 	type res struct {
@@ -791,7 +791,7 @@ func TestFetchCleansTempDir(t *testing.T) {
 	t.Cleanup(func() { fetchVideoTimeout = old })
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 
 	// yt-dlp failing: 502 with its last stderr line.
 	f.touch(t, "fail-video")
@@ -824,7 +824,7 @@ func TestFetchCleansTempDir(t *testing.T) {
 func TestFetchRunsAtMostTwo(t *testing.T) {
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	f.touch(t, "hold")
 	out := make(chan int, 3)
 	for range 3 {
@@ -855,7 +855,7 @@ func TestFetchQueueCountsTowardLimit(t *testing.T) {
 	t.Cleanup(func() { fetchTimeout = old })
 	f := newFakeYtDlp(t, false)
 	e := fetchEnv(t, f, nil, nil)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	// Both slots taken: the call waits in the queue until its limit.
 	e.srv.fetchSlots <- struct{}{}
 	e.srv.fetchSlots <- struct{}{}
@@ -1035,7 +1035,7 @@ func TestProductionSourceURLsValidated(t *testing.T) {
 	research, script := e.namedProfile(t, "research", "claude"), e.namedProfile(t, "script", "codex")
 	create := func(urls []string) (int, []byte) {
 		return e.do(t, "POST", "/api/productions", map[string]any{
-			"title": "Kopi", "brief": "b", "teamId": "riset-naskah", "platforms": []string{"tiktok"},
+			"title": "Kopi", "brief": "b", "teamId": "tim-uji", "platforms": []string{"tiktok"},
 			"roles": map[string]string{"researcher": research, "scriptwriter": script}, "sourceUrls": urls,
 		})
 	}
@@ -1177,7 +1177,7 @@ func TestSTTModelSetting(t *testing.T) {
 	if code != 200 || decode[map[string]string](t, body)["stt.model"] != "scribe_v1" {
 		t.Fatalf("settings: %d %s", code, body)
 	}
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	if code, out := e.fetchCall(t, it, map[string]any{"video": false, "lang": "en"}); code != 200 {
 		t.Fatalf("fetch: %d %s", code, out)
 	}
@@ -1198,7 +1198,7 @@ func TestFetchSTTErrorHidesKey(t *testing.T) {
 	t.Cleanup(sc.Close)
 	e := fetchEnv(t, f, sc, nil)
 	e.putElevenKey(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
 	if code != http.StatusBadGateway || strings.Contains(body, elevenKey) || !strings.Contains(body, "transkripsi gagal") {
 		t.Fatalf("stt error: %d %s", code, body)

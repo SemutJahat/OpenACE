@@ -67,6 +67,43 @@ func (l *Library) Seed(ctx context.Context) error {
 	return nil
 }
 
+// retiredTeams are built-in teams that no longer ship.
+var retiredTeams = []string{"riset-naskah", "riset-visual-narasi", "explainer-pendek", "cerita-pendek", "clone-reproduce"}
+
+// RetireBuiltins deletes the retired built-in teams still stored as built-ins
+// and the cloner role when no team uses it. Running it again does nothing.
+func (l *Library) RetireBuiltins(ctx context.Context) error {
+	for _, id := range retiredTeams {
+		d, err := l.st.GetTeam(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		t, err := decodeTeam(d)
+		if err != nil {
+			return err
+		}
+		if !t.Builtin {
+			continue
+		}
+		if err := l.st.DeleteTeam(ctx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := l.st.GetRole(ctx, "cloner"); errors.Is(err, store.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	used, err := l.st.RoleInUse(ctx, "cloner")
+	if err != nil || used {
+		return err
+	}
+	return l.st.DeleteRole(ctx, "cloner")
+}
+
 // UpgradeBuiltinRoles replaces each stored built-in role that still equals
 // an old version in oldBuiltinRoles with its current version, keeping the
 // stored default profile. Roles the owner edited or deleted stay as they are.

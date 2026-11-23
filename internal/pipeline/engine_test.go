@@ -158,6 +158,12 @@ func newRig(t *testing.T, maxParallel int) *rig {
 	if err := lib.Seed(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := lib.SaveTeam(ctx, catalog.Team{ID: "tim-uji", Name: "Tim Uji", ContentType: "video", Stages: []catalog.Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	r := &rig{st: st, fake: newFake("s"), clk: &clock{now: time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)}, root: root}
 	r.e = &Engine{Store: st, Library: lib, Starter: r.fake, MaxParallel: maxParallel, Now: r.clk.Now, OnChange: func(t store.Task) {
 		r.mu.Lock()
@@ -172,7 +178,7 @@ func newRig(t *testing.T, maxParallel int) *rig {
 	return r
 }
 
-var allRoles = map[string]string{"researcher": "p1", "scriptwriter": "p2", "cloner": "p3", "designer": "p4"}
+var allRoles = map[string]string{"researcher": "p1", "scriptwriter": "p2", "designer": "p4"}
 
 func (r *rig) newProd(t *testing.T, teamID string) store.Production {
 	t.Helper()
@@ -230,7 +236,7 @@ func wantStatus(t *testing.T, tk store.Task, status string) {
 
 func TestNewProductionCreatesFolderAndTasks(t *testing.T) {
 	r := newRig(t, 0)
-	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TeamID: "riset-naskah",
+	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TeamID: "tim-uji",
 		Language: "id", Platforms: []string{"tiktok"}, Roles: map[string]string{"researcher": "p1", "scriptwriter": "p2"}, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +245,7 @@ func TestNewProductionCreatesFolderAndTasks(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 	got, err := r.st.GetProduction(ctx, p.ID)
-	if err != nil || got.Dir != p.Dir || got.TemplateID != "riset-naskah" || got.Roles["researcher"] != "p1" {
+	if err != nil || got.Dir != p.Dir || got.TemplateID != "tim-uji" || got.Roles["researcher"] != "p1" {
 		t.Fatalf("%v %+v", err, got)
 	}
 	for _, sub := range []string{"assets", "source", "research", "script", "design", "audio", "remotion", "renders", "export"} {
@@ -289,7 +295,7 @@ func TestNewProductionRejects(t *testing.T) {
 	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "tidak-ada", Roles: allRoles, Root: r.root}); err == nil {
 		t.Error("unknown template accepted")
 	}
-	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "riset-naskah",
+	if _, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "tim-uji",
 		Roles: map[string]string{"researcher": "p1"}, Root: r.root}); err == nil {
 		t.Error("role without profile accepted")
 	}
@@ -312,7 +318,7 @@ func TestScheduleRespectsDepsAndLimit(t *testing.T) {
 	r := newRig(t, 1)
 	r.addTeam(t, catalog.Team{ID: "uji-paralel", Stages: []catalog.Stage{
 		{ID: "a", Role: "researcher"},
-		{ID: "b", Role: "cloner"},
+		{ID: "b", Role: "designer"},
 		{ID: "c", Role: "scriptwriter", After: []string{"a", "b"}},
 	}})
 	p := r.newProd(t, "uji-paralel")
@@ -330,8 +336,7 @@ func TestScheduleRespectsDepsAndLimit(t *testing.T) {
 	wantStatus(t, b, "running")
 	wantStatus(t, r.task(t, p.ID, "c"), "backlog")
 
-	writeFile(t, p.Dir, "source/transcript.md")
-	writeFile(t, p.Dir, "source/blueprint.md")
+	writeFile(t, p.Dir, "design/style.md")
 	if err := r.e.Report(ctx, b.SessionID, b.ID, "done", "ok"); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +344,7 @@ func TestScheduleRespectsDepsAndLimit(t *testing.T) {
 	wantStatus(t, c, "running")
 	// c's prompt lists the outputs of both upstream roles as inputs
 	last := r.fake.starts[len(r.fake.starts)-1]
-	for _, in := range []string{"research/research.md", "source/blueprint.md"} {
+	for _, in := range []string{"research/research.md", "design/style.md"} {
 		if !strings.Contains(last.prompt, in) {
 			t.Errorf("prompt lacks input %s", in)
 		}
@@ -348,7 +353,7 @@ func TestScheduleRespectsDepsAndLimit(t *testing.T) {
 
 func TestReportDoneNeedsArtifacts(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", "selesai"); err != nil {
 		t.Fatal(err)
@@ -405,7 +410,7 @@ func TestReportOutcomes(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.outcome, func(t *testing.T) {
 			r := newRig(t, 0)
-			p := r.newProd(t, "riset-naskah")
+			p := r.newProd(t, "tim-uji")
 			writeFile(t, p.Dir, "research/research.md")
 			res := r.task(t, p.ID, "research")
 			if err := r.e.Report(ctx, res.SessionID, res.ID, c.outcome, "catatan agent"); err != nil {
@@ -436,7 +441,7 @@ func TestReportOutcomes(t *testing.T) {
 	}
 	t.Run("bad", func(t *testing.T) {
 		r := newRig(t, 0)
-		p := r.newProd(t, "riset-naskah")
+		p := r.newProd(t, "tim-uji")
 		res := r.task(t, p.ID, "research")
 		if err := r.e.Report(ctx, res.SessionID, res.ID, "selesai", ""); !errors.Is(err, ErrBadOutcome) {
 			t.Fatalf("want ErrBadOutcome, got %v", err)
@@ -447,7 +452,7 @@ func TestReportOutcomes(t *testing.T) {
 
 func TestReportForbiddenAndConflict(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res, scr := r.task(t, p.ID, "research"), r.task(t, p.ID, "script")
 	writeFile(t, p.Dir, "research/research.md")
 
@@ -495,7 +500,7 @@ func TestReportForbiddenAndConflict(t *testing.T) {
 
 func TestTurnDoneWithoutReport(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	r.e.SessionChanged(ctx, res.SessionID, "done", nil)
 	r.clk.advance(20 * time.Second)
@@ -529,7 +534,7 @@ func TestTurnDoneWithoutReport(t *testing.T) {
 
 func TestExitWithoutReportFails(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	code := 1
 	r.e.SessionChanged(ctx, res.SessionID, "exited", &code)
@@ -540,7 +545,7 @@ func TestExitWithoutReportFails(t *testing.T) {
 	}
 
 	// needs_you: status stays, session kept (its log stays viewable), note extended
-	p2 := r.newProd(t, "riset-naskah")
+	p2 := r.newProd(t, "tim-uji")
 	res2 := r.task(t, p2.ID, "research")
 	if err := r.e.Report(ctx, res2.SessionID, res2.ID, "blocked", "butuh akses"); err != nil {
 		t.Fatal(err)
@@ -631,7 +636,7 @@ func TestRetryResetsDownstream(t *testing.T) {
 
 func TestRetryReopensProduction(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	writeFile(t, p.Dir, "research/research.md")
 	writeFile(t, p.Dir, "script/script.md")
 	writeFile(t, p.Dir, "script/storyboard.json")
@@ -653,9 +658,34 @@ func TestRetryReopensProduction(t *testing.T) {
 	}
 }
 
+// A production keeps working after its team is deleted from the library:
+// retrying a task still starts it, and the prompt lists the role's outputs.
+func TestRetryTaskOfRetiredTeam(t *testing.T) {
+	r := newRig(t, 0)
+	p := r.newProd(t, "tim-uji")
+	writeFile(t, p.Dir, "research/research.md")
+	res := r.task(t, p.ID, "research")
+	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Library.DeleteTeam(ctx, "tim-uji"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(r.fake.starts)
+	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
+		t.Fatalf("retry setelah team dihapus: %v", err)
+	}
+	if len(r.fake.starts) <= before {
+		t.Fatal("tugas tidak dimulai ulang")
+	}
+	if last := r.fake.starts[len(r.fake.starts)-1]; !strings.Contains(last.prompt, "research/research.md") {
+		t.Errorf("prompt tanpa output peran: %q", last.prompt)
+	}
+}
+
 func TestAskAnswerInjects(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Answer(ctx, res.ID, "x"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("answer without question: %v", err)
@@ -706,14 +736,14 @@ func TestAskAnswerInjects(t *testing.T) {
 
 func TestRecoverAfterRestart(t *testing.T) {
 	r := newRig(t, 2)
-	pa := r.newProd(t, "riset-naskah") // s1 running
-	pb := r.newProd(t, "riset-naskah") // s2 running
+	pa := r.newProd(t, "tim-uji") // s1 running
+	pb := r.newProd(t, "tim-uji") // s2 running
 	b := r.task(t, pb.ID, "research")
 	if err := r.e.Ask(ctx, b.SessionID, b.ID, "Siapa?"); err != nil {
 		t.Fatal(err)
 	}
-	pc := r.newProd(t, "riset-naskah") // s3 running
-	pd := r.newProd(t, "riset-naskah") // queued
+	pc := r.newProd(t, "tim-uji") // s3 running
+	pd := r.newProd(t, "tim-uji") // queued
 	wantStatus(t, r.task(t, pd.ID, "research"), "queued")
 
 	// the server restarts: only b's session survived
@@ -744,7 +774,7 @@ func TestRecoverAfterRestart(t *testing.T) {
 
 func TestProductionDoneWhenAllDone(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	writeFile(t, p.Dir, "research/research.md")
 	res := r.task(t, p.ID, "research")
 	r.e.Report(ctx, res.SessionID, res.ID, "done", "")
@@ -765,7 +795,7 @@ func TestProductionDoneWhenAllDone(t *testing.T) {
 func TestStartFailureNeedsYou(t *testing.T) {
 	r := newRig(t, 0)
 	r.fake.failErr = errors.New("profil hilang")
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	got := r.task(t, p.ID, "research")
 	wantStatus(t, got, "needs_you")
 	if !strings.Contains(got.Note, "profil hilang") || got.SessionID != "" {
@@ -785,7 +815,7 @@ func TestStartFailureNeedsYou(t *testing.T) {
 
 func TestTaskPromptFor(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	scr := r.task(t, p.ID, "script")
 	s, err := r.e.TaskPromptFor(ctx, scr.ID)
 	if err != nil {
@@ -803,7 +833,7 @@ func TestTaskPromptFor(t *testing.T) {
 
 func TestConcurrentCallsAreSafe(t *testing.T) {
 	r := newRig(t, 2)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	writeFile(t, p.Dir, "research/research.md")
 	var wg sync.WaitGroup
@@ -832,7 +862,7 @@ func TestConcurrentCallsAreSafe(t *testing.T) {
 
 func TestTurnDoneWithoutHooks(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 
 	// idle before any working (a hooked agent before its first hook) starts no timer
@@ -866,7 +896,7 @@ func TestTurnDoneWithoutHooks(t *testing.T) {
 
 func TestBadInput(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Ask(ctx, res.SessionID, res.ID, "  "); !errors.Is(err, ErrBadInput) {
 		t.Fatalf("empty question: %v", err)
@@ -914,8 +944,8 @@ func TestGlobOutputNeedsRegularFile(t *testing.T) {
 
 func TestRecoverIsIdempotent(t *testing.T) {
 	r := newRig(t, 1)
-	pa := r.newProd(t, "riset-naskah") // s1 running
-	pb := r.newProd(t, "riset-naskah") // queued
+	pa := r.newProd(t, "tim-uji") // s1 running
+	pb := r.newProd(t, "tim-uji") // queued
 	f2 := newFake("x")
 	e2 := &Engine{Store: r.st, Library: r.e.Library, Starter: f2, MaxParallel: 1, Now: r.clk.Now}
 	if err := e2.Recover(ctx); err != nil {
@@ -953,7 +983,7 @@ func TestRecoverIsIdempotent(t *testing.T) {
 
 func TestRetryFromNeedsYouStopsOwnSession(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
 		t.Fatal(err)
@@ -976,7 +1006,7 @@ func TestRetryFromNeedsYouStopsOwnSession(t *testing.T) {
 
 func TestOnChangeForEachChange(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res, scr := r.task(t, p.ID, "research"), r.task(t, p.ID, "script")
 	writeFile(t, p.Dir, "research/research.md")
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "done", ""); err != nil {
@@ -1011,7 +1041,7 @@ func TestOnChangeForEachChange(t *testing.T) {
 
 func TestAnswerWithoutQuestion(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
 		t.Fatal(err)
@@ -1045,7 +1075,7 @@ func TestAnswerWithoutQuestion(t *testing.T) {
 
 func TestAnswerTooLong(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Apa?"); err != nil {
 		t.Fatal(err)
@@ -1066,7 +1096,7 @@ func TestAnswerTooLong(t *testing.T) {
 func TestStartRefusedStaysQueued(t *testing.T) {
 	r := newRig(t, 0)
 	r.fake.failErr = fmt.Errorf("%w: server berhenti", ErrUnavailable)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	got := r.task(t, p.ID, "research")
 	wantStatus(t, got, "queued")
 	if got.Note != "" || got.SessionID != "" {
@@ -1082,7 +1112,7 @@ func TestStartRefusedStaysQueued(t *testing.T) {
 
 func TestRecoverLeavesEndedSessions(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "blocked", "butuh akses"); err != nil {
 		t.Fatal(err)
@@ -1090,7 +1120,7 @@ func TestRecoverLeavesEndedSessions(t *testing.T) {
 	r.fake.kill(res.SessionID)
 	r.e.SessionChanged(ctx, res.SessionID, "exited", nil)
 	r.fake.failErr = errors.New("profil hilang")
-	p2 := r.newProd(t, "riset-naskah")
+	p2 := r.newProd(t, "tim-uji")
 	before := []store.Task{r.task(t, p.ID, "research"), r.task(t, p2.ID, "research")}
 
 	e2 := &Engine{Store: r.st, Library: r.e.Library, Starter: newFake("x"), Now: r.clk.Now}
@@ -1107,7 +1137,7 @@ func TestRecoverLeavesEndedSessions(t *testing.T) {
 
 func TestEventTextsIndonesian(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "blocked", "butuh akses"); err != nil {
 		t.Fatal(err)
@@ -1137,7 +1167,7 @@ func TestRetryEventNamesChangedProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	lastRetry := func() string {
 		t.Helper()
@@ -1194,7 +1224,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	if err := r.e.Library.SaveRole(ctx, role); err != nil {
 		t.Fatal(err)
 	}
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	prompt := r.lastPrompt(t)
 	for _, w := range []string{"research-sources", "Cara mencari dan mencatat sumber.",
 		`"$OPENACE_BIN" skill show <nama>`, `"$OPENACE_BIN" skill path <nama>`} {
@@ -1233,7 +1263,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 
 func TestRoleEditAppliesToNextStart(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if strings.Contains(r.lastPrompt(t), "INSTRUKSI-BARU") {
 		t.Fatal("new instructions before the edit")
@@ -1268,12 +1298,12 @@ func TestRoleEditAppliesToNextStart(t *testing.T) {
 
 func TestTeamEditDoesNotTouchProductions(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	before, err := r.st.ListTasks(ctx, p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tm, err := r.e.Library.Team(ctx, "riset-naskah")
+	tm, err := r.e.Library.Team(ctx, "tim-uji")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1302,7 +1332,7 @@ func TestTeamEditDoesNotTouchProductions(t *testing.T) {
 		}
 	}
 	// A new production follows the edited team.
-	p2 := r.newProd(t, "riset-naskah")
+	p2 := r.newProd(t, "tim-uji")
 	if l, _ := r.st.ListTasks(ctx, p2.ID); len(l) != 3 {
 		t.Fatalf("new production tasks: %+v", l)
 	}
@@ -1311,7 +1341,7 @@ func TestTeamEditDoesNotTouchProductions(t *testing.T) {
 func TestNewProductionPrepare(t *testing.T) {
 	r := newRig(t, 0)
 	var seen store.Production
-	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "riset-naskah", ImageEngine: "codex-cli",
+	p, tasks, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "tim-uji", ImageEngine: "codex-cli",
 		Roles: allRoles, Root: r.root, Prepare: func(ctx context.Context, p store.Production) error {
 			seen = p
 			if fi, err := os.Stat(filepath.Join(p.Dir, "brief.md")); err != nil || !fi.Mode().IsRegular() {
@@ -1331,12 +1361,12 @@ func TestNewProductionPrepare(t *testing.T) {
 	if seen.ID != p.ID || seen.Dir != p.Dir || seen.ImageEngine != "codex-cli" || len(tasks) != 2 {
 		t.Fatalf("prepare saw %+v; got %+v %d tasks", seen, p, len(tasks))
 	}
-	if got, _ := r.st.GetProduction(ctx, p.ID); got.ImageEngine != "codex-cli" || got.TemplateID != "riset-naskah" {
+	if got, _ := r.st.GetProduction(ctx, p.ID); got.ImageEngine != "codex-cli" || got.TemplateID != "tim-uji" {
 		t.Fatalf("stored %+v", got)
 	}
 
 	boom := errors.New("aset rusak")
-	_, _, err = r.e.NewProduction(ctx, NewProduction{Title: "y", TeamID: "riset-naskah", Roles: allRoles, Root: r.root,
+	_, _, err = r.e.NewProduction(ctx, NewProduction{Title: "y", TeamID: "tim-uji", Roles: allRoles, Root: r.root,
 		Prepare: func(context.Context, store.Production) error { return boom }})
 	if !errors.Is(err, boom) {
 		t.Fatalf("prepare error: %v", err)
@@ -1361,7 +1391,7 @@ func TestNewProductionPrepare(t *testing.T) {
 
 func TestToolCallHoldsTurnDone(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 
 	r.e.ToolStarted(res.SessionID)
@@ -1456,7 +1486,7 @@ func TestStageOutputsFeedNextInputs(t *testing.T) {
 
 func TestRetryWithNoteInPrompt(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if strings.Contains(r.lastPrompt(t), "## Catatan untuk percobaan ini") {
 		t.Fatal("first prompt has a note")
@@ -1567,12 +1597,12 @@ func TestNoticesEmitted(t *testing.T) {
 	r.mu.Unlock()
 
 	// the session ending and a failed start need attention too
-	p2 := r.newProd(t, "riset-naskah")
+	p2 := r.newProd(t, "tim-uji")
 	res2 := r.task(t, p2.ID, "research")
 	r.fake.kill(res2.SessionID)
 	r.e.SessionChanged(ctx, res2.SessionID, "exited", nil)
 	r.fake.failErr = errors.New("profil hilang")
-	r.newProd(t, "riset-naskah")
+	r.newProd(t, "tim-uji")
 	want = []string{
 		"Researcher (research) butuh perhatian: sesi berakhir tanpa laporan",
 		"Researcher (research) butuh perhatian: gagal memulai sesi: profil hilang",
@@ -1584,7 +1614,7 @@ func TestNoticesEmitted(t *testing.T) {
 
 func TestAnswerAsRecordsBy(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	if err := r.e.Ask(ctx, res.SessionID, res.ID, "Bahasa?"); err != nil {
 		t.Fatal(err)
@@ -1620,7 +1650,7 @@ func TestAnswerAsRecordsBy(t *testing.T) {
 func TestNewProductionAnalysisKind(t *testing.T) {
 	r := newRig(t, 0)
 	roles := map[string]string{"researcher": "p1", "scriptwriter": "p2"}
-	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Analisis", Brief: "b", TeamID: "riset-naskah",
+	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Analisis", Brief: "b", TeamID: "tim-uji",
 		Kind: "visual", Language: "id", Roles: roles, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
@@ -1637,7 +1667,7 @@ func TestNewProductionAnalysisKind(t *testing.T) {
 		t.Errorf("instructions: %s", instr)
 	}
 
-	p2, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Biasa", Brief: "b", TeamID: "riset-naskah",
+	p2, _, err := r.e.NewProduction(ctx, NewProduction{Title: "Biasa", Brief: "b", TeamID: "tim-uji",
 		Language: "id", Roles: roles, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
@@ -1657,8 +1687,8 @@ func TestNewProductionAnalysisKind(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	r := newRig(t, 1)
-	pa := r.newProd(t, "riset-naskah")
-	pb := r.newProd(t, "riset-naskah")
+	pa := r.newProd(t, "tim-uji")
+	pb := r.newProd(t, "tim-uji")
 	wantStatus(t, r.task(t, pa.ID, "research"), "running")
 	q := r.task(t, pb.ID, "research")
 	wantStatus(t, q, "queued")

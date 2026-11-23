@@ -156,7 +156,7 @@ func TestCopywritingSaveRejects(t *testing.T) {
 
 func TestMasterActionsNeedSkill(t *testing.T) {
 	e, _ := masterEnv(t)
-	it := e.roleTask(t, "cloner")
+	it := e.sourceTask(t)
 	if code, body := e.agentCall(t, "copywriting-check", it.body(map[string]any{"source": "source/x"})); code != 403 {
 		t.Fatalf("copywriting-check: %d %s", code, body)
 	}

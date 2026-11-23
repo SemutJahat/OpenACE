@@ -670,7 +670,7 @@ func TestCreateProductionWithDirector(t *testing.T) {
 	dprof := e.namedProfile(t, "director", "claude")
 	create := func(director string) string {
 		code, body := e.do(t, "POST", "/api/productions", map[string]any{
-			"title": "Lebah", "brief": "b", "teamId": "riset-naskah", "roles": map[string]string{"researcher": p, "scriptwriter": p},
+			"title": "Lebah", "brief": "b", "teamId": "tim-uji", "roles": map[string]string{"researcher": p, "scriptwriter": p},
 			"directorProfileId": director,
 		})
 		if code != http.StatusCreated {

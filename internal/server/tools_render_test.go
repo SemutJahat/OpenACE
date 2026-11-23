@@ -134,6 +134,16 @@ func renderEnv(t *testing.T, f *fakeRender) *prodEnv {
 }
 
 // roleTask runs a one-stage production whose only task is role's.
+// sourceTask is roleTask for a custom role with the content-blueprint skill,
+// which fetch and transcribe require.
+func (e *prodEnv) sourceTask(t *testing.T) imageTask {
+	t.Helper()
+	code, body := e.do(t, "PUT", "/api/roles/pengambil", map[string]any{"name": "Pengambil", "goal": "Mengambil sumber", "instructions": "Ambil sumber.",
+		"outputs": []string{"source/transcript.md", "source/blueprint.md"}, "skills": []string{"content-blueprint"}})
+	wantCode(t, "put role", code, body, 200)
+	return e.roleTask(t, "pengambil")
+}
+
 func (e *prodEnv) roleTask(t *testing.T, role string) imageTask {
 	t.Helper()
 	p := e.profile(t, "claude")

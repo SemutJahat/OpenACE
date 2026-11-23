@@ -17,12 +17,15 @@ var Roles = []Role{
 	{ID: "researcher", Name: "Researcher", Goal: "Mencari bahan dari makalah, cerita, berita, dan info terbaru sambil mencatat sumbernya.",
 		Instructions: "Cari bahan yang akurat dan terbaru untuk topik di brief. Utamakan sumber primer seperti makalah, laporan resmi, dan berita tepercaya. Catat setiap sumber lengkap dengan tautan dan tanggal akses. Rangkum temuan terpenting di atas, lalu rinci di bawahnya. Tandai klaim yang belum pasti.",
 		Outputs:      []string{"research/research.md"}, Skills: []string{"research-sources"}},
-	{ID: "cloner", Name: "Cloner", Goal: "Mengambil konten dari tautan referensi lalu merangkum maksud, hook, struktur, tempo, gaya, dan nada.",
-		Instructions: "Untuk tiap tautan referensi di brief, jalankan `\"$OPENACE_BIN\" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. " +
-			"Untuk tiap video referensi unggahan pemilik, jalankan `\"$OPENACE_BIN\" transcribe <path video>`. Baca skill content-blueprint. " +
-			"Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. " +
-			"Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya.",
-		Outputs: []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
+	{ID: "narration-writer", Name: "Penulis Narasi", Goal: "Menulis narasi video dari hasil riset, lengkap dengan daftar sumbernya.",
+		Instructions: "Ikuti skill title-narration langkah demi langkah dan tulis script/narration.txt serta script/sources.json.",
+		Outputs:      []string{"script/narration.txt", "script/sources.json"}, Skills: []string{"title-narration"}},
+	{ID: "storyboarder", Name: "Storyboarder", Goal: "Membagi narasi menjadi adegan dengan waktu dan visual per adegan.",
+		Instructions: "Ikuti skill storyboard-timing langkah demi langkah dan tulis script/storyboard.json sesuai skill storyboard-format.",
+		Outputs:      []string{"script/storyboard.json"}, Skills: []string{"storyboard-timing", "storyboard-format"}},
+	{ID: "animator", Name: "Animator", Goal: "Menganimasikan adegan storyboard menjadi video akhir dengan Remotion.",
+		Instructions: "Ikuti skill motion-animation langkah demi langkah dan render hasilnya ke renders/video.mp4.",
+		Outputs:      []string{"renders/video.mp4"}, Skills: []string{"motion-animation", "remotion-composition", "platform-specs"}},
 	{ID: "copy-analyst", Name: "Analis Copywriting", Goal: "Membedah naskah video referensi menjadi format copywriting yang bisa dipakai ulang.",
 		Instructions: "Ikuti skill copywriting-format langkah demi langkah dan tulis analysis/report.md.",
 		Outputs:      []string{"analysis/report.md"}, Skills: []string{"copywriting-format"}},
@@ -95,10 +98,6 @@ var oldBuiltinRoles = []Role{
 			"Lalu render dengan `openace render video` ke renders/video.mp4 dan cek lagi hasilnya dengan `openace render frames --in renders/video.mp4`. " +
 			"Untuk carousel, isi remotion/src/data/carousel.json dan render tiap slide ke slides/ dengan `openace render still`.",
 		Outputs: []string{"renders/*.mp4"}, Skills: []string{"remotion-composition", "platform-specs"}},
-	// Plan 2–4: before fetch and transcribe.
-	{ID: "cloner", Name: "Cloner", Goal: "Mengambil konten dari tautan referensi lalu merangkum maksud, hook, struktur, tempo, gaya, dan nada.",
-		Instructions: "Ambil video, transkrip, dan metadata dari tautan referensi di brief. Simpan transkrip utuh di source/transcript.md. Tulis blueprint yang memuat maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset apa adanya bila berguna untuk dipakai ulang.",
-		Outputs:      []string{"source/transcript.md", "source/blueprint.md"}, Skills: []string{"content-blueprint"}},
 	// Plan 2–5: before review.json format and Director commands.
 	{ID: "reviewer", Name: "Reviewer", Goal: "Memeriksa hasil akhir dan mengembalikan pekerjaan ke peran pembuatnya bila perlu.",
 		Instructions: "Periksa hasil produksi terhadap brief, naskah, dan panduan gaya. Nilai kesesuaian isi, konsistensi visual, kualitas audio, dan durasi. Tulis temuan per masalah beserta peran yang harus memperbaikinya di review.json. Beri keputusan akhir yang jelas: lulus atau perlu revisi.",

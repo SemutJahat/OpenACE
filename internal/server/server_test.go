@@ -61,6 +61,12 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	if err := lib.Seed(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	if err := lib.SaveTeam(context.Background(), catalog.Team{ID: "tim-uji", Name: "Tim Uji", ContentType: "video", Stages: []catalog.Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: SkillInfo(sk)}
 	cfg := Config{Store: st, Sessions: e.mgr, Pipeline: engine, Library: lib, Skills: sk, Web: fstest.MapFS{
 		"index.html": {Data: []byte("<h1>openace</h1>")},

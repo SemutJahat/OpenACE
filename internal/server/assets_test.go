@@ -594,7 +594,7 @@ func TestCreateProductionCopiesAssets(t *testing.T) {
 
 	mkProd := func() store.Production {
 		dir := t.TempDir()
-		p, err := e.st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "riset-naskah", Dir: dir, Status: "active", Platforms: []string{}, Roles: map[string]string{}})
+		p, err := e.st.CreateProduction(ctx, store.Production{Title: "P", TemplateID: "tim-uji", Dir: dir, Status: "active", Platforms: []string{}, Roles: map[string]string{}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -680,7 +680,7 @@ func TestCreateProductionWithAssetIDs(t *testing.T) {
 	roles := map[string]string{"researcher": pa, "scriptwriter": pa}
 
 	code, body := e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b",
-		"teamId": "riset-naskah", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": []string{a.ID}})
+		"teamId": "tim-uji", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": []string{a.ID}})
 	if code != http.StatusCreated {
 		t.Fatalf("create: %d %s", code, body)
 	}
@@ -697,7 +697,7 @@ func TestCreateProductionWithAssetIDs(t *testing.T) {
 	}
 
 	code, body = e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b",
-		"teamId": "riset-naskah", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": []string{"nope"}})
+		"teamId": "tim-uji", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": []string{"nope"}})
 	if code != http.StatusBadRequest {
 		t.Fatalf("bad asset id: %d %s, want 400", code, body)
 	}
@@ -712,7 +712,7 @@ func TestCreateProductionChecksAssetsFirst(t *testing.T) {
 	roles := map[string]string{"researcher": pa, "scriptwriter": pa}
 	post := func(ids ...string) (int, []byte) {
 		return e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b",
-			"teamId": "riset-naskah", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": ids})
+			"teamId": "tim-uji", "platforms": []string{"tiktok"}, "roles": roles, "assetIds": ids})
 	}
 	a := e.mkAsset(t, "Lebah")
 	draft, err := e.st.CreateAsset(ctx, store.Asset{Kind: "character", Name: "Draf", Status: "draft", Origin: "tool"}, []string{"a.png"}, nil)

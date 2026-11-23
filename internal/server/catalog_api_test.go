@@ -38,7 +38,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body := e.do(t, "GET", "/api/roles", nil)
 	wantCode(t, "list roles", code, body, 200)
 	roles := decode[[]map[string]any](t, body)
-	if len(roles) != 12 {
+	if len(roles) != 14 {
 		t.Fatalf("roles %s", body)
 	}
 	byID := map[string]map[string]any{}
@@ -85,7 +85,14 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/teams", nil)
 	wantCode(t, "list teams", code, body, 200)
 	teams := decode[[]map[string]any](t, body)
-	if len(teams) != 9 || teams[0]["id"] != "riset-naskah" || teams[0]["builtin"] != true || teams[0]["contentType"] != "video" {
+	// Five built-in teams plus the test team newEnv adds.
+	var jv map[string]any
+	for _, tm := range teams {
+		if tm["id"] == "judul-ke-video" {
+			jv = tm
+		}
+	}
+	if len(teams) != 6 || jv == nil || jv["builtin"] != true || jv["contentType"] != "video" {
 		t.Fatalf("teams %s", body)
 	}
 	for _, w := range []string{`"after":[]`, `"roles":{}`, `"imageEngines":{}`} {
@@ -123,13 +130,13 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 		t.Fatalf("unknown image engine: %s", body)
 	}
 	// builtin comes from the store, never from the client.
-	code, body = e.do(t, "PUT", "/api/teams/riset-naskah", map[string]any{"name": "Riset", "contentType": "video", "builtin": false,
+	code, body = e.do(t, "PUT", "/api/teams/carousel", map[string]any{"name": "Riset", "contentType": "carousel", "builtin": false,
 		"stages": []map[string]any{{"id": "research", "role": "researcher"}}})
 	wantCode(t, "edit builtin team", code, body, 200)
 	if got := decode[map[string]any](t, body); got["builtin"] != true || got["name"] != "Riset" {
 		t.Fatalf("edited builtin team %s", body)
 	}
-	code, body = e.do(t, "DELETE", "/api/teams/riset-naskah", nil)
+	code, body = e.do(t, "DELETE", "/api/teams/carousel", nil)
 	wantCode(t, "delete builtin team", code, body, 409)
 	// Stage outputs survive a save and are validated.
 	code, body = e.do(t, "PUT", "/api/teams/tim-slide", map[string]any{"name": "Slide", "contentType": "carousel",
@@ -154,7 +161,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/skills", nil)
 	wantCode(t, "list skills", code, body, 200)
 	list := decode[[]map[string]any](t, body)
-	if len(list) != 16 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
+	if len(list) != 19 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
 		t.Fatalf("skills %s", body)
 	}
 	for _, sk := range list {

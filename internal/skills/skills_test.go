@@ -10,9 +10,9 @@ import (
 )
 
 var wantNames = []string{
-	"carousel-design", "character-sheet", "content-blueprint", "content-planning", "copywriting-format", "export-package", "narration-tts",
+	"carousel-design", "character-sheet", "content-blueprint", "content-planning", "copywriting-format", "export-package", "motion-animation", "narration-tts",
 	"platform-specs", "remotion-composition", "research-sources", "review-rubric", "script-short-explainer",
-	"script-short-story", "storyboard-format", "visual-style", "visual-style-analysis",
+	"script-short-story", "storyboard-format", "storyboard-timing", "title-narration", "visual-style", "visual-style-analysis",
 }
 
 func openTmp(t *testing.T) (*Library, string) {

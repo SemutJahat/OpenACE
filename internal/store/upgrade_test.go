@@ -33,7 +33,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 		`PRAGMA user_version=2`,
 		`INSERT INTO profiles (id, name, agent_id, model, effort, extra_args, created_at) VALUES ('p1','Claude','claude','opus','','[]','` + at + `')`,
 		`INSERT INTO productions (id, title, brief, template_id, language, dir, status, platforms, roles, created_at)
-		 VALUES ('prod1','Lebah','b','riset-naskah','id','/tmp/x','done','["tiktok"]','{"researcher":"p1"}','` + at + `')`,
+		 VALUES ('prod1','Lebah','b','carousel','id','/tmp/x','done','["tiktok"]','{"researcher":"p1"}','` + at + `')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -52,7 +52,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.TemplateID != "riset-naskah" || p.ImageEngine != "" || p.Roles["researcher"] != "p1" || p.Title != "Lebah" {
+	if p.TemplateID != "carousel" || p.ImageEngine != "" || p.Roles["researcher"] != "p1" || p.Title != "Lebah" {
 		t.Fatalf("production %+v", p)
 	}
 	if prof, err := st.GetProfile(ctx, "p1"); err != nil || prof.AgentID != "claude" {
@@ -120,7 +120,7 @@ func TestUpgradeAddsProductionKind(t *testing.T) {
 	for _, q := range []string{
 		fmt.Sprintf(`PRAGMA user_version=%d`, n),
 		`INSERT INTO productions (id, title, brief, template_id, language, dir, status, platforms, roles, created_at)
-		 VALUES ('prod1','Lebah','b','riset-naskah','id','/tmp/x','done','["tiktok"]','{}','` + at + `')`,
+		 VALUES ('prod1','Lebah','b','carousel','id','/tmp/x','done','["tiktok"]','{}','` + at + `')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)

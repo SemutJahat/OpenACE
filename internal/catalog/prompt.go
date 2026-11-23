@@ -46,7 +46,7 @@ func langLine(p store.Production) string {
 func usesLongTools(skills []string) bool {
 	for _, k := range skills {
 		switch k {
-		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint", "copywriting-format", "visual-style-analysis", "review-rubric", "export-package":
+		case "character-sheet", "visual-style", "carousel-design", "narration-tts", "remotion-composition", "content-blueprint", "copywriting-format", "visual-style-analysis", "review-rubric", "export-package", "motion-animation":
 			return true
 		}
 	}

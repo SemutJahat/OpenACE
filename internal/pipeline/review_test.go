@@ -589,7 +589,7 @@ func TestAnswerRejectsAwaitingApproval(t *testing.T) {
 
 func TestApproveNeedsOutputs(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	draft, err := r.st.CreateAsset(ctx, store.Asset{Kind: "style", Name: "x", Status: "draft", SourceProductionID: p.ID}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -666,7 +666,7 @@ func TestApproveFinalActivatesDrafts(t *testing.T) {
 
 func TestApproveRunningConflict(t *testing.T) {
 	r := newRig(t, 0)
-	p := r.newProd(t, "riset-naskah")
+	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
 	writeFile(t, p.Dir, "research/research.md")
 	if err := r.e.Approve(ctx, res.ID); !errors.Is(err, ErrConflict) || err.Error() != ErrConflict.Error() {

@@ -17,8 +17,8 @@ func TestAllTeamsValid(t *testing.T) {
 			t.Errorf("template %s: %v", tpl.ID, err)
 		}
 	}
-	if len(Teams) == 0 || Teams[0].ID != "riset-naskah" {
-		t.Fatal("riset-naskah tidak ada")
+	if _, ok := findTeam(TitleVideoTeam); !ok {
+		t.Fatal("judul-ke-video tidak ada")
 	}
 }
 
@@ -56,8 +56,8 @@ func TestValidateRejectsMissingAfterAndDuplicate(t *testing.T) {
 }
 
 func TestRolesHaveOutputs(t *testing.T) {
-	if len(Roles) != 12 {
-		t.Fatalf("want 12 roles, got %d", len(Roles))
+	if len(Roles) != 14 {
+		t.Fatalf("want 14 roles, got %d", len(Roles))
 	}
 	for _, r := range Roles {
 		if r.ID != "director" && len(r.Outputs) == 0 {
@@ -130,42 +130,15 @@ func TestBuiltinTeamsValid(t *testing.T) {
 		name, content string
 		stages        []Stage
 	}{
-		"riset-naskah":         {"Riset & Naskah", "video", nil},
-		"riset-visual-narasi":  {"Riset, Naskah, Visual & Narasi", "video", nil},
+		TitleVideoTeam:         {"Judul ke Video", "video", nil},
 		"analisis-copywriting": {"Analisis Copywriting", "analisis", []Stage{{ID: "analyze", Role: "copy-analyst"}}},
 		"analisis-visual":      {"Analisis Visual", "analisis", []Stage{{ID: "analyze", Role: "visual-analyst"}}},
 		"content-planner":      {"Content Planner", "analisis", []Stage{{ID: "plan", Role: "content-planner"}}},
-		"explainer-pendek": {"Explainer Pendek", "video", []Stage{
-			{ID: "research", Role: "researcher"},
-			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
-			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-			{ID: "narration", Role: "narrator", After: []string{"script"}},
-			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-			{ID: "review", Role: "reviewer", After: []string{"compose"}},
-			{ID: "publish", Role: "publisher", After: []string{"review"}},
-		}},
-		"cerita-pendek": {"Cerita Pendek", "video", []Stage{
-			{ID: "script", Role: "scriptwriter"},
-			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-			{ID: "narration", Role: "narrator", After: []string{"design"}},
-			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
-			{ID: "review", Role: "reviewer", After: []string{"compose"}},
-			{ID: "publish", Role: "publisher", After: []string{"review"}},
-		}},
 		"carousel": {"Carousel", "carousel", []Stage{
 			{ID: "research", Role: "researcher"},
 			{ID: "script", Role: "scriptwriter", After: []string{"research"}},
 			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/carousel.md", "design/*.png"}},
 			{ID: "compose", Role: "composer", After: []string{"design"}, Outputs: []string{"slides/*.png"}},
-			{ID: "review", Role: "reviewer", After: []string{"compose"}},
-			{ID: "publish", Role: "publisher", After: []string{"review"}},
-		}},
-		"clone-reproduce": {"Clone & Reproduce", "video", []Stage{
-			{ID: "clone", Role: "cloner"},
-			{ID: "script", Role: "scriptwriter", After: []string{"clone"}},
-			{ID: "design", Role: "designer", After: []string{"script"}, Outputs: []string{"design/style.md", "design/*.png"}},
-			{ID: "narration", Role: "narrator", After: []string{"script"}},
-			{ID: "compose", Role: "composer", After: []string{"design", "narration"}},
 			{ID: "review", Role: "reviewer", After: []string{"compose"}},
 			{ID: "publish", Role: "publisher", After: []string{"review"}},
 		}},
@@ -288,12 +261,11 @@ func TestPromptShowsSourceURLs(t *testing.T) {
 	}
 }
 
-func TestClonerPromptMentionsLongFetch(t *testing.T) {
-	r, _ := FindRole("cloner")
-	s := TaskPrompt(PromptInput{Role: r})
+func TestBlueprintPromptMentionsLongFetch(t *testing.T) {
+	s := TaskPrompt(PromptInput{Role: Role{Name: "X", Skills: []string{"content-blueprint"}}})
 	for _, w := range []string{"fetch", "15 menit", "transcribe", "7 menit", "1020000"} {
 		if !strings.Contains(s, w) {
-			t.Errorf("prompt cloner kurang %q", w)
+			t.Errorf("prompt kurang %q", w)
 		}
 	}
 	for _, w := range []string{"fetch", "15 menit", "7 menit"} {
@@ -301,9 +273,11 @@ func TestClonerPromptMentionsLongFetch(t *testing.T) {
 			t.Errorf("instruksi kurang %q", w)
 		}
 	}
-	const want = "Untuk tiap tautan referensi di brief, jalankan `\"$OPENACE_BIN\" fetch <url>` untuk mengambil meta, transkrip, dan video ke source/<platform>-<id>/. Untuk tiap video referensi unggahan pemilik, jalankan `\"$OPENACE_BIN\" transcribe <path video>`. Baca skill content-blueprint. Simpan transkrip utuh beserta waktunya di source/transcript.md, lalu tulis source/blueprint.md: maksud, hook, struktur, tempo, gaya, dan nada. Kamu boleh menyalin naskah dan aset asli apa adanya bila berguna; tandai bagian yang diambil dari luar beserta tautannya."
-	if r.Instructions != want {
-		t.Errorf("instruksi cloner: %q", r.Instructions)
+}
+
+func TestUsesLongToolsMotion(t *testing.T) {
+	if !usesLongTools([]string{"motion-animation"}) {
+		t.Fatal("motion-animation harus memakai alat panjang")
 	}
 }
 
@@ -317,9 +291,13 @@ func TestBuiltinTeamsReviewThenPublish(t *testing.T) {
 			}
 		}
 		switch tm.ID {
-		case "explainer-pendek", "cerita-pendek", "carousel", "clone-reproduce":
+		case "carousel", TitleVideoTeam:
 			n++
-			if rev == nil || rev.ID != "review" || !reflect.DeepEqual(rev.After, []string{"compose"}) {
+			prev := "compose"
+			if tm.ID == TitleVideoTeam {
+				prev = "animate"
+			}
+			if rev == nil || rev.ID != "review" || !reflect.DeepEqual(rev.After, []string{prev}) {
 				t.Errorf("%s: tahap review %+v", tm.ID, rev)
 			}
 			if last := tm.Stages[len(tm.Stages)-1]; last.ID != "publish" || last.Role != "publisher" || !reflect.DeepEqual(last.After, []string{"review"}) {
@@ -334,7 +312,7 @@ func TestBuiltinTeamsReviewThenPublish(t *testing.T) {
 			t.Errorf("%s: %v", tm.ID, err)
 		}
 	}
-	if n != 4 {
+	if n != 2 {
 		t.Fatalf("%d team dengan review", n)
 	}
 	for _, o := range oldBuiltinTeams {
