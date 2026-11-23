@@ -700,3 +700,24 @@ echo '{"type":"done","durationInFrames":1,"fps":30,"width":1,"height":1,"files":
 		})
 	}
 }
+
+func TestTemplateHasMotion(t *testing.T) {
+	for _, p := range []string{
+		"src/Motion.tsx", "src/motion.ts", "src/fonts.ts",
+		"src/data/motion.json", "src/scenes/index.ts",
+	} {
+		if _, err := templateFS.ReadFile("template/" + p); err != nil {
+			t.Errorf("template tidak punya %s: %v", p, err)
+		}
+	}
+	pkg, err := templateFS.ReadFile("template/package.json")
+	mustT(t, err)
+	if !strings.Contains(string(pkg), `"@remotion/google-fonts": "4.0.545"`) {
+		t.Error("package.json tanpa @remotion/google-fonts 4.0.545")
+	}
+	lock, err := templateFS.ReadFile("template/package-lock.json")
+	mustT(t, err)
+	if !strings.Contains(string(lock), "node_modules/@remotion/google-fonts") {
+		t.Error("package-lock.json tanpa node_modules/@remotion/google-fonts")
+	}
+}

@@ -45,5 +45,29 @@ export type SlideProps = {
   index: number;
 };
 
+export type Theme = {colors: string[]; headingFont: string; bodyFont: string};
+
+export type MotionScene = {id: string; start: number; end: number};
+export type MotionSource = {title: string; site: string};
+
+export type MotionData = {
+  fps: number;
+  audio: string; // "" = no audio
+  alignment: string; // "" = no captions source
+  scenes: MotionScene[];
+  captions: {enabled: boolean; combineMs: number};
+  theme: Theme;
+  logo: string; // "" = no logo
+  sources: MotionSource[];
+  endCardSeconds: number;
+};
+
+export type MotionProps = {
+  motion: MotionData;
+  pages: CaptionPage[];
+};
+
+export type SceneProps = {durationInFrames: number; theme: Theme};
+
 // Safe zone for 9:16 (px).
 export const SAFE = {top: 250, bottom: 420, side: 80} as const;

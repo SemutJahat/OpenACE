@@ -4,12 +4,17 @@ import {createTikTokStyleCaptions, type Caption} from '@remotion/captions';
 import {FPS, timeline} from './timing';
 import {Main} from './Main';
 import {Slide} from './Slide';
+import {Motion} from './Motion.tsx';
+import {motionTimeline, validateMotion} from './motion.ts';
+import {scenes} from './scenes';
+import motionJson from './data/motion.json';
 import videoJson from './data/video.json';
 import carouselJson from './data/carousel.json';
-import type {Alignment, CarouselData, MainProps, SlideProps, VideoData} from './types';
+import type {Alignment, CarouselData, MainProps, MotionData, MotionProps, SlideProps, VideoData} from './types';
 
 const video = videoJson as VideoData;
 const carousel = carouselJson as CarouselData;
+const motion = motionJson as MotionData;
 
 export const toCaptions = (alignment: Alignment): Caption[] =>
   alignment.words.map((w) => ({
@@ -39,6 +44,26 @@ const calculateMain: CalculateMetadataFunction<MainProps> = async ({props}) => {
   };
 };
 
+const calculateMotion: CalculateMetadataFunction<MotionProps> = async ({props}) => {
+  const m = props.motion;
+  validateMotion(m, scenes);
+  let pages: MotionProps['pages'] = [];
+  if (m.captions.enabled && m.alignment) {
+    const res = await fetch(staticFile(m.alignment));
+    if (!res.ok) throw new Error(`alignment tidak bisa dibaca: ${m.alignment} (${res.status})`);
+    const alignment = (await res.json()) as Alignment;
+    pages = createTikTokStyleCaptions({
+      captions: toCaptions(alignment),
+      combineTokensWithinMilliseconds: m.captions.combineMs,
+    }).pages;
+  }
+  return {
+    durationInFrames: motionTimeline(m).total,
+    fps: m.fps,
+    props: {...props, pages},
+  };
+};
+
 const calculateSlide: CalculateMetadataFunction<SlideProps> = ({props}) => {
   const n = props.carousel.slides.length;
   const i = props.index;
@@ -59,6 +84,16 @@ export const RemotionRoot: React.FC = () => (
       durationInFrames={FPS}
       defaultProps={{video, pages: []} satisfies MainProps}
       calculateMetadata={calculateMain}
+    />
+    <Composition
+      id="Motion"
+      component={Motion}
+      width={1080}
+      height={1920}
+      fps={motion.fps}
+      durationInFrames={motion.fps}
+      defaultProps={{motion, pages: []} satisfies MotionProps}
+      calculateMetadata={calculateMotion}
     />
     <Composition
       id="Slide"

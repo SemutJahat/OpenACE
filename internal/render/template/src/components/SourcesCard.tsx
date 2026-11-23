@@ -1,0 +1,46 @@
+import React from 'react';
+import {AbsoluteFill, Img, staticFile} from 'remotion';
+import {SAFE, type MotionSource, type Theme} from '../types';
+
+type Props = {
+  sources: MotionSource[];
+  logo: string;
+  theme: Theme; // fonts already resolved
+};
+
+export const SourcesCard: React.FC<Props> = ({sources, logo, theme}) => (
+  <AbsoluteFill
+    style={{
+      backgroundColor: theme.colors[1] ?? '#101820',
+      paddingTop: SAFE.top,
+      paddingBottom: SAFE.bottom,
+      paddingLeft: SAFE.side,
+      paddingRight: SAFE.side,
+      justifyContent: 'center',
+      color: 'white',
+    }}
+  >
+    <div
+      style={{
+        fontFamily: theme.headingFont,
+        fontWeight: 800,
+        fontSize: 84,
+        color: theme.colors[0] ?? 'white',
+        marginBottom: 48,
+      }}
+    >
+      Sumber
+    </div>
+    {sources.map((s, i) => (
+      <div
+        key={i}
+        style={{fontFamily: theme.bodyFont, fontWeight: 400, fontSize: 44, lineHeight: 1.3, marginBottom: 28}}
+      >
+        {s.title} — {s.site}
+      </div>
+    ))}
+    {logo ? (
+      <Img src={staticFile(logo)} style={{marginTop: 48, maxWidth: 360, maxHeight: 160, objectFit: 'contain', alignSelf: 'flex-start'}} />
+    ) : null}
+  </AbsoluteFill>
+);

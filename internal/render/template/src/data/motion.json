@@ -1,0 +1,11 @@
+{
+  "fps": 30,
+  "audio": "",
+  "alignment": "",
+  "scenes": [{"id": "contoh", "start": 0, "end": 2}],
+  "captions": {"enabled": true, "combineMs": 800},
+  "theme": {"colors": ["#ffcc00", "#101820"], "headingFont": "Poppins", "bodyFont": "Inter"},
+  "logo": "",
+  "sources": [],
+  "endCardSeconds": 3.5
+}
