@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -17,9 +18,6 @@ import (
 
 // MaxReviewBytes is the largest review.json the engine reads.
 const MaxReviewBytes = 256 << 10
-
-// MaxReviewRounds is how many revisions a review task may start itself.
-const MaxReviewRounds = 3
 
 // reviewerRole is the role whose tasks are review tasks (see Column).
 const reviewerRole = "reviewer"
@@ -122,12 +120,17 @@ func (r *reviewError) Error() string {
 }
 func (r *reviewError) Unwrap() error { return ErrBadInput }
 
-// readReview reads the production's review.json: a regular file inside dir
-// of at most MaxReviewBytes (one byte more is read, so ParseReview rejects
-// larger files), with its modification time. Errors are reasons for the
-// owner (see reviewError).
+// readReview reads the production's review.json (see readReviewAt).
 func readReview(dir string) ([]byte, time.Time, error) {
-	path, err := store.SafeJoin(dir, reviewFile)
+	return readReviewAt(dir, reviewFile)
+}
+
+// readReviewAt reads the review at rel in the production folder dir: a
+// regular file inside dir of at most MaxReviewBytes (one byte more is read,
+// so ParseReview rejects larger files), with its modification time. Errors
+// are reasons for the owner (see reviewError).
+func readReviewAt(dir, rel string) ([]byte, time.Time, error) {
+	path, err := store.SafeJoin(dir, rel)
 	if err != nil {
 		return nil, time.Time{}, err // SafeJoin's reasons are the owner's language
 	}
@@ -223,7 +226,7 @@ func writeReviewCopy(dir, name string, data []byte) error {
 // revisionNote is the retry note of a task whose role the review names.
 func revisionNote(k int, round string, rv Review, role string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Revisi dari Reviewer (revisi ke-%d dari %d). Review lengkap: %s", k, MaxReviewRounds, round)
+	fmt.Fprintf(&b, "Revisi dari Reviewer (revisi ke-%d). Review lengkap: %s", k, round)
 	for _, is := range rv.Issues {
 		if is.Role != role {
 			continue
@@ -239,6 +242,31 @@ func revisionNote(k int, round string, rv Review, role string) string {
 
 // reReviewNote is the review task's retry note after revision k.
 func reReviewNote(k int, round string) string {
-	return fmt.Sprintf("Review ulang setelah revisi ke-%d (maksimal %d). Review sebelumnya: %s. Periksa dulu apakah masalah di sana sudah diperbaiki.",
-		k, MaxReviewRounds, round)
+	return fmt.Sprintf("Review ulang setelah revisi ke-%d. Review sebelumnya: %s. Periksa dulu apakah masalah di sana sudah diperbaiki.",
+		k, round)
+}
+
+// copyError is the error for a pending review copy that cannot be used any
+// more: it wraps ErrBadInput and reads "review tidak bisa dibaca: <reason>".
+type copyError struct{ reason string }
+
+func (c *copyError) Error() string { return "review tidak bisa dibaca: " + c.reason }
+func (c *copyError) Unwrap() error { return ErrBadInput }
+
+// readRevision reads the review copy at rel (e.g. reviews/round-1.json) in the
+// production folder dir and parses it with roles (see ParseReview). The copy
+// must still be a valid revisi; any other case is a copyError.
+func readRevision(dir, rel string, roles map[string]bool) (Review, error) {
+	data, _, err := readReviewAt(dir, filepath.FromSlash(rel))
+	var rv Review
+	if err == nil {
+		rv, err = ParseReview(data, roles)
+	}
+	if err == nil && rv.Decision != "revisi" {
+		err = errors.New(`keputusan di salinan bukan "revisi"`)
+	}
+	if err != nil {
+		return Review{}, &copyError{err.Error()}
+	}
+	return rv, nil
 }

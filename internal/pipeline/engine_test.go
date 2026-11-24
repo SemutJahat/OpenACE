@@ -1565,6 +1565,7 @@ func TestNoticesEmitted(t *testing.T) {
 	r.finish(t, p, "script", "script/script.md", "script/storyboard.json")
 	r.finish(t, p, "design", "design/style.md")
 	r.reportReview(t, p, reviewJSON("revisi", ReviewIssue{Role: "designer", Problem: "gelap", Fix: "terangkan"}), "revisi")
+	r.runRevision(t, p)
 	r.finish(t, p, "design")
 	r.reportReview(t, p, reviewJSON("lolos"), "bagus")
 	if err := r.e.Approve(ctx, r.task(t, p.ID, "review").ID); err != nil {
@@ -1577,6 +1578,7 @@ func TestNoticesEmitted(t *testing.T) {
 		"Scriptwriter (script) melapor Selesai",
 		"Designer (design) melapor Selesai",
 		"Reviewer (review) melapor Selesai: revisi",
+		"Review: revisi diminta untuk Designer, menunggu keputusan pemilik",
 		"Review: revisi ke-1 untuk Designer",
 		"Designer (design) melapor Selesai",
 		"Reviewer (review) melapor Selesai: bagus",

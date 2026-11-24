@@ -78,9 +78,12 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	if a, err := st.PutArtifact(ctx, store.Artifact{ProductionID: "prod1", Path: "x", Source: store.ArtifactSource{URL: "u"}}); err != nil || a.Source.URL != "u" {
 		t.Fatalf("artifact source %+v %v", a, err)
 	}
-	// Migration 8: review columns, directors and chat usable.
+	// Migration 8: review columns, directors and chat usable; migration 13:
+	// a task waits on no revision.
 	if ts, err := st.CreateTasks(ctx, []store.Task{{ProductionID: "prod1", Status: "queued"}}); err != nil || ts[0].ReviewRounds != 0 || ts[0].AwaitingApproval || ts[0].RetryNote != "" {
 		t.Fatalf("review fields %+v %v", ts, err)
+	} else if got, err := st.GetTask(ctx, ts[0].ID); err != nil || got.PendingReview != "" {
+		t.Fatalf("pending review %+v %v", got, err)
 	}
 	if _, err := st.GetDirector(ctx, "prod1"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("director %v", err)
@@ -97,7 +100,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 12 || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 13 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
 	}
 }

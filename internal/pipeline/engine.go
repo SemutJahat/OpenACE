@@ -47,7 +47,7 @@ const (
 	noteStartFailed      = "gagal memulai sesi: "
 	noteReviewInvalid    = "review.json tidak sah: "
 	noteAwaitApproval    = "menunggu persetujuan akhir pemilik"
-	noteRoundsUsed       = "batas 3 revisi tercapai, menunggu persetujuan akhir pemilik"
+	noteAwaitRevision    = "Reviewer meminta revisi, menunggu keputusan pemilik"
 	noteApproved         = "disetujui pemilik"
 )
 
@@ -726,9 +726,11 @@ func (e *Engine) missingFor(ctx context.Context, p store.Production, t store.Tas
 
 // review handles a review task t that reported done (with note) and has its
 // outputs. A valid review.json written since t started is copied to
-// reviews/round-<n>.json; then either the named roles' tasks are revised, or
-// t awaits the owner's final approval. Anything else leaves t needing the
-// owner with its session alive, and Report returns a reviewError.
+// reviews/round-<n>.json; then t awaits the owner, its session stopped with
+// grace: a lolos for the final approval, a revisi (its copy in PendingReview)
+// for the owner to run it (see RunRevision) or approve t as it is. Anything
+// else leaves t needing the owner with its session alive, and Report returns
+// a reviewError.
 func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, note string) error {
 	report := labelText(outcomeLabels["done"], note)
 	e.clearDone(t.SessionID)
@@ -736,12 +738,7 @@ func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, n
 	if err != nil {
 		return err
 	}
-	roles := map[string]bool{}
-	for _, x := range all {
-		if x.RoleID != reviewerRole {
-			roles[x.RoleID] = true
-		}
-	}
+	roles := productionRoles(all)
 	data, mtime, rerr := readReview(p.Dir)
 	// Filesystems may keep whole seconds only.
 	if rerr == nil && t.StartedAt != nil && mtime.Before(t.StartedAt.Truncate(time.Second)) {
@@ -766,56 +763,151 @@ func (e *Engine) review(ctx context.Context, t store.Task, p store.Production, n
 		return &reviewError{rerr.Error()}
 	}
 
-	if rv.Decision == "lolos" || t.ReviewRounds >= MaxReviewRounds {
-		t.Status, t.AwaitingApproval = StatusNeedsYou, true
-		text := "Review: lolos, menunggu persetujuan akhir"
-		if rv.Decision == "lolos" {
-			t.Note = addNote(note, noteAwaitApproval)
-		} else {
-			t.Note = addNote(note, noteRoundsUsed)
-			text = "Review: batas 3 revisi tercapai, menunggu persetujuan akhir"
+	// Either way t waits for the owner, its session ended after the reply:
+	// a lolos for the final approval, a revisi for the owner to run it.
+	t.Status, t.AwaitingApproval = StatusNeedsYou, true
+	if rv.Decision == "lolos" {
+		t.Note = addNote(note, noteAwaitApproval)
+		if err := e.saveReview(ctx, t, report, "Review: lolos, menunggu persetujuan akhir"); err != nil {
+			return err
 		}
+	} else {
+		t.Note, t.PendingReview = addNote(note, noteAwaitRevision), round
+		text := fmt.Sprintf("Review: revisi diminta untuk %s, menunggu keputusan pemilik",
+			strings.Join(e.roleNames(ctx, revisionRoles(rv, roles)), ", "))
 		if err := e.saveReview(ctx, t, report, text); err != nil {
 			return err
 		}
-		e.forget(t.SessionID)
-		e.Starter.StopSession(t.SessionID, true)
-		return e.schedule(ctx)
+		if err := e.Store.AddTaskEvent(ctx, store.TaskEvent{TaskID: t.ID, Kind: "review", Text: text, At: e.now()}); err != nil {
+			return err
+		}
 	}
+	e.forget(t.SessionID)
+	e.Starter.StopSession(t.SessionID, true)
+	return e.schedule(ctx)
+}
 
-	// revisi: the review itself starts revision k.
-	k := t.ReviewRounds + 1
-	named := revisionRoles(rv, roles)
-	names := make([]string, len(named))
-	for i, r := range named {
+// productionRoles returns the roles that have a task among all, reviewer
+// excluded: the roles a review may name.
+func productionRoles(all []store.Task) map[string]bool {
+	roles := map[string]bool{}
+	for _, x := range all {
+		if x.RoleID != reviewerRole {
+			roles[x.RoleID] = true
+		}
+	}
+	return roles
+}
+
+// roleNames returns the names of the roles ids, in order.
+func (e *Engine) roleNames(ctx context.Context, ids []string) []string {
+	names := make([]string, len(ids))
+	for i, r := range ids {
 		names[i] = e.roleName(ctx, r)
 	}
+	return names
+}
+
+// pendingRevision returns review task taskID with its production's tasks and
+// roles and its pending revision, read again from the copy (ErrConflict
+// unless the task is needs_you with a pending review; a copyError when the
+// copy cannot be used). The caller holds e.mu.
+func (e *Engine) pendingRevision(ctx context.Context, taskID string) (store.Task, []store.Task, map[string]bool, Review, error) {
+	t, err := e.Store.GetTask(ctx, taskID)
+	if err != nil {
+		return store.Task{}, nil, nil, Review{}, err
+	}
+	if t.Status != StatusNeedsYou || t.PendingReview == "" {
+		return store.Task{}, nil, nil, Review{}, ErrConflict
+	}
+	p, err := e.Store.GetProduction(ctx, t.ProductionID)
+	if err != nil {
+		return store.Task{}, nil, nil, Review{}, err
+	}
+	all, err := e.Store.ListTasks(ctx, t.ProductionID)
+	if err != nil {
+		return store.Task{}, nil, nil, Review{}, err
+	}
+	roles := productionRoles(all)
+	rv, err := readRevision(p.Dir, t.PendingReview, roles)
+	if err != nil {
+		return store.Task{}, nil, nil, Review{}, err
+	}
+	return t, all, roles, rv, nil
+}
+
+// PendingRevision returns the review copy whose revision review task taskID
+// waits on, with its issues for the roles the revision would revise
+// (ErrConflict when nothing is pending; an error wrapping ErrBadInput,
+// reading "review tidak bisa dibaca: …", when the copy cannot be used).
+func (e *Engine) PendingRevision(ctx context.Context, taskID string) (string, []ReviewIssue, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, _, roles, rv, err := e.pendingRevision(ctx, taskID)
+	if err != nil {
+		return "", nil, err
+	}
+	named := revisionRoles(rv, roles)
+	var issues []ReviewIssue
+	for _, is := range rv.Issues {
+		if slices.Contains(named, is.Role) {
+			issues = append(issues, is)
+		}
+	}
+	return t.PendingReview, issues, nil
+}
+
+// RunRevision is the owner running the revision review task taskID waits on
+// (ErrConflict unless it is needs_you with a pending review). The copy is
+// read again and parsed with the production's current roles; when it cannot
+// be used, an error wrapping ErrBadInput (reading "review tidak bisa dibaca:
+// …") is returned and every task is left as it was. Otherwise the named
+// roles' tasks are revised and the review task returns to backlog (see
+// startRevision).
+func (e *Engine) RunRevision(ctx context.Context, taskID string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, all, roles, rv, err := e.pendingRevision(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	return e.startRevision(ctx, t, all, roles, rv, t.PendingReview)
+}
+
+// startRevision starts revision k (the review task's rounds + 1) from review
+// rv, copied at round: the named roles' tasks get their revision notes and
+// are revised, and review task t returns to backlog with its own note,
+// whether or not it is downstream of a named task. Its session, if still
+// alive, ends with grace. The caller holds e.mu.
+func (e *Engine) startRevision(ctx context.Context, t store.Task, all []store.Task, roles map[string]bool, rv Review, round string) error {
+	k := t.ReviewRounds + 1
+	named := revisionRoles(rv, roles)
+	names := e.roleNames(ctx, named)
 	notes := map[string]string{}
 	for _, x := range all {
 		if slices.Contains(named, x.RoleID) {
 			notes[x.ID] = revisionNote(k, round, rv, x.RoleID)
 		}
 	}
-	if err := e.Store.AddTaskEvent(ctx, store.TaskEvent{TaskID: t.ID, Kind: "report", Text: report, At: e.now()}); err != nil {
-		return err
-	}
 	if err := e.revise(ctx, all, notes, t.ID, func(r *store.Task) string {
 		return fmt.Sprintf("percobaan ke-%d, revisi ke-%d dari Reviewer", r.Attempt, k)
 	}); err != nil {
 		return err
 	}
-	// The review task returns to backlog with its own note, whether or not
-	// it is downstream of a named task, and its session ends after the reply.
 	sid := t.SessionID
 	t.Status, t.Outcome, t.Note, t.Question = StatusBacklog, "", "", ""
 	t.StartedAt, t.EndedAt = nil, nil
-	t.ReviewRounds, t.RetryNote, t.AwaitingApproval = k, reReviewNote(k, round), false
+	t.ReviewRounds, t.RetryNote = k, reReviewNote(k, round)
+	t.AwaitingApproval, t.PendingReview = false, ""
 	if err := e.save(ctx, t, "review", fmt.Sprintf("revisi ke-%d: %s", k, strings.Join(names, ", "))); err != nil {
 		return err
 	}
-	e.forget(sid)
-	e.Starter.StopSession(sid, true)
-	e.noticeTask(ctx, t, "melapor "+report)
+	if sid != "" {
+		e.forget(sid)
+		if _, alive := e.Starter.SessionState(sid); alive {
+			e.Starter.StopSession(sid, true)
+		}
+	}
 	e.notice(t.ProductionID, fmt.Sprintf("Review: revisi ke-%d untuk %s", k, strings.Join(names, ", ")))
 	return e.schedule(ctx)
 }
@@ -1123,7 +1215,8 @@ func (e *Engine) RetryWithNote(ctx context.Context, taskID, profileID, note stri
 // to queued when their dependencies are done, else to backlog. The other named tasks and every task downstream of a named task
 // go to backlog with a cleared report: named ones keep their note, the others
 // lose theirs. Live sessions of reset tasks are killed. Task skip is left to
-// the caller. Every reset task stops awaiting approval, and the production
+// the caller. Every reset task stops awaiting approval (and its pending
+// review is cleared), and the production
 // becomes active again. The caller schedules.
 func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]string, skip string, rootEvent func(*store.Task) string) error {
 	below := map[string]bool{}
@@ -1148,7 +1241,7 @@ func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]
 		t.Status, t.Attempt = StatusQueued, t.Attempt+1
 		t.Outcome, t.Note, t.Question = "", "", ""
 		t.StartedAt, t.EndedAt = nil, nil
-		t.RetryNote, t.AwaitingApproval = note, false
+		t.RetryNote, t.AwaitingApproval, t.PendingReview = note, false, ""
 		ready, err := e.depsDone(ctx, t)
 		if err != nil {
 			return err
@@ -1167,8 +1260,8 @@ func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]
 		}
 		note := notes[t.ID] // "" when not named
 		if t.Status == StatusBacklog {
-			if t.RetryNote != note || t.AwaitingApproval {
-				t.RetryNote, t.AwaitingApproval = note, false
+			if t.RetryNote != note || t.AwaitingApproval || t.PendingReview != "" {
+				t.RetryNote, t.AwaitingApproval, t.PendingReview = note, false, ""
 				if err := e.save(ctx, t, "", ""); err != nil {
 					return err
 				}
@@ -1178,7 +1271,7 @@ func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]
 		stopLive(t)
 		t.Status, t.Outcome, t.Note, t.Question = StatusBacklog, "", "", ""
 		t.StartedAt, t.EndedAt = nil, nil
-		t.RetryNote, t.AwaitingApproval = note, false
+		t.RetryNote, t.AwaitingApproval, t.PendingReview = note, false, ""
 		if err := e.save(ctx, t, "status", statusText(StatusBacklog, "tugas sebelumnya diulang")); err != nil {
 			return err
 		}
@@ -1257,7 +1350,7 @@ func (e *Engine) failStopped(ctx context.Context, t store.Task) error {
 	}
 	now := e.now()
 	t.Status, t.Note, t.Question, t.EndedAt = StatusFailed, noteStopped, "", &now
-	t.AwaitingApproval = false
+	t.AwaitingApproval, t.PendingReview = false, ""
 	if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
 		return err
 	}
@@ -1326,6 +1419,7 @@ func (e *Engine) Approve(ctx context.Context, taskID string) error {
 	}
 	now := e.now()
 	t.Status, t.Question, t.EndedAt, t.AwaitingApproval = StatusDone, "", &now, false
+	t.PendingReview = ""
 	t.Note = addNote(t.Note, noteApproved)
 	e.clearDone(t.SessionID)
 	if err := e.save(ctx, t, "approve", noteApproved); err != nil {

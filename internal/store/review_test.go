@@ -34,6 +34,36 @@ func TestTaskReviewFieldsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTaskPendingReviewRoundTrip(t *testing.T) {
+	s := openTemp(t)
+	out, err := s.CreateTasks(ctx, []store.Task{{ProductionID: "p", Status: "needs_you", PendingReview: "reviews/round-1.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetTask(ctx, out[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PendingReview != "reviews/round-1.json" {
+		t.Fatalf("after create %+v", got)
+	}
+	got.PendingReview = "reviews/round-2.json"
+	if err := s.UpdateTask(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.GetTask(ctx, out[0].ID); err != nil || got.PendingReview != "reviews/round-2.json" {
+		t.Fatalf("after update %+v %v", got, err)
+	}
+	got.PendingReview = ""
+	if err := s.UpdateTask(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.ListTasks(ctx, "p")
+	if err != nil || len(l) != 1 || l[0].PendingReview != "" {
+		t.Fatalf("after clear %+v %v", l, err)
+	}
+}
+
 func TestDirectorUpsertAndEnd(t *testing.T) {
 	s := openTemp(t)
 	if _, err := s.GetDirector(ctx, "p1"); err != store.ErrNotFound {
