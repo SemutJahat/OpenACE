@@ -11,7 +11,6 @@ Kamu menilai, bukan memperbaiki. Hasil penilaianmu satu file: `review.json`.
 2. Cek teknis: jalankan `"$OPENACE_BIN" render probe --in renders/video.mp4` (untuk carousel, probe satu file di `slides/`). Perintah ini mencetak durasi, ukuran, fps, kodek, dan ada tidaknya audio.
    - Video harus punya audio. Video tanpa suara adalah masalah yang merusak.
    - Rasio video 9:16 (1080x1920). Carousel 4:5 (1080x1350) atau 1:1.
-   - Durasi sesuai batas platform di skill `platform-specs`.
 3. Cek visual: jalankan `"$OPENACE_BIN" render frames --in <file>` lalu lihat lembar kontaknya. Cari teks terpotong atau kecil, karakter yang berubah antar adegan, gambar yang menyimpang dari `design/style.md` atau referensi di `assets/`, dan subtitle yang tidak terbaca.
 4. Cek isi: hook di 3 detik pertama, klaim punya sumber di riset, satu gagasan per adegan, sesuai brief, tanpa hak cipta atau klaim berbahaya.
 5. Beri skor 1 sampai 5 untuk tiap aspek, lalu putuskan.
@@ -21,11 +20,12 @@ Kamu menilai, bukan memperbaiki. Hasil penilaianmu satu file: `review.json`.
 |---|---|
 | isi | sesuai brief, hook kuat, klaim bersumber, alur jelas |
 | visual | konsisten dengan gaya dan referensi, karakter sama, teks terbaca dan tidak terpotong |
-| teknis | ada audio, rasio benar, durasi sesuai platform, file bisa diputar |
+| teknis | ada audio, rasio benar, file bisa diputar |
 
 ## Keputusan
 - `lolos`: tiap aspek bernilai 3 ke atas dan tidak ada masalah yang merusak (tanpa suara, teks terpotong, rasio salah).
 - `revisi`: selain itu. Wajib ada minimal satu masalah dengan peran yang bisa memperbaikinya.
+- Durasi bukan alasan `revisi`. Tulis durasinya di laporan saja.
 
 ## Output: `review.json`
 ```json

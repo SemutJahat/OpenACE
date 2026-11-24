@@ -51,6 +51,7 @@ var oldBuiltinSkills = map[string][]string{
 		"b52ef77dabd7ac40144b2fcfbff3e911acde0b94c649ee313409b8d47b382178", // 3d03f1c
 		"a915ad18d6a09e66b8ce20f27989c6962a4908b31669890a99120ef973f56c09", // before judul-ke-video: no brief/voice.txt, storyboard-only narration
 		"e10c46d1fff0a2d44bc3598e4f11079f533f7d01ea834e58757bbbef2911c606", // before Gemini TTS: MP3-only, no narration.json, 2 minute limit
+		"ed6163dfec5805946772e3491d0b334f9cd9e768c03f388d67dd6458ab2ee251", // before free audio length
 	},
 	// platform-specs before Plan 7: no Facebook Reels row.
 	"platform-specs": {
@@ -65,6 +66,7 @@ var oldBuiltinSkills = map[string][]string{
 	// review-rubric before Plan 6: approve/revise/reject with six criteria.
 	"review-rubric": {
 		"d9250e1f0ebf59bb54374f1d7b49591e7b682cd8b41489e6c0665d29cd1b440a", // 22e37a7
+		"b3938b96f55e87aa70b585fede6b3b596854bee6a57b2b865c264e4d9c393791", // before free audio length
 	},
 	// visual-style: earlier versions.
 	"visual-style": {

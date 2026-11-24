@@ -548,3 +548,27 @@ func TestNewSkillsContent(t *testing.T) {
 		t.Error("motion-animation: Root.tsx jangan disunting")
 	}
 }
+
+// Audio length is never judged: neither narration-tts nor review-rubric may
+// turn a duration into a `partly` or a `revisi`.
+func TestAudioLengthNeverJudged(t *testing.T) {
+	lib, _ := openTmp(t)
+	check := func(name string, absent, present []string) {
+		_, c, err := lib.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range absent {
+			if strings.Contains(c, s) {
+				t.Errorf("%s masih memuat %q", name, s)
+			}
+		}
+		for _, s := range present {
+			if !strings.Contains(c, s) {
+				t.Errorf("%s tidak memuat %q", name, s)
+			}
+		}
+	}
+	check("narration-tts", []string{"10 persen"}, []string{"Durasi tidak dibatasi"})
+	check("review-rubric", []string{"Durasi sesuai batas platform", "durasi sesuai platform"}, []string{"Durasi bukan alasan", "`revisi`"})
+}

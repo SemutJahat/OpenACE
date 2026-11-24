@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"openace/internal/store"
@@ -646,5 +647,16 @@ func TestRetireDeletesClonerWithOldTasks(t *testing.T) {
 	}
 	if _, err := lib.Role(ctx, "cloner"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cloner tanpa team harus terhapus: %v", err)
+	}
+}
+
+// The Reviewer never judges duration.
+func TestReviewerIgnoresDuration(t *testing.T) {
+	r, ok := FindRole("reviewer")
+	if !ok {
+		t.Fatal("reviewer tidak ada")
+	}
+	if strings.Contains(r.Instructions, "dan durasi") {
+		t.Fatal(r.Instructions)
 	}
 }
