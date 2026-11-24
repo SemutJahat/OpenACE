@@ -14,7 +14,7 @@ import {
 const t = (over: Partial<TaskInfo>): TaskInfo => ({
   id: "t1", productionId: "p1", stageId: "s1", roleId: "researcher", roleName: "Researcher",
   status: "queued", column: "antre", profileId: "", sessionId: "", sessionState: "", attempt: 1,
-  outcome: "", note: "", question: "", retryNote: "", reviewRounds: 0, awaitingApproval: false, dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
+  outcome: "", note: "", question: "", retryNote: "", reviewRounds: 0, awaitingApproval: false, pendingReview: "", dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
 })
 
 describe("cardStatusText", () => {
@@ -25,6 +25,12 @@ describe("cardStatusText", () => {
     expect(cardStatusText(t({ status: "running", column: "review", roleId: "reviewer" }))).toBe("Sedang mereview")
     expect(cardStatusText(t({ status: "done", column: "selesai" }))).toBe("Selesai")
     expect(cardStatusText(t({ status: "failed", column: "gagal" }))).toBe("Gagal")
+  })
+
+  test("a pending Reviewer revision outranks the final approval label", () => {
+    expect(
+      cardStatusText(t({ status: "needs_you", column: "butuh_kamu", awaitingApproval: true, pendingReview: "round-1" })),
+    ).toBe("Menunggu keputusan revisi")
   })
 
   test("says what a Butuh kamu card waits for", () => {

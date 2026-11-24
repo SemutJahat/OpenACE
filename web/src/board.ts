@@ -28,6 +28,8 @@ export interface TaskInfo {
   retryNote: string
   reviewRounds: number
   awaitingApproval: boolean
+  /** Non-empty while a Reviewer revision waits for the owner's decision. */
+  pendingReview: string
   dependsOn: string[] | null
   startedAt: string
   endedAt: string

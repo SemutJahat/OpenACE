@@ -18,7 +18,9 @@ import {
   answerTask,
   approveTask,
   fileURL,
+  getRevision,
   getTask,
+  reviseTask,
   parseTags,
   safeHref,
   retryTask,
@@ -26,6 +28,7 @@ import {
   stopTask,
   ASSET_KINDS,
   type ArtifactInfo,
+  type RevisionIssue,
   type Profile,
   type TaskEvent,
 } from "../api"
@@ -275,6 +278,7 @@ export default function TaskPanel({
   const [profileId, setProfileId] = useState(task.profileId)
   const [tab, setTab] = useState<TaskTab>("ringkasan")
   const [busy, setBusy] = useState("")
+  const [issues, setIssues] = useState<RevisionIssue[]>([])
 
   useEffect(() => setProfileId(task.profileId), [task.id, task.profileId])
 
@@ -291,6 +295,21 @@ export default function TaskPanel({
   useEffect(() => {
     loadEvents()
   }, [loadEvents, task.status, task.column, task.attempt, task.note, task.outcome, task.endedAt])
+
+  // the issues a pending revision would apply, shown so the owner can decide
+  useEffect(() => {
+    if (!task.pendingReview) {
+      setIssues([])
+      return
+    }
+    let live = true
+    getRevision(task.id)
+      .then((r) => live && setIssues(r.issues ?? []))
+      .catch(() => live && setIssues([]))
+    return () => {
+      live = false
+    }
+  }, [task.id, task.pendingReview])
 
   /** Runs an action; failure always shows a toast, success shows `ok` when given. */
   const act = async (fn: () => Promise<void>, ok?: string, name = "") => {
@@ -353,7 +372,28 @@ export default function TaskPanel({
             <div className="flex flex-col gap-4 p-4">
               {progress && <ProgressBar stage={progress.stage} percent={progress.percent} />}
 
-              {task.awaitingApproval && (
+              {task.pendingReview && (
+                <>
+                  <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-200">
+                    <ExclamationTriangleIcon />
+                    <AlertTitle>Menunggu keputusan revisi</AlertTitle>
+                    <AlertDescription className="text-amber-200/80">
+                      Reviewer meminta revisi. Jalankan revisi, Setujui apa adanya, atau Ulangi dengan catatan.
+                    </AlertDescription>
+                  </Alert>
+                  {issues.length > 0 && (
+                    <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+                      {issues.map((i, n) => (
+                        <li key={n}>
+                          {i.roleName} · {i.target ? `${i.target}: ` : ""}
+                          {i.problem} → {i.fix}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+              {task.awaitingApproval && !task.pendingReview && (
                 <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-200">
                   <ExclamationTriangleIcon />
                   <AlertTitle>Menunggu persetujuan akhir</AlertTitle>
@@ -430,6 +470,16 @@ export default function TaskPanel({
                     <h3 className="text-sm font-medium">Tindakan</h3>
                     {(task.status === "running" || canApprove(task)) && (
                       <div className="flex flex-wrap gap-2">
+                        {task.pendingReview && (
+                          <Button
+                            size="sm"
+                            disabled={!!busy}
+                            onClick={() => act(async () => void (await reviseTask(task.id)), "Revisi dijalankan", "revise")}
+                          >
+                            <ReloadIcon />
+                            Jalankan revisi
+                          </Button>
+                        )}
                         {canApprove(task) && (
                           <Button
                             size="sm"
@@ -437,7 +487,7 @@ export default function TaskPanel({
                             onClick={() => act(async () => void (await approveTask(task.id)), "Tugas disetujui", "approve")}
                           >
                             <CheckIcon />
-                            Setujui
+                            {task.pendingReview ? "Setujui apa adanya" : "Setujui"}
                           </Button>
                         )}
                         {task.status === "running" && (

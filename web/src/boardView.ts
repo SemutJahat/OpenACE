@@ -7,6 +7,7 @@ import { canAnswer, COLUMNS, waitingInTerminal, type Column, type TaskInfo } fro
  * the card waits for, in the owner's words.
  */
 export function cardStatusText(t: TaskInfo): string {
+  if (t.pendingReview) return "Menunggu keputusan revisi"
   if (t.awaitingApproval) return "Menunggu persetujuan akhir"
   if (waitingInTerminal(t)) return "Menunggu di terminal"
   if (t.status === "needs_you") return canAnswer(t) ? "Menunggu jawabanmu" : "Butuh tindakanmu"

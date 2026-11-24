@@ -25,7 +25,7 @@ import {
 const t = (over: Partial<TaskInfo>): TaskInfo => ({
   id: "t1", productionId: "p1", stageId: "s1", roleId: "researcher", roleName: "Researcher",
   status: "queued", column: "antre", profileId: "", sessionId: "", sessionState: "", attempt: 1,
-  outcome: "", note: "", question: "", retryNote: "", reviewRounds: 0, awaitingApproval: false, dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
+  outcome: "", note: "", question: "", retryNote: "", reviewRounds: 0, awaitingApproval: false, pendingReview: "", dependsOn: [], startedAt: "", endedAt: "", createdAt: "", ...over,
 })
 
 test("groupByColumn keeps all columns in order even when empty", () => {

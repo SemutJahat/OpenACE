@@ -526,6 +526,17 @@ export const retryTask = (id: string, profileId?: string, note?: string) =>
   )
 export const approveTask = (id: string) =>
   request<TaskInfo>(`/api/tasks/${encodeURIComponent(id)}/approve`, { method: "POST" })
+export interface RevisionIssue {
+  role: string
+  roleName: string
+  target: string
+  problem: string
+  fix: string
+}
+export const getRevision = (id: string) =>
+  request<{ round: string; issues: RevisionIssue[] }>(`/api/tasks/${encodeURIComponent(id)}/revision`)
+export const reviseTask = (id: string) =>
+  request<TaskInfo>(`/api/tasks/${encodeURIComponent(id)}/revise`, { method: "POST" })
 export const getDirector = (prodId: string) => request<DirectorInfo>(`/api/productions/${enc(prodId)}/director`)
 export const startDirector = (prodId: string, profileId: string) =>
   request<DirectorInfo>(`/api/productions/${enc(prodId)}/director`, json("POST", { profileId }))
