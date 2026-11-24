@@ -109,7 +109,7 @@ Klik kartu untuk membuka panel di kanan:
 - **Selesai ditentukan OpenACE, bukan agent.** Laporan `done` dihitung selesai hanya kalau semua pola output wajib peran itu cocok minimal satu file di folder produksi (misalnya Researcher: `research/research.md`; Scriptwriter: `script/script.md` dan `script/storyboard.json`; pola tiap peran bisa dilihat dan diubah di halaman Peran). Kalau ada yang kurang, kartu masuk Butuh kamu dengan catatan `artefak wajib belum ada: <pola>`. Laporan `failed` membuat kartu Gagal; `partly`, `nothing`, `blocked`, `refused` membuat kartu Butuh kamu.
 - **Lupa lapor.** Kalau giliran agent selesai dan 30 detik berlalu tanpa laporan, kartu masuk Butuh kamu (`giliran selesai tanpa laporan`). Panggilan alat yang sedang berjalan (mis. `tts` atau `image`) menahan pengatur waktu ini, jadi alat yang lama tidak lagi memindahkan kartu ke Butuh kamu. Kalau sesinya keluar tanpa laporan, kartu Gagal (`sesi berakhir tanpa laporan`).
 - **Paling banyak 3 agent berjalan bersamaan** (di semua produksi). Sisanya antre.
-- **Tidak ada retry otomatis.** Mengulang selalu lewat tombol Ulangi.
+- **Tidak ada retry otomatis.** Mengulang lewat tombol Ulangi; satu-satunya yang mengulang tanpa kamu adalah Director (`director retry`), kalau kamu menjalankannya.
 - **Ulangi** mengembalikan tugas itu ke Antre (percobaan bertambah, laporan dikosongkan). Semua tugas sesudahnya di alur kembali ke Backlog dan sesi mereka yang hidup dihentikan, jadi Scriptwriter jalan lagi setelah Researcher diulang. Boleh dari Butuh kamu, Gagal, maupun Selesai.
 - Setelah laporan `done` (diterima) atau `failed`, sesi tugas dihentikan 3 detik kemudian (supaya `openace report` sempat dapat balasan) untuk membebaskan slot. Sesi di Butuh kamu dibiarkan hidup supaya kamu bisa mengetik. Ulangi menghentikan sesi lama dan sesi hilir yang hidup saat itu juga.
 - **Kartu Butuh kamu tetap di sana** sampai agent melapor (laporan dari Butuh kamu tetap diterima) atau kamu menekan Ulangi. Menjawab lewat kotak jawaban mengembalikannya ke Dikerjakan.
@@ -589,7 +589,7 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 - Peran, team, atau skill bawaan yang kamu hapus akan muncul lagi setelah server dinyalakan ulang (seed hanya menambah yang belum ada; editanmu tidak ditimpa).
 - API OpenAI asli hanya menerima ukuran gambar tetap, sedangkan `--size` bebas (mis. `1080x1920`); mesin `openai` dengan `api.openai.com` bisa menolak ukuran yang tidak didukung. Mesin lokal seperti `gemini-bridge` tidak terpengaruh.
 - Pengatur waktu "giliran selesai tanpa laporan" ditahan selama panggilan alat berjalan, tetapi alat yang diam di luar `openace` (mis. perintah shell yang lama tanpa output) masih bisa membuat kartu masuk Butuh kamu. Kartu tetap di sana, dan kalau agent lalu melapor, laporan itu tetap menyelesaikan kartunya.
-- Tidak ada retry otomatis dan batas paralel (3) belum bisa diubah dari UI.
+- Tidak ada retry otomatis (kecuali yang dilakukan Director sendiri) dan batas paralel (3) belum bisa diubah dari UI.
 - Mesin gambar per peran di team dibaca langsung saat `openace image` dipanggil, tidak disalin ke produksi. Mengubah team mengubah mesin untuk produksi yang sedang berjalan juga (kecuali produksi itu memilih mesinnya sendiri).
 - "Simpan ke aset" menyimpan file yang ada di disk saat itu, bukan versi artefak tertentu.
 - Belum ada tombol di UI untuk menghapus sekaligus aset draf sebuah produksi (API-nya sudah ada).

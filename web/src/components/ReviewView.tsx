@@ -78,7 +78,7 @@ export default function ReviewView({
           <span className="sr-only">Keputusan:</span>
           {pass ? "Lolos" : "Revisi"}
         </Badge>
-        {task.reviewRounds > 0 && <span className="text-xs text-muted-foreground">revisi ke-{task.reviewRounds} dari 3</span>}
+        {task.reviewRounds > 0 && <span className="text-xs text-muted-foreground">revisi ke-{task.reviewRounds}</span>}
       </div>
 
       <ul className="grid grid-cols-3 gap-2">
