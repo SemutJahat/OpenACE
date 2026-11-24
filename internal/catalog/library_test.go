@@ -660,3 +660,16 @@ func TestReviewerIgnoresDuration(t *testing.T) {
 		t.Fatal(r.Instructions)
 	}
 }
+
+func TestNarratorIgnoresDuration(t *testing.T) {
+	r, ok := FindRole("narrator")
+	if !ok {
+		t.Fatal("narrator tidak ada")
+	}
+	if strings.Contains(r.Instructions, "cocok dengan storyboard") {
+		t.Fatal(r.Instructions)
+	}
+	if !strings.Contains(r.Instructions, "durasi tidak dibatasi") {
+		t.Fatal(r.Instructions)
+	}
+}

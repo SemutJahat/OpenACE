@@ -41,7 +41,7 @@ var Roles = []Role{
 			"Untuk carousel, ikuti skill carousel-design: tulis teks, rasio, dan gambar tiap slide di design/carousel.md.",
 		Outputs: []string{"design/style.md"}, Skills: []string{"character-sheet", "visual-style", "carousel-design"}},
 	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
-		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard. " +
+		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Catat durasi audio untuk laporan; durasi tidak dibatasi. " +
 			"Untuk suara Gemini, ikuti skill narration-tts: naskah bergaya `script/narration.json`, audio `.wav`.",
 		Outputs: []string{"audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
@@ -78,6 +78,11 @@ var Roles = []Role{
 // edited (a chosen default profile does not count), and UpgradeBuiltinRoles
 // replaces it with the current version, keeping that default profile.
 var oldBuiltinRoles = []Role{
+	// Before free audio length: asked to check the audio duration against the storyboard.
+	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
+		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard. " +
+			"Untuk suara Gemini, ikuti skill narration-tts: naskah bergaya `script/narration.json`, audio `.wav`.",
+		Outputs: []string{"audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	// Before Gemini TTS: required audio/*.mp3, which a WAV production never makes.
 	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
 		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard.",

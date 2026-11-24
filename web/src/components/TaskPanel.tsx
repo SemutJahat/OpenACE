@@ -279,6 +279,7 @@ export default function TaskPanel({
   const [tab, setTab] = useState<TaskTab>("ringkasan")
   const [busy, setBusy] = useState("")
   const [issues, setIssues] = useState<RevisionIssue[]>([])
+  const [issuesError, setIssuesError] = useState("")
 
   useEffect(() => setProfileId(task.profileId), [task.id, task.profileId])
 
@@ -300,12 +301,18 @@ export default function TaskPanel({
   useEffect(() => {
     if (!task.pendingReview) {
       setIssues([])
+      setIssuesError("")
       return
     }
     let live = true
+    setIssuesError("")
     getRevision(task.id)
       .then((r) => live && setIssues(r.issues ?? []))
-      .catch(() => live && setIssues([]))
+      .catch((e) => {
+        if (!live) return
+        setIssues([])
+        setIssuesError((e as Error).message)
+      })
     return () => {
       live = false
     }
@@ -381,6 +388,9 @@ export default function TaskPanel({
                       Reviewer meminta revisi. Jalankan revisi, Setujui apa adanya, atau Ulangi dengan catatan.
                     </AlertDescription>
                   </Alert>
+                  {issuesError && (
+                    <p className="text-sm text-muted-foreground">Daftar masalah gagal dimuat: {issuesError}</p>
+                  )}
                   {issues.length > 0 && (
                     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
                       {issues.map((i, n) => (
