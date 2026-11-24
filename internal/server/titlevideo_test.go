@@ -246,8 +246,12 @@ func TestTitleVideoBarePersona(t *testing.T) {
 
 func TestTTSVoicesRoute(t *testing.T) {
 	e, _ := tvEnv(t)
+	type reply struct {
+		Voices     []map[string]any `json:"voices"`
+		Elevenlabs string           `json:"elevenlabs"`
+	}
 	code, body := e.do(t, "GET", "/api/tts/voices", nil)
-	if code != 400 || decode[map[string]string](t, body)["error"] != "kunci elevenlabs belum diisi di halaman Agent" {
+	if r := decode[reply](t, body); code != 200 || r.Elevenlabs != "nokey" || len(r.Voices) != 30 {
 		t.Fatalf("no key: %d %s", code, body)
 	}
 	e.putElevenKey(t)
@@ -255,8 +259,8 @@ func TestTTSVoicesRoute(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("voices: %d %s", code, body)
 	}
-	vs := decode[[]map[string]any](t, body)
-	if len(vs) != 2 || vs[0]["id"] != "v1" || vs[0]["name"] != "Rani" {
+	r := decode[reply](t, body)
+	if r.Elevenlabs != "ok" || len(r.Voices) != 32 || r.Voices[30]["id"] != "v1" || r.Voices[30]["name"] != "Rani" {
 		t.Fatalf("voices: %s", body)
 	}
 }

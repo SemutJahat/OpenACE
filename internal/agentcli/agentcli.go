@@ -362,7 +362,7 @@ func parseSkill(args []string, stderr io.Writer) (request, bool) {
 }
 
 func parseTTS(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace tts --in <file> --out <file> [--voice <id>] [--alignment <file>] | openace tts voices"
+	const use = "pemakaian: openace tts --in <file> --out <file> [--voice <suara>] [--alignment <file>] | openace tts voices"
 	if len(args) == 1 && args[0] == "voices" {
 		return request{"tts-voices", map[string]any{}, func(data []byte, out io.Writer) error {
 			var vs []struct {
@@ -391,7 +391,7 @@ func parseTTS(args []string, stderr io.Writer) (request, bool) {
 	fs := newFlags("tts", stderr)
 	in := fs.String("in", "", "file teks narasi")
 	outF := fs.String("out", "", "file audio keluaran")
-	voice := fs.String("voice", "", "id suara")
+	voice := fs.String("voice", "", "suara: gemini:<Nama> atau id ElevenLabs")
 	align := fs.String("alignment", "", "file alignment keluaran")
 	pos, err := parseFlags(fs, args)
 	if err != nil {

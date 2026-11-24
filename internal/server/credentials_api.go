@@ -19,7 +19,7 @@ var ErrNoCredential = errors.New("kunci belum diisi")
 var credentialProviders = []string{"gemini", "elevenlabs", "openai"}
 
 // settingKeys are the settings PUT /api/settings accepts.
-var settingKeys = map[string]bool{"tts.voice": true, "tts.model": true, "stt.model": true}
+var settingKeys = map[string]bool{"tts.voice": true, "tts.model": true, "tts.gemini.model": true, "stt.model": true}
 
 type noCredentialError struct{ provider string }
 

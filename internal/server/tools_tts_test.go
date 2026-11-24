@@ -256,8 +256,8 @@ func TestTTSWritesFilesAndArtifacts(t *testing.T) {
 		ID, Name string
 		Labels   map[string]string
 	}
-	if err := json.Unmarshal([]byte(out), &vs); err != nil || len(vs) != 2 || vs[0].ID != "v1" || vs[0].Labels["accent"] != "id" ||
-		!strings.Contains(out, `"labels":{}`) {
+	if err := json.Unmarshal([]byte(out), &vs); err != nil || len(vs) != 32 || vs[0].ID != "gemini:Zephyr" ||
+		vs[30].ID != "v1" || vs[30].Labels["accent"] != "id" || !strings.Contains(out, `"labels":{}`) {
 		t.Fatalf("voices %s %v", out, err)
 	}
 }
@@ -349,7 +349,7 @@ func TestTTSMissingKey(t *testing.T) {
 		t.Fatalf("tts: %d %s", code, out)
 	}
 	code, out = e.agentCall(t, "tts-voices", ttsBody(tid, sid, token))
-	if code != http.StatusBadRequest || !strings.Contains(out, "kunci elevenlabs belum diisi") {
+	if code != http.StatusOK || strings.Count(out, `"provider":"gemini"`) != 30 || strings.Contains(out, `"provider":"elevenlabs"`) {
 		t.Fatalf("voices: %d %s", code, out)
 	}
 	if f.callCount() != 0 {
@@ -453,7 +453,7 @@ func TestTTSProviderErrors(t *testing.T) {
 	if code != http.StatusBadGateway || !strings.Contains(out, "kunci ElevenLabs ditolak") || strings.Contains(out, elevenKey) {
 		t.Fatalf("401: %d %s", code, out)
 	}
-	if code, out := e.agentCall(t, "tts-voices", ttsBody(tid, sid, token)); code != http.StatusBadGateway || strings.Contains(out, elevenKey) {
+	if code, out := e.agentCall(t, "tts-voices", ttsBody(tid, sid, token)); code != http.StatusOK || strings.Contains(out, elevenKey) || strings.Contains(out, `"provider":"elevenlabs"`) {
 		t.Fatalf("voices 401: %d %s", code, out)
 	}
 	f.answer(http.StatusUnprocessableEntity, `{"detail":{"message":"teks aneh"}}`)

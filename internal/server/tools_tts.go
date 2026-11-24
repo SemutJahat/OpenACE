@@ -33,8 +33,9 @@ const (
 	// ttsDefaultModel is used while the tts.model setting is empty.
 	ttsDefaultModel = "eleven_multilingual_v2"
 
-	errNoVoice  = "voice belum dipilih (isi --voice atau pilih suara default di halaman Agent)"
-	errTextLong = "teks narasi lebih dari 5.000 karakter"
+	errNoVoice   = "voice belum dipilih (isi --voice atau pilih suara default di halaman Agent)"
+	errTextLong  = "teks narasi lebih dari 5.000 karakter"
+	errTTSOutExt = "--out harus berakhiran .mp3 atau .wav"
 )
 
 // ttsTimeout is how long one ElevenLabs call may take (a var for tests).
@@ -81,10 +82,30 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 	if strings.TrimSpace(in) == "" || strings.TrimSpace(out) == "" {
 		return nil, badInput{"--in dan --out wajib diisi"}
 	}
+	if ext := strings.ToLower(filepath.Ext(out)); ext != ".mp3" && ext != ".wav" {
+		return nil, badInput{errTTSOutExt}
+	}
 	inAbs, err := inputFile(p, in)
 	if err != nil {
 		return nil, err
 	}
+	// The voice (and with it the provider) decides the audio format, so it
+	// is looked at before the output; an empty one is refused further down,
+	// where it always was.
+	if voice == "" {
+		if voice, err = s.cfg.Store.GetSetting(ctx, "tts.voice"); err != nil {
+			return nil, err
+		}
+		voice = strings.TrimSpace(voice)
+	}
+	ref, err := tts.ParseVoiceRef(voice)
+	if err != nil {
+		return nil, ttsInputError(err)
+	}
+	if ref.Provider == tts.ProviderGemini {
+		return s.runTTSGemini(ctx, t, p, in, out, inAbs, ref, align)
+	}
+	out = swapExt(out, ".mp3")
 	text, err := readNarration(inAbs)
 	if err != nil {
 		return nil, err
@@ -107,13 +128,9 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		}
 	}
 	if voice == "" {
-		if voice, err = s.cfg.Store.GetSetting(ctx, "tts.voice"); err != nil {
-			return nil, err
-		}
-		if voice = strings.TrimSpace(voice); voice == "" {
-			return nil, badInput{errNoVoice}
-		}
+		return nil, badInput{errNoVoice}
 	}
+	voice = ref.Voice
 	model, err := s.cfg.Store.GetSetting(ctx, "tts.model")
 	if err != nil {
 		return nil, err
@@ -182,54 +199,72 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 	return res, nil
 }
 
-// agentTTSVoices serves `openace tts voices`: the voices the stored key can
-// use. Any role may list them.
+// ttsVoiceEntry is one voice a picker can offer.
+type ttsVoiceEntry struct {
+	ID       string            `json:"id"`
+	Name     string            `json:"name"`
+	Labels   map[string]string `json:"labels"`
+	Provider string            `json:"provider"`
+}
+
+// allTTSVoices lists the Gemini voices followed by the ElevenLabs voices the
+// stored key can use. The second result says how ElevenLabs went: "ok",
+// "nokey" or "failed" (its voices are then simply left out). An error is
+// only a broken key store.
+func (s *Server) allTTSVoices(ctx context.Context) ([]ttsVoiceEntry, string, error) {
+	vs := make([]ttsVoiceEntry, 0, len(tts.GeminiVoices)+8)
+	for _, g := range tts.GeminiVoices {
+		vs = append(vs, ttsVoiceEntry{ID: "gemini:" + g.Name, Name: g.Name, Labels: map[string]string{"description": g.Description}, Provider: string(tts.ProviderGemini)})
+	}
+	key, err := s.elevenKey(ctx)
+	if err != nil {
+		var bad badInput
+		if errors.As(err, &bad) {
+			return vs, "nokey", nil
+		}
+		return nil, "", err
+	}
+	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
+	defer cancel()
+	el, err := s.ttsClient().Voices(tctx, key)
+	if err != nil {
+		return vs, "failed", nil
+	}
+	for _, v := range el {
+		labels := v.Labels
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		vs = append(vs, ttsVoiceEntry{ID: v.ID, Name: v.Name, Labels: labels, Provider: string(tts.ProviderElevenLabs)})
+	}
+	return vs, "ok", nil
+}
+
+// agentTTSVoices serves `openace tts voices`: the Gemini voices and the
+// voices the stored ElevenLabs key can use. Any role may list them.
 func (s *Server) agentTTSVoices(w http.ResponseWriter, r *http.Request, b agentBody) {
 	ctx := r.Context()
 	if _, err := s.agentTask(ctx, b, false); err != nil {
 		s.agentDone(w, err, nil)
 		return
 	}
-	key, err := s.elevenKey(ctx)
+	vs, _, err := s.allTTSVoices(ctx)
 	if err != nil {
 		s.agentDone(w, err, nil)
-		return
-	}
-	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
-	defer cancel()
-	vs, err := s.ttsClient().Voices(tctx, key)
-	if err != nil {
-		s.agentDone(w, ttsError(tctx, err), nil)
 		return
 	}
 	s.agentDone(w, nil, vs)
 }
 
-// ttsVoices serves GET /api/tts/voices: the voices the stored key can use,
-// for the voice pickers.
+// ttsVoices serves GET /api/tts/voices: the voices for the voice pickers,
+// with how ElevenLabs answered.
 func (s *Server) ttsVoices(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	key, err := s.elevenKey(ctx)
+	vs, status, err := s.allTTSVoices(r.Context())
 	if err != nil {
-		var bad badInput
-		if errors.As(err, &bad) {
-			writeError(w, http.StatusBadRequest, err.Error())
-		} else {
-			writeError(w, http.StatusInternalServerError, err.Error())
-		}
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
-	defer cancel()
-	vs, err := s.ttsClient().Voices(tctx, key)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, ttsError(tctx, err).Error())
-		return
-	}
-	if vs == nil {
-		vs = []tts.Voice{}
-	}
-	writeJSON(w, http.StatusOK, vs)
+	writeJSON(w, http.StatusOK, map[string]any{"voices": vs, "elevenlabs": status})
 }
 
 // elevenKey is the stored ElevenLabs key; a missing one is the agent's 400.
@@ -374,4 +409,22 @@ func writeAllAtomic(files []pendingFile) error {
 		}
 	}
 	return nil
+}
+
+// swapExt gives rel the extension ext (".mp3" or ".wav"), whatever it ended
+// in.
+func swapExt(rel, ext string) string {
+	if strings.EqualFold(filepath.Ext(rel), ext) {
+		return rel
+	}
+	return strings.TrimSuffix(rel, filepath.Ext(rel)) + ext
+}
+
+// ttsInputError turns a tts package input error into the agent's 400.
+func ttsInputError(err error) error {
+	var ie tts.InputError
+	if errors.As(err, &ie) {
+		return badInput{ie.Msg}
+	}
+	return err
 }
