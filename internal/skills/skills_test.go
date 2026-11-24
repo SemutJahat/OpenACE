@@ -519,11 +519,14 @@ func TestContentPlanningSkill(t *testing.T) {
 func TestNewSkillsContent(t *testing.T) {
 	lib, _ := openTmp(t)
 	want := map[string][]string{
-		"title-narration":   {"brief/item.md", "script/narration.txt", "script/sources.json", "15–30", "30–60", "60–90", "2,3 kata per detik", "maksimal 5"},
+		"title-narration": {"brief/item.md", "script/narration.txt", "script/sources.json", "15–30", "30–60", "60–90", "2,3 kata per detik", "maksimal 5",
+			"script/narration.json", "<short pause>", "<long pause>", "<breath>", "<laugh>", "<chuckle>", "<sigh>", "<gasp>", "gemini:"},
 		"storyboard-timing": {"audio/alignment.json", "start", "end", "0,5 detik", "script/storyboard.json"},
 		"motion-animation": {"brief/visual.md", "Frame rate (fixed)", "brief/persona.md", "motion.json", "src/scenes/index.ts",
-			"--composition Motion", "render frames", "sans-serif", "Root.tsx"},
-		"narration-tts": {"script/narration.txt", "brief/voice.txt", "brief/item.md", "juga saat file itu sudah ada"},
+			"--composition Motion", "render frames", "sans-serif", "Root.tsx", "audio/narration.wav"},
+		"narration-tts": {"script/narration.txt", "brief/voice.txt", "brief/item.md", "juga saat file itu sudah ada",
+			"audio/narration.wav", "script/narration.json", "sampai 4 menit", "narration.json tidak sama dengan narration.txt", "brief/persona.md", "tanpa `--voice`", "`.mp3` atau `.wav`"},
+		"remotion-composition": {"audio/narration.wav"},
 	}
 	for name, subs := range want {
 		_, c, err := lib.Get(name)

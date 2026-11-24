@@ -239,8 +239,50 @@ func TestTitleVideoBarePersona(t *testing.T) {
 	if m, _ := filepath.Glob(filepath.Join(dir, "logo.*")); len(m) != 0 {
 		t.Fatalf("logo: %v", m)
 	}
-	if v, err := os.ReadFile(filepath.Join(dir, "voice.txt")); err != nil || len(v) != 0 {
+	if v, err := os.ReadFile(filepath.Join(dir, "voice.txt")); err != nil || string(v) != "d1" {
 		t.Fatalf("voice.txt: %q %v", v, err)
+	}
+}
+
+// brief/voice.txt holds the resolved voice reference: the persona's voice, else
+// tts.voice, normalised; an unknown Gemini name is refused before anything is made.
+func TestTitleVideoResolvedVoice(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	ctx := context.Background()
+	prof := e.profile(t, "claude")
+	_, cid, vid := tvSeed(t, e, store.Persona{Name: "Basis", Identity: []byte(`{}`)})
+	persona := func(name, identity string) string {
+		t.Helper()
+		p, err := e.srv.cfg.Store.CreatePersona(ctx, store.Persona{Name: name, Identity: []byte(identity)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	voiceOf := func(identity, setting string) string {
+		t.Helper()
+		if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", setting); err != nil {
+			t.Fatal(err)
+		}
+		pid := persona("P"+identity, identity)
+		r := tvPost(t, e, pid, cid, vid, prof)
+		b, err := os.ReadFile(filepath.Join(realHome(t), "productions", r.Production["id"].(string), "brief", "voice.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if got := voiceOf(`{}`, "gemini:kore"); got != "gemini:Kore" {
+		t.Fatalf("tts.voice gemini: %q", got)
+	}
+	if got := voiceOf(`{"voice":"el123"}`, "gemini:kore"); got != "el123" {
+		t.Fatalf("elevenlabs: %q", got)
+	}
+	pid := persona("N", `{"voice":"gemini:Nope"}`)
+	_, _, c, m := e.srv.startTitleVideo(ctx, titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)})
+	if c != 400 || m != "suara Gemini tidak dikenal: Nope" {
+		t.Fatalf("unknown: %d %q", c, m)
 	}
 }
 

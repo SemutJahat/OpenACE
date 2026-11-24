@@ -16,6 +16,14 @@ import (
 // current embedded version; anything else is the owner's and is kept.
 // When a built-in SKILL.md changes, add the sum of the version it replaces.
 var oldBuiltinSkills = map[string][]string{
+	// motion-animation before Gemini TTS: audio example is narration.mp3 only.
+	"motion-animation": {
+		"aac62dc448b8bc7acf8eb0a38935cfd260b6dd45d0fec96f187a3f707f79ee1c",
+	},
+	// title-narration before Gemini TTS: no script/narration.json.
+	"title-narration": {
+		"e1612b678d8ddf19688e36d24e67fe6b122b6515c6231fd6f1ff689a3a3fcbdb",
+	},
 	// carousel-design: earlier versions.
 	"carousel-design": {
 		"dde530915830882d816c5a68eb8062333c904a2f8fc3221855ee02835bc13732", // ddccbe8
@@ -42,6 +50,7 @@ var oldBuiltinSkills = map[string][]string{
 		"a990ed8d839d98044fc1b2970843d5ab56552d09649035c82008e6bd6b55024c", // ddccbe8
 		"b52ef77dabd7ac40144b2fcfbff3e911acde0b94c649ee313409b8d47b382178", // 3d03f1c
 		"a915ad18d6a09e66b8ce20f27989c6962a4908b31669890a99120ef973f56c09", // before judul-ke-video: no brief/voice.txt, storyboard-only narration
+		"e10c46d1fff0a2d44bc3598e4f11079f533f7d01ea834e58757bbbef2911c606", // before Gemini TTS: MP3-only, no narration.json, 2 minute limit
 	},
 	// platform-specs before Plan 7: no Facebook Reels row.
 	"platform-specs": {
@@ -51,6 +60,7 @@ var oldBuiltinSkills = map[string][]string{
 	"remotion-composition": {
 		"3475e5da985e4208778ec99f29d3e562644f69c60fcb876888cf3b87e7f01ee1", // f0340a4
 		"a7b485201b2ba4ee52bf23e0269eaadd69a18d4146bae04e836216a0225aeaff", // 45d3d53
+		"e79861f90ebb41590312021dbcce69dad88a42c000ed9c8a58575f8dbe229404", // before Gemini TTS: audio example is narration.mp3 only
 	},
 	// review-rubric before Plan 6: approve/revise/reject with six criteria.
 	"review-rubric": {

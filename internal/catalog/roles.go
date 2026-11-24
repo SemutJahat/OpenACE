@@ -41,8 +41,9 @@ var Roles = []Role{
 			"Untuk carousel, ikuti skill carousel-design: tulis teks, rasio, dan gambar tiap slide di design/carousel.md.",
 		Outputs: []string{"design/style.md"}, Skills: []string{"character-sheet", "visual-style", "carousel-design"}},
 	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
-		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard.",
-		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}, Skills: []string{"narration-tts"}},
+		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard. " +
+			"Untuk suara Gemini, ikuti skill narration-tts: naskah bergaya `script/narration.json`, audio `.wav`.",
+		Outputs: []string{"audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	{ID: "composer", Name: "Composer", Goal: "Membuat video dari gambar, audio, dan subtitle lewat komposisi Remotion lalu merendernya.",
 		Instructions: "Baca skill remotion-composition sebelum mulai. Isi remotion/src/data/video.json dari storyboard, gambar di design/, dan narasi di audio/ (durasi adegan mengikuti alignment.json). " +
 			"Ubah kode React di remotion/src hanya kalau data saja tidak cukup. Sebelum render penuh, cek beberapa frame dengan `\"$OPENACE_BIN\" render frames` dan periksa lembar kontaknya. " +
@@ -77,6 +78,10 @@ var Roles = []Role{
 // edited (a chosen default profile does not count), and UpgradeBuiltinRoles
 // replaces it with the current version, keeping that default profile.
 var oldBuiltinRoles = []Role{
+	// Before Gemini TTS: required audio/*.mp3, which a WAV production never makes.
+	{ID: "narrator", Name: "Narrator", Goal: "Mengubah naskah menjadi audio lengkap dengan timestamp per kata untuk subtitle.",
+		Instructions: "Ubah naskah menjadi audio narasi per adegan dan simpan di folder audio. Pastikan nada dan tempo sesuai gaya konten. Buat file alignment.json berisi timestamp per kata untuk subtitle. Periksa bahwa durasi audio cocok dengan storyboard.",
+		Outputs:      []string{"audio/*.mp3", "audio/alignment.json"}, Skills: []string{"narration-tts"}},
 	// Plan 2–6: before export-package and export pack.
 	{ID: "publisher", Name: "Publisher", Goal: "Menulis judul, deskripsi, caption, dan hashtag per platform lalu menyusun paket ekspor.",
 		Instructions: "Untuk setiap platform tujuan, tulis judul, deskripsi, caption, dan hashtag yang sesuai karakter platform itu. Susun paket ekspor di export/<platform>/ berisi video dan teksnya. Jangan mengunggah apa pun sendiri. Pastikan semua file yang dibutuhkan ada di tiap folder platform.",

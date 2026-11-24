@@ -26,7 +26,7 @@ Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×
  "captions":{"enabled":true,"combineMs":1200},
  "scenes":[{"image":"design/a.png","seconds":4.5,"motion":"zoom-in","text":"teks layar opsional"}]}
 ```
-- `audio` dan `alignment` boleh `null` (video tanpa narasi atau subtitle).
+- `audio` adalah berkas audio narasi yang ada (`audio/narration.mp3` atau `audio/narration.wav`); cek dulu mana yang ada. `audio` dan `alignment` boleh `null` (video tanpa narasi atau subtitle).
 - `motion`: `zoom-in`, `zoom-out`, `pan-left`, `pan-right`, atau `none`. `text` boleh dihapus.
 - Durasi video = jumlah `seconds` semua adegan, minimal 1 detik.
 
@@ -41,7 +41,7 @@ Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×
 ## Mengisi data
 1. Baca `script/storyboard.json` dan `design/style.md`. Designer membuat satu gambar per adegan, `design/s1.png`, `design/s2.png`, dan seterusnya sesuai urutan storyboard. Kalau nama lain, pilih gambar di `design/` yang paling cocok dengan visual adegan itu; urutan adegan mengikuti storyboard. Kalau gambar adegan tidak ada sama sekali, report blocked (Composer tidak bisa membuat gambar).
 2. Hitung `seconds` dari `audio/alignment.json`. Petakan kata ke adegan dengan menghitung jumlah kata `narration` tiap adegan storyboard secara berurutan. Adegan i berlangsung dari `start` kata pertamanya sampai `start` kata pertama adegan berikutnya; adegan pertama mulai di 0; adegan terakhir berakhir di `end` kata terakhir ditambah ekor sekitar 0,5 detik. Dengan begitu jumlah `seconds` otomatis sama dengan panjang audio.
-3. Path media selalu relatif ke root produksi (`design/a.png`, `audio/narration.mp3`), bukan `public/...` dan bukan path absolut.
+3. Path media selalu relatif ke root produksi (`design/a.png`, `audio/narration.mp3` atau `audio/narration.wav`), bukan `public/...` dan bukan path absolut.
 
 ## Kapan mengubah kode React
 Urutan, durasi, gerak, teks, dan warna cukup diatur lewat data. Ubah `Main.tsx`, `Slide.tsx`, atau `components/` hanya kalau brief atau panduan gaya butuh tata letak, efek, atau animasi yang tidak bisa dicapai lewat data.

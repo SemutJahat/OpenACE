@@ -16,6 +16,7 @@ import (
 	"openace/internal/masterdata"
 	"openace/internal/pipeline"
 	"openace/internal/store"
+	"openace/internal/tools/tts"
 )
 
 const (
@@ -94,13 +95,26 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	if len(persona.Identity) > 0 {
 		_ = json.Unmarshal(persona.Identity, &pid)
 	}
-	if strings.TrimSpace(pid.Voice) == "" {
-		if v, err := st.GetSetting(ctx, "tts.voice"); err != nil {
+	voice := strings.TrimSpace(pid.Voice)
+	if voice == "" {
+		v, err := st.GetSetting(ctx, "tts.voice")
+		if err != nil {
 			return internal(err)
-		} else if strings.TrimSpace(v) == "" {
-			return fail(http.StatusBadRequest, errTitleVideoVoice)
 		}
+		voice = strings.TrimSpace(v)
 	}
+	if voice == "" {
+		return fail(http.StatusBadRequest, errTitleVideoVoice)
+	}
+	ref, err := tts.ParseVoiceRef(voice)
+	if err != nil {
+		var ie tts.InputError
+		if errors.As(err, &ie) {
+			return fail(http.StatusBadRequest, ie.Msg)
+		}
+		return internal(err)
+	}
+	voice = ref.String()
 	// Every role of the team gets a profile that exists: the request's, the
 	// team's, then the role's default.
 	roles := map[string]string{}
@@ -153,7 +167,7 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 		PersonaID: persona.ID, CopywritingID: cw.ID, VisualStyleID: vs.ID, ImageEngine: strings.TrimSpace(in.ImageEngine),
 		Platforms: in.Platforms, Roles: roles, Root: root,
 		Prepare: func(ctx context.Context, p store.Production) error {
-			if err := s.writeTitleVideoBrief(p, in, persona, cw, vs, pid.Voice); err != nil {
+			if err := s.writeTitleVideoBrief(p, in, persona, cw, vs, voice); err != nil {
 				return err
 			}
 			if len(in.AssetIDs) > 0 {
@@ -192,9 +206,9 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	return p, tasks, 0, ""
 }
 
-// writeTitleVideoBrief writes <production>/brief/. personaVoice is the
-// persona's own voice ID, "" when it has none (the default voice is used).
-func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, persona store.Persona, cw store.Copywriting, vs store.VisualStyle, personaVoice string) error {
+// writeTitleVideoBrief writes <production>/brief/. voice is the resolved voice
+// reference (the persona's, else tts.voice), written to brief/voice.txt.
+func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, persona store.Persona, cw store.Copywriting, vs store.VisualStyle, voice string) error {
 	dir := filepath.Join(p.Dir, "brief")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -213,7 +227,7 @@ func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, pe
 	}
 	for name, content := range map[string]string{
 		"item.md": item.String(), "persona.md": personaMD(persona), "copywriting.md": copywritingMD(cw),
-		"visual.md": visualMD(vs), "voice.txt": strings.TrimSpace(personaVoice),
+		"visual.md": visualMD(vs), "voice.txt": voice,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			return err

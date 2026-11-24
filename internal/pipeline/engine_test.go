@@ -915,16 +915,15 @@ func TestBadInput(t *testing.T) {
 
 func TestGlobOutputNeedsRegularFile(t *testing.T) {
 	r := newRig(t, 0)
-	r.addTeam(t, catalog.Team{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "narrator"}}})
+	r.addTeam(t, catalog.Team{ID: "uji-narasi", Stages: []catalog.Stage{{ID: "n", Role: "composer"}}})
 	p, _, err := r.e.NewProduction(ctx, NewProduction{Title: "x", TeamID: "uji-narasi",
-		Roles: map[string]string{"narrator": "p5"}, Root: r.root})
+		Roles: map[string]string{"composer": "p5"}, Root: r.root})
 	if err != nil {
 		t.Fatal(err)
 	}
 	n := r.task(t, p.ID, "n")
-	writeFile(t, p.Dir, "audio/alignment.json")
 	// a directory matching the glob is not a file
-	if err := os.MkdirAll(filepath.Join(p.Dir, "audio", "adegan1.mp3"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(p.Dir, "renders", "adegan1.mp4"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.e.Report(ctx, n.SessionID, n.ID, "done", ""); err != nil {
@@ -932,10 +931,10 @@ func TestGlobOutputNeedsRegularFile(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "n")
 	wantStatus(t, got, "needs_you")
-	if got.Note != "artefak wajib belum ada: audio/*.mp3" {
+	if got.Note != "artefak wajib belum ada: renders/*.mp4" {
 		t.Fatalf("note %q", got.Note)
 	}
-	writeFile(t, p.Dir, "audio/adegan2.mp3")
+	writeFile(t, p.Dir, "renders/adegan2.mp4")
 	if err := r.e.Report(ctx, n.SessionID, n.ID, "done", ""); err != nil {
 		t.Fatal(err)
 	}
