@@ -21,6 +21,11 @@ func TestParseVoiceRef(t *testing.T) {
 			t.Fatalf("%q: %+v %v", s, r, err)
 		}
 	}
+	for _, s := range []string{"elevenlabs:", "elevenlabs:  "} {
+		if _, err := ParseVoiceRef(s); !errors.As(err, &ie) || err.Error() != "suara kosong; pilih suara di halaman Agent atau persona" {
+			t.Fatalf("%q: %v", s, err)
+		}
+	}
 	if r, err := ParseVoiceRef(""); err != nil || r != (VoiceRef{}) {
 		t.Fatalf("empty: %+v %v", r, err)
 	}

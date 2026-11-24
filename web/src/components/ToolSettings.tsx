@@ -404,7 +404,7 @@ export function Voice() {
           <form className="grid max-w-md gap-4" onSubmit={submit}>
             <div className="grid gap-2">
               <Label htmlFor="voice-id">Suara default</Label>
-              <VoicePicker id="voice-id" value={voice} onChange={setVoice} />
+              <VoicePicker id="voice-id" value={voice} onChange={setVoice} emptyLabel="(belum dipilih)" />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="voice-tts">Model TTS ElevenLabs</Label>

@@ -276,6 +276,9 @@ func readNarration(abs string) (string, error) {
 		if err != nil {
 			return "", ttsInputError(err)
 		}
+		if err := tts.CheckTags(sc); err != nil {
+			return "", ttsInputError(err)
+		}
 		text = strings.TrimSpace(strings.Join(sc.Spoken(), "\n"))
 	}
 	if text == "" {

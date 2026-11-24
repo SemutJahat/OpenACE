@@ -27,6 +27,7 @@ describe("voiceLabel", () => {
     expect(voiceLabel("zzz999", voices)).toBe("zzz999")
   })
   test("empty is the default voice", () => {
-    expect(voiceLabel("", voices)).toBe("(suara default)")
+    expect(voiceLabel("", voices)).toBe("")
+    expect(voiceLabel("", voices, "(belum dipilih)")).toBe("(belum dipilih)")
   })
 })

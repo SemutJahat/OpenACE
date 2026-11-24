@@ -19,8 +19,9 @@ export function voiceGroups(voices: TTSVoice[]): { gemini: VoiceOption[]; eleven
   return { gemini, elevenlabs }
 }
 
-export function voiceLabel(ref: string, voices: TTSVoice[]): string {
-  if (!ref) return "(suara default)"
+// emptyLabel is what an empty reference reads as ("" leaves the placeholder).
+export function voiceLabel(ref: string, voices: TTSVoice[], emptyLabel = ""): string {
+  if (!ref) return emptyLabel
   const g = voiceGroups(voices)
   const hit = [...g.gemini, ...g.elevenlabs].find((o) => o.value === ref)
   return hit ? hit.label : ref

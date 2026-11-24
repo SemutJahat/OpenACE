@@ -54,7 +54,9 @@ func ParseVoiceRef(s string) (VoiceRef, error) {
 		return VoiceRef{}, InputError{"suara Gemini tidak dikenal: " + name}
 	}
 	if id, ok := strings.CutPrefix(s, "elevenlabs:"); ok {
-		s = strings.TrimSpace(id)
+		if s = strings.TrimSpace(id); s == "" {
+			return VoiceRef{}, InputError{"suara kosong; pilih suara di halaman Agent atau persona"}
+		}
 	}
 	return VoiceRef{ProviderElevenLabs, s}, nil
 }

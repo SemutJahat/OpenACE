@@ -706,6 +706,7 @@ func TestTTSElevenLabsReadsNarrationJSON(t *testing.T) {
 	tid, sid, token, dir := e.runningTask(t)
 	writeProdFile(t, dir, "script/narration.json", `{"style":"hangat","lines":[{"text":"Tahukah kamu <short pause> bahwa lebah pintar?","style":"penasaran"},{"text":"Ini bukan dongeng.","style":"tegas"}]}`)
 	writeProdFile(t, dir, "script/bad.json", `{"lines":`)
+	writeProdFile(t, dir, "script/tag.json", `{"style":"x","lines":[{"text":"Halo <whisper> dunia","style":""}]}`)
 	call := func(in string) (int, string) {
 		return e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", in, "out", "audio/n.mp3", "voice", "v1"))
 	}
@@ -727,5 +728,12 @@ func TestTTSElevenLabsReadsNarrationJSON(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "audio/n.mp3")); err == nil {
 		t.Fatal("audio written for a malformed script")
+	}
+	// A tag that is not allowed is refused, as with a Gemini voice.
+	if code, out := call("script/tag.json"); code != 400 || !strings.Contains(out, "tag tidak dikenal") || !strings.Contains(out, "whisper") {
+		t.Fatalf("tag: %d %s", code, out)
+	}
+	if f.callCount() != before {
+		t.Fatal("provider called for a script with an unknown tag")
 	}
 }

@@ -249,6 +249,7 @@ func TestTitleVideoBarePersona(t *testing.T) {
 func TestTitleVideoResolvedVoice(t *testing.T) {
 	e, _ := tvEnv(t)
 	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	ctx := context.Background()
 	prof := e.profile(t, "claude")
 	_, cid, vid := tvSeed(t, e, store.Persona{Name: "Basis", Identity: []byte(`{}`)})
@@ -660,4 +661,29 @@ func TestReproduceFailedItem(t *testing.T) {
 			t.Fatalf("item changed: %+v", stored)
 		}
 	})
+}
+
+// A Gemini voice needs the Gemini key when the production is made; an
+// ElevenLabs voice does not.
+func TestTitleVideoGeminiKeyChecked(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	ctx := context.Background()
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "G", Identity: []byte(`{"voice":"gemini:Kore"}`)})
+	in := titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)}
+	_, _, c, m := e.srv.startTitleVideo(ctx, in)
+	if c != 400 || m != "kunci Gemini belum diisi; isi di halaman Agent" {
+		t.Fatalf("no gemini key: %d %q", c, m)
+	}
+	if n := e.productionCount(t); n != 0 {
+		t.Fatalf("%d productions", n)
+	}
+	ep, err := e.srv.cfg.Store.CreatePersona(ctx, store.Persona{Name: "E", Identity: []byte(`{"voice":"el123"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tvPost(t, e, ep.ID, cid, vid, prof)
+	e.putGeminiKey(t)
+	tvPost(t, e, pid, cid, vid, prof)
 }

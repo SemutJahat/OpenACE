@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	errTitleVideoKey   = "kunci ElevenLabs belum diisi; isi di halaman Agent"
-	errTitleVideoVoice = "pilih suara untuk persona ini, atau suara default di halaman Agent"
-	maxBriefFile       = 10 << 20
+	errTitleVideoKey    = "kunci ElevenLabs belum diisi; isi di halaman Agent"
+	errTitleVideoGemKey = "kunci Gemini belum diisi; isi di halaman Agent"
+	errTitleVideoVoice  = "pilih suara untuk persona ini, atau suara default di halaman Agent"
+	maxBriefFile        = 10 << 20
 )
 
 // titleVideoInput is what makes a judul-ke-video production. Date and
@@ -113,6 +114,14 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 			return fail(http.StatusBadRequest, ie.Msg)
 		}
 		return internal(err)
+	}
+	// A Gemini voice speaks through Gemini (ElevenLabs only times the words).
+	if ref.Provider == tts.ProviderGemini {
+		if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
+			return fail(http.StatusBadRequest, errTitleVideoGemKey)
+		} else if err != nil {
+			return internal(err)
+		}
 	}
 	voice = ref.String()
 	// Every role of the team gets a profile that exists: the request's, the

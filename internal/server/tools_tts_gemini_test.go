@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -30,6 +31,8 @@ type fakeGemTTS struct {
 	status int
 	body   string
 	delay  time.Duration
+	// during, when set, runs while a request is being answered.
+	during func()
 }
 
 func newFakeGemTTS(t *testing.T) *fakeGemTTS {
@@ -40,8 +43,11 @@ func newFakeGemTTS(t *testing.T) *fakeGemTTS {
 		f.mu.Lock()
 		f.keys = append(f.keys, r.Header.Get("x-goog-api-key"))
 		f.bodies = append(f.bodies, r.URL.Path+" "+string(b))
-		status, body, delay := f.status, f.body, f.delay
+		status, body, delay, during := f.status, f.body, f.delay, f.during
 		f.mu.Unlock()
+		if during != nil {
+			during()
+		}
 		if delay > 0 {
 			select {
 			case <-time.After(delay):
@@ -586,6 +592,63 @@ func TestTTSGeminiAndScribeHaveOwnTimeouts(t *testing.T) {
 	code, out = g.tts(t, args...)
 	if code == 200 || !strings.Contains(out, errToolTimeout.Error()) {
 		t.Fatalf("scribe timeout: %d %s", code, out)
+	}
+	g.assertNothingWritten(t, g.tid, g.dir, "suara")
+}
+
+// A WAV with an empty data chunk is not audio: nothing is timed or written.
+func TestTTSGeminiEmptyWAVRefused(t *testing.T) {
+	g := newGemEnv(t, true)
+	hdr := make([]byte, 44)
+	copy(hdr, "RIFF")
+	binary.LittleEndian.PutUint32(hdr[4:], 36)
+	copy(hdr[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(hdr[16:], 16)
+	binary.LittleEndian.PutUint16(hdr[20:], 1)
+	binary.LittleEndian.PutUint16(hdr[22:], 1)
+	binary.LittleEndian.PutUint32(hdr[24:], 24000)
+	binary.LittleEndian.PutUint32(hdr[28:], 48000)
+	binary.LittleEndian.PutUint16(hdr[32:], 2)
+	binary.LittleEndian.PutUint16(hdr[34:], 16)
+	copy(hdr[36:], "data")
+	g.gem.mu.Lock()
+	g.gem.status = 200
+	g.gem.body = `{"steps":[{"content":[{"type":"audio","data":"` + base64.StdEncoding.EncodeToString(hdr) + `"}]}]}`
+	g.gem.mu.Unlock()
+	writeProdFile(t, g.dir, "n.txt", "Halo")
+	code, out := g.tts(t, "in", "n.txt", "out", "suara/n.wav", "alignment", "suara/a.json", "voice", "gemini:Kore")
+	if code == 200 || !strings.Contains(out, "Gemini mengembalikan audio yang tidak valid") {
+		t.Fatalf("tts: %d %s", code, out)
+	}
+	if g.sc.calls != 0 {
+		t.Fatal("scribe called for empty audio")
+	}
+	g.assertNothingWritten(t, g.tid, g.dir, "suara")
+}
+
+// A task stopped while Gemini was speaking does not spend a Scribe call.
+func TestTTSGeminiStoppedBeforeScribe(t *testing.T) {
+	old := stopGrace
+	stopGrace = time.Hour
+	t.Cleanup(func() { stopGrace = old })
+	g := newGemEnv(t, true)
+	writeProdFile(t, g.dir, "n.txt", "Halo semua")
+	g.gem.mu.Lock()
+	g.gem.during = func() {
+		if code, body := g.do(t, "POST", "/api/tasks/"+g.tid+"/stop", nil); code != http.StatusNoContent {
+			t.Errorf("stop: %d %s", code, body)
+		}
+	}
+	g.gem.mu.Unlock()
+	code, out := g.tts(t, "in", "n.txt", "out", "suara/n.wav", "alignment", "suara/a.json", "voice", "gemini:Kore")
+	if code != http.StatusConflict {
+		t.Fatalf("%d %s, want 409", code, out)
+	}
+	g.sc.mu.Lock()
+	calls := g.sc.calls
+	g.sc.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("scribe called %d times", calls)
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }

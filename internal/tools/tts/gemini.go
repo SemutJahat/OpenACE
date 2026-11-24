@@ -157,11 +157,24 @@ func geminiStatusError(status int, body []byte, key string) error {
 	var v struct {
 		Error struct {
 			Message string `json:"message"`
+			Details []struct {
+				Reason string `json:"reason"`
+			} `json:"details"`
 		} `json:"error"`
 	}
 	detail := ""
 	if json.Unmarshal(body, &v) == nil {
 		detail = v.Error.Message
+	}
+	// A bad key usually comes back as a 400, not a 401.
+	if status == http.StatusBadRequest {
+		bad := strings.Contains(strings.ToLower(detail), "api key not valid")
+		for _, d := range v.Error.Details {
+			bad = bad || d.Reason == "API_KEY_INVALID"
+		}
+		if bad {
+			return &APIError{Status: status, msg: "kunci Gemini ditolak"}
+		}
 	}
 	if key != "" {
 		detail = strings.ReplaceAll(detail, key, "***")

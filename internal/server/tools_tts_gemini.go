@@ -153,12 +153,16 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		return nil, geminiError(gctx, err)
 	}
 	seconds, err := tts.WAVDuration(wav)
-	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
 		return nil, toolFailed{"Gemini mengembalikan audio yang tidak valid"}
 	}
 
 	var scribed, words []tts.Word
 	if align != "" {
+		// A task stopped meanwhile does not spend a Scribe call.
+		if err := s.toolStillCurrent(ctx, t); err != nil {
+			return nil, err
+		}
 		sctx, scancel := context.WithTimeout(ctx, ttsTimeout)
 		heard, err := s.scribeWAV(sctx, scribeKey, sttModel, lang, wav)
 		scancel()

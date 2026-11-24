@@ -18,10 +18,13 @@ interface Props {
   value: string
   onChange: (v: string) => void
   allowDefault?: boolean
+  // emptyLabel adds a first item with this label that clears the voice.
+  emptyLabel?: string
   id?: string
 }
 
-export function VoicePicker({ value, onChange, allowDefault, id }: Props) {
+export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: Props) {
+  const empty = emptyLabel ?? (allowDefault ? "(suara default)" : "")
   const [voices, setVoices] = useState<TTSVoice[]>([])
   const [eleven, setEleven] = useState<"ok" | "nokey" | "failed">("ok")
   const [loadFailed, setLoadFailed] = useState(false)
@@ -48,18 +51,16 @@ export function VoicePicker({ value, onChange, allowDefault, id }: Props) {
   return (
     <div className="grid gap-1.5">
       <Select
-        value={value || (allowDefault ? DEFAULT_VOICE : "")}
+        value={value || (empty ? DEFAULT_VOICE : "")}
         onValueChange={(v) => onChange(v === DEFAULT_VOICE ? "" : v)}
       >
         <SelectTrigger id={id} className="w-full" aria-label="Suara">
           <SelectValue placeholder="Pilih suara">
-            {voiceLabel(value, voices)}
+            {voiceLabel(value, voices, empty) || undefined}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {allowDefault && (
-            <SelectItem value={DEFAULT_VOICE}>(suara default)</SelectItem>
-          )}
+          {empty && <SelectItem value={DEFAULT_VOICE}>{empty}</SelectItem>}
           {value && !listed && <SelectItem value={value}>{value}</SelectItem>}
           {groups.gemini.length > 0 && (
             <SelectGroup>
