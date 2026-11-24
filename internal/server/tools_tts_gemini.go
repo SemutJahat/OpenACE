@@ -109,21 +109,9 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		return nil, err
 	}
 	out = swapExt(out, ".wav")
-	outAbs, err := checkOutput(p, out)
+	outAbs, alignAbs, err := checkTTSOutputs(p, out, align, inAbs)
 	if err != nil {
 		return nil, err
-	}
-	if outAbs == inAbs {
-		return nil, badInput{"--out tidak boleh sama dengan --in"}
-	}
-	var alignAbs string
-	if align != "" {
-		if alignAbs, err = checkOutput(p, align); err != nil {
-			return nil, err
-		}
-		if alignAbs == outAbs || alignAbs == inAbs {
-			return nil, badInput{"--alignment harus file lain dari --in dan --out"}
-		}
 	}
 	// Gemini speaks; Scribe (an ElevenLabs key) times the words.
 	gemKey, err := s.Credential(ctx, "gemini")
@@ -156,12 +144,13 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		lang = "id"
 	}
 
-	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
-	defer cancel()
+	// Gemini and Scribe each get the whole limit.
+	gctx, gcancel := context.WithTimeout(ctx, ttsTimeout)
 	gc := tts.GeminiClient{BaseURL: s.cfg.GeminiBaseURL}
-	wav, err := gc.Speak(tctx, gemKey, model, ref.Voice, sc)
+	wav, err := gc.Speak(gctx, gemKey, model, ref.Voice, sc)
+	gcancel()
 	if err != nil {
-		return nil, geminiError(tctx, err)
+		return nil, geminiError(gctx, err)
 	}
 	seconds, err := tts.WAVDuration(wav)
 	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
@@ -170,7 +159,9 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 
 	var scribed, words []tts.Word
 	if align != "" {
-		heard, err := s.scribeWAV(tctx, scribeKey, sttModel, lang, wav)
+		sctx, scancel := context.WithTimeout(ctx, ttsTimeout)
+		heard, err := s.scribeWAV(sctx, scribeKey, sttModel, lang, wav)
+		scancel()
 		if err != nil {
 			return nil, err
 		}
@@ -185,49 +176,26 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		words = tts.MatchWords(script, scribed, seconds)
 	}
 
-	if err := s.toolStillCurrent(ctx, t); err != nil {
-		return nil, err
-	}
-	outRel, err := sameOutput(p, out, outAbs)
-	if err != nil {
-		return nil, err
-	}
-	var alignRel string
+	var alignJSON []byte
 	if align != "" {
-		if alignRel, err = sameOutput(p, align, alignAbs); err != nil {
-			return nil, err
-		}
-	}
-	files := []pendingFile{{abs: outAbs, data: wav}}
-	if align != "" {
-		data, err := json.MarshalIndent(struct {
+		type alignFile struct {
 			Words      []tts.Word `json:"words"`
 			Characters struct {
 				Source string     `json:"source"`
 				Words  []tts.Word `json:"words"`
 			} `json:"characters"`
-		}{Words: words, Characters: struct {
-			Source string     `json:"source"`
-			Words  []tts.Word `json:"words"`
-		}{"scribe", scribed}}, "", "  ")
+		}
+		af := alignFile{Words: words}
+		af.Characters.Source, af.Characters.Words = "scribe", scribed
+		data, err := json.MarshalIndent(af, "", "  ")
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, pendingFile{abs: alignAbs, data: append(data, '\n')})
+		alignJSON = append(data, '\n')
 	}
-	if err := writeAllAtomic(files); err != nil {
+	outRel, alignRel, err := s.writeTTSOutputs(ctx, t, p, out, outAbs, align, alignAbs, wav, alignJSON)
+	if err != nil {
 		return nil, err
-	}
-	if err := s.toolStillCurrent(ctx, t); err != nil {
-		return nil, err
-	}
-	if _, err := s.recordArtifact(ctx, t, outRel, "audio", "tool:tts"); err != nil {
-		return nil, err
-	}
-	if align != "" {
-		if _, err := s.recordArtifact(ctx, t, alignRel, "alignment", "tool:tts"); err != nil {
-			return nil, err
-		}
 	}
 	return ttsResult{Out: outRel, Alignment: alignRel, Seconds: seconds}, nil
 }

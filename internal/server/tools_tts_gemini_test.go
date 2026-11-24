@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"openace/internal/store"
 	"openace/internal/tools/stt"
@@ -28,6 +29,7 @@ type fakeGemTTS struct {
 	bodies []string
 	status int
 	body   string
+	delay  time.Duration
 }
 
 func newFakeGemTTS(t *testing.T) *fakeGemTTS {
@@ -38,8 +40,15 @@ func newFakeGemTTS(t *testing.T) *fakeGemTTS {
 		f.mu.Lock()
 		f.keys = append(f.keys, r.Header.Get("x-goog-api-key"))
 		f.bodies = append(f.bodies, r.URL.Path+" "+string(b))
-		status, body := f.status, f.body
+		status, body, delay := f.status, f.body, f.delay
 		f.mu.Unlock()
+		if delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if status != 0 {
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(body))
@@ -78,6 +87,7 @@ type narrScribe struct {
 	file   int
 	status int
 	body   string
+	delay  time.Duration
 }
 
 func newNarrScribe(t *testing.T, words string) *narrScribe {
@@ -95,8 +105,15 @@ func newNarrScribe(t *testing.T, words string) *narrScribe {
 			b, _ := io.ReadAll(fh)
 			f.file = len(b)
 		}
-		status, body := f.status, f.body
+		status, body, delay := f.status, f.body, f.delay
 		f.mu.Unlock()
+		if delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if status != 0 {
 			w.WriteHeader(status)
 		}
@@ -535,4 +552,40 @@ func TestSettingsAcceptsGeminiModel(t *testing.T) {
 	if v, _ := g.st.GetSetting(t.Context(), "tts.gemini.model"); v != "gemini-x" {
 		t.Fatalf("stored %q", v)
 	}
+}
+
+func TestTTSGeminiAndScribeHaveOwnTimeouts(t *testing.T) {
+	old := ttsTimeout
+	ttsTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { ttsTimeout = old })
+	args := []string{"in", "script/narration.json", "out", "suara/n.wav", "alignment", "suara/a.json", "voice", "gemini:Kore"}
+
+	// Each call takes 60% of the limit: together more than one limit, yet
+	// both succeed.
+	g := newGemEnv(t, true)
+	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
+	g.gem.delay, g.sc.delay = 300*time.Millisecond, 300*time.Millisecond
+	if code, out := g.tts(t, args...); code != 200 {
+		t.Fatalf("slow but in time: %d %s", code, out)
+	}
+
+	// Gemini past its limit.
+	g = newGemEnv(t, true)
+	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
+	g.gem.delay = 2 * time.Second
+	code, out := g.tts(t, args...)
+	if code == 200 || !strings.Contains(out, errToolTimeout.Error()) || g.sc.calls != 0 {
+		t.Fatalf("gemini timeout: %d %s (scribe %d)", code, out, g.sc.calls)
+	}
+	g.assertNothingWritten(t, g.tid, g.dir, "suara")
+
+	// Scribe past its limit.
+	g = newGemEnv(t, true)
+	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
+	g.sc.delay = 2 * time.Second
+	code, out = g.tts(t, args...)
+	if code == 200 || !strings.Contains(out, errToolTimeout.Error()) {
+		t.Fatalf("scribe timeout: %d %s", code, out)
+	}
+	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }

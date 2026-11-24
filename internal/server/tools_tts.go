@@ -111,21 +111,9 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		return nil, err
 	}
 	// Check the outputs without creating anything yet.
-	outAbs, err := checkOutput(p, out)
+	outAbs, alignAbs, err := checkTTSOutputs(p, out, align, inAbs)
 	if err != nil {
 		return nil, err
-	}
-	if outAbs == inAbs {
-		return nil, badInput{"--out tidak boleh sama dengan --in"}
-	}
-	var alignAbs string
-	if align != "" {
-		if alignAbs, err = checkOutput(p, align); err != nil {
-			return nil, err
-		}
-		if alignAbs == outAbs || alignAbs == inAbs {
-			return nil, badInput{"--alignment harus file lain dari --in dan --out"}
-		}
 	}
 	if voice == "" {
 		return nil, badInput{errNoVoice}
@@ -150,24 +138,7 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		return nil, ttsError(tctx, err)
 	}
 
-	if err := s.toolStillCurrent(ctx, t); err != nil {
-		return nil, err
-	}
-	// Only now are folders created. The call may have taken long, so the
-	// outputs are resolved again: a path that now leads elsewhere (a
-	// folder swapped for a symlink meanwhile) is refused.
-	outRel, err := sameOutput(p, out, outAbs)
-	if err != nil {
-		return nil, err
-	}
-	var alignRel string
-	if align != "" {
-		if alignRel, err = sameOutput(p, align, alignAbs); err != nil {
-			return nil, err
-		}
-	}
-
-	files := []pendingFile{{abs: outAbs, data: audio}}
+	var alignJSON []byte
 	if align != "" {
 		data, err := json.MarshalIndent(struct {
 			Words      []tts.Word    `json:"words"`
@@ -176,21 +147,11 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, pendingFile{abs: alignAbs, data: append(data, '\n')})
+		alignJSON = append(data, '\n')
 	}
-	if err := writeAllAtomic(files); err != nil {
+	outRel, alignRel, err := s.writeTTSOutputs(ctx, t, p, out, outAbs, align, alignAbs, audio, alignJSON)
+	if err != nil {
 		return nil, err
-	}
-	if err := s.toolStillCurrent(ctx, t); err != nil {
-		return nil, err
-	}
-	if _, err := s.recordArtifact(ctx, t, outRel, "audio", "tool:tts"); err != nil {
-		return nil, err
-	}
-	if align != "" {
-		if _, err := s.recordArtifact(ctx, t, alignRel, "alignment", "tool:tts"); err != nil {
-			return nil, err
-		}
 	}
 	res := ttsResult{Out: outRel, Alignment: alignRel}
 	if n := len(al.End); n > 0 {
@@ -427,4 +388,64 @@ func ttsInputError(err error) error {
 		return badInput{ie.Msg}
 	}
 	return err
+}
+
+// checkTTSOutputs resolves --out and --alignment (align may be "") inside p
+// without creating anything, refusing an output that is --in or a clash
+// between the two.
+func checkTTSOutputs(p store.Production, out, align, inAbs string) (outAbs, alignAbs string, err error) {
+	if outAbs, err = checkOutput(p, out); err != nil {
+		return "", "", err
+	}
+	if outAbs == inAbs {
+		return "", "", badInput{"--out tidak boleh sama dengan --in"}
+	}
+	if align != "" {
+		if alignAbs, err = checkOutput(p, align); err != nil {
+			return "", "", err
+		}
+		if alignAbs == outAbs || alignAbs == inAbs {
+			return "", "", badInput{"--alignment harus file lain dari --in dan --out"}
+		}
+	}
+	return outAbs, alignAbs, nil
+}
+
+// writeTTSOutputs is the step after the provider answered: the task must
+// still be current, the folders are created and the outputs resolved again
+// (a path that now leads elsewhere, say a folder swapped for a symlink
+// meanwhile, is refused), the files are written together, and the audio
+// (and alignment, when align is not "") is recorded. alignJSON is the
+// alignment file's content.
+func (s *Server) writeTTSOutputs(ctx context.Context, t store.Task, p store.Production, out, outAbs, align, alignAbs string, audio, alignJSON []byte) (outRel, alignRel string, err error) {
+	if err := s.toolStillCurrent(ctx, t); err != nil {
+		return "", "", err
+	}
+	if outRel, err = sameOutput(p, out, outAbs); err != nil {
+		return "", "", err
+	}
+	if align != "" {
+		if alignRel, err = sameOutput(p, align, alignAbs); err != nil {
+			return "", "", err
+		}
+	}
+	files := []pendingFile{{abs: outAbs, data: audio}}
+	if align != "" {
+		files = append(files, pendingFile{abs: alignAbs, data: alignJSON})
+	}
+	if err := writeAllAtomic(files); err != nil {
+		return "", "", err
+	}
+	if err := s.toolStillCurrent(ctx, t); err != nil {
+		return "", "", err
+	}
+	if _, err := s.recordArtifact(ctx, t, outRel, "audio", "tool:tts"); err != nil {
+		return "", "", err
+	}
+	if align != "" {
+		if _, err := s.recordArtifact(ctx, t, alignRel, "alignment", "tool:tts"); err != nil {
+			return "", "", err
+		}
+	}
+	return outRel, alignRel, nil
 }
