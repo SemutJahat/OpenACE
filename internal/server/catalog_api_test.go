@@ -402,3 +402,48 @@ func TestSkillShowOnlyOwnRole(t *testing.T) {
 		t.Fatalf("skill show of deleted skill: %d %s, want 400", code, out)
 	}
 }
+
+// TestRolesUsesImages: usesImages is true for roles whose instructions or
+// skills run `openace image`, false for the others, and follows an edited
+// skill.
+func TestRolesUsesImages(t *testing.T) {
+	e := newEnv(t)
+	uses := func() map[string]bool {
+		code, body := e.do(t, "GET", "/api/roles", nil)
+		wantCode(t, "list roles", code, body, 200)
+		out := map[string]bool{}
+		for _, r := range decode[[]map[string]any](t, body) {
+			v, ok := r["usesImages"].(bool)
+			if !ok {
+				t.Fatalf("role %v lacks usesImages", r["id"])
+			}
+			out[r["id"].(string)] = v
+		}
+		return out
+	}
+	got := uses()
+	for _, id := range []string{"animator", "designer"} {
+		if !got[id] {
+			t.Errorf("%s: usesImages false, want true", id)
+		}
+	}
+	for _, id := range []string{"researcher", "narration-writer", "narrator", "storyboarder", "reviewer", "publisher"} {
+		if got[id] {
+			t.Errorf("%s: usesImages true, want false", id)
+		}
+	}
+	// A role whose skill gains an image step now uses images.
+	role := map[string]any{"name": "Penyunting", "goal": "Menyunting", "instructions": "Sunting naskah.",
+		"outputs": []string{"script/edit.md"}, "skills": []string{"gambar-uji"}}
+	if err := e.srv.cfg.Skills.Put("gambar-uji", "---\nname: gambar-uji\ndescription: Skill uji.\n---\n\nBuat latar dengan `\"$OPENACE_BIN\" image`.\n"); err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.do(t, "PUT", "/api/roles/penyunting", role)
+	wantCode(t, "put role", code, body, 200)
+	if got := decode[map[string]any](t, body); got["usesImages"] != true {
+		t.Fatalf("saved role %s", body)
+	}
+	if !uses()["penyunting"] {
+		t.Fatal("penyunting: usesImages false after its skill runs openace image")
+	}
+}

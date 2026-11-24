@@ -129,12 +129,38 @@ type roleJSON struct {
 	Skills           []string `json:"skills"`
 	DefaultProfileID string   `json:"defaultProfileId"`
 	InUse            bool     `json:"inUse"`
+	// UsesImages is output only: the role's instructions or one of its
+	// skills runs `openace image`, so a team may pick its image engine.
+	UsesImages bool `json:"usesImages"`
 }
 
 func (s *Server) roleJSON(ctx context.Context, r catalog.Role) (roleJSON, error) {
 	in, err := s.cfg.Store.RoleInUse(ctx, r.ID)
 	return roleJSON{ID: r.ID, Name: r.Name, Goal: r.Goal, Instructions: r.Instructions, Outputs: orEmpty(r.Outputs),
-		Skills: orEmpty(r.Skills), DefaultProfileID: r.DefaultProfileID, InUse: in}, err
+		Skills: orEmpty(r.Skills), DefaultProfileID: r.DefaultProfileID, InUse: in, UsesImages: s.roleUsesImages(r)}, err
+}
+
+// runsImageTool reports whether text tells an agent to run the image tool.
+func runsImageTool(text string) bool {
+	return strings.Contains(text, `$OPENACE_BIN" image`) || strings.Contains(text, "openace image")
+}
+
+// roleUsesImages reports whether the role's instructions or any of its
+// skills (as stored now, so owner edits count) run the image tool. A skill
+// that cannot be read counts as not using images.
+func (s *Server) roleUsesImages(r catalog.Role) bool {
+	if runsImageTool(r.Instructions) {
+		return true
+	}
+	if s.cfg.Skills == nil {
+		return false
+	}
+	for _, name := range r.Skills {
+		if _, content, err := s.cfg.Skills.Get(name); err == nil && runsImageTool(content) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) {

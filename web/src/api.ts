@@ -75,6 +75,8 @@ export interface RoleInfo {
   skills: string[] | null
   defaultProfileId: string
   inUse: boolean
+  // usesImages: the role runs `openace image` (from the server, read-only).
+  usesImages?: boolean
 }
 
 export interface SkillSummary {

@@ -16,6 +16,7 @@ import {
 import { newId } from "../ids"
 import FlowEditor from "../components/FlowEditor"
 import { cleanStages, validateFlow } from "../flow"
+import { showImageEngine } from "../teamEditor"
 import { PageHeader } from "@/components/app/PageHeader"
 import { EmptyState } from "@/components/app/EmptyState"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
@@ -168,15 +169,20 @@ function TeamEditor({
                       ariaLabel={`Profil ${roleName(r)}`}
                     />
                   </LibraryField>
-                  <LibraryField label="Mesin gambar">
-                    <LibrarySelect
-                      value={t.imageEngines?.[r] ?? ""}
-                      onChange={(v) => setMap("imageEngines", r, v)}
-                      emptyLabel="(default)"
-                      options={engines.map((en) => ({ value: en.id, label: en.name }))}
-                      ariaLabel={`Mesin gambar ${roleName(r)}`}
-                    />
-                  </LibraryField>
+                  {showImageEngine(
+                    roles.find((x) => x.id === r),
+                    t.imageEngines?.[r],
+                  ) && (
+                    <LibraryField label="Mesin gambar">
+                      <LibrarySelect
+                        value={t.imageEngines?.[r] ?? ""}
+                        onChange={(v) => setMap("imageEngines", r, v)}
+                        emptyLabel="(default)"
+                        options={engines.map((en) => ({ value: en.id, label: en.name }))}
+                        ariaLabel={`Mesin gambar ${roleName(r)}`}
+                      />
+                    </LibraryField>
+                  )}
                 </div>
               </div>
             ))}
