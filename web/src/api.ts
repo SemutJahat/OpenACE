@@ -920,5 +920,10 @@ export interface TTSVoice {
   id: string
   name: string
   labels: Record<string, string>
+  provider: "gemini" | "elevenlabs"
 }
-export const listTTSVoices = () => request<TTSVoice[]>("/api/tts/voices")
+export interface TTSVoiceList {
+  voices: TTSVoice[]
+  elevenlabs: "ok" | "nokey" | "failed"
+}
+export const listTTSVoices = () => request<TTSVoiceList>("/api/tts/voices")

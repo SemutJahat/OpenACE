@@ -1,3 +1,4 @@
+import { VoicePicker } from "@/components/VoicePicker"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { newId } from "../ids"
@@ -356,6 +357,7 @@ export function ImageEngines() {
 export function Voice() {
   const [voice, setVoice] = useState("")
   const [model, setModel] = useState("")
+  const [geminiModel, setGeminiModel] = useState("")
   const [sttModel, setSttModel] = useState("")
   const [error, setError] = useState("")
   const [loaded, setLoaded] = useState(false)
@@ -364,6 +366,7 @@ export function Voice() {
       .then((s) => {
         setVoice(s["tts.voice"] ?? "")
         setModel(s["tts.model"] ?? "")
+        setGeminiModel(s["tts.gemini.model"] ?? "")
         setSttModel(s["stt.model"] ?? "")
       })
       .catch((e) => setError((e as Error).message))
@@ -374,7 +377,12 @@ export function Voice() {
     e.preventDefault()
     setError("")
     try {
-      await saveSettings({ "tts.voice": voice.trim(), "tts.model": model.trim(), "stt.model": sttModel.trim() })
+      await saveSettings({
+        "tts.voice": voice.trim(),
+        "tts.model": model.trim(),
+        "tts.gemini.model": geminiModel.trim(),
+        "stt.model": sttModel.trim(),
+      })
       toast.success("Pengaturan disimpan.")
     } catch (err) {
       setError((err as Error).message)
@@ -395,12 +403,16 @@ export function Voice() {
         ) : (
           <form className="grid max-w-md gap-4" onSubmit={submit}>
             <div className="grid gap-2">
-              <Label htmlFor="voice-id">Voice default (ID)</Label>
-              <Input id="voice-id" value={voice} onChange={(e) => setVoice(e.target.value)} />
+              <Label htmlFor="voice-id">Suara default</Label>
+              <VoicePicker id="voice-id" value={voice} onChange={setVoice} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="voice-tts">Model TTS</Label>
+              <Label htmlFor="voice-tts">Model TTS ElevenLabs</Label>
               <Input id="voice-tts" value={model} onChange={(e) => setModel(e.target.value)} placeholder="eleven_multilingual_v2" />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="voice-gemini">Model TTS Gemini</Label>
+              <Input id="voice-gemini" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)} placeholder="gemini-3.8-flash-tts" />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="voice-stt">Model transkripsi</Label>
