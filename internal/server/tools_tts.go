@@ -254,7 +254,7 @@ func ttsError(ctx context.Context, err error) error {
 	return toolFailed{err.Error()}
 }
 
-// readNarration reads the text of file abs, trimmed: not empty and at most
+// readNarration reads the text of file abs (a .json script gives its spoken lines), trimmed: not empty and at most
 // ttsMaxChars characters.
 func readNarration(abs string) (string, error) {
 	f, err := os.Open(abs)
@@ -270,6 +270,14 @@ func readNarration(abs string) (string, error) {
 		return "", badInput{errTextLong}
 	}
 	text := strings.TrimSpace(string(data))
+	if strings.EqualFold(filepath.Ext(abs), ".json") {
+		// A narration.json is not read aloud as it is: only its spoken lines.
+		sc, err := tts.ParseScriptJSON(data)
+		if err != nil {
+			return "", ttsInputError(err)
+		}
+		text = strings.TrimSpace(strings.Join(sc.Spoken(), "\n"))
+	}
 	if text == "" {
 		return "", badInput{"teks narasi kosong"}
 	}

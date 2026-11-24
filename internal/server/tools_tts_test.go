@@ -29,6 +29,7 @@ type fakeEleven struct {
 	calls []string // method + escaped path
 	keys  []string
 	model string
+	text  string // text of the last speech request
 	delay time.Duration
 	// during, when set, runs while a request is being answered.
 	during func()
@@ -47,6 +48,9 @@ func newFakeEleven(t *testing.T) *fakeEleven {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if m, ok := in["model_id"].(string); ok {
 			f.model = m
+		}
+		if tx, ok := in["text"].(string); ok {
+			f.text = tx
 		}
 		delay, status, body, during := f.delay, f.status, f.body, f.during
 		f.mu.Unlock()
@@ -76,6 +80,13 @@ func newFakeEleven(t *testing.T) *fakeEleven {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+// lastText is the text of the last speech request.
+func (f *fakeEleven) lastText() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.text
 }
 
 func (f *fakeEleven) callCount() int {
@@ -683,5 +694,38 @@ func TestTTSDroppedWhenStoppedMidCall(t *testing.T) {
 	e.assertNothingWritten(t, tid, dir, "suara/n.mp3")
 	if _, err := os.Stat(filepath.Join(dir, "suara/n.json")); !os.IsNotExist(err) {
 		t.Fatalf("alignment written: %v", err)
+	}
+}
+
+// An ElevenLabs voice given a narration.json reads only the spoken lines: no
+// JSON, no style, no tags. A malformed script is a 400 and writes nothing.
+func TestTTSElevenLabsReadsNarrationJSON(t *testing.T) {
+	f := newFakeEleven(t)
+	e := ttsEnv(t, map[string]string{"": sleepScript}, f, true, nil)
+	e.putElevenKey(t)
+	tid, sid, token, dir := e.runningTask(t)
+	writeProdFile(t, dir, "script/narration.json", `{"style":"hangat","lines":[{"text":"Tahukah kamu <short pause> bahwa lebah pintar?","style":"penasaran"},{"text":"Ini bukan dongeng.","style":"tegas"}]}`)
+	writeProdFile(t, dir, "script/bad.json", `{"lines":`)
+	call := func(in string) (int, string) {
+		return e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", in, "out", "audio/n.mp3", "voice", "v1"))
+	}
+	if code, out := call("script/narration.json"); code != 200 {
+		t.Fatalf("json: %d %s", code, out)
+	}
+	if got, want := f.lastText(), "Tahukah kamu bahwa lebah pintar?\nIni bukan dongeng."; got != want {
+		t.Fatalf("spoken %q, want %q", got, want)
+	}
+	if err := os.Remove(filepath.Join(dir, "audio/n.mp3")); err != nil {
+		t.Fatal(err)
+	}
+	before := f.callCount()
+	if code, out := call("script/bad.json"); code != 400 {
+		t.Fatalf("bad: %d %s", code, out)
+	}
+	if f.callCount() != before {
+		t.Fatal("provider called for a malformed script")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "audio/n.mp3")); err == nil {
+		t.Fatal("audio written for a malformed script")
 	}
 }
