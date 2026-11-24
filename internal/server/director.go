@@ -742,6 +742,7 @@ type directorTaskJSON struct {
 	Question         string `json:"question"`
 	Attempt          int    `json:"attempt"`
 	AwaitingApproval bool   `json:"awaitingApproval"`
+	PendingReview    string `json:"pendingReview"`
 }
 
 func (s *Server) directorStatus(w http.ResponseWriter, r *http.Request, b agentBody) {
@@ -759,7 +760,8 @@ func (s *Server) directorStatus(w http.ResponseWriter, r *http.Request, b agentB
 	out := make([]directorTaskJSON, 0, len(tasks))
 	for _, t := range tasks {
 		out = append(out, directorTaskJSON{Stage: t.StageID, Role: t.RoleID, RoleName: s.roleName(t.RoleID), Status: t.Status,
-			Note: t.Note, Question: t.Question, Attempt: t.Attempt, AwaitingApproval: t.AwaitingApproval})
+			Note: t.Note, Question: t.Question, Attempt: t.Attempt, AwaitingApproval: t.AwaitingApproval,
+			PendingReview: t.PendingReview})
 	}
 	s.agentDone(w, nil, map[string]any{
 		"production": map[string]string{"title": p.Title, "status": p.Status},

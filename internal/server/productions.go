@@ -117,6 +117,7 @@ type taskJSON struct {
 	RetryNote        string `json:"retryNote"`
 	ReviewRounds     int    `json:"reviewRounds"`
 	AwaitingApproval bool   `json:"awaitingApproval"`
+	PendingReview    string `json:"pendingReview"`
 }
 
 type artifactJSON struct {
@@ -195,6 +196,7 @@ func (s *Server) taskJSON(t store.Task) taskJSON {
 		SessionState: state, Attempt: t.Attempt, Outcome: t.Outcome, Note: t.Note, Question: t.Question,
 		DependsOn: orEmpty(t.DependsOn), StartedAt: t.StartedAt, EndedAt: t.EndedAt, CreatedAt: t.CreatedAt,
 		RetryNote: t.RetryNote, ReviewRounds: t.ReviewRounds, AwaitingApproval: t.AwaitingApproval,
+		PendingReview: t.PendingReview,
 	}
 }
 
@@ -709,6 +711,59 @@ func (s *Server) approveTask(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	err := e.Approve(r.Context(), id)
+	s.flushProductions()
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	t, err := s.cfg.Store.GetTask(r.Context(), id)
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.taskJSON(t))
+}
+
+// revisionIssueJSON is one issue of a pending Reviewer revision.
+type revisionIssueJSON struct {
+	Role     string `json:"role"`
+	RoleName string `json:"roleName"`
+	Target   string `json:"target"`
+	Problem  string `json:"problem"`
+	Fix      string `json:"fix"`
+}
+
+// taskRevision answers what the pending revision of a review task would
+// revise: 409 when nothing is pending.
+func (s *Server) taskRevision(w http.ResponseWriter, r *http.Request) {
+	e := s.pipelineOr503(w)
+	if e == nil {
+		return
+	}
+	round, issues, err := e.PendingRevision(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeTaskError(w, err)
+		return
+	}
+	out := make([]revisionIssueJSON, 0, len(issues))
+	for _, is := range issues {
+		name := s.roleName(is.Role)
+		if name == "" {
+			name = is.Role
+		}
+		out = append(out, revisionIssueJSON{Role: is.Role, RoleName: name, Target: is.Target, Problem: is.Problem, Fix: is.Fix})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"round": round, "issues": out})
+}
+
+// reviseTask is the owner running the revision a review task waits on.
+func (s *Server) reviseTask(w http.ResponseWriter, r *http.Request) {
+	e := s.pipelineOr503(w)
+	if e == nil {
+		return
+	}
+	id := r.PathValue("id")
+	err := e.RunRevision(r.Context(), id)
 	s.flushProductions()
 	if err != nil {
 		writeTaskError(w, err)
