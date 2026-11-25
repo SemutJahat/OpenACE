@@ -30,7 +30,7 @@ type fakeRunner struct {
 	done             chan error
 }
 
-func (r *fakeRunner) URL() string        { return "http://" + r.ln.Addr().String() + "/" }
+func (r *fakeRunner) URL() string { return "http://" + r.ln.Addr().String() + "/" }
 func (r *fakeRunner) Busy() int {
 	if r.busyGate != nil {
 		r.busyIn <- struct{}{}

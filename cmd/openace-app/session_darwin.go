@@ -3,6 +3,7 @@
 package main
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 
 // Four-character codes of the Apple Event Manager (AERegistry.h).
 const (
-	kAEQuitReason         = 0x77687923 // 'why?'
+	kAEQuitReason         = 0x7768793F // 'why?'
 	kAELogOut             = 0x6C6F676F // 'logo'
 	kAEReallyLogOut       = 0x726C676F // 'rlgo'
 	kAEShowRestartDialog  = 0x72727374 // 'rrst'
@@ -29,17 +30,30 @@ const (
 )
 
 // powerOffWindow is how long after NSWorkspaceWillPowerOffNotification a
-// quit counts as the session's end. A logout another app cancels sends no
-// notice, so the mark has to expire.
-const powerOffWindow = 5 * time.Minute
+// quit counts as the session's end. The quit reason is the main signal and
+// the notification a backup; a logout another app cancels sends no notice,
+// so the mark has to expire.
+const powerOffWindow = 2 * time.Minute
 
 // powerOffAt is when NSWorkspaceWillPowerOffNotification last arrived, in
 // Unix nanoseconds; 0 when it never did.
 var powerOffAt atomic.Int64
 
-// watchSessionEnd starts observing NSWorkspaceWillPowerOffNotification. It
-// is called once, on the main thread, once the app is ready.
+// watchOnce makes watchSessionEnd observe once: the observer's ObjC class
+// can be registered only once per process.
+var (
+	watchOnce sync.Once
+	watchErr  error
+)
+
+// watchSessionEnd starts observing NSWorkspaceWillPowerOffNotification, on
+// the first call. It is called on the main thread once the app is ready.
 func watchSessionEnd() error {
+	watchOnce.Do(func() { watchErr = observePowerOff() })
+	return watchErr
+}
+
+func observePowerOff() error {
 	if _, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_GLOBAL|purego.RTLD_NOW); err != nil {
 		return err
 	}
@@ -89,6 +103,12 @@ func quitReasonEndsSession() bool {
 		return false
 	}
 	ev := objc.ID(cls).Send(objc.RegisterName("sharedAppleEventManager")).Send(objc.RegisterName("currentAppleEvent"))
+	return eventEndsSession(ev)
+}
+
+// eventEndsSession reports whether the Apple event descriptor ev carries a
+// quit reason of a logout, restart or shutdown; false for nil or no reason.
+func eventEndsSession(ev objc.ID) bool {
 	if ev == 0 {
 		return false
 	}
