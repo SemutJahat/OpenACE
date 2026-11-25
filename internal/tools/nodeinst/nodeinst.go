@@ -107,6 +107,8 @@ func (in *Installer) Archive() (string, error) {
 		return "node-" + Version + "-darwin-x64.tar.gz", nil
 	case goos == "windows" && goarch == "amd64":
 		return "node-" + Version + "-win-x64.zip", nil
+	case goos == "windows" && goarch == "arm64":
+		return "node-" + Version + "-win-arm64.zip", nil
 	}
 	return "", ErrUnsupported
 }
