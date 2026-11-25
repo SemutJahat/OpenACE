@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { HTTPError, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
+import { HTTPError, installYtdlp, setupStep, finishSetup, switchHome, signinAgent, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -275,4 +275,25 @@ test("export and youtube api calls", async () => {
 test("parseEvent accepts youtube events", () => {
   expect(parseEvent('{"type":"youtubeUpload","data":{"id":"u"}}')?.type).toBe("youtubeUpload")
   expect(parseEvent('{"type":"youtube","data":{"connected":true}}')?.type).toBe("youtube")
+})
+
+test("an empty 202 answer resolves without parsing a body", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 202 })))
+  await expect(installYtdlp()).resolves.toBeUndefined()
+})
+
+test("setup routes send the right method and body", async () => {
+  const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+  vi.stubGlobal("fetch", fetchMock)
+  await setupStep("keys", "skip")
+  await finishSetup(true)
+  await switchHome("/Users/a/data")
+  await signinAgent("claude")
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+  expect(calls.map(([u, i]) => [u, i.method, i.body])).toEqual([
+    ["/api/setup/step", "POST", '{"step":"keys","action":"skip"}'],
+    ["/api/setup/finish", "POST", '{"later":true}'],
+    ["/api/setup/home", "POST", '{"path":"/Users/a/data"}'],
+    ["/api/setup/signin", "POST", '{"agentId":"claude"}'],
+  ])
 })
