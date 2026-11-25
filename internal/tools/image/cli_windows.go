@@ -10,16 +10,11 @@ import (
 	"openace/internal/proc"
 )
 
-const (
-	createNewProcessGroup = 0x00000200
-	createNoWindow        = 0x08000000
-)
-
 // isolate runs cmd without a console window and inside a Job Object, so that
 // a timeout, and cleanup after a normal exit, end the CLI's whole process
 // tree.
 func isolate(cmd *exec.Cmd) (start func() error, cleanup func()) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewProcessGroup | createNoWindow}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: proc.CreateNewProcessGroup | proc.CreateNoWindow}
 	var (
 		mu  sync.Mutex
 		job *proc.Job
@@ -34,23 +29,13 @@ func isolate(cmd *exec.Cmd) (start func() error, cleanup func()) {
 		return nil
 	}
 	start = func() error {
-		mu.Lock()
-		defer mu.Unlock()
-		j, err := proc.NewJob()
+		j, err := proc.StartInJob(cmd)
 		if err != nil {
 			return err
 		}
-		if err := cmd.Start(); err != nil {
-			_ = j.Close()
-			return err
-		}
-		if err := j.Assign(cmd.Process); err != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			_ = j.Close()
-			return err
-		}
+		mu.Lock()
 		job = j
+		mu.Unlock()
 		return nil
 	}
 	cleanup = func() {

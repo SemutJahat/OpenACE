@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-const (
-	createNewProcessGroup = 0x00000200
-	createNoWindow        = 0x08000000
-)
-
 // osState is what a Windows command remembers to end its process tree: the
 // Job Object it runs in.
 type osState struct {
@@ -27,30 +22,19 @@ func (c *Cmd) init() {}
 // sysAttr runs the command without a console window and as the root of its
 // own process group.
 func sysAttr() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{CreationFlags: createNewProcessGroup | createNoWindow}
+	return &syscall.SysProcAttr{CreationFlags: CreateNewProcessGroup | CreateNoWindow}
 }
 
-// start creates the Job, starts the command and puts it in the Job. The
-// command is assigned just after it starts, so a child it spawns in that
-// instant could escape; a command that only spawns once running is covered.
+// start runs the command in a new Job (see StartInJob). It must not hold
+// c.mu while the command starts: terminate, the command's Cancel, takes it.
 func (c *Cmd) start() error {
-	j, err := NewJob()
+	j, err := StartInJob(c.Cmd)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.Cmd.Start(); err != nil {
-		_ = j.Close()
-		return err
-	}
-	if err := j.Assign(c.Cmd.Process); err != nil {
-		_ = c.Cmd.Process.Kill()
-		_ = c.Cmd.Wait()
-		_ = j.Close()
-		return err
-	}
 	c.job = j
+	c.mu.Unlock()
 	return nil
 }
 
@@ -81,7 +65,9 @@ func (c *Cmd) kill() {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		n, err := c.job.active()
-		c.activeAfterKill = n
+		if err == nil {
+			c.activeAfterKill = n
+		}
 		if err != nil || n == 0 || time.Now().After(deadline) {
 			break
 		}

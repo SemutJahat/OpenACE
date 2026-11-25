@@ -22,7 +22,8 @@ const DefaultGrace = 3 * time.Second
 // group of its own that a signal to the command's group never reaches
 // (Remotion does so with Chrome). Descendants are looked up while the
 // command is alive, because once it dies they are reparented and no longer
-// linked to it.
+// linked to it. On Windows the command runs in a Job Object that ends the
+// whole tree at once, with no grace period.
 type Cmd struct {
 	*exec.Cmd
 

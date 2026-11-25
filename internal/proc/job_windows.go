@@ -5,11 +5,50 @@ package proc
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// Process creation flags every child of OpenACE gets on Windows: no console
+// window of its own, and the root of a process group.
+const (
+	CreateNewProcessGroup = 0x00000200
+	CreateNoWindow        = 0x08000000
+)
+
+// HideWindow makes cmd start without a console window.
+func HideWindow(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= CreateNoWindow
+}
+
+// StartInJob creates a Job, starts cmd and puts it in the Job. It takes no
+// lock, so it is safe while cmd's Cancel runs. The command is assigned just
+// after it starts, so a child it spawns in that instant could escape; one
+// that only spawns once running is covered. On error nothing is left running.
+func StartInJob(cmd *exec.Cmd) (*Job, error) {
+	j, err := NewJob()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = j.Close()
+		return nil, err
+	}
+	if err := j.Assign(cmd.Process); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = j.Close()
+		return nil, err
+	}
+	return j, nil
+}
 
 // Job is a Windows Job Object that ends every process in it when it is
 // terminated or closed. A process assigned to it keeps its descendants in it,
