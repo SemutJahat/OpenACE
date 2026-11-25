@@ -89,3 +89,39 @@ func TestApplyKeepsPathOnFailure(t *testing.T) {
 		t.Fatal("failure not logged")
 	}
 }
+
+func TestValid(t *testing.T) {
+	cases := map[string]bool{
+		"/usr/bin:/bin":               true,
+		"/Applications/My App/bin:/x": true,
+		"/usr/bin::/bin:":             true,
+		"":                            false,
+		":":                           false,
+		"$PATH":                       false,
+		"a b c":                       false,
+		"/usr/bin:relative/bin":       false,
+		"/usr/bin:~/bin":              false,
+	}
+	for in, want := range cases {
+		if got := Valid(in); got != want {
+			t.Errorf("Valid(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestApplyKeepsPathOnBogusValue(t *testing.T) {
+	for _, bogus := range []string{"$PATH", "a b c"} {
+		t.Setenv("SHELL", fakeShell(t, `printf '`+marker+`%s`+marker+`' '`+bogus+`'`))
+		before := os.Getenv("PATH")
+		var logged int
+		if Apply(func(string, ...any) { logged++ }) {
+			t.Fatalf("%q: Apply should fail", bogus)
+		}
+		if os.Getenv("PATH") != before {
+			t.Fatalf("%q: PATH changed to %q", bogus, os.Getenv("PATH"))
+		}
+		if logged != 1 {
+			t.Fatalf("%q: logged %d times, want 1", bogus, logged)
+		}
+	}
+}

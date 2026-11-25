@@ -41,6 +41,24 @@ func Parse(out []byte) (string, bool) {
 	return path, path != ""
 }
 
+// Valid reports whether path is usable as PATH: at least one entry, and
+// every entry an absolute path. Empty entries (a stray ':') are ignored.
+// A shell that prints something else (an unexpanded "$PATH", a message)
+// must not replace the PATH the app has.
+func Valid(path string) bool {
+	n := 0
+	for _, p := range filepath.SplitList(path) {
+		if p == "" {
+			continue
+		}
+		if !filepath.IsAbs(p) {
+			return false
+		}
+		n++
+	}
+	return n > 0
+}
+
 // WithUserBin puts <home>/.local/bin first in path when that folder exists
 // and path does not list it yet.
 func WithUserBin(path, home string) string {
@@ -62,8 +80,8 @@ func WithUserBin(path, home string) string {
 	return bin + string(os.PathListSeparator) + path
 }
 
-// Read runs shell as an interactive login shell and returns its PATH. ctx
-// bounds the run.
+// Read runs shell as an interactive login shell and returns its PATH, which
+// must be Valid. ctx bounds the run.
 func Read(ctx context.Context, shell string) (string, error) {
 	cmd := exec.CommandContext(ctx, shell, "-ilc", "printf '"+marker+"%s"+marker+"' \"$PATH\"")
 	cmd.Stdin = nil
@@ -78,6 +96,9 @@ func Read(ctx context.Context, shell string) (string, error) {
 	path, ok := Parse(out.Bytes())
 	if !ok {
 		return "", fmt.Errorf("loginpath: %s tidak mengembalikan PATH", shell)
+	}
+	if !Valid(path) {
+		return "", fmt.Errorf("loginpath: %s mengembalikan PATH tidak valid: %q", shell, path)
 	}
 	return path, nil
 }
