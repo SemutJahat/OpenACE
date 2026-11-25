@@ -447,6 +447,10 @@ func (s *Server) withRender(ctx context.Context, t store.Task, p store.Productio
 		s.setupMu.Unlock()
 		return badInput{errRenderDuringSetup}
 	}
+	if s.nodeInstalling {
+		s.setupMu.Unlock()
+		return badInput{errRenderDuringNode}
+	}
 	if !s.beginProcLocked() {
 		s.setupMu.Unlock()
 		return toolFailed{errClosing}
