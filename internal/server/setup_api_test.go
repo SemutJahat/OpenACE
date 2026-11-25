@@ -296,3 +296,63 @@ func TestSetupStatusHidesKeys(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 }
+
+func TestSetupAgentStepDoesNotRunAgents(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	script := "#!/bin/sh\n/usr/bin/touch " + marker + "\necho 1.0\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	e, _ := desktopEnv(t)
+	r, _ := getSetup(t, e)
+	if r.Steps["agent"] != "ready" {
+		t.Fatalf("agent step %q, want ready", r.Steps["agent"])
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("GET /api/setup ran the agent's command")
+	}
+}
+
+func TestSetupHomeRefusedWhileNodeInstalls(t *testing.T) {
+	e, fd := desktopEnv(t)
+	e.srv.setupMu.Lock()
+	e.srv.nodeInstalling = true
+	e.srv.setupMu.Unlock()
+	dir := filepath.Join(t.TempDir(), "x")
+	code, b := e.do(t, "POST", "/api/setup/home", map[string]string{"path": dir})
+	if code != 409 || !strings.Contains(string(b), "masih ada tugas berjalan") || len(fd.useHome) != 0 {
+		t.Fatalf("%d %s %v", code, b, fd.useHome)
+	}
+	e.srv.setupMu.Lock()
+	e.srv.nodeInstalling = false
+	e.srv.setupMu.Unlock()
+}
+
+func TestSetupCommandLinkError(t *testing.T) {
+	e, _ := desktopEnv(t)
+	if _, raw := getSetup(t, e); !strings.Contains(raw, `"commandLinkError":""`) {
+		t.Fatal(raw)
+	}
+	const msg = "perintah openace: /x/openace sudah ada dan bukan symlink"
+	e2 := newEnvWith(t, func(c *Config) { c.CommandLinkError = msg })
+	_, raw := getSetup(t, e2)
+	var got struct {
+		CommandLinkError string `json:"commandLinkError"`
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil || got.CommandLinkError != msg {
+		t.Fatalf("%v %s", err, raw)
+	}
+}
+
+func TestSetupDefaultProfileHidesStoreError(t *testing.T) {
+	e, _ := desktopEnv(t)
+	if err := e.srv.cfg.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, b := e.do(t, "POST", "/api/setup/default-profile", map[string]string{"profileId": "p1"})
+	if code != 500 || string(b) != `{"error":"gagal mengisi profil bawaan"}`+"\n" {
+		t.Fatalf("%d %q", code, b)
+	}
+}

@@ -186,9 +186,11 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	mgr.Socket = sock
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
 	// Prompts call plain `openace`: put a link to this binary on the agents'
-	// PATH. A failure is reported, not fatal.
+	// PATH. A failure is reported (stderr and the UI), not fatal.
+	var linkErr string
 	if dir, err := EnsureCommandLink(filepath.Join(home.Dir(), "run", "bin"), bin); err != nil {
 		fmt.Fprintf(stderr, "openace: %v\n", err)
+		linkErr = err.Error()
 	} else {
 		mgr.PathDir = dir
 	}
@@ -206,7 +208,7 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	// The video download (fetch) finds yt-dlp (managed in <home>/bin first) and
 	// ffmpeg; the managed yt-dlp is installed only when the owner asks.
 	// Reference videos wait in <home>/uploads until a production takes them.
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
+	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, CommandLinkError: linkErr, Web: web.Dist, Pipeline: engine, Secrets: box,
 		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm, Node: in,
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
 		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google},

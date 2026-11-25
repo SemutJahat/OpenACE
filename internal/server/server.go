@@ -37,6 +37,9 @@ type Config struct {
 	Sessions *session.Manager
 	// Bin, when set, becomes Sessions.Bin: the program agents' hooks run.
 	Bin string
+	// CommandLinkError is why the `openace` command link for agents could
+	// not be made; "" when it was. GET /api/setup shows it to the owner.
+	CommandLinkError string
 	// Web is the UI's files; nil serves none.
 	Web fs.FS
 	// LaunchOverride, when set, replaces the agent command a profile

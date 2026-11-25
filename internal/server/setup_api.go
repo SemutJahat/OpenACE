@@ -7,9 +7,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"openace/internal/agent"
@@ -110,8 +110,10 @@ func (s *Server) onboardingFail(w http.ResponseWriter, err error) {
 // else skipped when the owner skipped it, else todo.
 func (s *Server) computeSteps(ctx context.Context, o onboarding) (map[string]string, error) {
 	ready := map[string]bool{"data": slices.Contains(o.Confirmed, "data")}
+	// Only a PATH lookup: this runs on every page switch, and running each
+	// agent's --version would take seconds.
 	for _, p := range agent.Presets {
-		if path, _, _ := agent.Detect(p); path != "" {
+		if _, err := exec.LookPath(p.Command); err == nil {
 			ready["agent"] = true
 			break
 		}
@@ -187,6 +189,8 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		"finished":    o.Finished,
 		"show":        desktop && !o.Finished,
 		"reminders":   reminders,
+		// commandLinkError is why agents' `openace` command may fail.
+		"commandLinkError": s.cfg.CommandLinkError,
 	})
 }
 
@@ -296,14 +300,15 @@ func (s *Server) setupHomePick(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"path": path})
 }
 
-// busy reports whether a session, render or Remotion setup is running.
+// busy reports whether a session, render, Remotion setup or Node install
+// is running.
 func (s *Server) busy() bool {
 	s.mu.Lock()
 	live := len(s.live)
 	s.mu.Unlock()
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
-	return live > 0 || s.renderBusy > 0 || s.setupRunning
+	return live > 0 || s.renderBusy > 0 || s.setupRunning || s.nodeInstalling
 }
 
 func (s *Server) setupHome(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +397,8 @@ func (s *Server) setupDefaultProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
 		return
 	} else if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		log.Printf("openace: profil bawaan: %v", err)
+		writeError(w, http.StatusInternalServerError, "gagal mengisi profil bawaan")
 		return
 	}
 	n, err := s.cfg.Library.SetMissingDefaultProfile(r.Context(), req.ProfileID)
@@ -403,5 +409,3 @@ func (s *Server) setupDefaultProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"updated": n})
 }
-
-var _ sync.Locker = (*sync.Mutex)(nil)

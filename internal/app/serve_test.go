@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,5 +233,41 @@ func TestStartPassesDesktop(t *testing.T) {
 	}
 	if n := d.refreshed.Load(); n != 1 {
 		t.Fatalf("RefreshPath called %d times, want 1: Desktop did not reach the server", n)
+	}
+}
+
+func TestStartReportsCommandLinkError(t *testing.T) {
+	dir := shortHome(t)
+	bin := filepath.Join(dir, "run", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A regular file where the link goes: EnsureCommandLink refuses it.
+	if err := os.WriteFile(filepath.Join(bin, "openace"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Start(context.Background(), Options{Listener: ln, Stderr: io.Discard})
+	if err != nil {
+		ln.Close()
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	resp, err := http.Get(r.URL() + "api/setup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got struct {
+		CommandLinkError string `json:"commandLinkError"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.CommandLinkError, "bukan symlink") {
+		t.Fatalf("commandLinkError = %q", got.CommandLinkError)
 	}
 }
