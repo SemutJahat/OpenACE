@@ -83,6 +83,7 @@ export default function PlansSheet({
   const [target, setTarget] = useState<Plan | null>(null)
   const [enabling, setEnabling] = useState<Plan | null>(null)
   const [parallel, setParallel] = useState(1)
+  const [parallelText, setParallelText] = useState("1")
 
   const load = useCallback(() => {
     listPlans()
@@ -99,7 +100,10 @@ export default function PlansSheet({
   useEffect(() => {
     if (!open) return
     getScheduleSettings()
-      .then((s) => setParallel(s.parallel))
+      .then((s) => {
+        setParallel(s.parallel)
+        setParallelText(String(s.parallel))
+      })
       .catch((e) => toast.error((e as Error).message))
   }, [open])
 
@@ -117,14 +121,25 @@ export default function PlansSheet({
     }
   }
 
-  async function saveParallel(v: string) {
-    const n = Math.min(5, Math.max(1, Math.floor(Number(v)) || 1))
-    setParallel(n)
+  async function commitParallel() {
+    const t = parallelText.trim()
+    if (t === "" || !Number.isFinite(Number(t))) {
+      setParallelText(String(parallel))
+      return
+    }
+    const n = Math.min(5, Math.max(1, Math.floor(Number(t))))
+    if (n === parallel) {
+      setParallelText(String(n))
+      return
+    }
     try {
-      setParallel((await saveScheduleSettings(n)).parallel)
+      const saved = (await saveScheduleSettings(n)).parallel
+      setParallel(saved)
+      setParallelText(String(saved))
       onChanged()
     } catch (e) {
       toast.error((e as Error).message)
+      setParallelText(String(parallel))
     }
   }
 
@@ -144,7 +159,11 @@ export default function PlansSheet({
         <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-4">
           <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
             <Label htmlFor="plans-parallel">Produksi terjadwal bersamaan</Label>
-            <Input id="plans-parallel" type="number" min={1} max={5} className="w-20" value={parallel} onChange={(e) => saveParallel(e.target.value)} />
+            <Input id="plans-parallel" type="number" min={1} max={5} className="w-20" value={parallelText}
+              onChange={(e) => setParallelText(e.target.value)}
+              onBlur={commitParallel}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {!plans && !error && <Skeleton className="h-20 w-full" />}
