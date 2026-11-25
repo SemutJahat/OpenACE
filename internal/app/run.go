@@ -27,15 +27,6 @@ var agentCommands = map[string]bool{
 	"copywriting": true, "visual": true, "plan": true, "say": true, "director": true,
 }
 
-// IsCommand reports whether name is a command Run knows.
-func IsCommand(name string) bool {
-	switch name {
-	case "version", "serve", "hook":
-		return true
-	}
-	return agentCommands[name]
-}
-
 // Run executes one openace command and returns its exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {

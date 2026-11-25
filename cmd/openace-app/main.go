@@ -1,7 +1,8 @@
 // Command openace-app is the OpenACE desktop app: the server runs in this
-// process, its UI in a native window, with a menu bar icon. Given an openace
-// command as its first argument it behaves as the openace binary instead, so
-// agents' hooks (OPENACE_BIN) and the `openace` command link keep working.
+// process, its UI in a native window, with a menu bar icon. Given any
+// argument, or run through the `openace` command link, it behaves as the
+// openace binary instead, so agents' hooks (OPENACE_BIN) and `openace`
+// commands work, and a wrong command fails with usage like the CLI does.
 package main
 
 import (
@@ -30,8 +31,8 @@ var trayIcon []byte
 const busyRefresh = 5 * time.Second
 
 func main() {
-	if len(os.Args) > 1 && app.IsCommand(os.Args[1]) {
-		os.Exit(app.Run(os.Args[1:], os.Stdout, os.Stderr))
+	if desktop.WantsCLI(os.Args) {
+		os.Exit(app.Run(desktop.CLIArgs(os.Args), os.Stdout, os.Stderr))
 	}
 	mygo.App.SetName("OpenACE")
 	configPath, err := configPath()

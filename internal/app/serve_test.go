@@ -108,19 +108,6 @@ func TestStartUsesGivenListener(t *testing.T) {
 	}
 }
 
-func TestIsCommand(t *testing.T) {
-	for _, n := range []string{"serve", "hook", "report", "plan", "director", "version"} {
-		if !IsCommand(n) {
-			t.Errorf("IsCommand(%q) = false, want true", n)
-		}
-	}
-	for _, n := range []string{"", "-psn_0_1", "foo"} {
-		if IsCommand(n) {
-			t.Errorf("IsCommand(%q) = true, want false", n)
-		}
-	}
-}
-
 func TestStartLinksCommand(t *testing.T) {
 	dir := shortHome(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
