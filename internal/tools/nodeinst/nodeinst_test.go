@@ -276,6 +276,48 @@ func TestNodeExtractRejectsSymlinkChain(t *testing.T) {
 	}
 }
 
+// TestNodeExtractCreatesNoEscapingLinks: chains through earlier symlinks are
+// refused before any link is created, so nothing in dest points outside it.
+func TestNodeExtractCreatesNoEscapingLinks(t *testing.T) {
+	top := "node-" + Version + "-darwin-arm64/"
+	for name, chain := range map[string][]entry{
+		"dot then dotdot": {
+			{name: top + "x", link: ".", mode: 0o755},
+			{name: top + "x/y", link: "..", mode: 0o755},
+			{name: top + "ok", body: "x", mode: 0o644},
+		},
+		"nested": {
+			{name: top + "a/x", link: "..", mode: 0o755},
+			{name: top + "a/x/y", link: "../..", mode: 0o755},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent := t.TempDir()
+			dest := filepath.Join(parent, "dest")
+			if err := os.Mkdir(dest, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := extractTarGz(bytes.NewReader(tarGz(t, chain)), dest); err == nil {
+				t.Fatal("chain accepted")
+			}
+			realDest, _ := filepath.EvalSymlinks(dest)
+			_ = filepath.Walk(dest, func(p string, fi os.FileInfo, err error) error {
+				if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+					return nil
+				}
+				r, err := filepath.EvalSymlinks(p)
+				if err == nil && r != realDest && !strings.HasPrefix(r, realDest+string(filepath.Separator)) {
+					t.Errorf("%s resolves outside dest: %s", p, r)
+				}
+				return nil
+			})
+			if _, err := os.Lstat(filepath.Join(dest, "y")); !os.IsNotExist(err) {
+				t.Errorf("dest/y exists: %v", err)
+			}
+		})
+	}
+}
+
 func TestNodeExtractSkipsGlobalHeaderAndHardLinks(t *testing.T) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)

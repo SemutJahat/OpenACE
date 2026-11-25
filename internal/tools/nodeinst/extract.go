@@ -40,8 +40,9 @@ func target(name string) (p string, ok bool, err error) {
 }
 
 // checkLink refuses a symlink whose target is absolute or resolves outside
-// the root (rel is the link's own root-relative path). os.Root enforces the
-// same on disk; this gives the clear message.
+// the root (rel is the link's own root-relative path), as text. It does not
+// see parents that are earlier symlinks; noSymlinkParents covers those, and
+// os.Root only stops writes through a link, not a link whose target points out.
 func checkLink(rel, linkname string) error {
 	if strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, "\\") || filepath.IsAbs(linkname) {
 		return fmt.Errorf("symlink menunjuk ke path absolut: %q", linkname)
@@ -49,6 +50,30 @@ func checkLink(rel, linkname string) error {
 	resolved := path.Join(path.Dir(rel), strings.ReplaceAll(linkname, "\\", "/"))
 	if resolved == ".." || strings.HasPrefix(resolved, "../") {
 		return fmt.Errorf("symlink keluar dari folder tujuan: %q", linkname)
+	}
+	return nil
+}
+
+// noSymlinkParents refuses an entry whose parent folder (or, with self, the
+// path itself) is an existing symlink. Node archives never put entries under
+// a symlinked folder, and following one could create links that escape.
+func noSymlinkParents(root *os.Root, rel string, self bool) error {
+	parts := strings.Split(rel, "/")
+	if !self {
+		parts = parts[:len(parts)-1]
+	}
+	for i := range parts {
+		prefix := strings.Join(parts[:i+1], "/")
+		fi, err := root.Lstat(prefix)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("entri arsip berada di bawah symlink: %q", rel)
+		}
 	}
 	return nil
 }
@@ -87,6 +112,9 @@ func extractTarGz(r io.Reader, dest string) error {
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
+			if err := noSymlinkParents(root, p, true); err != nil {
+				return err
+			}
 			if err := root.MkdirAll(p, 0o755); err != nil {
 				return err
 			}
@@ -111,6 +139,9 @@ func extractTarGz(r io.Reader, dest string) error {
 			if !ok {
 				return fmt.Errorf("hard link tanpa target: %q", h.Name)
 			}
+			if err := noSymlinkParents(root, p, false); err != nil {
+				return err
+			}
 			if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
 				return err
 			}
@@ -118,7 +149,7 @@ func extractTarGz(r io.Reader, dest string) error {
 				return err
 			}
 		default:
-			// Hard links, devices and the like are not in Node's archives.
+			// Devices, FIFOs and the like are not in Node's archives.
 			return fmt.Errorf("jenis entri arsip tidak didukung: %q", h.Name)
 		}
 	}
@@ -147,6 +178,9 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 		mode := f.Mode()
 		switch {
 		case mode.IsDir():
+			if err := noSymlinkParents(root, p, true); err != nil {
+				return err
+			}
 			if err := root.MkdirAll(p, 0o755); err != nil {
 				return err
 			}
@@ -188,6 +222,9 @@ func makeLink(root *os.Root, p, linkname string) error {
 	if err := checkLink(p, linkname); err != nil {
 		return err
 	}
+	if err := noSymlinkParents(root, p, false); err != nil {
+		return err
+	}
 	if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
 		return err
 	}
@@ -196,6 +233,9 @@ func makeLink(root *os.Root, p, linkname string) error {
 
 // writeFile creates p under root from r, keeping the executable bits of mode.
 func writeFile(root *os.Root, p string, r io.Reader, mode os.FileMode) error {
+	if err := noSymlinkParents(root, p, false); err != nil {
+		return err
+	}
 	if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
 		return err
 	}
