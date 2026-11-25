@@ -370,14 +370,16 @@ export default function Productions() {
     return () => window.removeEventListener(OPEN_PRODUCTION_EVENT, take)
   }, [])
 
+  // Reload the lists before opening the form: setup may have just created
+  // the first profile after this page loaded them.
   useEffect(() => {
     const take = () => {
-      if (takePendingNewProduction()) setWantNew(true)
+      if (takePendingNewProduction()) load().then(() => setWantNew(true))
     }
     take()
     window.addEventListener(OPEN_NEW_PRODUCTION_EVENT, take)
     return () => window.removeEventListener(OPEN_NEW_PRODUCTION_EVENT, take)
-  }, [])
+  }, [load])
   useEffect(() => {
     if (!wantNew || !loaded) return
     setWantNew(false)
