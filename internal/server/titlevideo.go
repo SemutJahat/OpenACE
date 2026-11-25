@@ -92,65 +92,17 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	} else if err != nil {
 		return internal(err)
 	}
-	var pid masterdata.PersonaIdentity
-	if len(persona.Identity) > 0 {
-		_ = json.Unmarshal(persona.Identity, &pid)
-	}
-	voice := strings.TrimSpace(pid.Voice)
-	if voice == "" {
-		v, err := st.GetSetting(ctx, "tts.voice")
-		if err != nil {
-			return internal(err)
-		}
-		voice = strings.TrimSpace(v)
-	}
-	if voice == "" {
-		return fail(http.StatusBadRequest, errTitleVideoVoice)
-	}
-	ref, err := tts.ParseVoiceRef(voice)
+	voice, msg, err := s.resolveTitleVideoVoice(ctx, persona)
 	if err != nil {
-		var ie tts.InputError
-		if errors.As(err, &ie) {
-			return fail(http.StatusBadRequest, ie.Msg)
-		}
 		return internal(err)
+	} else if msg != "" {
+		return fail(http.StatusBadRequest, msg)
 	}
-	// A Gemini voice speaks through Gemini (ElevenLabs only times the words).
-	if ref.Provider == tts.ProviderGemini {
-		if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
-			return fail(http.StatusBadRequest, errTitleVideoGemKey)
-		} else if err != nil {
-			return internal(err)
-		}
-	}
-	voice = ref.String()
-	// Every role of the team gets a profile that exists: the request's, the
-	// team's, then the role's default.
-	roles := map[string]string{}
-	for _, stg := range tpl.Stages {
-		if _, done := roles[stg.Role]; done {
-			continue
-		}
-		id := strings.TrimSpace(in.Roles[stg.Role])
-		if id == "" {
-			id = strings.TrimSpace(tpl.Roles[stg.Role])
-		}
-		if id == "" {
-			role, err := lib.Role(ctx, stg.Role)
-			if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-				return internal(err)
-			}
-			id = strings.TrimSpace(role.DefaultProfileID)
-		}
-		if id == "" {
-			return fail(http.StatusBadRequest, "peran "+stg.Role+" belum punya profil")
-		}
-		if _, err := st.GetProfile(ctx, id); errors.Is(err, store.ErrNotFound) {
-			return fail(http.StatusBadRequest, "profil untuk peran "+stg.Role+" tidak ditemukan")
-		} else if err != nil {
-			return internal(err)
-		}
-		roles[stg.Role] = id
+	roles, msg, err := s.resolveTitleVideoRoles(ctx, tpl, in.Roles)
+	if err != nil {
+		return internal(err)
+	} else if msg != "" {
+		return fail(http.StatusBadRequest, msg)
 	}
 	if code, msg := s.checkAssetsAndEngine(ctx, in.AssetIDs, in.ImageEngine); code != 0 {
 		return fail(code, msg)
@@ -290,4 +242,75 @@ func copyRegular(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// resolveTitleVideoVoice picks the persona's voice, else tts.voice, and checks
+// it can be spoken. A non-empty msg is a blocker; err is an internal failure.
+func (s *Server) resolveTitleVideoVoice(ctx context.Context, persona store.Persona) (voice, msg string, err error) {
+	var pid masterdata.PersonaIdentity
+	if len(persona.Identity) > 0 {
+		_ = json.Unmarshal(persona.Identity, &pid)
+	}
+	voice = strings.TrimSpace(pid.Voice)
+	if voice == "" {
+		v, err := s.cfg.Store.GetSetting(ctx, "tts.voice")
+		if err != nil {
+			return "", "", err
+		}
+		voice = strings.TrimSpace(v)
+	}
+	if voice == "" {
+		return "", errTitleVideoVoice, nil
+	}
+	ref, err := tts.ParseVoiceRef(voice)
+	if err != nil {
+		var ie tts.InputError
+		if errors.As(err, &ie) {
+			return "", ie.Msg, nil
+		}
+		return "", "", err
+	}
+	// A Gemini voice speaks through Gemini (ElevenLabs only times the words).
+	if ref.Provider == tts.ProviderGemini {
+		if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
+			return "", errTitleVideoGemKey, nil
+		} else if err != nil {
+			return "", "", err
+		}
+	}
+	return ref.String(), "", nil
+}
+
+// resolveTitleVideoRoles gives every role of the team a profile that exists:
+// the request's, the team's, then the role's default. A non-empty msg is a
+// blocker; err is an internal failure.
+func (s *Server) resolveTitleVideoRoles(ctx context.Context, tpl catalog.Team, req map[string]string) (map[string]string, string, error) {
+	lib, st := s.cfg.Library, s.cfg.Store
+	roles := map[string]string{}
+	for _, stg := range tpl.Stages {
+		if _, done := roles[stg.Role]; done {
+			continue
+		}
+		id := strings.TrimSpace(req[stg.Role])
+		if id == "" {
+			id = strings.TrimSpace(tpl.Roles[stg.Role])
+		}
+		if id == "" {
+			role, err := lib.Role(ctx, stg.Role)
+			if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+				return nil, "", err
+			}
+			id = strings.TrimSpace(role.DefaultProfileID)
+		}
+		if id == "" {
+			return nil, "peran " + stg.Role + " belum punya profil", nil
+		}
+		if _, err := st.GetProfile(ctx, id); errors.Is(err, store.ErrNotFound) {
+			return nil, "profil untuk peran " + stg.Role + " tidak ditemukan", nil
+		} else if err != nil {
+			return nil, "", err
+		}
+		roles[stg.Role] = id
+	}
+	return roles, "", nil
 }
