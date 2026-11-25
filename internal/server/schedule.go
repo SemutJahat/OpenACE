@@ -32,10 +32,10 @@ func scheduleDue(p store.ContentPlan, it store.PlanItem, today string) (due bool
 // itemScheduleState is the schedule state of an item: "" when it is not
 // planned, else off, error, waiting or scheduled.
 func itemScheduleState(p store.ContentPlan, it store.PlanItem, today, planBlock, itemBlock string) (state, errMsg, dueDate string) {
-	if it.Status != store.PlanItemPlanned {
-		return "", "", ""
-	}
 	due, dueDate := scheduleDue(p, it, today)
+	if it.Status != store.PlanItemPlanned {
+		return "", "", dueDate
+	}
 	switch {
 	case !p.AutoEnabled:
 		return "off", "", dueDate

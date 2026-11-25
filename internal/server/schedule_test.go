@@ -62,6 +62,7 @@ func TestItemScheduleState(t *testing.T) {
 		{"item beats plan", on, failed, "2026-11-25", "plan", "item", "error", "item", ""},
 		{"plan beats stored", on, failed, "2026-11-25", "plan", "", "error", "plan", ""},
 		{"stored", on, failed, "2026-11-25", "", "", "error", "stored", ""},
+		{"produced, before", before, done, "2026-12-06", "plan", "item", "", "", "2026-12-07"},
 		{"produced", on, done, "2026-11-25", "plan", "item", "", "", ""},
 	} {
 		state, msg, date := itemScheduleState(c.p, c.it, c.today, c.planBlock, c.itemBlock)
