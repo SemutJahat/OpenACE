@@ -1,7 +1,9 @@
 package store_test
 
 import (
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -188,5 +190,175 @@ func TestReplacePlanItemsUnknownPlan(t *testing.T) {
 	}
 	if l, _ := s.ListPlanItems(ctx, p.ID); len(l) != 0 {
 		t.Fatal(l)
+	}
+}
+
+func TestPlanScheduleColumns(t *testing.T) {
+	s := openTemp(t)
+	p, err := s.CreatePlan(ctx, store.ContentPlan{PersonaID: "P1", StartDate: "2026-11-25", Days: 1, PerDay: 1,
+		GenerateMode: "now", AutoEnabled: true, Roles: map[string]string{"researcher": "p1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetPlan(ctx, p.ID)
+	if err != nil || !got.AutoEnabled || !reflect.DeepEqual(got.Roles, map[string]string{"researcher": "p1"}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	z := mkPlan(t, s, "P2", "j")
+	got, err = s.GetPlan(ctx, z.ID)
+	if err != nil || got.AutoEnabled || got.Roles == nil || len(got.Roles) != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	up, err := s.UpdatePlanSchedule(ctx, z.ID, true, map[string]string{"writer": "p2"})
+	if err != nil || !up.AutoEnabled || up.Roles["writer"] != "p2" {
+		t.Fatalf("%+v %v", up, err)
+	}
+	got, _ = s.GetPlan(ctx, z.ID)
+	if !got.AutoEnabled || got.Roles["writer"] != "p2" {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := s.UpdatePlanSchedule(ctx, "nope", true, nil); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationDisablesOldPlans(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "openace.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, m := range store.Migrations[:13] {
+		if _, err := db.Exec(m); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+	}
+	const at = "2026-10-01T10:00:00Z"
+	for _, q := range []string{
+		`PRAGMA user_version=13`,
+		`INSERT INTO content_plans (id, persona_id, start_date, days, per_day, generate_mode, created_at, updated_at)
+		 VALUES ('pl1','P1','2026-11-25',3,1,'now','` + at + `','` + at + `')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	p, err := st.GetPlan(ctx, "pl1")
+	if err != nil || p.AutoEnabled || p.Roles == nil || len(p.Roles) != 0 {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestSetItemScheduleError(t *testing.T) {
+	s := openTemp(t)
+	p := mkPlan(t, s, "P1", "j")
+	items, _ := s.ReplacePlanItems(ctx, p.ID, []store.PlanItem{it("2026-12-01", 1, "a"), it("2026-12-01", 2, "b")})
+	if err := s.SetItemScheduleError(ctx, items[0].ID, "peran x belum punya profil"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetPlanItem(ctx, items[0].ID)
+	if got.ScheduleError != "peran x belum punya profil" {
+		t.Fatal(got.ScheduleError)
+	}
+	if err := s.SetItemScheduleError(ctx, items[0].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetPlanItem(ctx, items[0].ID)
+	if got.ScheduleError != "" {
+		t.Fatal(got.ScheduleError)
+	}
+	if err := s.LinkPlanItemProduction(ctx, items[1].ID, "prod"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetItemScheduleError(ctx, items[1].ID, "x"); !errors.Is(err, store.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err := s.SetItemScheduleError(ctx, "nope", "x"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduledItemsOrder(t *testing.T) {
+	s := openTemp(t)
+	mk := func(persona string, auto bool) store.ContentPlan {
+		p, err := s.CreatePlan(ctx, store.ContentPlan{PersonaID: persona, StartDate: "2026-12-01", Days: 2, PerDay: 2,
+			GenerateMode: "now", AutoEnabled: auto})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := mk("A", true)
+	b := mk("B", true)
+	off := mk("C", false)
+	ai, _ := s.ReplacePlanItems(ctx, a.ID, []store.PlanItem{it("2026-12-02", 2, "A2"), it("2026-12-02", 1, "A1")})
+	bi, _ := s.ReplacePlanItems(ctx, b.ID, []store.PlanItem{it("2026-12-02", 1, "B2"), it("2026-12-01", 1, "B1"), it("2026-12-03", 1, "Bdone"), it("2026-12-03", 2, "Berr")})
+	if _, err := s.ReplacePlanItems(ctx, off.ID, []store.PlanItem{it("2026-12-01", 1, "off")}); err != nil {
+		t.Fatal(err)
+	}
+	_ = ai
+	for _, x := range bi {
+		switch x.Title {
+		case "Bdone":
+			if err := s.LinkPlanItemProduction(ctx, x.ID, "pr"); err != nil {
+				t.Fatal(err)
+			}
+		case "Berr":
+			if err := s.SetItemScheduleError(ctx, x.ID, "boom"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	l, err := s.ScheduledItems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range l {
+		got = append(got, x.Title)
+	}
+	if want := []string{"B1", "A1", "A2", "B2"}; !reflect.DeepEqual(got, want) {
+		t.Fatal(got, want)
+	}
+}
+
+func TestActiveLinkedProductions(t *testing.T) {
+	s := openTemp(t)
+	mkProd := func(title string, statuses ...string) store.Production {
+		pr, err := s.CreateProduction(ctx, store.Production{Title: title, TemplateID: "x", Status: "active"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tasks []store.Task
+		for _, st := range statuses {
+			tasks = append(tasks, store.Task{ProductionID: pr.ID, StageID: st, RoleID: "r", Status: st})
+		}
+		if _, err := s.CreateTasks(ctx, tasks); err != nil {
+			t.Fatal(err)
+		}
+		return pr
+	}
+	p1 := mkProd("P1", "running", "running")
+	p2 := mkProd("P2", "needs_you", "backlog")
+	mkProd("P3", "queued")
+	plan := mkPlan(t, s, "P1", "j")
+	items, _ := s.ReplacePlanItems(ctx, plan.ID, []store.PlanItem{it("2026-12-01", 1, "a"), it("2026-12-01", 2, "b")})
+	if err := s.LinkPlanItemProduction(ctx, items[0].ID, p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkPlanItemProduction(ctx, items[1].ID, p2.ID); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.ActiveLinkedProductions(ctx)
+	if err != nil || n != 1 {
+		t.Fatal(n, err)
 	}
 }

@@ -236,6 +236,9 @@ CREATE INDEX plan_items_date ON plan_items(date);`,
 ALTER TABLE productions ADD COLUMN copywriting_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE productions ADD COLUMN visual_style_id TEXT NOT NULL DEFAULT '';`,
 	`ALTER TABLE tasks ADD COLUMN pending_review TEXT NOT NULL DEFAULT '';`,
+	`ALTER TABLE content_plans ADD COLUMN auto_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE content_plans ADD COLUMN roles TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE plan_items ADD COLUMN schedule_error TEXT NOT NULL DEFAULT '';`,
 }
 
 type Store struct {

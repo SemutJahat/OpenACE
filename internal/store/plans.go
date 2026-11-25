@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -25,6 +26,8 @@ type ContentPlan struct {
 	GenerateMode                                           string
 	GenerateDaysBefore                                     int
 	Direction, ProductionID                                string
+	AutoEnabled                                            bool
+	Roles                                                  map[string]string
 	CreatedAt, UpdatedAt                                   time.Time
 }
 
@@ -33,12 +36,13 @@ type PlanItem struct {
 	ID, PlanID, Date                                                string
 	Slot                                                            int
 	Title, Goal, CopywritingID, VisualStyleID, Status, ProductionID string
+	ScheduleError                                                   string
 	CreatedAt, UpdatedAt                                            time.Time
 }
 
-const planCols = `id, persona_id, copywriting_id, visual_style_id, start_date, days, per_day, generate_mode, generate_days_before, direction, production_id, created_at, updated_at`
+const planCols = `id, persona_id, copywriting_id, visual_style_id, start_date, days, per_day, generate_mode, generate_days_before, direction, production_id, auto_enabled, roles, created_at, updated_at`
 
-const itemCols = `id, plan_id, date, slot, title, goal, copywriting_id, visual_style_id, status, production_id, created_at, updated_at`
+const itemCols = `id, plan_id, date, slot, title, goal, copywriting_id, visual_style_id, status, production_id, schedule_error, created_at, updated_at`
 
 func parseTimes(created, updated string) (c, u time.Time, err error) {
 	if c, err = parseTime(created); err != nil {
@@ -50,10 +54,18 @@ func parseTimes(created, updated string) (c, u time.Time, err error) {
 
 func scanPlan(r scanner) (ContentPlan, error) {
 	var p ContentPlan
-	var created, updated string
+	var created, updated, roles string
+	var auto int
 	if err := r.Scan(&p.ID, &p.PersonaID, &p.CopywritingID, &p.VisualStyleID, &p.StartDate, &p.Days, &p.PerDay,
-		&p.GenerateMode, &p.GenerateDaysBefore, &p.Direction, &p.ProductionID, &created, &updated); err != nil {
+		&p.GenerateMode, &p.GenerateDaysBefore, &p.Direction, &p.ProductionID, &auto, &roles, &created, &updated); err != nil {
 		return ContentPlan{}, err
+	}
+	p.AutoEnabled = auto != 0
+	if err := json.Unmarshal([]byte(roles), &p.Roles); err != nil {
+		return ContentPlan{}, err
+	}
+	if p.Roles == nil {
+		p.Roles = map[string]string{}
 	}
 	var err error
 	p.CreatedAt, p.UpdatedAt, err = parseTimes(created, updated)
@@ -64,7 +76,7 @@ func scanPlanItem(r scanner) (PlanItem, error) {
 	var it PlanItem
 	var created, updated string
 	if err := r.Scan(&it.ID, &it.PlanID, &it.Date, &it.Slot, &it.Title, &it.Goal, &it.CopywritingID,
-		&it.VisualStyleID, &it.Status, &it.ProductionID, &created, &updated); err != nil {
+		&it.VisualStyleID, &it.Status, &it.ProductionID, &it.ScheduleError, &created, &updated); err != nil {
 		return PlanItem{}, err
 	}
 	var err error
@@ -89,9 +101,17 @@ func (s *Store) CreatePlan(ctx context.Context, p ContentPlan) (ContentPlan, err
 	p.ID = newID()
 	p.CreatedAt = time.Now().UTC()
 	p.UpdatedAt = p.CreatedAt
-	_, err := s.db.ExecContext(ctx, `INSERT INTO content_plans (`+planCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	if p.Roles == nil {
+		p.Roles = map[string]string{}
+	}
+	roles, err := json.Marshal(p.Roles)
+	if err != nil {
+		return ContentPlan{}, err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO content_plans (`+planCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		p.ID, p.PersonaID, p.CopywritingID, p.VisualStyleID, p.StartDate, p.Days, p.PerDay, p.GenerateMode,
-		p.GenerateDaysBefore, p.Direction, p.ProductionID, formatTime(p.CreatedAt), formatTime(p.UpdatedAt))
+		p.GenerateDaysBefore, p.Direction, p.ProductionID, boolInt(p.AutoEnabled), string(roles),
+		formatTime(p.CreatedAt), formatTime(p.UpdatedAt))
 	if err != nil {
 		return ContentPlan{}, err
 	}
@@ -258,9 +278,9 @@ func (s *Store) ReplacePlanItems(ctx context.Context, planID string, items []Pla
 		it.ProductionID = ""
 		it.CreatedAt = time.Now().UTC()
 		it.UpdatedAt = it.CreatedAt
-		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_items (`+itemCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_items (`+itemCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			it.ID, it.PlanID, it.Date, it.Slot, it.Title, it.Goal, it.CopywritingID, it.VisualStyleID,
-			it.Status, it.ProductionID, formatTime(it.CreatedAt), formatTime(it.UpdatedAt)); err != nil {
+			it.Status, it.ProductionID, "", formatTime(it.CreatedAt), formatTime(it.UpdatedAt)); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
@@ -389,4 +409,65 @@ func (s *Store) DeletePlan(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return tx.Commit()
+}
+
+// UpdatePlanSchedule sets the auto switch and role profiles of a plan.
+// ErrNotFound for an unknown plan.
+func (s *Store) UpdatePlanSchedule(ctx context.Context, id string, autoEnabled bool, roles map[string]string) (ContentPlan, error) {
+	if roles == nil {
+		roles = map[string]string{}
+	}
+	b, err := json.Marshal(roles)
+	if err != nil {
+		return ContentPlan{}, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE content_plans SET auto_enabled=?, roles=?, updated_at=? WHERE id=?`,
+		boolInt(autoEnabled), string(b), formatTime(time.Now()), id)
+	if err != nil {
+		return ContentPlan{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ContentPlan{}, ErrNotFound
+	}
+	return s.GetPlan(ctx, id)
+}
+
+// SetItemScheduleError records (or, with an empty msg, clears) why the
+// scheduler cannot produce an item. Only direncanakan items take it: ErrNotFound
+// for an unknown item, an error wrapping ErrConflict otherwise.
+func (s *Store) SetItemScheduleError(ctx context.Context, itemID, msg string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE plan_items SET schedule_error=?, updated_at=? WHERE id=? AND status=?`,
+		msg, formatTime(time.Now()), itemID, PlanItemPlanned)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := s.GetPlanItem(ctx, itemID); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: item sudah diproduksi", ErrConflict)
+	}
+	return nil
+}
+
+// ScheduledItems returns direncanakan items without a schedule error whose
+// plan has auto on, in queue order: date, plan created_at, slot.
+func (s *Store) ScheduledItems(ctx context.Context) ([]PlanItem, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+prefixCols("i.", itemCols)+` FROM plan_items i JOIN content_plans p ON p.id=i.plan_id
+		WHERE i.status=? AND i.schedule_error='' AND p.auto_enabled=1
+		ORDER BY i.date, p.created_at, p.rowid, i.slot, i.rowid`, PlanItemPlanned)
+	if err != nil {
+		return nil, err
+	}
+	return collectPlanItems(rows)
+}
+
+// ActiveLinkedProductions counts distinct productions linked to a diproduksi
+// plan item that have a queued or running task.
+func (s *Store) ActiveLinkedProductions(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT i.production_id) FROM plan_items i
+		JOIN tasks t ON t.production_id=i.production_id
+		WHERE i.status=? AND t.status IN ('queued','running')`, PlanItemProducing).Scan(&n)
+	return n, err
 }
