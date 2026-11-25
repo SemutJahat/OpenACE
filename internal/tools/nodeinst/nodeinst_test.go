@@ -459,3 +459,37 @@ func TestNodeInstallRealDownload(t *testing.T) {
 		t.Logf("npm -> %s", l)
 	}
 }
+
+// TestNodeInstallFailedHasReason polls Status while installs fail: a failed
+// state must always come with its "gagal:" log line.
+func TestNodeInstallFailedHasReason(t *testing.T) {
+	in, _ := newInstaller(t, &site{archive: tarGz(t, goodEntries()), sum: strings.Repeat("a", 64)})
+	stop := make(chan struct{})
+	bad := make(chan Status, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				close(bad)
+				return
+			default:
+			}
+			st := in.Status()
+			if st.State == StateFailed && (len(st.Log) == 0 || !strings.HasPrefix(st.Log[len(st.Log)-1], "gagal:")) {
+				select {
+				case bad <- st:
+				default:
+				}
+			}
+		}
+	}()
+	for range 200 {
+		if err := in.Install(context.Background()); err == nil {
+			t.Fatal("install should fail")
+		}
+	}
+	close(stop)
+	if st, ok := <-bad; ok {
+		t.Fatalf("failed state without its reason: %+v", st)
+	}
+}

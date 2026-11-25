@@ -146,7 +146,13 @@ func (in *Installer) Status() Status {
 func (in *Installer) logf(format string, args ...any) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	in.log = append(in.log, fmt.Sprintf(format, args...))
+	in.appendLogLocked(fmt.Sprintf(format, args...))
+}
+
+// appendLogLocked adds line to the install log, keeping the last
+// maxInstallLog lines. in.mu must be held.
+func (in *Installer) appendLogLocked(line string) {
+	in.log = append(in.log, line)
 	if n := len(in.log) - maxInstallLog; n > 0 {
 		in.log = append(in.log[:0:0], in.log[n:]...)
 	}
@@ -176,16 +182,18 @@ func (in *Installer) Install(ctx context.Context) error {
 	}
 	cancel()
 
+	// The last log line goes in with the end state, so a poll never sees
+	// failed without its reason.
 	in.mu.Lock()
 	in.running = false
 	in.failed = err != nil
-	in.mu.Unlock()
 	if err != nil {
-		in.logf("gagal: %v", err)
-		return err
+		in.appendLogLocked(fmt.Sprintf("gagal: %v", err))
+	} else {
+		in.appendLogLocked(fmt.Sprintf("Node %s terpasang", Version))
 	}
-	in.logf("Node %s terpasang", Version)
-	return nil
+	in.mu.Unlock()
+	return err
 }
 
 func (in *Installer) install(ctx context.Context, name string) error {
