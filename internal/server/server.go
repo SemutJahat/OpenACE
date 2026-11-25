@@ -97,6 +97,9 @@ type Config struct {
 	// YouTube talks to Google for the owner's channel connection and
 	// uploads; nil makes the YouTube routes answer 503 "YouTube tidak aktif".
 	YouTube *youtube.Client
+	// Desktop is set by the desktop app; nil (serve mode) turns the
+	// onboarding off and answers the home routes 404.
+	Desktop Desktop
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -183,6 +186,9 @@ type Server struct {
 	// ytdlpInstalling is set, under setupMu, from the moment an install is
 	// accepted until it ends.
 	ytdlpInstalling bool
+
+	// onboardMu serializes read-modify-write of the onboarding setting.
+	onboardMu sync.Mutex
 
 	// oauth holds the YouTube OAuth flows started by connect.
 	oauth oauthStates
