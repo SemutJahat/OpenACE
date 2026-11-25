@@ -68,15 +68,9 @@ func (r *Running) URL() string { return r.url }
 // Done is closed, or receives an error first, when HTTP stops by itself.
 func (r *Running) Done() <-chan error { return r.done }
 
-// Busy counts the sessions still alive plus the tasks that are running.
-func (r *Running) Busy() int {
-	n := len(r.mgr.List())
-	ts, err := r.st.ListTasksByStatus(context.Background(), pipeline.StatusRunning)
-	if err != nil {
-		return n
-	}
-	return n + len(ts)
-}
+// Busy counts the running tasks plus the live sessions that belong to no
+// task, so a task's own session is not counted twice.
+func (r *Running) Busy() int { return r.srv.Busy(context.Background()) }
 
 // Stop shuts the server down and ends every session. It is safe to call
 // more than once; later calls return the first call's result.
