@@ -115,3 +115,28 @@ func TestPrereqsNodeWithoutInstaller(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/prereqs", nil)
 	wantCode(t, "prereqs", code, body, 200)
 }
+
+// TestRenderRefusedWhileNodeInstalls: a swap must never delete the node
+// folder under a running render, so renders wait out a Node install.
+func TestRenderRefusedWhileNodeInstalls(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "composer")
+	e.srv.setupMu.Lock()
+	e.srv.nodeInstalling = true
+	e.srv.setupMu.Unlock()
+	code, body := e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
+	if code != http.StatusBadRequest || !strings.Contains(body, "Node sedang dipasang") {
+		t.Fatalf("render during node install: %d %s", code, body)
+	}
+	if f.exists("log") {
+		t.Fatal("a render ran during the Node install")
+	}
+	e.srv.setupMu.Lock()
+	e.srv.nodeInstalling = false
+	e.srv.setupMu.Unlock()
+	code, body = e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
+	if code != http.StatusOK {
+		t.Fatalf("render after node install: %d %s", code, body)
+	}
+}

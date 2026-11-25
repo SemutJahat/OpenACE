@@ -14,6 +14,8 @@ const (
 	errRenderBusy = "render sedang berjalan atau mengantre; tunggu sampai selesai lalu siapkan ulang"
 	errClosing    = "server sedang berhenti"
 	// errRenderDuringSetup answers a render asked for while setup runs.
+	// errRenderDuringNode answers a render asked for while Node installs.
+	errRenderDuringNode  = "Node sedang dipasang; tunggu sampai selesai lalu ulangi render"
 	errRenderDuringSetup = "setup Remotion sedang berjalan; tunggu sampai selesai lalu ulangi render"
 )
 

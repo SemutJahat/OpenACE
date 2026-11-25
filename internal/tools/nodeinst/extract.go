@@ -17,10 +17,11 @@ import (
 // crafted archive cannot fill the disk.
 const maxExtracted int64 = 1 << 30
 
-// target maps an archive entry name to a path under dest. The archive's
+// target maps an archive entry name to a slash path relative to the extraction
+// root. The archive's
 // single top folder (node-vX-os-arch/) is dropped. Absolute names and any
 // ".." component are refused. ok is false for the top folder itself.
-func target(dest, name string) (p string, ok bool, err error) {
+func target(name string) (p string, ok bool, err error) {
 	name = strings.ReplaceAll(name, "\\", "/")
 	if strings.HasPrefix(name, "/") || (len(name) > 1 && name[1] == ':') {
 		return "", false, fmt.Errorf("entri arsip memakai path absolut: %q", name)
@@ -35,18 +36,18 @@ func target(dest, name string) (p string, ok bool, err error) {
 	if len(parts) < 2 || rel == "." || rel == "" {
 		return "", false, nil
 	}
-	return filepath.Join(dest, filepath.FromSlash(rel)), true, nil
+	return rel, true, nil
 }
 
 // checkLink refuses a symlink whose target is absolute or resolves outside
-// dest.
-func checkLink(dest, linkPath, linkname string) error {
-	if filepath.IsAbs(linkname) || strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, "\\") {
+// the root (rel is the link's own root-relative path). os.Root enforces the
+// same on disk; this gives the clear message.
+func checkLink(rel, linkname string) error {
+	if strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, "\\") || filepath.IsAbs(linkname) {
 		return fmt.Errorf("symlink menunjuk ke path absolut: %q", linkname)
 	}
-	resolved := filepath.Join(filepath.Dir(linkPath), filepath.FromSlash(linkname))
-	rel, err := filepath.Rel(dest, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	resolved := path.Join(path.Dir(rel), strings.ReplaceAll(linkname, "\\", "/"))
+	if resolved == ".." || strings.HasPrefix(resolved, "../") {
 		return fmt.Errorf("symlink keluar dari folder tujuan: %q", linkname)
 	}
 	return nil
@@ -54,6 +55,11 @@ func checkLink(dest, linkPath, linkname string) error {
 
 // extractTarGz unpacks a Node tar.gz into dest.
 func extractTarGz(r io.Reader, dest string) error {
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
@@ -69,7 +75,10 @@ func extractTarGz(r io.Reader, dest string) error {
 		if err != nil {
 			return err
 		}
-		p, ok, err := target(dest, h.Name)
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		p, ok, err := target(h.Name)
 		if err != nil {
 			return err
 		}
@@ -78,7 +87,7 @@ func extractTarGz(r io.Reader, dest string) error {
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(p, 0o755); err != nil {
+			if err := root.MkdirAll(p, 0o755); err != nil {
 				return err
 			}
 		case tar.TypeReg:
@@ -86,11 +95,26 @@ func extractTarGz(r io.Reader, dest string) error {
 			if total > maxExtracted {
 				return errors.New("arsip terlalu besar setelah diekstrak")
 			}
-			if err := writeFile(p, tr, h.FileInfo().Mode()); err != nil {
+			if err := writeFile(root, p, tr, h.FileInfo().Mode()); err != nil {
 				return err
 			}
 		case tar.TypeSymlink:
-			if err := makeLink(dest, p, h.Linkname); err != nil {
+			if err := makeLink(root, p, h.Linkname); err != nil {
+				return err
+			}
+		case tar.TypeLink:
+			// A hard link must name an earlier entry of the same archive.
+			old, ok, err := target(h.Linkname)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("hard link tanpa target: %q", h.Name)
+			}
+			if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
+				return err
+			}
+			if err := root.Link(old, p); err != nil {
 				return err
 			}
 		default:
@@ -102,13 +126,18 @@ func extractTarGz(r io.Reader, dest string) error {
 
 // extractZip unpacks a Node zip into dest.
 func extractZip(r io.ReaderAt, size int64, dest string) error {
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return err
 	}
 	var total int64
 	for _, f := range zr.File {
-		p, ok, err := target(dest, f.Name)
+		p, ok, err := target(f.Name)
 		if err != nil {
 			return err
 		}
@@ -118,7 +147,7 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 		mode := f.Mode()
 		switch {
 		case mode.IsDir():
-			if err := os.MkdirAll(p, 0o755); err != nil {
+			if err := root.MkdirAll(p, 0o755); err != nil {
 				return err
 			}
 		case mode&os.ModeSymlink != 0:
@@ -131,7 +160,7 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 			if err != nil {
 				return err
 			}
-			if err := makeLink(dest, p, string(b)); err != nil {
+			if err := makeLink(root, p, string(b)); err != nil {
 				return err
 			}
 		case mode.IsRegular():
@@ -143,7 +172,7 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 			if err != nil {
 				return err
 			}
-			err = writeFile(p, rc, mode)
+			err = writeFile(root, p, rc, mode)
 			rc.Close()
 			if err != nil {
 				return err
@@ -155,26 +184,26 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 	return nil
 }
 
-func makeLink(dest, p, linkname string) error {
-	if err := checkLink(dest, p, linkname); err != nil {
+func makeLink(root *os.Root, p, linkname string) error {
+	if err := checkLink(p, linkname); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
 		return err
 	}
-	return os.Symlink(linkname, p)
+	return root.Symlink(linkname, p)
 }
 
-// writeFile creates p from r, keeping the executable bits of mode.
-func writeFile(p string, r io.Reader, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+// writeFile creates p under root from r, keeping the executable bits of mode.
+func writeFile(root *os.Root, p string, r io.Reader, mode os.FileMode) error {
+	if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
 		return err
 	}
 	perm := os.FileMode(0o644)
 	if mode&0o111 != 0 {
 		perm = 0o755
 	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	f, err := root.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}

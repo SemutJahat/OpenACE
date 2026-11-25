@@ -227,6 +227,76 @@ func TestNodeInstallRejectsEscapes(t *testing.T) {
 	}
 }
 
+// TestNodeExtractRejectsSymlinkChain: x -> ".", then x/y -> "..", then a file
+// through y must not land outside the destination.
+func TestNodeExtractRejectsSymlinkChain(t *testing.T) {
+	top := "node-" + Version + "-darwin-arm64/"
+	chain := []entry{
+		{name: top + "x", link: ".", mode: 0o755},
+		{name: top + "x/y", link: "..", mode: 0o755},
+		{name: top + "y/evil", body: "x", mode: 0o644},
+	}
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "dest")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractTarGz(bytes.NewReader(tarGz(t, chain)), dest); err == nil {
+		t.Fatal("tar chain accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(parent, "evil")); !os.IsNotExist(err) {
+		t.Fatalf("file escaped: %v", err)
+	}
+	// Same chain from a zip (symlink entries carry the target as content).
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, e := range chain {
+		h := &zip.FileHeader{Name: e.name}
+		h.SetMode(os.FileMode(e.mode))
+		if e.link != "" {
+			h.SetMode(os.ModeSymlink | 0o755)
+		}
+		w, _ := zw.CreateHeader(h)
+		if e.link != "" {
+			_, _ = w.Write([]byte(e.link))
+		} else {
+			_, _ = w.Write([]byte(e.body))
+		}
+	}
+	_ = zw.Close()
+	dest2 := filepath.Join(parent, "dest2")
+	if err := os.Mkdir(dest2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractZip(bytes.NewReader(buf.Bytes()), int64(buf.Len()), dest2); err == nil {
+		t.Fatal("zip chain accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(parent, "evil")); !os.IsNotExist(err) {
+		t.Fatalf("file escaped via zip: %v", err)
+	}
+}
+
+func TestNodeExtractSkipsGlobalHeaderAndHardLinks(t *testing.T) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	top := "node-" + Version + "-darwin-arm64/"
+	_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, Name: "pax_global_header", PAXRecords: map[string]string{"comment": "abc"}})
+	_ = tw.WriteHeader(&tar.Header{Name: top + "a", Mode: 0o755, Size: 1, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("x"))
+	_ = tw.WriteHeader(&tar.Header{Name: top + "b", Linkname: top + "a", Typeflag: tar.TypeLink})
+	_ = tw.WriteHeader(&tar.Header{Name: top + "c", Linkname: "../../etc/passwd", Typeflag: tar.TypeLink})
+	_ = tw.Close()
+	_ = gz.Close()
+	dest := t.TempDir()
+	if err := extractTarGz(bytes.NewReader(buf.Bytes()), dest); err == nil {
+		t.Fatal("escaping hard link accepted")
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "b")); err != nil || string(b) != "x" {
+		t.Fatalf("hard link b: %q %v", b, err)
+	}
+}
+
 func TestNodeInstallZip(t *testing.T) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -321,5 +391,29 @@ func TestNodeInstallTooLarge(t *testing.T) {
 	err := in.Install(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "lebih dari") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// TestNodeInstallRealDownload is a manual check against nodejs.org; it runs
+// only with NODEINST_REAL=1 and installs into a fresh temp home.
+func TestNodeInstallRealDownload(t *testing.T) {
+	if os.Getenv("NODEINST_REAL") != "1" {
+		t.Skip("set NODEINST_REAL=1 to download the real Node archive")
+	}
+	home, err := os.MkdirTemp("", "oa-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	in := &Installer{Home: home, GOOS: "darwin", GOARCH: "arm64"}
+	if err := in.Install(context.Background()); err != nil {
+		t.Fatalf("%v\n%v", err, in.Status().Log)
+	}
+	t.Logf("log: %v", in.Status().Log)
+	t.Logf("node: %s", in.NodePath())
+	if l, err := os.Readlink(filepath.Join(home, "bin", "node", "bin", "npm")); err != nil {
+		t.Fatal(err)
+	} else {
+		t.Logf("npm -> %s", l)
 	}
 }
