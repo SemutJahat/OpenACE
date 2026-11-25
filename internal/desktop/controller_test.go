@@ -24,11 +24,20 @@ type fakeRunner struct {
 	stops atomic.Int32
 	// gate, when not nil, makes Stop wait until it is closed.
 	gate chan struct{}
-	done chan error
+	// busyGate, when not nil, makes Busy signal busyIn, then wait until
+	// busyGate is closed.
+	busyGate, busyIn chan struct{}
+	done             chan error
 }
 
 func (r *fakeRunner) URL() string        { return "http://" + r.ln.Addr().String() + "/" }
-func (r *fakeRunner) Busy() int          { return int(r.busy.Load()) }
+func (r *fakeRunner) Busy() int {
+	if r.busyGate != nil {
+		r.busyIn <- struct{}{}
+		<-r.busyGate
+	}
+	return int(r.busy.Load())
+}
 func (r *fakeRunner) Done() <-chan error { return r.done }
 func (r *fakeRunner) Stop() error {
 	if r.gate != nil {
@@ -149,7 +158,10 @@ func TestControllerSetsHome(t *testing.T) {
 	c, f, _ := newController(t, AppConfig{Home: home, Port: freePort(t)})
 	launch(t, c)
 	rs := f.all()
-	if len(rs) != 1 || rs[0].home != home {
+	if len(rs) != 1 {
+		t.Fatalf("%d starts, want 1", len(rs))
+	}
+	if rs[0].home != home {
 		t.Fatalf("Start saw OPENACE_HOME %q, want %q", rs[0].home, home)
 	}
 }
@@ -304,11 +316,41 @@ func TestUseHomeReturnsBeforeRestart(t *testing.T) {
 	}
 }
 
+// TestUseHomeDoesNotHoldLockDuringIO: while UseHome reads Busy (the
+// database), the Controller's other methods, such as the quit check's
+// Busy on the main thread, must not wait for it.
+func TestUseHomeDoesNotHoldLockDuringIO(t *testing.T) {
+	c, f, _ := newController(t, AppConfig{Home: t.TempDir(), Port: freePort(t)})
+	launch(t, c)
+	first := f.all()[0]
+	gate := make(chan struct{})
+	first.busyGate, first.busyIn = gate, make(chan struct{}, 8)
+	returned := make(chan error, 1)
+	go func() { returned <- c.UseHome(t.TempDir()) }()
+	<-first.busyIn // UseHome is inside Busy
+	got := make(chan int, 1)
+	go func() { got <- c.Port() }()
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		close(gate)
+		t.Fatal("Port() waited for UseHome's Busy call")
+	}
+	if err := c.UseHome(t.TempDir()); err == nil {
+		t.Fatal("a second UseHome while the first is checking should fail")
+	}
+	close(gate)
+	if err := <-returned; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestStopCancelsPendingSwitch: quitting while a switch waits stops the
 // server and starts nothing new.
 func TestStopCancelsPendingSwitch(t *testing.T) {
 	c, f, rl := newController(t, AppConfig{Home: t.TempDir(), Port: freePort(t)})
-	c.RestartDelay = 100 * time.Millisecond
+	// Long enough that Stop always comes first; Stop ends the wait.
+	c.RestartDelay = 10 * time.Second
 	launch(t, c)
 	next := t.TempDir()
 	if err := c.UseHome(next); err != nil {
@@ -317,7 +359,13 @@ func TestStopCancelsPendingSwitch(t *testing.T) {
 	if err := c.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	c.wait()
+	waited := make(chan struct{})
+	go func() { c.wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pending switch kept waiting after Stop")
+	}
 	rs := f.all()
 	if len(rs) != 1 || rs[0].stops.Load() != 1 || len(rl.all()) != 0 {
 		t.Fatalf("starts %d, stops %d, reloads %d; want 1, 1, 0", len(rs), rs[0].stops.Load(), len(rl.all()))

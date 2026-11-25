@@ -76,17 +76,23 @@ func main() {
 	}
 
 	// quitting is set once a quit is going ahead, so closing the window then
-	// really closes it; quitConfirmed lets the quit the owner confirmed
-	// through.
-	var quitting, quitConfirmed atomic.Bool
+	// really closes it. guard asks before a quit stops running tasks, but
+	// never during a logout, restart or shutdown, which a cancelled quit
+	// would cancel.
+	var quitting atomic.Bool
+	var guard desktop.QuitGuard
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		if quitConfirmed.Swap(false) {
+		ending := sessionEnding()
+		n := 0
+		if !ending {
+			n = c.Busy()
+		}
+		switch guard.Decide(n, ending) {
+		case desktop.QuitNow:
 			quitting.Store(true)
 			return
-		}
-		n := c.Busy()
-		if n == 0 {
-			quitting.Store(true)
+		case desktop.QuitWait:
+			e.PreventDefault() // the dialog is already open
 			return
 		}
 		e.PreventDefault()
@@ -94,8 +100,9 @@ func main() {
 			res, err := mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageWarning,
 				Message: fmt.Sprintf("Ada %d tugas berjalan. Keluar akan menghentikan semuanya; tugas dilanjutkan saat OpenACE dibuka lagi.", n),
 				Buttons: []string{"Keluar", "Batal"}, DefaultButton: 1, CancelButton: 1})
-			if err == nil && res.Button == 0 {
-				quitConfirmed.Store(true)
+			yes := err == nil && res.Button == 0
+			guard.Answered(yes)
+			if yes {
 				mygo.App.Quit()
 			}
 		}()
@@ -106,6 +113,9 @@ func main() {
 	mygo.App.OnSecondInstance(func([]string, string) { showWindow() })
 
 	mygo.App.WhenReady(func() {
+		if err := watchSessionEnd(); err != nil {
+			log.Printf("openace: pantau logout: %v", err)
+		}
 		// Starting the server and its dialogs block: off the main thread.
 		go func() {
 			if !launch(c) {

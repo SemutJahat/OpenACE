@@ -62,7 +62,9 @@ type Controller struct {
 	port      int
 	switching bool
 	stopped   bool
-	pending   sync.WaitGroup
+	// stopCh is closed by Stop, so a pending switch stops waiting.
+	stopCh  chan struct{}
+	pending sync.WaitGroup
 }
 
 // Launch reads app.json, points OPENACE_HOME at its home when it names one,
@@ -84,6 +86,7 @@ func (c *Controller) Launch(ctx context.Context) (Runner, error) {
 	}
 	c.mu.Lock()
 	c.ctx, c.run, c.port, c.stopped = ctx, r, port, false
+	c.stopCh = make(chan struct{})
 	c.mu.Unlock()
 	return r, nil
 }
@@ -146,6 +149,9 @@ func (c *Controller) Stop() error {
 	defer c.switchMu.Unlock()
 	c.mu.Lock()
 	r := c.run
+	if c.stopCh != nil && !c.stopped {
+		close(c.stopCh)
+	}
 	c.run, c.stopped = nil, true
 	c.mu.Unlock()
 	if r == nil {
@@ -161,14 +167,31 @@ func (c *Controller) Stop() error {
 // saved and started again and OnRestartError gets the error. UseHome
 // refuses with ErrBusy while work runs.
 func (c *Controller) UseHome(dir string) error {
+	// The lock is held only to claim the switch: Busy reads the database
+	// and SaveConfig syncs to disk, and Busy() (the quit check on the main
+	// thread) must not wait for them.
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	switch {
 	case c.run == nil:
+		c.mu.Unlock()
 		return errNotRunning
 	case c.switching:
+		c.mu.Unlock()
 		return errSwitching
-	case c.run.Busy() > 0:
+	}
+	r, stopCh := c.run, c.stopCh
+	c.switching = true
+	c.mu.Unlock()
+	started := false
+	defer func() {
+		if !started {
+			c.mu.Lock()
+			c.switching = false
+			c.mu.Unlock()
+		}
+	}()
+
+	if r.Busy() > 0 {
 		return ErrBusy
 	}
 	cfg, err := LoadConfig(c.ConfigPath)
@@ -180,15 +203,26 @@ func (c *Controller) UseHome(dir string) error {
 	if err := SaveConfig(c.ConfigPath, cfg); err != nil {
 		return err
 	}
-	c.switching = true
 	delay := c.RestartDelay
 	if delay <= 0 {
 		delay = defaultRestartDelay
 	}
+	started = true
 	c.pending.Add(1)
 	go func() {
 		defer c.pending.Done()
-		time.Sleep(delay)
+		t := time.NewTimer(delay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-stopCh:
+			// The app is quitting: no restart, app.json keeps dir for
+			// the next launch.
+			c.mu.Lock()
+			c.switching = false
+			c.mu.Unlock()
+			return
+		}
 		if err := c.switchHome(old, dir); err != nil {
 			if c.OnRestartError != nil {
 				c.OnRestartError(err)
