@@ -25,6 +25,7 @@ import (
 	"openace/internal/skills"
 	"openace/internal/store"
 	"openace/internal/tools/fetch"
+	"openace/internal/tools/nodeinst"
 	"openace/internal/tools/stt"
 	"openace/internal/tools/youtube"
 )
@@ -88,6 +89,9 @@ type Config struct {
 	Fetch *fetch.Tools
 	// Installer installs the managed yt-dlp; nil refuses the install route.
 	Installer *fetch.Installer
+	// Node installs the managed Node.js that renders prefer; nil refuses
+	// the Node install route.
+	Node *nodeinst.Installer
 	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
 	STT *stt.Client
 	// UploadsRoot is <home>/uploads, where reference videos wait for the
@@ -183,6 +187,9 @@ type Server struct {
 	// ytdlpInstalling is set, under setupMu, from the moment an install is
 	// accepted until it ends.
 	ytdlpInstalling bool
+	// nodeInstalling is the same for the managed Node, which must not be
+	// swapped while a setup or render uses it and blocks setup meanwhile.
+	nodeInstalling bool
 
 	// oauth holds the YouTube OAuth flows started by connect.
 	oauth oauthStates

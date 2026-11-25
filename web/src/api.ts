@@ -230,9 +230,19 @@ export interface FfmpegStatus {
   source: string
 }
 
+export interface NodeStatus {
+  path: string
+  version: string
+  managed: boolean
+  wanted: string
+  state: string
+  log: string[] | null
+}
+
 export interface Prereqs {
   ytdlp: YtdlpStatus
   ffmpeg: FfmpegStatus
+  node: NodeStatus
 }
 
 export interface UploadedVideo {
@@ -507,6 +517,7 @@ export function uploadSourceVideo(file: File, onProgress: (percent: number) => v
 }
 
 export const getPrereqs = () => request<Prereqs>("/api/prereqs")
+export const installNode = () => request<void>("/api/prereqs/node/install", { method: "POST" })
 export const installYtdlp = () => request<void>("/api/prereqs/yt-dlp/install", { method: "POST" })
 
 export const listProductions = (kind = "content") =>

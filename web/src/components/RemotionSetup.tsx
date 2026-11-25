@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { getRemotion, setupRemotion, type RemotionStatus } from "../api"
+import { getPrereqs, getRemotion, installNode, setupRemotion, type NodeStatus, type RemotionStatus } from "../api"
+import { nodeAction } from "../prereqs"
 import { remotionStateLabel } from "../board"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -11,12 +12,19 @@ import { readyBadge } from "../statusMeta"
 
 export default function RemotionSetup() {
   const [st, setSt] = useState<RemotionStatus | null>(null)
+  const [node, setNode] = useState<NodeStatus | null>(null)
   const [error, setError] = useState("")
+  // Setelah 202 server bisa baru beralih ke "installing" sebentar kemudian: pantau sampai selesai.
+  const [watching, setWatching] = useState(false)
+  const watch = useRef({ seen: false, polls: 0 })
   const logRef = useRef<HTMLPreElement>(null)
+  const nodeLogRef = useRef<HTMLPreElement>(null)
 
   const load = useCallback(async () => {
     try {
-      setSt(await getRemotion())
+      const [r, p] = await Promise.all([getRemotion(), getPrereqs()])
+      setSt(r)
+      setNode(p.node)
       setError("")
     } catch (e) {
       setError((e as Error).message)
@@ -26,18 +34,56 @@ export default function RemotionSetup() {
     load()
   }, [load])
 
+  const nodeState = node?.state
+  const nodeInstalling = nodeState === "installing" || watching
   const installing = st?.state === "installing"
   useEffect(() => {
     if (!installing) return
     const id = setInterval(load, 2000)
     return () => clearInterval(id)
   }, [installing, load])
+  // Pantau pemasangan Node selama server melaporkan "installing", dan sesaat setelah dimulai
+  // sampai terlihat selesai.
+  useEffect(() => {
+    const w = watch.current
+    if (watching) {
+      if (nodeState === "installing") w.seen = true
+      if ((w.seen && (nodeState === "ready" || nodeState === "failed")) || (!w.seen && w.polls >= 10)) {
+        setWatching(false)
+        return
+      }
+    } else if (nodeState !== "installing") return
+    const id = setTimeout(() => {
+      if (watching) w.polls++
+      load()
+    }, 1000)
+    return () => clearTimeout(id)
+  }, [watching, nodeState, node, load])
 
   const lines = st?.log ?? []
   useEffect(() => {
     const el = logRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [lines.length])
+  const nodeLines = node?.log ?? []
+  useEffect(() => {
+    const el = nodeLogRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [nodeLines.length])
+
+  async function setupNode() {
+    setError("")
+    try {
+      await installNode()
+      watch.current = { seen: false, polls: 0 }
+      setWatching(true)
+      toast.success("Pemasangan Node dimulai.")
+    } catch (e) {
+      setError((e as Error).message)
+      toast.error((e as Error).message)
+    }
+    await load()
+  }
 
   async function setup() {
     setError("")
@@ -51,6 +97,7 @@ export default function RemotionSetup() {
     await load()
   }
 
+  const action = node ? nodeAction({ node }) : null
   return (
     <Card>
       <CardHeader>
@@ -69,6 +116,11 @@ export default function RemotionSetup() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">Node.js:</span>
               <span className="text-muted-foreground">{st.node || "Node.js tidak ditemukan"}</span>
+              {action && (
+                <Button size="sm" variant="outline" disabled={nodeInstalling} onClick={setupNode}>
+                  {action === "install" ? "Pasang Node" : "Perbarui Node"}
+                </Button>
+              )}
               <span className="font-medium">Status:</span>
               <Badge
                 variant="outline"
@@ -77,7 +129,12 @@ export default function RemotionSetup() {
                 {remotionStateLabel(st.state)}
               </Badge>
             </div>
-            <Button disabled={installing || !st.node} onClick={setup}>
+            {nodeLines.length > 0 && (
+              <pre ref={nodeLogRef} className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">
+                {nodeLines.join("\n")}
+              </pre>
+            )}
+            <Button disabled={installing || nodeInstalling || !st.node} onClick={setup}>
               {st.state === "ready" || st.state === "outdated" || st.state === "failed" ? "Siapkan ulang" : "Siapkan Remotion"}
             </Button>
             <p className="text-xs text-muted-foreground">
