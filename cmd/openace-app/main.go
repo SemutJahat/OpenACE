@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -130,12 +131,19 @@ func main() {
 			}
 		}()
 	})
+	// The server stops once, from OnQuit or after Run. On Windows a logout
+	// fires OnQuit (without OnBeforeQuit) and the process may be killed right
+	// after, so stopping here is what makes it clean.
+	stop := sync.OnceFunc(func() {
+		if err := c.Stop(); err != nil {
+			log.Printf("openace: server berhenti dengan galat: %v", err)
+		}
+	})
+	mygo.App.OnQuit(stop)
 	if err := mygo.App.Run(); err != nil {
 		log.Printf("openace: %v", err)
 	}
-	if err := c.Stop(); err != nil {
-		log.Printf("openace: server berhenti dengan galat: %v", err)
-	}
+	stop()
 }
 
 // configPath is $OPENACE_APP_CONFIG (tests and development), else app.json
