@@ -352,3 +352,24 @@ func (l *Library) SaveTeam(ctx context.Context, t Team) error {
 func (l *Library) DeleteTeam(ctx context.Context, id string) error {
 	return notFound(l.st.DeleteTeam(ctx, id))
 }
+
+// SetMissingDefaultProfile gives profileID to every role without a default
+// profile and returns how many roles changed.
+func (l *Library) SetMissingDefaultProfile(ctx context.Context, profileID string) (int, error) {
+	roles, err := l.Roles(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range roles {
+		if r.DefaultProfileID != "" {
+			continue
+		}
+		r.DefaultProfileID = profileID
+		if err := l.putRole(ctx, r); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
