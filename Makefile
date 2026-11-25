@@ -1,4 +1,4 @@
-.PHONY: build dev test
+.PHONY: build dev test app app-dev
 
 build:
 	cd web && npm ci && npm run build
@@ -15,3 +15,12 @@ dev:
 test:
 	go test ./...
 	cd web && npm test -- --run
+
+# macOS desktop app (MyGo): OpenACE.app and a .dmg in build/.
+app:
+	cd web && npm ci && npm run build
+	@git checkout web/dist/.gitkeep 2>/dev/null || touch web/dist/.gitkeep
+	go tool mygo build -platform darwin/universal -o ../../build ./cmd/openace-app
+
+app-dev:
+	go tool mygo dev ./cmd/openace-app
