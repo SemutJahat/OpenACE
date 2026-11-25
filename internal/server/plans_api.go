@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,32 +37,41 @@ func init() {
 		mux.HandleFunc("PATCH /api/plan-items/{id}", s.patchPlanItem)
 		mux.HandleFunc("DELETE /api/plan-items/{id}", s.deletePlanItem)
 		mux.HandleFunc("POST /api/plan-items/{id}/produce", s.producePlanItem)
+		mux.HandleFunc("PATCH /api/plans/{id}", s.patchPlan)
+		mux.HandleFunc("POST /api/plan-items/{id}/retry-schedule", s.retryItemSchedule)
+		mux.HandleFunc("GET /api/settings/schedule", s.getScheduleSettings)
+		mux.HandleFunc("PUT /api/settings/schedule", s.putScheduleSettings)
 	})
 }
 
 type planJSON struct {
-	ID                 string    `json:"id"`
-	PersonaID          string    `json:"personaId"`
-	PersonaName        string    `json:"personaName"`
-	PersonaMissing     bool      `json:"personaMissing"`
-	CopywritingID      string    `json:"copywritingId"`
-	CopywritingName    string    `json:"copywritingName"`
-	CopywritingMissing bool      `json:"copywritingMissing"`
-	VisualStyleID      string    `json:"visualStyleId"`
-	VisualStyleName    string    `json:"visualStyleName"`
-	VisualStyleMissing bool      `json:"visualStyleMissing"`
-	StartDate          string    `json:"startDate"`
-	EndDate            string    `json:"endDate"`
-	Days               int       `json:"days"`
-	PerDay             int       `json:"perDay"`
-	GenerateMode       string    `json:"generateMode"`
-	GenerateDaysBefore int       `json:"generateDaysBefore"`
-	Direction          string    `json:"direction"`
-	JobID              string    `json:"jobId"`
-	Status             string    `json:"status"`
-	Rebuilding         bool      `json:"rebuilding"`
-	ItemCount          int       `json:"itemCount"`
-	CreatedAt          time.Time `json:"createdAt"`
+	ID                 string            `json:"id"`
+	PersonaID          string            `json:"personaId"`
+	PersonaName        string            `json:"personaName"`
+	PersonaMissing     bool              `json:"personaMissing"`
+	CopywritingID      string            `json:"copywritingId"`
+	CopywritingName    string            `json:"copywritingName"`
+	CopywritingMissing bool              `json:"copywritingMissing"`
+	VisualStyleID      string            `json:"visualStyleId"`
+	VisualStyleName    string            `json:"visualStyleName"`
+	VisualStyleMissing bool              `json:"visualStyleMissing"`
+	StartDate          string            `json:"startDate"`
+	EndDate            string            `json:"endDate"`
+	Days               int               `json:"days"`
+	PerDay             int               `json:"perDay"`
+	GenerateMode       string            `json:"generateMode"`
+	GenerateDaysBefore int               `json:"generateDaysBefore"`
+	Direction          string            `json:"direction"`
+	JobID              string            `json:"jobId"`
+	Status             string            `json:"status"`
+	Rebuilding         bool              `json:"rebuilding"`
+	ItemCount          int               `json:"itemCount"`
+	CreatedAt          time.Time         `json:"createdAt"`
+	AutoEnabled        bool              `json:"autoEnabled"`
+	Roles              map[string]string `json:"roles"`
+	// ScheduleBlock is why the scheduler cannot run this plan, "" when it can
+	// or when auto is off.
+	ScheduleBlock string `json:"scheduleBlock"`
 }
 
 // planStatus derives a plan's status from its items and its job. prod is nil
@@ -108,7 +118,17 @@ func (s *Server) planOut(ctx context.Context, p store.ContentPlan, itemCount int
 	out := planJSON{ID: p.ID, PersonaID: p.PersonaID, CopywritingID: p.CopywritingID, VisualStyleID: p.VisualStyleID,
 		StartDate: p.StartDate, EndDate: addDays(p.StartDate, p.Days-1), Days: p.Days, PerDay: p.PerDay,
 		GenerateMode: p.GenerateMode, GenerateDaysBefore: p.GenerateDaysBefore, Direction: p.Direction,
-		JobID: p.ProductionID, ItemCount: itemCount, CreatedAt: p.CreatedAt}
+		JobID: p.ProductionID, ItemCount: itemCount, CreatedAt: p.CreatedAt, AutoEnabled: p.AutoEnabled, Roles: p.Roles}
+	if out.Roles == nil {
+		out.Roles = map[string]string{}
+	}
+	if p.AutoEnabled {
+		blk, err := s.schedulePlanBlock(ctx, p)
+		if err != nil {
+			return out, err
+		}
+		out.ScheduleBlock = blk
+	}
 	if pe, err := st.GetPersona(ctx, p.PersonaID); err == nil {
 		out.PersonaName = pe.Name
 	} else if errors.Is(err, store.ErrNotFound) {
@@ -185,16 +205,18 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		PersonaID          string `json:"personaId"`
-		CopywritingID      string `json:"copywritingId"`
-		VisualStyleID      string `json:"visualStyleId"`
-		StartDate          string `json:"startDate"`
-		Days               int    `json:"days"`
-		PerDay             int    `json:"perDay"`
-		GenerateMode       string `json:"generateMode"`
-		GenerateDaysBefore int    `json:"generateDaysBefore"`
-		Direction          string `json:"direction"`
-		ProfileID          string `json:"profileId"`
+		PersonaID          string            `json:"personaId"`
+		CopywritingID      string            `json:"copywritingId"`
+		VisualStyleID      string            `json:"visualStyleId"`
+		StartDate          string            `json:"startDate"`
+		Days               int               `json:"days"`
+		PerDay             int               `json:"perDay"`
+		GenerateMode       string            `json:"generateMode"`
+		GenerateDaysBefore int               `json:"generateDaysBefore"`
+		Direction          string            `json:"direction"`
+		ProfileID          string            `json:"profileId"`
+		AutoEnabled        *bool             `json:"autoEnabled"`
+		Roles              map[string]string `json:"roles"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -275,6 +297,12 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, code, msg)
 		return
 	}
+	planRoles, code, msg := s.validatePlanRoles(ctx, req.Roles)
+	if code != 0 {
+		writeError(w, code, msg)
+		return
+	}
+	auto := req.AutoEnabled == nil || *req.AutoEnabled
 	root, err := productionsRoot()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "folder produksi: "+err.Error())
@@ -313,7 +341,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 			plan, err = st.CreatePlan(ctx, store.ContentPlan{PersonaID: persona.ID, CopywritingID: cw.ID,
 				VisualStyleID: vs.ID, StartDate: req.StartDate, Days: req.Days, PerDay: req.PerDay,
 				GenerateMode: req.GenerateMode, GenerateDaysBefore: req.GenerateDaysBefore,
-				Direction: direction, ProductionID: p.ID})
+				Direction: direction, ProductionID: p.ID, AutoEnabled: auto, Roles: planRoles})
 			return err
 		},
 	}
@@ -378,6 +406,14 @@ type planItemJSON struct {
 	ProductionStatus string `json:"productionStatus"`
 	// CanReproduce is true when the item may be produced again.
 	CanReproduce bool `json:"canReproduce"`
+	// ScheduleState is "" for items that are not planned, else off,
+	// scheduled, waiting or error.
+	ScheduleState string `json:"scheduleState"`
+	ScheduleError string `json:"scheduleError"`
+	DueDate       string `json:"dueDate"`
+	// ScheduleErrorStored is true when the error is the stored one (the web
+	// offers Coba lagi only then), not a live blocker.
+	ScheduleErrorStored bool `json:"scheduleErrorStored"`
 }
 
 // prodView is what the item routes need to know about productions: each
@@ -445,17 +481,23 @@ type itemLookup struct {
 	plans              map[string]store.ContentPlan
 	personas, cws, vss map[string]string
 	prods              *prodView
+	planBlocks         map[string]string
 }
 
 func (s *Server) itemLookup(ctx context.Context) (*itemLookup, error) {
 	st := s.cfg.Store
-	l := &itemLookup{plans: map[string]store.ContentPlan{}, personas: map[string]string{}, cws: map[string]string{}, vss: map[string]string{}}
+	l := &itemLookup{planBlocks: map[string]string{}, plans: map[string]store.ContentPlan{}, personas: map[string]string{}, cws: map[string]string{}, vss: map[string]string{}}
 	plans, err := st.ListPlans(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range plans {
 		l.plans[p.ID] = p
+		if p.AutoEnabled {
+			if l.planBlocks[p.ID], err = s.schedulePlanBlock(ctx, p); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if l.prods, err = s.prodView(ctx); err != nil {
 		return nil, err
@@ -496,6 +538,16 @@ func (l *itemLookup) out(it store.PlanItem) planItemJSON {
 	j.CopywritingMissing = !ok
 	j.VisualStyleName, ok = l.vss[it.VisualStyleID]
 	j.VisualStyleMissing = !ok
+	var itemBlock string
+	switch {
+	case j.CopywritingMissing:
+		itemBlock = errNoCopywriting
+	case j.VisualStyleMissing:
+		itemBlock = errNoVisualStyle
+	}
+	planBlock := l.planBlocks[it.PlanID]
+	j.ScheduleState, j.ScheduleError, j.DueDate = itemScheduleState(p, it, planToday(), planBlock, itemBlock)
+	j.ScheduleErrorStored = j.ScheduleState == "error" && j.ScheduleError == it.ScheduleError && itemBlock == "" && planBlock == ""
 	return j
 }
 
@@ -687,7 +739,16 @@ func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
 		itemError(w, err)
 		return
 	}
-	p, tasks, code, msg := s.startPlanItem(ctx, it, plan, req.Roles)
+	roles := map[string]string{}
+	for k, v := range plan.Roles {
+		roles[k] = v
+	}
+	for k, v := range req.Roles {
+		if strings.TrimSpace(v) != "" {
+			roles[k] = v
+		}
+	}
+	p, tasks, code, msg := s.startPlanItem(ctx, it, plan, roles)
 	if code != 0 {
 		writeError(w, code, msg)
 		return
@@ -782,4 +843,156 @@ func (s *Server) deletePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 	s.publishPlan(plan.ID, true)
+}
+
+// validatePlanRoles checks the profiles a plan keeps for the judul-ke-video
+// roles: every key must be a role of the team, an empty value is dropped and
+// every profile must exist. A non-zero code is the answer to send.
+func (s *Server) validatePlanRoles(ctx context.Context, in map[string]string) (map[string]string, int, string) {
+	out := map[string]string{}
+	if len(in) == 0 {
+		return out, 0, ""
+	}
+	lib := s.cfg.Library
+	if lib == nil {
+		return nil, http.StatusServiceUnavailable, errNoLibrary
+	}
+	tpl, err := lib.Team(ctx, catalog.TitleVideoTeam)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return nil, http.StatusConflict, "team " + catalog.TitleVideoTeam + " tidak ada; jalankan ulang OpenACE untuk memulihkannya"
+	} else if err != nil {
+		return nil, http.StatusInternalServerError, err.Error()
+	}
+	known := map[string]bool{}
+	for _, stg := range tpl.Stages {
+		known[stg.Role] = true
+	}
+	for role, id := range in {
+		if !known[role] {
+			return nil, http.StatusBadRequest, "peran " + role + " tidak ada di team " + catalog.TitleVideoTeam
+		}
+		if id = strings.TrimSpace(id); id == "" {
+			continue
+		}
+		if _, err := s.cfg.Store.GetProfile(ctx, id); errors.Is(err, store.ErrNotFound) {
+			return nil, http.StatusBadRequest, "profil untuk peran " + role + " tidak ditemukan"
+		} else if err != nil {
+			return nil, http.StatusInternalServerError, err.Error()
+		}
+		out[role] = id
+	}
+	return out, 0, ""
+}
+
+// patchPlan changes a plan's schedule switch and its role profiles.
+func (s *Server) patchPlan(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AutoEnabled *bool             `json:"autoEnabled"`
+		Roles       map[string]string `json:"roles"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	st := s.cfg.Store
+	fail := func(err error) { writeError(w, http.StatusInternalServerError, err.Error()) }
+	plan, err := st.GetPlan(ctx, r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "rencana tidak ditemukan")
+		return
+	} else if err != nil {
+		fail(err)
+		return
+	}
+	auto, roles := plan.AutoEnabled, plan.Roles
+	if req.AutoEnabled != nil {
+		auto = *req.AutoEnabled
+	}
+	if req.Roles != nil {
+		var code int
+		var msg string
+		if roles, code, msg = s.validatePlanRoles(ctx, req.Roles); code != 0 {
+			writeError(w, code, msg)
+			return
+		}
+	}
+	plan, err = st.UpdatePlanSchedule(ctx, plan.ID, auto, roles)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "rencana tidak ditemukan")
+		return
+	} else if err != nil {
+		fail(err)
+		return
+	}
+	counts, err := st.PlanItemCounts(ctx)
+	if err != nil {
+		fail(err)
+		return
+	}
+	pj, err := s.planOut(ctx, plan, counts[plan.ID])
+	if err != nil {
+		fail(err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pj)
+	s.publishPlan(plan.ID, false)
+}
+
+// retryItemSchedule clears an item's stored schedule error so the scheduler
+// tries it again.
+func (s *Server) retryItemSchedule(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	st := s.cfg.Store
+	id := r.PathValue("id")
+	err := st.SetItemScheduleError(ctx, id, "")
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, errPlanItemGone)
+		return
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "konten ini sudah di-generate")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	it, err := st.GetPlanItem(ctx, id)
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	l, err := s.itemLookup(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, l.out(it))
+	s.publishPlan(it.PlanID, false)
+}
+
+func (s *Server) getScheduleSettings(w http.ResponseWriter, r *http.Request) {
+	v, err := s.cfg.Store.GetSetting(r.Context(), "schedule.parallel")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"parallel": scheduleParallel(v), "block": s.scheduleBanner()})
+}
+
+func (s *Server) putScheduleSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Parallel int `json:"parallel"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Parallel < 1 || req.Parallel > 5 {
+		writeError(w, http.StatusBadRequest, "produksi terjadwal bersamaan harus 1 sampai 5")
+		return
+	}
+	if err := s.cfg.Store.PutSetting(r.Context(), "schedule.parallel", strconv.Itoa(req.Parallel)); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.getScheduleSettings(w, r)
 }
