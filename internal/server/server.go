@@ -118,6 +118,14 @@ type Server struct {
 	// lock just before the re-produce check.
 	testBeforeReproduceCheck func()
 
+	// testBeforeScheduleStart, when set by a test, runs just before the
+	// scheduler starts an item.
+	testBeforeScheduleStart func(store.PlanItem)
+
+	// scheduleMu guards scheduleText, the scheduler's notice for the owner.
+	scheduleMu   sync.Mutex
+	scheduleText string
+
 	// mu serializes persisting sessions, so the store always ends up with
 	// a session's latest state, and guards live.
 	mu sync.Mutex

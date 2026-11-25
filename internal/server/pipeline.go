@@ -324,8 +324,14 @@ func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
 			}
 		}
 	}()
+	schedDone := make(chan struct{})
+	go func() {
+		defer close(schedDone)
+		s.runSchedule(ctx)
+	}()
 	return func() {
 		cancel()
 		<-done
+		<-schedDone
 	}
 }

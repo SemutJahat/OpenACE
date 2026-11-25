@@ -611,42 +611,24 @@ func (s *Server) patchPlanItem(w http.ResponseWriter, r *http.Request) {
 
 const errPlanItemProduced = "item ini sudah diproduksi"
 
-// producePlanItem makes a video from a planned item. A plan has no director
-// profile, so none is started.
-func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Roles map[string]string `json:"roles"`
-	}
-	if r.Body != nil && r.Body != http.NoBody && !readJSON(w, r, &req) {
-		return
-	}
-	ctx := r.Context()
+// startPlanItem turns an item into a Judul ke Video production: the body of
+// the manual button and of the scheduler. A lost race against another start
+// gives 409 errPlanItemProduced; code 0 means it started.
+func (s *Server) startPlanItem(ctx context.Context, it store.PlanItem, plan store.ContentPlan, roles map[string]string) (store.Production, []store.Task, int, string) {
 	st := s.cfg.Store
-	it, err := st.GetPlanItem(ctx, r.PathValue("id"))
-	if err != nil {
-		itemError(w, err)
-		return
-	}
 	if it.Status != store.PlanItemPlanned {
 		pv, err := s.prodView(ctx)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+			return store.Production{}, nil, http.StatusInternalServerError, err.Error()
 		}
 		if !pv.canReproduce(it) {
-			writeError(w, http.StatusConflict, errPlanItemProduced)
-			return
+			return store.Production{}, nil, http.StatusConflict, errPlanItemProduced
 		}
-	}
-	plan, err := st.GetPlan(ctx, it.PlanID)
-	if err != nil {
-		itemError(w, err)
-		return
 	}
 	raced := false
 	p, tasks, code, msg := s.startTitleVideo(ctx, titleVideoInput{
 		Title: it.Title, Goal: it.Goal, Date: it.Date, Direction: plan.Direction, PersonaID: plan.PersonaID,
-		CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Language: "id", Roles: req.Roles,
+		CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Language: "id", Roles: roles,
 		Prepare: func(ctx context.Context, p store.Production) error {
 			var err error
 			if it.Status == store.PlanItemPlanned {
@@ -679,6 +661,34 @@ func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
 		if raced {
 			code, msg = http.StatusConflict, errPlanItemProduced
 		}
+		return store.Production{}, nil, code, msg
+	}
+	return p, tasks, 0, ""
+}
+
+// producePlanItem makes a video from a planned item. A plan has no director
+// profile, so none is started.
+func (s *Server) producePlanItem(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Roles map[string]string `json:"roles"`
+	}
+	if r.Body != nil && r.Body != http.NoBody && !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	st := s.cfg.Store
+	it, err := st.GetPlanItem(ctx, r.PathValue("id"))
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	plan, err := st.GetPlan(ctx, it.PlanID)
+	if err != nil {
+		itemError(w, err)
+		return
+	}
+	p, tasks, code, msg := s.startPlanItem(ctx, it, plan, req.Roles)
+	if code != 0 {
 		writeError(w, code, msg)
 		return
 	}
