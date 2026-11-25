@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
 
+	"openace/internal/pipeline"
 	"openace/internal/store"
 )
 
@@ -72,6 +74,26 @@ func (s *Server) scheduleBanner() string {
 	return s.scheduleText
 }
 
+// planJobActive reports whether the plan's planner job still has a task
+// that is backlog, queued, running or waiting on the owner (the rule of
+// planStatus), i.e. the plan is being rebuilt.
+func (s *Server) planJobActive(ctx context.Context, p store.ContentPlan) (bool, error) {
+	if p.ProductionID == "" {
+		return false, nil
+	}
+	tasks, err := s.cfg.Store.ListTasks(ctx, p.ProductionID)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range tasks {
+		switch t.Status {
+		case pipeline.StatusBacklog, pipeline.StatusQueued, pipeline.StatusRunning, pipeline.StatusNeedsYou:
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // scheduleTick starts the due items, in queue order, while there is a free
 // slot. It holds no lock across a start: a start racing the manual button is
 // settled by the store's conditional link.
@@ -103,6 +125,7 @@ func (s *Server) scheduleTick(ctx context.Context) error {
 	today := planToday()
 	plans := map[string]store.ContentPlan{}
 	planBlocks := map[string]string{}
+	skip := map[string]bool{}
 	for _, it := range items {
 		if free <= 0 {
 			break
@@ -110,12 +133,24 @@ func (s *Server) scheduleTick(ctx context.Context) error {
 		plan, ok := plans[it.PlanID]
 		if !ok {
 			if plan, err = st.GetPlan(ctx, it.PlanID); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					// deleted mid-tick: skip its items
+					skip[it.PlanID] = true
+					plans[it.PlanID] = store.ContentPlan{}
+					continue
+				}
 				return err
 			}
 			plans[it.PlanID] = plan
 			if planBlocks[it.PlanID], err = s.schedulePlanBlock(ctx, plan); err != nil {
 				return err
 			}
+			if skip[it.PlanID], err = s.planJobActive(ctx, plan); err != nil {
+				return err
+			}
+		}
+		if skip[it.PlanID] {
+			continue
 		}
 		if due, _ := scheduleDue(plan, it, today); !due || planBlocks[it.PlanID] != "" {
 			continue
@@ -141,8 +176,13 @@ func (s *Server) scheduleTick(ctx context.Context) error {
 			}
 			s.publishPlan(it.PlanID, false)
 		case http.StatusServiceUnavailable:
+			log.Printf("openace: jadwal otomatis: mesin belum siap: %s", msg)
 			return nil
 		default:
+			// An item deleted between the pick and the start is a skip.
+			if _, gerr := st.GetPlanItem(ctx, it.ID); errors.Is(gerr, store.ErrNotFound) {
+				continue
+			}
 			return fmt.Errorf("%s", msg)
 		}
 	}

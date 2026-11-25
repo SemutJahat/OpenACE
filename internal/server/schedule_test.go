@@ -374,3 +374,55 @@ func TestScheduleTickBeforeMode(t *testing.T) {
 	e.tick(t)
 	wantStatuses(t, e.statuses(t, items), stProduced)
 }
+
+func TestScheduleTickSkipsItemDeletedMidTick(t *testing.T) {
+	e := newSchedEnv(t)
+	e.setParallel(t, "3")
+	_, items := e.plan(t, true, tvRoles(e.prof), 2)
+	e.srv.testBeforeScheduleStart = func(it store.PlanItem) {
+		if it.ID == items[0].ID {
+			if err := e.srv.cfg.Store.DeletePlanItem(context.Background(), it.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	e.tick(t)
+	if _, err := e.srv.cfg.Store.GetPlanItem(context.Background(), items[0].ID); err == nil {
+		t.Fatal("item not deleted")
+	}
+	if got := e.item(t, items[1].ID); got.Status != stProduced || got.ScheduleError != "" {
+		t.Fatalf("next item: %+v", got)
+	}
+	if b := e.srv.scheduleBanner(); b != "" {
+		t.Fatalf("banner %q", b)
+	}
+}
+
+func TestScheduleTickSkipsRebuildingPlan(t *testing.T) {
+	e := newSchedEnv(t)
+	e.setParallel(t, "3")
+	ctx := context.Background()
+	st := e.srv.cfg.Store
+	// A production stands in for the planner job of a plan.
+	_, seed := e.plan(t, false, tvRoles(e.prof), 1)
+	produceOnce(t, e.prodEnv, seed[0].ID, e.prof)
+	job := e.item(t, seed[0].ID).ProductionID
+	setTaskStatuses(t, e.prodEnv, job, "running")
+	pl, err := st.CreatePlan(ctx, store.ContentPlan{PersonaID: e.pid, CopywritingID: e.cid, VisualStyleID: e.vid,
+		StartDate: "2026-11-25", Days: 1, PerDay: 1, GenerateMode: planModeNow, AutoEnabled: true,
+		Roles: tvRoles(e.prof), ProductionID: job})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.ReplacePlanItems(ctx, pl.ID, []store.PlanItem{{Date: "2026-11-25", Slot: 1, Title: "Judul R",
+		Goal: "tujuan", CopywritingID: e.cid, VisualStyleID: e.vid}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.tick(t)
+	wantStatuses(t, e.statuses(t, items), stPlanned)
+	// Once the job settles, the item runs.
+	setTaskStatuses(t, e.prodEnv, job, "done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done", "done")
+	e.tick(t)
+	wantStatuses(t, e.statuses(t, items), stProduced)
+}
