@@ -388,3 +388,41 @@ func TestPickFolder(t *testing.T) {
 }
 
 var _ server.Desktop = (*Controller)(nil)
+
+func TestLaunchConfigSetsCorruptFileAside(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := launchConfig(path); cfg != (AppConfig{}) {
+		t.Fatalf("launchConfig = %+v, want the zero config", cfg)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("corrupt app.json still in place: %v", err)
+	}
+	b, err := os.ReadFile(path + ".bad")
+	if err != nil || string(b) != "{not json" {
+		t.Fatalf("app.json.bad = %q, %v; want the corrupt content kept", b, err)
+	}
+	// The next save writes a fresh app.json that loads again.
+	if err := SaveConfig(path, AppConfig{Port: 7900}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := launchConfig(path); cfg.Port != 7900 {
+		t.Fatalf("launchConfig after save = %+v", cfg)
+	}
+}
+
+func TestLaunchConfigReadsGoodFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	want := AppConfig{Home: "/x", Port: 7901}
+	if err := SaveConfig(path, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := launchConfig(path); got != want {
+		t.Fatalf("launchConfig = %+v, want %+v", got, want)
+	}
+	if _, err := os.Stat(path + ".bad"); !os.IsNotExist(err) {
+		t.Fatalf("good app.json set aside: %v", err)
+	}
+}

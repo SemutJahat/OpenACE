@@ -69,12 +69,10 @@ type Controller struct {
 
 // Launch reads app.json, points OPENACE_HOME at its home when it names one,
 // and starts the server on its port, or on a free one when that is taken,
-// which is then saved.
+// which is then saved. An unreadable app.json is set aside and the defaults
+// are used, so a broken file does not keep the app from opening.
 func (c *Controller) Launch(ctx context.Context) (Runner, error) {
-	cfg, err := LoadConfig(c.ConfigPath)
-	if err != nil {
-		return nil, err
-	}
+	cfg := launchConfig(c.ConfigPath)
 	if cfg.Home != "" {
 		if err := os.Setenv("OPENACE_HOME", cfg.Home); err != nil {
 			return nil, err
@@ -89,6 +87,23 @@ func (c *Controller) Launch(ctx context.Context) (Runner, error) {
 	c.stopCh = make(chan struct{})
 	c.mu.Unlock()
 	return r, nil
+}
+
+// launchConfig is the config at path or, when it cannot be read, the zero
+// config; the unreadable file is then renamed to <path>.bad so it is kept
+// for the owner but no longer read.
+func launchConfig(path string) AppConfig {
+	cfg, err := LoadConfig(path)
+	if err == nil {
+		return cfg
+	}
+	log.Printf("openace: app.json tak terbaca, memakai pengaturan bawaan: %v", err)
+	if rerr := os.Rename(path, path+".bad"); rerr != nil {
+		log.Printf("openace: app.json gagal disisihkan: %v", rerr)
+	} else {
+		log.Printf("openace: app.json lama disimpan sebagai %s.bad", path)
+	}
+	return AppConfig{}
 }
 
 // serve starts a server on preferred (or a free port) and saves the port
