@@ -4,6 +4,7 @@ import {
   deletePlanItem,
   listCopywritings,
   listVisualStyles,
+  retrySchedule,
   updatePlanItem,
   type Copywriting,
   type PlanItem,
@@ -11,6 +12,8 @@ import {
 } from "../../api"
 import { formatDateID } from "../../calendar"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
+import { scheduleLine } from "../../schedule"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -101,6 +104,7 @@ function Body({
   const planned = cur.status === "direncanakan"
   const failed = cur.status === "diproduksi" && cur.canReproduce
   const notes = itemSheetNotes(cur)
+  const sched = scheduleLine(cur)
 
   useEffect(() => {
     let live = true
@@ -132,6 +136,18 @@ function Body({
     }
   }
 
+  async function retry() {
+    setSaving(true)
+    try {
+      setCur(await retrySchedule(item.id))
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <>
       <SheetHeader className="gap-1 border-b p-4 pr-12">
@@ -152,6 +168,21 @@ function Body({
             </Button>
           )}
         </div>
+        {sched && sched.tone !== "error" && (
+          <p className={sched.tone === "warn" ? "text-sm text-amber-400" : "text-sm text-muted-foreground"}>{sched.text}</p>
+        )}
+        {sched?.tone === "error" && (
+          <Alert variant="destructive">
+            <AlertDescription className="grid gap-2">
+              <span>{sched.text}</span>
+              {cur.scheduleErrorStored && (
+                <Button variant="outline" size="sm" className="justify-self-start" disabled={saving} onClick={retry}>
+                  Coba lagi
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="grid gap-2">
           <Label htmlFor="pi-title">Judul</Label>
           <Input id="pi-title" disabled={!planned} value={title} onChange={(e) => setTitle(e.target.value)} />

@@ -15,3 +15,10 @@ export function takePendingProduction(): string | null {
 }
 
 export const OPEN_PRODUCTION_EVENT = EVENT
+
+export const OPEN_AGENTS_EVENT = "openace:open-agents"
+
+/** Minta aplikasi membuka halaman Agent (dari halaman lain). */
+export function openAgents(): void {
+  window.dispatchEvent(new Event(OPEN_AGENTS_EVENT))
+}

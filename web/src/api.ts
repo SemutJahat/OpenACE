@@ -869,6 +869,11 @@ export interface Plan {
   rebuilding: boolean
   itemCount: number
   createdAt: string
+  autoEnabled: boolean
+  /** Profile per role of the title-to-video team, used by the scheduler. */
+  roles: Record<string, string>
+  /** Why the schedule of this plan cannot run; "" when nothing blocks it or auto is off. */
+  scheduleBlock: string
 }
 
 export interface PlanItem {
@@ -894,6 +899,12 @@ export interface PlanItem {
   productionStatus: string
   /** The item may be produced again (its video failed). */
   canReproduce: boolean
+  scheduleState: "" | "off" | "scheduled" | "waiting" | "error"
+  scheduleError: string
+  /** True when the error is the stored one, so Coba lagi applies. */
+  scheduleErrorStored: boolean
+  /** YYYY-MM-DD, "" for mode now. */
+  dueDate: string
 }
 
 export interface NewPlan {
@@ -907,6 +918,8 @@ export interface NewPlan {
   generateDaysBefore: number
   direction: string
   profileId: string
+  autoEnabled: boolean
+  roles: Record<string, string>
 }
 
 export const createPlan = (p: NewPlan) => request<{ plan: Plan; job: ProductionInfo }>("/api/plans", json("POST", p))
@@ -920,6 +933,19 @@ export const updatePlanItem = (
 export const deletePlanItem = (id: string) =>
   request<void>(`/api/plan-items/${encodeURIComponent(id)}`, { method: "DELETE" })
 export const deletePlan = (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" })
+
+export const updatePlanSchedule = (id: string, patch: { autoEnabled?: boolean; roles?: Record<string, string> }) =>
+  request<Plan>(`/api/plans/${encodeURIComponent(id)}`, json("PATCH", patch))
+export const retrySchedule = (itemId: string) =>
+  request<PlanItem>(`/api/plan-items/${encodeURIComponent(itemId)}/retry-schedule`, { method: "POST" })
+
+export interface ScheduleSettings {
+  parallel: number
+  block: string
+}
+export const getScheduleSettings = () => request<ScheduleSettings>("/api/settings/schedule")
+export const saveScheduleSettings = (parallel: number) =>
+  request<ScheduleSettings>("/api/settings/schedule", json("PUT", { parallel }))
 
 export const produceItem = (id: string, roles: Record<string, string>) =>
   request<{ production: ProductionInfo; tasks: TaskInfo[]; item: PlanItem }>(

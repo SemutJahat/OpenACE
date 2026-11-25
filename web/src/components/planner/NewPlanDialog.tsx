@@ -14,11 +14,13 @@ import {
 } from "../../api"
 import { todayISO } from "../../calendar"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { RoleSelects, useTitleVideoRoles } from "./RolePicker"
 
 interface Option {
   id: string
@@ -85,6 +87,8 @@ export default function NewPlanDialog({
   const [daysBefore, setDaysBefore] = useState(1)
   const [direction, setDirection] = useState("")
   const [busy, setBusy] = useState(false)
+  const [auto, setAuto] = useState(true)
+  const { roleInfos, profiles: roleProfiles, roles, setRoles } = useTitleVideoRoles(open)
 
   useEffect(() => {
     if (!open) return
@@ -114,7 +118,7 @@ export default function NewPlanDialog({
   }, [open])
 
   const disabled =
-    busy || !personaId || !copywritingId || !visualStyleId || !profileId || !startDate || days < 1 || days > 31 || perDay < 1 || perDay > 5 || (mode === "before" && (daysBefore < 1 || daysBefore > 30))
+    busy || !personaId || !copywritingId || !visualStyleId || !profileId || !startDate || days < 1 || days > 31 || perDay < 1 || perDay > 5 || (auto && Object.values(roles).some((v) => !v)) || (mode === "before" && (daysBefore < 1 || daysBefore > 30))
 
   async function submit() {
     setBusy(true)
@@ -130,6 +134,8 @@ export default function NewPlanDialog({
         generateDaysBefore: mode === "before" ? daysBefore : 0,
         direction: direction.trim(),
         profileId,
+        autoEnabled: auto,
+        roles: Object.fromEntries(Object.entries(roles).filter(([, v]) => v)),
       })
       toast.success("Content Planner mulai menyusun rencana")
       onCreated()
@@ -235,6 +241,12 @@ export default function NewPlanDialog({
               </SelectContent>
             </Select>
           </div>
+          <div className="flex items-center gap-2">
+            <Checkbox id="plan-auto" checked={auto} onCheckedChange={(c) => setAuto(c === true)} />
+            <Label htmlFor="plan-auto">Jadwal otomatis</Label>
+          </div>
+          <p className="-mt-2 text-sm text-muted-foreground">Konten yang sudah waktunya dibuat otomatis jadi video, lalu menunggu persetujuan akhirmu. Pilih profil agent untuk tiap peran:</p>
+          <RoleSelects roles={roles} roleInfos={roleInfos} profiles={roleProfiles} onChange={(r, v) => setRoles((cur) => ({ ...cur, [r]: v }))} />
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>

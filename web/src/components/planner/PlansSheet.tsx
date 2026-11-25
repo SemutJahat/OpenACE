@@ -1,18 +1,66 @@
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
-import { deletePlan, listPlans, type Plan } from "../../api"
+import { deletePlan, getScheduleSettings, listPlans, saveScheduleSettings, updatePlanSchedule, type Plan } from "../../api"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { formatDateID } from "../../calendar"
 import { isInsideTerminal } from "../../sheetGuards"
+import { RoleSelects, useTitleVideoRoles } from "./RolePicker"
 
 export const PLAN_STATUS: Record<Plan["status"], { label: string; cls: string }> = {
   menyusun: { label: "Menyusun", cls: "border-blue-500/30 bg-blue-500/10 text-blue-300" },
   siap: { label: "Siap", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" },
   gagal: { label: "Gagal", cls: "border-red-500/30 bg-red-500/10 text-red-300" },
+}
+
+/** Picks the profile per role before the schedule of a plan without stored profiles is switched on. */
+function EnableDialog({ plan, onClose, onSaved }: { plan: Plan | null; onClose: () => void; onSaved: () => void }) {
+  const { team, roleInfos, profiles, roles, setRoles } = useTitleVideoRoles(!!plan)
+  const [busy, setBusy] = useState(false)
+  const disabled = busy || !team || Object.keys(roles).length === 0 || Object.values(roles).some((v) => !v)
+  return (
+    <Dialog open={!!plan} onOpenChange={(o) => !busy && !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Nyalakan jadwal otomatis</DialogTitle>
+          <DialogDescription>Pilih profil agent untuk tiap peran yang dipakai produksi terjadwal.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4">
+          <RoleSelects roles={roles} roleInfos={roleInfos} profiles={profiles} onChange={(r, v) => setRoles((cur) => ({ ...cur, [r]: v }))} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            disabled={disabled}
+            onClick={async () => {
+              if (!plan) return
+              setBusy(true)
+              try {
+                await updatePlanSchedule(plan.id, { autoEnabled: true, roles })
+                onSaved()
+                onClose()
+              } catch (e) {
+                toast.error((e as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? "Menyimpan..." : "Nyalakan"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 /** Side sheet listing every plan, newest first. */
@@ -33,6 +81,8 @@ export default function PlansSheet({
   const [plans, setPlans] = useState<Plan[] | null>(null)
   const [error, setError] = useState("")
   const [target, setTarget] = useState<Plan | null>(null)
+  const [enabling, setEnabling] = useState<Plan | null>(null)
+  const [parallel, setParallel] = useState(1)
 
   const load = useCallback(() => {
     listPlans()
@@ -46,6 +96,37 @@ export default function PlansSheet({
   useEffect(() => {
     if (open) load()
   }, [open, version, load])
+  useEffect(() => {
+    if (!open) return
+    getScheduleSettings()
+      .then((s) => setParallel(s.parallel))
+      .catch((e) => toast.error((e as Error).message))
+  }, [open])
+
+  async function toggle(p: Plan, on: boolean) {
+    if (on && Object.keys(p.roles ?? {}).length === 0) {
+      setEnabling(p)
+      return
+    }
+    try {
+      await updatePlanSchedule(p.id, { autoEnabled: on })
+      load()
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  async function saveParallel(v: string) {
+    const n = Math.min(5, Math.max(1, Math.floor(Number(v)) || 1))
+    setParallel(n)
+    try {
+      setParallel((await saveScheduleSettings(n)).parallel)
+      onChanged()
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -61,6 +142,10 @@ export default function PlansSheet({
           <SheetDescription>Semua rencana konten, terbaru dulu.</SheetDescription>
         </SheetHeader>
         <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-4">
+          <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+            <Label htmlFor="plans-parallel">Produksi terjadwal bersamaan</Label>
+            <Input id="plans-parallel" type="number" min={1} max={5} className="w-20" value={parallel} onChange={(e) => saveParallel(e.target.value)} />
+          </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {!plans && !error && <Skeleton className="h-20 w-full" />}
           {plans && plans.length === 0 && <p className="text-sm text-muted-foreground">Belum ada rencana.</p>}
@@ -79,6 +164,13 @@ export default function PlansSheet({
                 {formatDateID(p.startDate)} – {formatDateID(p.endDate)} · {p.itemCount} item
                 {p.rebuilding ? " · sedang disusun ulang" : ""}
               </div>
+              <div className="flex items-center gap-2">
+                <Switch id={`auto-${p.id}`} checked={p.autoEnabled} onCheckedChange={(on) => toggle(p, on)} />
+                <Label htmlFor={`auto-${p.id}`} className="text-sm">
+                  Jadwal otomatis
+                </Label>
+              </div>
+              {p.scheduleBlock && <p className="text-sm text-destructive">{p.scheduleBlock}</p>}
               <div className="flex justify-end gap-2">
                 {p.jobId && (
                   <Button variant="outline" size="sm" onClick={() => onViewJob(p.jobId)}>
@@ -92,6 +184,7 @@ export default function PlansSheet({
             </div>
           ))}
         </div>
+        <EnableDialog plan={enabling} onClose={() => setEnabling(null)} onSaved={() => { load(); onChanged() }} />
         <ConfirmDialog
           open={!!target}
           onOpenChange={(o) => !o && setTarget(null)}

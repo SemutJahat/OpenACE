@@ -1,13 +1,9 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
-import { listProfiles, listRoles, listTeams, produceItem, type PlanItem, type Profile, type RoleInfo, type Team } from "../../api"
-import { rolePrefill } from "../../rolePrefill"
+import { produceItem, type PlanItem } from "../../api"
+import { RoleSelects, useTitleVideoRoles } from "./RolePicker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-
-const TEAM_ID = "judul-ke-video"
 
 /** "Buat video": pick a profile per role of the title-to-video team, then start the production for this calendar item. */
 export default function ProduceDialog({
@@ -21,32 +17,8 @@ export default function ProduceDialog({
   onOpenChange: (v: boolean) => void
   onDone: () => void
 }) {
-  const [team, setTeam] = useState<Team | null>(null)
-  const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
-  const [profiles, setProfiles] = useState<Profile[]>([])
-  const [roles, setRoles] = useState<Record<string, string>>({})
+  const { team, roleInfos, profiles, roles, setRoles } = useTitleVideoRoles(open, item.planId)
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    if (!open) return
-    let live = true
-    Promise.all([listTeams(), listRoles(), listProfiles()])
-      .then(([t, r, p]) => {
-        if (!live) return
-        const tm = (t ?? []).find((x) => x.id === TEAM_ID) ?? null
-        const ri = r ?? []
-        const pr = p ?? []
-        setTeam(tm)
-        setRoleInfos(ri)
-        setProfiles(pr)
-        setRoles(tm ? rolePrefill(tm, ri, pr) : {})
-        if (!tm) toast.error("Team judul-ke-video tidak ditemukan")
-      })
-      .catch((e) => live && toast.error((e as Error).message))
-    return () => {
-      live = false
-    }
-  }, [open])
 
   const roleIds = Object.keys(roles)
   const disabled = busy || !team || roleIds.length === 0 || roleIds.some((r) => !roles[r])
@@ -73,27 +45,7 @@ export default function ProduceDialog({
           <DialogDescription>{item.title}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
-          {roleIds.map((r) => {
-            const label = `Profil untuk peran ${roleInfos.find((x) => x.id === r)?.name ?? r}`
-            return (
-              <div key={r} className="grid gap-2">
-                <Label>{label}</Label>
-                <Select value={roles[r]} onValueChange={(v) => setRoles((cur) => ({ ...cur, [r]: v }))}>
-                  <SelectTrigger className="w-full" aria-label={label}>
-                    <SelectValue placeholder="Pilih profil" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {profiles.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name} ({p.model || "default"})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )
-          })}
-          {profiles.length === 0 && <p className="text-sm text-muted-foreground">Buat profil dulu di halaman Agent.</p>}
+          <RoleSelects roles={roles} roleInfos={roleInfos} profiles={profiles} onChange={(r, v) => setRoles((cur) => ({ ...cur, [r]: v }))} />
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>

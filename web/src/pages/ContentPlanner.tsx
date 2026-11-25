@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, PlusIcon, TrashIcon } from "@radix-ui/react-icons"
-import { deletePlan, listPersonas, listPlanItems, listPlans, type Persona, type Plan, type PlanItem } from "../api"
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, ExclamationTriangleIcon, ExternalLinkIcon, PlusIcon, TimerIcon, TrashIcon } from "@radix-ui/react-icons"
+import { deletePlan, getScheduleSettings, listPersonas, listPlanItems, listPlans, type Persona, type Plan, type PlanItem } from "../api"
 import {
   DAY_NAMES,
   formatDateID,
@@ -14,6 +14,8 @@ import {
   splitCards,
   todayISO,
 } from "../calendar"
+import { openAgents } from "../nav"
+import { scheduleLine } from "../schedule"
 import { useEvents } from "../useEvents"
 import { cn } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
@@ -39,6 +41,7 @@ const DOT: Record<PlanItem["status"], string> = {
 
 function Card({ item, onOpen }: { item: PlanItem; onOpen: (i: PlanItem) => void }) {
   const missing = item.personaMissing || item.copywritingMissing || item.visualStyleMissing
+  const sched = scheduleLine(item)
   return (
     <button
       type="button"
@@ -52,6 +55,13 @@ function Card({ item, onOpen }: { item: PlanItem; onOpen: (i: PlanItem) => void 
     >
       <span className={cn("size-1.5 shrink-0 rounded-full", DOT[item.status])} aria-label={item.status} />
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
+      {sched && item.scheduleState !== "off" && (
+        <span title={sched.text} className={cn("shrink-0", item.scheduleState === "error" ? "text-destructive" : "text-muted-foreground")}>
+          {item.scheduleState === "scheduled" && <ClockIcon className="size-3" />}
+          {item.scheduleState === "waiting" && <TimerIcon className="size-3" />}
+          {item.scheduleState === "error" && <ExclamationTriangleIcon className="size-3" />}
+        </span>
+      )}
     </button>
   )
 }
@@ -72,6 +82,7 @@ export default function ContentPlanner() {
   const [focusId, setFocusId] = useState("")
   const [failedDelete, setFailedDelete] = useState<Plan | null>(null)
   const [popover, setPopover] = useState("")
+  const [block, setBlock] = useState("")
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const reqId = useRef(0)
 
@@ -105,9 +116,21 @@ export default function ContentPlanner() {
       .catch(() => {})
   }, [])
 
+  const loadBlock = useCallback(() => {
+    getScheduleSettings()
+      .then((s) => setBlock(s.block))
+      .catch(() => {}) // the banner is a hint; the calendar shows load errors itself
+  }, [])
+  useEffect(() => {
+    loadBlock()
+    const t = setInterval(loadBlock, 60_000)
+    return () => clearInterval(t)
+  }, [loadBlock])
+
   const loadRef = useRef(load)
   loadRef.current = load
   useEvents((m) => {
+    if (m.type === "plan") loadBlock()
     if (m.type !== "plan" && m.type !== "task" && m.type !== "production") return
     clearTimeout(timer.current)
     timer.current = setTimeout(() => loadRef.current(), 500)
@@ -178,6 +201,21 @@ export default function ContentPlanner() {
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {block && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>
+            {block}
+            {block.includes("halaman Agent") && (
+              <>
+                {" "}
+                <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={openAgents}>
+                  Buka halaman Agent
+                </Button>
+              </>
+            )}
+          </AlertDescription>
         </Alert>
       )}
       {empty && (

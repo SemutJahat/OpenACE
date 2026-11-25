@@ -30,7 +30,7 @@ import ContentPlanner from "./pages/ContentPlanner"
 import { listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
-import { OPEN_PRODUCTION_EVENT } from "./nav"
+import { OPEN_AGENTS_EVENT, OPEN_PRODUCTION_EVENT } from "./nav"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
@@ -122,6 +122,11 @@ export default function App() {
     const go = () => setPage("productions")
     window.addEventListener(OPEN_PRODUCTION_EVENT, go)
     return () => window.removeEventListener(OPEN_PRODUCTION_EVENT, go)
+  }, [])
+  useEffect(() => {
+    const go = () => setPage("agents")
+    window.addEventListener(OPEN_AGENTS_EVENT, go)
+    return () => window.removeEventListener(OPEN_AGENTS_EVENT, go)
   }, [])
   const View = VIEWS[page]
   return (
