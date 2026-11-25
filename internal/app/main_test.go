@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -17,7 +17,7 @@ func TestHookCommand(t *testing.T) {
 	t.Setenv("OPENACE_TOKEN", "")
 	t.Setenv("OPENACE_SOCKET", "")
 	var out, errOut bytes.Buffer
-	if code := run([]string{"hook", "--agent=x", "--event", "turn.done", "--reply", `{"decision":"stop"}`}, &out, &errOut); code != 0 {
+	if code := Run([]string{"hook", "--agent=x", "--event", "turn.done", "--reply", `{"decision":"stop"}`}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	if out.String() != `{"decision":"stop"}` || errOut.Len() != 0 {
@@ -28,7 +28,7 @@ func TestHookCommand(t *testing.T) {
 func TestServeRejectsNonLoopbackAddr(t *testing.T) {
 	for _, a := range []string{"0.0.0.0:7878", "192.168.1.5:7878", "example.com:80", ":7878", "7878"} {
 		var out, errOut bytes.Buffer
-		code := run([]string{"serve", "--addr", a}, &out, &errOut)
+		code := Run([]string{"serve", "--addr", a}, &out, &errOut)
 		if code == 0 || errOut.Len() == 0 {
 			t.Errorf("addr %q: exit %d, stderr %q; want non-zero and a message", a, code, errOut.String())
 		}
@@ -62,7 +62,7 @@ func TestServeOnChosenPort(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var errOut bytes.Buffer
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, addr, &errOut) }()
+	go func() { done <- Serve(ctx, addr, &errOut) }()
 
 	var resp *http.Response
 	deadline := time.Now().Add(10 * time.Second)
@@ -99,7 +99,7 @@ func TestServeOnChosenPort(t *testing.T) {
 
 func TestUsageListsAgentCommands(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if code := run(nil, &out, &errOut); code != 2 {
+	if code := Run(nil, &out, &errOut); code != 2 {
 		t.Fatalf("exit %d", code)
 	}
 	for _, c := range []string{"report", "ask", "artifact", "task", "skill", "tts", "image", "asset", "render", "fetch", "transcribe", "export", "say", "director"} {
@@ -145,7 +145,7 @@ func TestAgentCommandsDispatch(t *testing.T) {
 		if c == "say" || c == "director" {
 			want = "bukan sesi Director OpenACE"
 		}
-		if code := run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
+		if code := Run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
 			t.Errorf("%s: exit %d stderr %q", c, code, errOut.String())
 		}
 	}
@@ -193,7 +193,7 @@ func TestMainDispatchesMasterCommands(t *testing.T) {
 	for _, args := range [][]string{{"frames", "source/v.mp4"}, {"copywriting", "list"}, {"visual", "list"}} {
 		t.Setenv("OPENACE_TASK", "")
 		var out, errOut bytes.Buffer
-		code := run(args, &out, &errOut)
+		code := Run(args, &out, &errOut)
 		if code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") || strings.Contains(errOut.String(), "tak dikenal") {
 			t.Errorf("%v: exit %d stderr %q", args, code, errOut.String())
 		}

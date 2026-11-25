@@ -5,7 +5,7 @@ description: "Pakai saat mencari bahan konten dari makalah, cerita, berita, dan 
 # Riset dan sumber
 
 ## Langkah kerja
-1. Tulis ulang topik dan sudut pandang dalam satu kalimat. Kalau brief kurang jelas, tanya lewat `"$OPENACE_BIN" ask "..."`.
+1. Tulis ulang topik dan sudut pandang dalam satu kalimat. Kalau brief kurang jelas, tanya lewat `openace ask "..."`.
 2. Cari minimal 5 sumber dari jenis berbeda: makalah atau data primer, berita terbaru, penjelasan ahli, dan satu sumber yang berseberangan.
 3. Catat tiap klaim bersama sumbernya. Klaim tanpa sumber ditandai `(belum terverifikasi)`.
 4. Utamakan sumber terbaru. Tulis tanggal terbit dan tanggal kamu mengaksesnya.
@@ -30,5 +30,5 @@ description: "Pakai saat mencari bahan konten dari makalah, cerita, berita, dan 
 - Tandai konten yang punya hak cipta jelas supaya Scriptwriter tidak menyalinnya.
 
 ## Selesai
-Simpan file lalu daftarkan: `"$OPENACE_BIN" artifact put research/research.md`.
-Laporkan: `"$OPENACE_BIN" report --outcome done --note "riset selesai, N sumber"`.
+Simpan file lalu daftarkan: `openace artifact put research/research.md`.
+Laporkan: `openace report --outcome done --note "riset selesai, N sumber"`.

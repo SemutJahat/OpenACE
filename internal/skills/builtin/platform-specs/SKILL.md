@@ -32,4 +32,4 @@ Angka ini pedoman praktis, bukan janji dari platform. Platform bisa mengubahnya;
 3. Composer: render sesuai resolusi dan rasio tabel.
 4. Publisher: tulis caption di bawah batas karakter, hook di 125 karakter pertama.
 
-Simpan ringkasan pilihan di catatan laporan: `"$OPENACE_BIN" report --outcome done --note "target TikTok 9:16, 35 detik"`.
+Simpan ringkasan pilihan di catatan laporan: `openace report --outcome done --note "target TikTok 9:16, 35 detik"`.

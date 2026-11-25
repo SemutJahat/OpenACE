@@ -25,6 +25,7 @@ import (
 	"openace/internal/skills"
 	"openace/internal/store"
 	"openace/internal/tools/fetch"
+	"openace/internal/tools/nodeinst"
 	"openace/internal/tools/stt"
 	"openace/internal/tools/youtube"
 )
@@ -36,6 +37,9 @@ type Config struct {
 	Sessions *session.Manager
 	// Bin, when set, becomes Sessions.Bin: the program agents' hooks run.
 	Bin string
+	// CommandLinkError is why the `openace` command link for agents could
+	// not be made; "" when it was. GET /api/setup shows it to the owner.
+	CommandLinkError string
 	// Web is the UI's files; nil serves none.
 	Web fs.FS
 	// LaunchOverride, when set, replaces the agent command a profile
@@ -88,6 +92,9 @@ type Config struct {
 	Fetch *fetch.Tools
 	// Installer installs the managed yt-dlp; nil refuses the install route.
 	Installer *fetch.Installer
+	// Node installs the managed Node.js that renders prefer; nil refuses
+	// the Node install route.
+	Node *nodeinst.Installer
 	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
 	STT *stt.Client
 	// UploadsRoot is <home>/uploads, where reference videos wait for the
@@ -97,6 +104,9 @@ type Config struct {
 	// YouTube talks to Google for the owner's channel connection and
 	// uploads; nil makes the YouTube routes answer 503 "YouTube tidak aktif".
 	YouTube *youtube.Client
+	// Desktop is set by the desktop app; nil (serve mode) turns the
+	// onboarding off and answers the home routes 404.
+	Desktop Desktop
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -183,6 +193,12 @@ type Server struct {
 	// ytdlpInstalling is set, under setupMu, from the moment an install is
 	// accepted until it ends.
 	ytdlpInstalling bool
+	// nodeInstalling is the same for the managed Node, which must not be
+	// swapped while a setup or render uses it and blocks setup meanwhile.
+	nodeInstalling bool
+
+	// onboardMu serializes read-modify-write of the onboarding setting.
+	onboardMu sync.Mutex
 
 	// oauth holds the YouTube OAuth flows started by connect.
 	oauth oauthStates

@@ -25,7 +25,10 @@ const maxLogLines = 200
 // Manager owns the shared Remotion template under Home.
 type Manager struct {
 	Home    string
-	NodeBin string // "" = find "node" in PATH
+	NodeBin string // "" = no explicit node
+	// Managed returns the managed Node's path, "" when there is none. It is
+	// tried after NodeBin and before "node" in PATH.
+	Managed func() string
 
 	installMu sync.Mutex
 	mu        sync.Mutex
@@ -43,12 +46,18 @@ type Status struct {
 
 var nodeVersionRe = regexp.MustCompile(`^v(\d+)\.`)
 
+// nodePath resolves node: NodeBin, then the managed Node, then PATH. A
+// NodeBin that cannot be found does not fall through to the others.
 func (m *Manager) nodePath() (string, error) {
-	bin := m.NodeBin
-	if bin == "" {
-		bin = "node"
+	if m.NodeBin != "" {
+		return exec.LookPath(m.NodeBin)
 	}
-	return exec.LookPath(bin)
+	if m.Managed != nil {
+		if p := m.Managed(); p != "" {
+			return p, nil
+		}
+	}
+	return exec.LookPath("node")
 }
 
 // nodeVersion returns the node version string, or "" if node is missing or older than 18.
@@ -169,6 +178,25 @@ func (m *Manager) Status(ctx context.Context) Status {
 	s.Log = append([]string(nil), m.log...)
 	m.mu.Unlock()
 	return s
+}
+
+// Busy reports whether a setup is running (it reinstalls the packages that
+// renders use, and a Node install must not swap the node under it).
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.running
+}
+
+// Node reports the node binary renders use and its version; the version is
+// "" when node is older than 18 or does not run, the path "" when none is
+// found.
+func (m *Manager) Node(ctx context.Context) (path, version string) {
+	node, err := m.nodePath()
+	if err != nil {
+		return "", ""
+	}
+	return node, m.nodeVersion(ctx)
 }
 
 // Ready returns nil when Remotion can render, ErrNotReady otherwise.

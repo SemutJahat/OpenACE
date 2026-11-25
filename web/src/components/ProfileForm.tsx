@@ -17,7 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 interface Props {
   agents: AgentInfo[]
   initial?: Profile
-  onSaved: () => void
+  /** Gets the saved profile. */
+  onSaved: (p: Profile) => void
 }
 
 export default function ProfileForm({ agents, initial, onSaved }: Props) {
@@ -92,6 +93,7 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
       if (initial) {
         const saved = await updateProfile(initial.id, body)
         toast.success(`Profil ${saved.name} diperbarui.`)
+        onSaved(saved)
       } else {
         const saved = await createProfile({ ...body, agentId })
         toast.success(`Profil ${saved.name} disimpan.`)
@@ -100,8 +102,8 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
         setOther(false)
         setEffort("")
         setExtra("")
+        onSaved(saved)
       }
-      onSaved()
     } catch (err) {
       toast.error((err as Error).message)
     } finally {

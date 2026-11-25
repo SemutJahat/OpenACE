@@ -19,8 +19,8 @@ Kerjakan dari bahan di folder `plan/`, lalu simpan rencananya dan tulis laporan.
    ```json
    [{"date": "YYYY-MM-DD", "title": "...", "goal": "..."}]
    ```
-   Pakai tanggal persis seperti di `slots.json`, satu objek per item. Lalu jalankan `"$OPENACE_BIN" plan save --file plan/plan.json`. Server memeriksa dengan ketat: jumlah item per tanggal, tanggal di luar rentang, judul ganda, dan batas panjang. Kalau ditolak, baca pesannya, perbaiki `plan/plan.json`, lalu jalankan perintah yang sama lagi sampai lolos.
-7. **Lapor.** Setelah `plan save` berhasil: `"$OPENACE_BIN" report --outcome done --note "rencana konten tersimpan"`.
+   Pakai tanggal persis seperti di `slots.json`, satu objek per item. Lalu jalankan `openace plan save --file plan/plan.json`. Server memeriksa dengan ketat: jumlah item per tanggal, tanggal di luar rentang, judul ganda, dan batas panjang. Kalau ditolak, baca pesannya, perbaiki `plan/plan.json`, lalu jalankan perintah yang sama lagi sampai lolos.
+7. **Lapor.** Setelah `plan save` berhasil: `openace report --outcome done --note "rencana konten tersimpan"`.
 
 ## Aturan
 - Jangan mengarang tanggal di luar `slots.json`.

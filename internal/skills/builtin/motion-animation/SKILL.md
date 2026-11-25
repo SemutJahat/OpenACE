@@ -15,9 +15,9 @@ description: "Pakai saat membuat video motion graphics dengan Remotion dari stor
    Nilai `audio` adalah berkas audio narasi yang ada di `audio/` (`audio/narration.mp3` atau `audio/narration.wav`); cek dulu mana yang ada, contoh di atas memakai `audio/narration.mp3`.
    `captions` (`{"enabled":true,"combineMs":800}`) dan `endCardSeconds` (3.5) adalah nilai tetap: salin apa adanya. `sources` di sini hanya `title` dan `site` (tanpa `url`). Adegan harus bersambung dari 0 (`start` sama dengan `end` sebelumnya). `logo` hanya bila ada `brief/logo.*`. `sources` maksimal 5; tanpa sumber, tidak ada kartu penutup.
 5. Tulis satu komponen per adegan di `remotion/src/scenes/` dan daftarkan di `src/scenes/index.ts` dengan kunci `id` adegan. Isi adegan dari `onScreenText` dan `visual` adegan itu di storyboard. Komponen menerima `{durationInFrames, theme}`. `Root.tsx` jangan disunting.
-   Opsional: gambar atau tekstur latar boleh dibuat dengan `"$OPENACE_BIN" image` (simpan di `design/`, rujuk dengan `staticFile("design/<nama>.png")`).
-6. Kerjakan satu adegan sekali, lalu cek: `"$OPENACE_BIN" render frames --composition Motion --at <detik>`. Perbaiki sebelum lanjut.
-7. Render penuh: `"$OPENACE_BIN" render video --composition Motion`, lalu cek hasilnya dengan `"$OPENACE_BIN" render frames --in renders/video.mp4 --count 6`.
+   Opsional: gambar atau tekstur latar boleh dibuat dengan `openace image` (simpan di `design/`, rujuk dengan `staticFile("design/<nama>.png")`).
+6. Kerjakan satu adegan sekali, lalu cek: `openace render frames --composition Motion --at <detik>`. Perbaiki sebelum lanjut.
+7. Render penuh: `openace render video --composition Motion`, lalu cek hasilnya dengan `openace render frames --in renders/video.mp4 --count 6`.
 8. Laporkan font yang jatuh ke `sans-serif` (tidak termuat) di catatan akhir.
 
 ## Output
@@ -30,4 +30,4 @@ description: "Pakai saat membuat video motion graphics dengan Remotion dari stor
 - Render bisa makan beberapa menit: pakai batas waktu panjang (timeout Bash 1020000 ms). Kalau galat menyebut Remotion belum disiapkan, report blocked.
 
 ## Selesai
-`"$OPENACE_BIN" report --outcome done --note "N adegan, D detik, fps F"`
+`openace report --outcome done --note "N adegan, D detik, fps F"`

@@ -487,3 +487,43 @@ func TestKillEscalates(t *testing.T) {
 		t.Fatalf("ExitCode() = %d, want %d (SIGKILL)", code, 128+9)
 	}
 }
+
+func TestSessionPathDirFirst(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "openace"), []byte("#!/bin/sh\necho shell-neutral-ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(nil)
+	m.PathDir = dir
+	s, err := m.Start(Spec{ID: t.Name(), Dir: t.TempDir(),
+		Launch: agent.Launch{Argv: []string{"sh", "-c", "openace; env | grep -c '^PATH='; echo $PATH"}},
+		Env:    []string{"PATH=/usr/bin:/bin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.CloseAll)
+	backlog, ch, cancel := s.Subscribe()
+	defer cancel()
+	out := string(collect(t, backlog, ch))
+	if !strings.Contains(out, "shell-neutral-ok") {
+		t.Fatalf("openace not run from PathDir: %q", out)
+	}
+	if !strings.Contains(out, "\n1\r\n") {
+		t.Fatalf("want exactly one PATH entry: %q", out)
+	}
+	if !strings.Contains(out, dir+":/usr/bin:/bin") {
+		t.Fatalf("PathDir not first, old PATH not kept: %q", out)
+	}
+}
+
+func TestSessionEnvKeepsOpenaceBin(t *testing.T) {
+	m := NewManager(nil)
+	m.Bin = "/x/openace"
+	m.PathDir = t.TempDir()
+	s := startSpec(t, m, "sh", "-c", "echo bin=$OPENACE_BIN")
+	backlog, ch, cancel := s.Subscribe()
+	defer cancel()
+	if out := collect(t, backlog, ch); !bytes.Contains(out, []byte("bin=/x/openace")) {
+		t.Fatalf("OPENACE_BIN missing: %q", out)
+	}
+}

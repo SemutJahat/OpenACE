@@ -750,3 +750,35 @@ func TestTemplateHasMotion(t *testing.T) {
 		t.Error("src/fonts.ts tidak boleh mengimpor @remotion/google-fonts")
 	}
 }
+
+func TestRenderPrefersManagedNode(t *testing.T) {
+	m, _ := newMgr(t, "")
+	managed := filepath.Join(t.TempDir(), "node")
+	writeExe(t, managed, `[ "$1" = "--version" ] && { echo v24.0.0; exit 0; }
+exit 0
+`)
+	m.Managed = func() string { return managed }
+	// An explicit NodeBin still wins.
+	if got := m.Status(context.Background()).Node; got != "v20.1.0" {
+		t.Fatalf("NodeBin: %q", got)
+	}
+	m.NodeBin = ""
+	if got := m.Status(context.Background()).Node; got != "v24.0.0" {
+		t.Fatalf("managed: %q", got)
+	}
+	// npm and npx come from the managed node's folder.
+	writeExe(t, filepath.Join(filepath.Dir(managed), "npm"), "exit 0\n")
+	if p, err := m.tool("npm"); err != nil || p != filepath.Join(filepath.Dir(managed), "npm") {
+		t.Fatalf("npm %q %v", p, err)
+	}
+	// Without a managed node (empty path) it falls back to PATH.
+	pathBin := t.TempDir()
+	writeExe(t, filepath.Join(pathBin, "node"), `[ "$1" = "--version" ] && { echo v22.0.0; exit 0; }
+exit 0
+`)
+	t.Setenv("PATH", pathBin)
+	m.Managed = func() string { return "" }
+	if got := m.Status(context.Background()).Node; got != "v22.0.0" {
+		t.Fatalf("PATH: %q", got)
+	}
+}

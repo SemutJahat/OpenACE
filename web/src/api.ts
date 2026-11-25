@@ -1,4 +1,5 @@
 import type { TaskInfo } from "./board"
+import type { SetupStatus, SetupStep } from "./setup"
 
 export interface AgentInfo {
   id: string
@@ -230,9 +231,19 @@ export interface FfmpegStatus {
   source: string
 }
 
+export interface NodeStatus {
+  path: string
+  version: string
+  managed: boolean
+  wanted: string
+  state: string
+  log: string[] | null
+}
+
 export interface Prereqs {
   ytdlp: YtdlpStatus
   ffmpeg: FfmpegStatus
+  node: NodeStatus
 }
 
 export interface UploadedVideo {
@@ -391,7 +402,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new HTTPError(msg, res.status)
   }
   if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  // 202 and the like can come without a body.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -507,7 +520,23 @@ export function uploadSourceVideo(file: File, onProgress: (percent: number) => v
 }
 
 export const getPrereqs = () => request<Prereqs>("/api/prereqs")
+export const installNode = () => request<void>("/api/prereqs/node/install", { method: "POST" })
 export const installYtdlp = () => request<void>("/api/prereqs/yt-dlp/install", { method: "POST" })
+
+export const getSetup = () => request<SetupStatus>("/api/setup")
+export const setupStep = (step: SetupStep, action: "confirm" | "skip") =>
+  request<void>("/api/setup/step", json("POST", { step, action }))
+export const finishSetup = (later: boolean) => request<void>("/api/setup/finish", json("POST", { later }))
+export const restartSetup = () => request<void>("/api/setup/restart", { method: "POST" })
+export const dismissReminder = (step: SetupStep) => request<void>("/api/setup/dismiss", json("POST", { step }))
+/** Opens the desktop app's folder dialog; path is "" when cancelled. */
+export const pickHome = () => request<{ path: string }>("/api/setup/home/pick", { method: "POST" })
+/** Restarts the server on another data folder (desktop app only). */
+export const switchHome = (path: string) => request<void>("/api/setup/home", json("POST", { path }))
+export const refreshPath = () => request<void>("/api/setup/path/refresh", { method: "POST" })
+export const signinAgent = (agentId: string) => request<SessionInfo>("/api/setup/signin", json("POST", { agentId }))
+export const setDefaultProfile = (profileId: string) =>
+  request<{ updated: number }>("/api/setup/default-profile", json("POST", { profileId }))
 
 export const listProductions = (kind = "content") =>
   request<ProductionInfo[]>(`/api/productions?kind=${encodeURIComponent(kind)}`)

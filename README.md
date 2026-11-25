@@ -412,6 +412,30 @@ Semua data (database, sesi, konfigurasi) disimpan di `~/.openace`. Ubah dengan v
 OPENACE_HOME=$(mktemp -d) ./openace serve
 ```
 
+## Aplikasi desktop
+
+OpenACE juga tersedia sebagai aplikasi macOS (`OpenACE.app`) yang membungkus server dan UI yang sama dalam satu jendela.
+
+**Membuat paket.** `make app` membangun UI, lalu `OpenACE.app` dan berkas `OpenACE 0.1.0.dmg` di `build/darwin-universal/`. `make app-dev` menjalankan aplikasi dari sumber untuk pengembangan.
+
+**Memasang.** Buka `.dmg`, lalu seret `OpenACE` ke folder Applications.
+
+**Membuka aplikasi yang belum dinotarisasi.** Build ini belum dinotarisasi Apple, jadi macOS menolak membukanya dengan klik ganda. Klik kanan `OpenACE` lalu pilih **Buka**, atau buka Pengaturan Sistem → Privasi & Keamanan lalu klik **Buka Saja** pada OpenACE. Cukup sekali.
+
+**Tray dan keluar.** Menutup jendela tidak mematikan OpenACE: aplikasi tetap berjalan di bilah menu supaya produksi terus jalan. Untuk keluar, pilih **Keluar** di menu tray. Selama masih ada tugas yang berjalan, Keluar meminta konfirmasi. Saat macOS logout, restart, atau shutdown, aplikasi tidak bertanya apa pun dan tidak menghalangi prosesnya.
+
+**Konfigurasi aplikasi.** Pengaturan aplikasi disimpan di `app.json` di `~/Library/Application Support/OpenACE/`. Lokasinya bisa diganti dengan variabel lingkungan `OPENACE_APP_CONFIG`. Folder data produksi tetap `OPENACE_HOME` atau `~/.openace`. Kalau `app.json` rusak, berkas itu disimpan sebagai `app.json.bad` dan aplikasi dibuka dengan pengaturan bawaan.
+
+**Hubungan dengan `openace serve`.** Satu folder data hanya dilayani satu server pada satu waktu, baik aplikasi maupun `openace serve`. Kalau folder itu sedang dipakai, aplikasi menampilkan dialog "sudah berjalan" dan tidak memulai server kedua. Tutup yang satu sebelum menjalankan yang lain, atau pakai `OPENACE_HOME` yang berbeda.
+
+**Onboarding.** Saat pertama dibuka, aplikasi memandu enam langkah: folder data, deteksi agent (lewat PATH login shell, jadi agent yang terpasang di shell-mu ikut terdeteksi walau aplikasi dibuka dari Finder), profil, kunci Gemini, pasang Node, dan siapkan Remotion. Onboarding tidak muncul lagi setelah selesai.
+
+**Node terkelola.** Tombol Pasang Node memasang Node ke `<folder data>/bin/node`. Node ini dipakai hanya untuk render Remotion dan tidak ditambahkan ke PATH sesi agent.
+
+**Prompt memanggil `openace ...`.** Folder `<folder data>/run/bin` ditaruh di PATH sesi agent dan berisi perintah `openace`, jadi prompt sekarang cukup memanggil `openace task show`, `openace report`, dan seterusnya tanpa `$OPENACE_BIN`. `OPENACE_BIN` tetap diisi di setiap sesi.
+
+**Izin privasi macOS.** Sesi agent sekarang berjalan sebagai proses anak `OpenACE.app`, jadi permintaan izin macOS untuk folder seperti Downloads, Desktop, atau Documents menyebut OpenACE, bukan Terminal.
+
 ## Perhatian: prompt pertama agent
 
 Ada satu prompt yang tidak dijawab OpenACE untukmu:
@@ -600,4 +624,4 @@ Folder [`spikes/remotion`](spikes/remotion) membuktikan bahwa Remotion 4.x bisa 
 
 ## Atribusi
 
-Preset agent dan definisi hook diadaptasi dari enowX (lisensi MIT). Teks lisensinya ada di [`third_party/enowx/LICENSE`](third_party/enowx/LICENSE).
+Preset agent, definisi hook, dan pembacaan PATH login shell diadaptasi dari enowX (lisensi MIT). Teks lisensinya ada di [`third_party/enowx/LICENSE`](third_party/enowx/LICENSE).

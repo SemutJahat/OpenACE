@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"openace/internal/render"
+	"openace/internal/tools/nodeinst"
 )
 
 const (
@@ -14,6 +15,8 @@ const (
 	errClosing    = "server sedang berhenti"
 	// errRenderDuringSetup answers a render asked for while setup runs.
 	errRenderDuringSetup = "setup Remotion sedang berjalan; tunggu sampai selesai lalu ulangi render"
+	// errRenderDuringNode answers a render asked for while Node installs.
+	errRenderDuringNode = "Node sedang dipasang; tunggu sampai selesai lalu ulangi render"
 )
 
 func init() {
@@ -50,12 +53,25 @@ func (s *Server) setupRemotion(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errNoRender)
 		return
 	}
+	// Checked first: while Node installs, "no Node" is not the real answer.
+	s.setupMu.Lock()
+	nodeBusy := s.nodeInstalling || (s.cfg.Node != nil && s.cfg.Node.Status().State == nodeinst.StateInstalling)
+	s.setupMu.Unlock()
+	if nodeBusy {
+		writeError(w, http.StatusConflict, errSetupDuringNode)
+		return
+	}
 	st := m.Status(r.Context())
 	if st.Node == "" {
 		writeError(w, http.StatusBadRequest, render.ErrNoNode.Error())
 		return
 	}
 	s.setupMu.Lock()
+	if s.nodeInstalling {
+		s.setupMu.Unlock()
+		writeError(w, http.StatusConflict, errSetupDuringNode)
+		return
+	}
 	if s.setupRunning || st.State == "installing" {
 		s.setupMu.Unlock()
 		writeError(w, http.StatusConflict, render.ErrSetupRunning.Error())
