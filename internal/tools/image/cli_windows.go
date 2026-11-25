@@ -47,7 +47,3 @@ func isolate(cmd *exec.Cmd) (start func() error, cleanup func()) {
 	}
 	return start, cleanup
 }
-
-// openFlags: Windows has no O_NOFOLLOW; ReadImageFile still insists on a
-// regular file.
-const openFlags = 0

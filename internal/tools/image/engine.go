@@ -12,11 +12,11 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"openace/internal/safeopen"
 	"openace/internal/store"
 )
 
@@ -106,7 +106,7 @@ func Sniff(b []byte) string {
 // following a symlink) holding a PNG, JPEG or WebP image of at most 64 MiB;
 // anything else is ErrNoOutput.
 func ReadImageFile(path string) ([]byte, string, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|openFlags, 0)
+	f, err := safeopen.NoFollow(path)
 	if err != nil {
 		return nil, "", ErrNoOutput
 	}

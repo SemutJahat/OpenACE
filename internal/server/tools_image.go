@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"openace/internal/catalog"
+	"openace/internal/safeopen"
 	"openace/internal/store"
 	"openace/internal/tools/image"
 )
@@ -194,7 +194,7 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 // regular file of at most 10 MiB that is a PNG, JPEG or WebP by its magic
 // bytes. API engines get these bytes, never the path.
 func readRef(abs, rel string) ([]byte, error) {
-	f, err := os.OpenFile(abs, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := safeopen.NoFollow(abs)
 	if err != nil {
 		return nil, badInput{errFileAbsent + ": " + rel}
 	}

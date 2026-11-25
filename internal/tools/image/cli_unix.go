@@ -20,6 +20,3 @@ func isolate(cmd *exec.Cmd) (start func() error, cleanup func()) {
 	}
 	return cmd.Start, cleanup
 }
-
-// openFlags make ReadImageFile refuse a symlink and never block on a FIFO.
-const openFlags = syscall.O_NOFOLLOW | syscall.O_NONBLOCK
