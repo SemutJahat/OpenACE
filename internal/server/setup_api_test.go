@@ -12,14 +12,16 @@ import (
 )
 
 type fakeDesktop struct {
-	picked   string
-	useHome  []string
-	refreshN int
+	picked    string
+	useHome   []string
+	refreshN  int
+	switching bool
 }
 
 func (f *fakeDesktop) PickFolder(context.Context) (string, error) { return f.picked, nil }
 func (f *fakeDesktop) UseHome(dir string) error                   { f.useHome = append(f.useHome, dir); return nil }
 func (f *fakeDesktop) RefreshPath()                               { f.refreshN++ }
+func (f *fakeDesktop) Switching() bool                            { return f.switching }
 
 func desktopEnv(t *testing.T, argv ...string) (*testEnv, *fakeDesktop) {
 	t.Helper()
@@ -328,6 +330,20 @@ func TestSetupHomeRefusedWhileNodeInstalls(t *testing.T) {
 	e.srv.setupMu.Lock()
 	e.srv.nodeInstalling = false
 	e.srv.setupMu.Unlock()
+}
+
+func TestSetupReportsSwitching(t *testing.T) {
+	e, fd := desktopEnv(t)
+	if _, raw := getSetup(t, e); !strings.Contains(raw, `"switching":false`) {
+		t.Fatal(raw)
+	}
+	fd.switching = true
+	if _, raw := getSetup(t, e); !strings.Contains(raw, `"switching":true`) {
+		t.Fatal(raw)
+	}
+	if _, raw := getSetup(t, newEnv(t)); !strings.Contains(raw, `"switching":false`) {
+		t.Fatal(raw)
+	}
 }
 
 func TestSetupCommandLinkError(t *testing.T) {

@@ -11,4 +11,7 @@ type Desktop interface {
 	UseHome(dir string) error
 	// RefreshPath reads the login shell's PATH again.
 	RefreshPath()
+	// Switching reports whether a home switch UseHome accepted is still
+	// pending: the page waits for it instead of guessing from the home.
+	Switching() bool
 }

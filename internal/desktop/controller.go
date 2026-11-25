@@ -326,6 +326,14 @@ func (c *Controller) PickFolder(ctx context.Context) (string, error) {
 	return c.Pick()
 }
 
+// Switching reports whether a home switch UseHome accepted is still
+// pending (waiting, or replacing the server).
+func (c *Controller) Switching() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.switching
+}
+
 // RefreshPath reads the login shell's PATH again into this process, which
 // the agents' sessions inherit.
 func (c *Controller) RefreshPath() {

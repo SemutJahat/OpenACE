@@ -180,6 +180,7 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	desktop := s.cfg.Desktop != nil
+	switching := desktop && s.cfg.Desktop.Switching()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"desktop":     desktop,
 		"home":        home.Dir(),
@@ -191,6 +192,7 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		"reminders":   reminders,
 		// commandLinkError is why agents' `openace` command may fail.
 		"commandLinkError": s.cfg.CommandLinkError,
+		"switching":        switching,
 	})
 }
 

@@ -214,6 +214,7 @@ type countingDesktop struct{ refreshed atomic.Int32 }
 func (d *countingDesktop) PickFolder(context.Context) (string, error) { return "", nil }
 func (d *countingDesktop) UseHome(string) error                       { return nil }
 func (d *countingDesktop) RefreshPath()                               { d.refreshed.Add(1) }
+func (d *countingDesktop) Switching() bool                            { return false }
 
 func TestStartPassesDesktop(t *testing.T) {
 	shortHome(t)

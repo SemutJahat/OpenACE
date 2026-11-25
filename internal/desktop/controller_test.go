@@ -278,6 +278,9 @@ func TestUseHomeRollsBack(t *testing.T) {
 	if got := rl.all(); len(got) != 1 || got[0] != rs[1].URL() {
 		t.Fatalf("reloads = %v, want [%s]", got, rs[1].URL())
 	}
+	if c.Switching() {
+		t.Fatal("Switching() = true after the rollback")
+	}
 }
 
 // TestUseHomeReturnsBeforeRestart: POST /api/setup/home calls UseHome from
@@ -304,6 +307,9 @@ func TestUseHomeReturnsBeforeRestart(t *testing.T) {
 	if n := first.stops.Load(); n != 0 || len(f.all()) != 1 {
 		t.Fatalf("restart happened before UseHome returned (stops %d, starts %d)", n, len(f.all()))
 	}
+	if !c.Switching() {
+		t.Fatal("Switching() = false while the restart is pending")
+	}
 	// A second switch while this one is pending is refused.
 	if err := c.UseHome(t.TempDir()); err == nil {
 		t.Fatal("second UseHome during a switch should fail")
@@ -313,6 +319,9 @@ func TestUseHomeReturnsBeforeRestart(t *testing.T) {
 	rs := f.all()
 	if first.stops.Load() != 1 || len(rs) != 2 || rs[1].home != next {
 		t.Fatalf("restart did not run: stops %d, starts %d", first.stops.Load(), len(rs))
+	}
+	if c.Switching() {
+		t.Fatal("Switching() = true after the restart")
 	}
 }
 
