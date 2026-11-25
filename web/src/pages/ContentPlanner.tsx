@@ -129,6 +129,11 @@ export default function ContentPlanner() {
 
   const loadRef = useRef(load)
   loadRef.current = load
+  // Calendar states change with the date (scheduled -> waiting), without an event.
+  useEffect(() => {
+    const t = setInterval(() => loadRef.current(), 60_000)
+    return () => clearInterval(t)
+  }, [])
   useEvents((m) => {
     if (m.type === "plan") loadBlock()
     if (m.type !== "plan" && m.type !== "task" && m.type !== "production") return

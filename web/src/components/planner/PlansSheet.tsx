@@ -20,16 +20,20 @@ export const PLAN_STATUS: Record<Plan["status"], { label: string; cls: string }>
   gagal: { label: "Gagal", cls: "border-red-500/30 bg-red-500/10 text-red-300" },
 }
 
-/** Picks the profile per role before the schedule of a plan without stored profiles is switched on. */
-function EnableDialog({ plan, onClose, onSaved }: { plan: Plan | null; onClose: () => void; onSaved: () => void }) {
-  const { team, roleInfos, profiles, roles, setRoles } = useTitleVideoRoles(!!plan)
+type ProfileEdit = { plan: Plan; enable: boolean }
+
+/** Picks the profile per role of a plan, prefilled from its stored roles; `enable` also switches the schedule on. */
+function EnableDialog({ edit, onClose, onSaved }: { edit: ProfileEdit | null; onClose: () => void; onSaved: () => void }) {
+  const plan = edit?.plan ?? null
+  const enable = !!edit?.enable
+  const { team, roleInfos, profiles, roles, setRoles } = useTitleVideoRoles(!!plan, plan?.id)
   const [busy, setBusy] = useState(false)
   const disabled = busy || !team || Object.keys(roles).length === 0 || Object.values(roles).some((v) => !v)
   return (
     <Dialog open={!!plan} onOpenChange={(o) => !busy && !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Nyalakan jadwal otomatis</DialogTitle>
+          <DialogTitle>{enable ? "Nyalakan jadwal otomatis" : "Ubah profil"}</DialogTitle>
           <DialogDescription>Pilih profil agent untuk tiap peran yang dipakai produksi terjadwal.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -45,7 +49,7 @@ function EnableDialog({ plan, onClose, onSaved }: { plan: Plan | null; onClose: 
               if (!plan) return
               setBusy(true)
               try {
-                await updatePlanSchedule(plan.id, { autoEnabled: true, roles })
+                await updatePlanSchedule(plan.id, enable ? { autoEnabled: true, roles } : { roles })
                 onSaved()
                 onClose()
               } catch (e) {
@@ -55,7 +59,7 @@ function EnableDialog({ plan, onClose, onSaved }: { plan: Plan | null; onClose: 
               }
             }}
           >
-            {busy ? "Menyimpan..." : "Nyalakan"}
+            {busy ? "Menyimpan..." : enable ? "Nyalakan" : "Simpan"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -81,7 +85,7 @@ export default function PlansSheet({
   const [plans, setPlans] = useState<Plan[] | null>(null)
   const [error, setError] = useState("")
   const [target, setTarget] = useState<Plan | null>(null)
-  const [enabling, setEnabling] = useState<Plan | null>(null)
+  const [enabling, setEnabling] = useState<ProfileEdit | null>(null)
   const [parallel, setParallel] = useState(1)
   const [parallelText, setParallelText] = useState("1")
 
@@ -109,7 +113,7 @@ export default function PlansSheet({
 
   async function toggle(p: Plan, on: boolean) {
     if (on && Object.keys(p.roles ?? {}).length === 0) {
-      setEnabling(p)
+      setEnabling({ plan: p, enable: true })
       return
     }
     try {
@@ -196,6 +200,9 @@ export default function PlansSheet({
                     Lihat job
                   </Button>
                 )}
+                <Button variant="outline" size="sm" onClick={() => setEnabling({ plan: p, enable: false })}>
+                  Ubah profil
+                </Button>
                 <Button variant="destructive" size="sm" onClick={() => setTarget(p)}>
                   Hapus
                 </Button>
@@ -203,7 +210,7 @@ export default function PlansSheet({
             </div>
           ))}
         </div>
-        <EnableDialog plan={enabling} onClose={() => setEnabling(null)} onSaved={() => { load(); onChanged() }} />
+        <EnableDialog edit={enabling} onClose={() => setEnabling(null)} onSaved={() => { load(); onChanged() }} />
         <ConfirmDialog
           open={!!target}
           onOpenChange={(o) => !o && setTarget(null)}
