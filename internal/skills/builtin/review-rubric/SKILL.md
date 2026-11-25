@@ -7,11 +7,11 @@ description: "Pakai saat menilai hasil akhir produksi (isi, visual, teknis) deng
 Kamu menilai, bukan memperbaiki. Hasil penilaianmu satu file: `review.json`.
 
 ## Langkah kerja
-1. Daftar artefak dengan `"$OPENACE_BIN" artifact list`. Baca brief, `research/research.md`, `script/`, `design/style.md`, gambar di `design/`, dan referensi di `assets/` bila ada.
-2. Cek teknis: jalankan `"$OPENACE_BIN" render probe --in renders/video.mp4` (untuk carousel, probe satu file di `slides/`). Perintah ini mencetak durasi, ukuran, fps, kodek, dan ada tidaknya audio.
+1. Daftar artefak dengan `openace artifact list`. Baca brief, `research/research.md`, `script/`, `design/style.md`, gambar di `design/`, dan referensi di `assets/` bila ada.
+2. Cek teknis: jalankan `openace render probe --in renders/video.mp4` (untuk carousel, probe satu file di `slides/`). Perintah ini mencetak durasi, ukuran, fps, kodek, dan ada tidaknya audio.
    - Video harus punya audio. Video tanpa suara adalah masalah yang merusak.
    - Rasio video 9:16 (1080x1920). Carousel 4:5 (1080x1350) atau 1:1.
-3. Cek visual: jalankan `"$OPENACE_BIN" render frames --in <file>` lalu lihat lembar kontaknya. Cari teks terpotong atau kecil, karakter yang berubah antar adegan, gambar yang menyimpang dari `design/style.md` atau referensi di `assets/`, dan subtitle yang tidak terbaca.
+3. Cek visual: jalankan `openace render frames --in <file>` lalu lihat lembar kontaknya. Cari teks terpotong atau kecil, karakter yang berubah antar adegan, gambar yang menyimpang dari `design/style.md` atau referensi di `assets/`, dan subtitle yang tidak terbaca.
 4. Cek isi: hook di 3 detik pertama, klaim punya sumber di riset, satu gagasan per adegan, sesuai brief, tanpa hak cipta atau klaim berbahaya.
 5. Beri skor 1 sampai 5 untuk tiap aspek, lalu putuskan.
 
@@ -49,5 +49,5 @@ Kamu menilai, bukan memperbaiki. Hasil penilaianmu satu file: `review.json`.
 - Tulis hanya yang kamu periksa. Kalau ini review ulang, cek dulu apakah masalah di review sebelumnya sudah diperbaiki.
 
 ## Selesai
-`"$OPENACE_BIN" artifact put review.json`
-`"$OPENACE_BIN" report --outcome done --note "review: <lolos atau revisi>"`
+`openace artifact put review.json`
+`openace report --outcome done --note "review: <lolos atau revisi>"`

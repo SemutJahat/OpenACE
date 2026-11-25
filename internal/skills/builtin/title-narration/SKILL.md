@@ -49,7 +49,7 @@ Berlaku kalau `brief/voice.txt` diawali `gemini:`. `script/narration.txt` tetap 
 - Jangan memakai `openace fetch`; bahan sudah ada di folder riset.
 
 ## Selesai
-`"$OPENACE_BIN" artifact put script/narration.txt`
-`"$OPENACE_BIN" artifact put script/sources.json`
-Kalau menulis `script/narration.json`: `"$OPENACE_BIN" artifact put script/narration.json`
-`"$OPENACE_BIN" report --outcome done --note "narasi N kata, M sumber"`
+`openace artifact put script/narration.txt`
+`openace artifact put script/sources.json`
+Kalau menulis `script/narration.json`: `openace artifact put script/narration.json`
+`openace report --outcome done --note "narasi N kata, M sumber"`

@@ -23,15 +23,15 @@ type PromptInput struct {
 	Note       string     // retry note (owner, Director or Reviewer), may be empty
 }
 
-const skillCommands = "`\"$OPENACE_BIN\" skill show <nama>` (isi SKILL.md) dan `\"$OPENACE_BIN\" skill path <nama>` (folder skill, untuk file pendukungnya)"
+const skillCommands = "`openace skill show <nama>` (isi SKILL.md) dan `openace skill path <nama>` (folder skill, untuk file pendukungnya)"
 
-const longTools = "`\"$OPENACE_BIN\" image` bisa makan waktu sampai 10 menit, `\"$OPENACE_BIN\" tts` sampai 2 menit, `\"$OPENACE_BIN\" fetch` sampai 15 menit, `\"$OPENACE_BIN\" transcribe` sampai 7 menit, `\"$OPENACE_BIN\" frames` pada video panjang bisa beberapa menit, dan `\"$OPENACE_BIN\" render` beberapa menit. " +
+const longTools = "`openace image` bisa makan waktu sampai 10 menit, `openace tts` sampai 2 menit, `openace fetch` sampai 15 menit, `openace transcribe` sampai 7 menit, `openace frames` pada video panjang bisa beberapa menit, dan `openace render` beberapa menit. " +
 	"Jalankan semuanya dengan batas waktu perintah yang panjang (mis. timeout Bash 1020000 ms). " +
-	"Kalau perintahnya terpotong, cek dulu `\"$OPENACE_BIN\" artifact list` atau apakah file output sudah ada sebelum mengulang.\n"
+	"Kalau perintahnya terpotong, cek dulu `openace artifact list` atau apakah file output sudah ada sebelum mengulang.\n"
 
 const outcomes = "done, partly, nothing, blocked, refused, failed"
 
-const askRules = "Kalau kamu butuh jawaban pemilik untuk lanjut, jalankan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`, lalu tunggu; jawabannya akan diketik ke sesi ini, lalu lanjutkan dan tetap lapor di akhir. " +
+const askRules = "Kalau kamu butuh jawaban pemilik untuk lanjut, jalankan `openace ask \"<pertanyaan>\"`, lalu tunggu; jawabannya akan diketik ke sesi ini, lalu lanjutkan dan tetap lapor di akhir. " +
 	"Kalau input tidak ada atau tugas mustahil, report blocked dengan note. Kalau tugas melanggar aturan atau tidak pantas, report refused. " +
 	"Kalau baru sebagian selesai, report partly. Kalau tidak ada yang bisa dikerjakan, report nothing. Kalau terjadi error yang tak bisa dipulihkan, report failed.\n"
 
@@ -128,11 +128,11 @@ func TaskPrompt(in PromptInput) string {
 	}
 	b.WriteString("\n## Aturan lapor\n")
 	b.WriteString("Semua path relatif ke folder ini. Setelah menulis setiap file output, daftarkan:\n")
-	b.WriteString("  \"$OPENACE_BIN\" artifact put <path>\n")
+	b.WriteString("  openace artifact put <path>\n")
 	b.WriteString("Setelah semua output wajib ada, lapor selesai:\n")
-	b.WriteString("  \"$OPENACE_BIN\" report --outcome done --note \"<ringkasan>\"\n")
+	b.WriteString("  openace report --outcome done --note \"<ringkasan>\"\n")
 	b.WriteString("Kalau perlu bertanya kepada pemilik:\n")
-	b.WriteString("  \"$OPENACE_BIN\" ask \"<pertanyaan>\"\n")
+	b.WriteString("  openace ask \"<pertanyaan>\"\n")
 	fmt.Fprintf(&b, "Outcome yang sah untuk report: %s.\n", outcomes)
 	b.WriteString("Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok, lalu daftarkan tiap file dengan artifact put.\n")
 	b.WriteString(askRules)
@@ -162,9 +162,9 @@ func ProductionInstructions(p store.Production) string {
 	b.WriteString("- Kerja hanya di dalam folder ini. Jangan membaca atau menulis di luarnya.\n")
 	b.WriteString("- Tulis output ke subfolder yang benar: assets/, source/, research/, script/, design/, audio/, remotion/, renders/, export/.\n")
 	b.WriteString("- Jangan mengubah file milik tugas lain kecuali tugasmu memintanya.\n")
-	b.WriteString("- Selalu lapor lewat `\"$OPENACE_BIN\" report --outcome <outcome> --note \"<ringkasan>\"` sebelum berhenti.\n")
+	b.WriteString("- Selalu lapor lewat `openace report --outcome <outcome> --note \"<ringkasan>\"` sebelum berhenti.\n")
 	fmt.Fprintf(&b, "- Outcome yang sah: %s.\n", outcomes)
-	b.WriteString("- Daftarkan file hasil dengan `\"$OPENACE_BIN\" artifact put <path>`, dan bertanya dengan `\"$OPENACE_BIN\" ask \"<pertanyaan>\"`.\n")
+	b.WriteString("- Daftarkan file hasil dengan `openace artifact put <path>`, dan bertanya dengan `openace ask \"<pertanyaan>\"`.\n")
 	b.WriteString("- Baca skill peranmu dengan " + skillCommands + ".\n")
 	b.WriteString("- Kalau butuh jawaban pemilik, pakai ask lalu tunggu jawabannya diketik ke sesi ini, lanjutkan, dan tetap lapor di akhir. Kalau tidak bisa lanjut, report blocked, refused, partly, nothing, atau failed sesuai keadaan.\n")
 	if p.Kind == "copywriting" || p.Kind == "visual" {
@@ -176,7 +176,7 @@ func ProductionInstructions(p store.Production) string {
 	b.WriteString("- Output berpola dengan `*` berarti tulis minimal satu file nyata yang cocok dan daftarkan tiap file dengan artifact put.\n")
 	b.WriteString("- " + longTools + "\n")
 	b.WriteString("## Membaca ulang tugas\n")
-	b.WriteString("Jalankan `\"$OPENACE_BIN\" task show` untuk melihat peran, input, output wajib, dan catatan tugasmu. Brief lengkap ada di brief.md.\n")
+	b.WriteString("Jalankan `openace task show` untuk melihat peran, input, output wajib, dan catatan tugasmu. Brief lengkap ada di brief.md.\n")
 	return b.String()
 }
 
@@ -222,10 +222,10 @@ func DirectorPrompt(in DirectorInput) string {
 	b.WriteString("Pemberitahuan dari OpenACE (laporan pekerja, pertanyaan, tugas yang butuh perhatian, hasil review) datang ke sesi ini sebagai baris berawalan `[OpenACE] `. " +
 		"Pesan dari pemilik datang sebagai baris berawalan `[Pemilik] `. Tunggu di sela pesan; kamu tidak perlu memantau terus-menerus.\n")
 	b.WriteString("\n## Perintah\n")
-	b.WriteString("- `\"$OPENACE_BIN\" say \"<pesan>\"`: kirim pesan ke pemilik.\n")
-	b.WriteString("- `\"$OPENACE_BIN\" director status`: lihat status tiap tugas.\n")
-	b.WriteString("- `\"$OPENACE_BIN\" director retry <tahap> --note \"<catatan>\"`: ulangi tugas tahap itu dengan catatan.\n")
-	b.WriteString("- `\"$OPENACE_BIN\" director answer <tahap> \"<jawaban>\"`: jawab pertanyaan pekerja di tahap itu.\n")
+	b.WriteString("- `openace say \"<pesan>\"`: kirim pesan ke pemilik.\n")
+	b.WriteString("- `openace director status`: lihat status tiap tugas.\n")
+	b.WriteString("- `openace director retry <tahap> --note \"<catatan>\"`: ulangi tugas tahap itu dengan catatan.\n")
+	b.WriteString("- `openace director answer <tahap> \"<jawaban>\"`: jawab pertanyaan pekerja di tahap itu.\n")
 	b.WriteString("\n## Aturan\n")
 	b.WriteString("- Tulis jawaban ke pemilik hanya lewat `say`; pemilik tidak membaca terminal.\n")
 	b.WriteString("- Jangan menulis file produksi dan jangan memanggil `report`; itu tugas para pekerja.\n")

@@ -28,5 +28,5 @@ Animator membaca `id`, `start`, dan `end` untuk `motion.json`, serta `onScreenTe
 - Jangan mengubah isi narasi; masalah naskah dilaporkan, bukan diperbaiki sendiri.
 
 ## Selesai
-`"$OPENACE_BIN" artifact put script/storyboard.json`
-`"$OPENACE_BIN" report --outcome done --note "N adegan, total D detik"`
+`openace artifact put script/storyboard.json`
+`openace report --outcome done --note "N adegan, total D detik"`

@@ -355,7 +355,7 @@ func TestBuiltinsAllParse(t *testing.T) {
 	}
 	for _, name := range []string{"character-sheet", "visual-style"} {
 		_, c, _ := lib.Get(name)
-		if !strings.Contains(c, `"$OPENACE_BIN" asset search`) || !strings.Contains(c, `"$OPENACE_BIN" asset save`) {
+		if !strings.Contains(c, `openace asset search`) || !strings.Contains(c, `openace asset save`) {
 			t.Errorf("%s kurang asset search/save", name)
 		}
 	}
@@ -375,11 +375,11 @@ func TestRemotionCompositionSkill(t *testing.T) {
 		"remotion/src/data/video.json", "remotion/src/data/carousel.json", "Main.tsx", "Slide.tsx",
 		`"transitionSeconds"`, `"combineMs"`, `"motion"`, `"accent"`, "design/style.md", "alignment.json",
 		`staticFile("design/`, "250 px", "420 px", "80 px",
-		`"$OPENACE_BIN" render frames --composition Main --count 6`, `"$OPENACE_BIN" render video`,
-		`"$OPENACE_BIN" render frames --in renders/video.mp4`, `--composition Slide --props '{"index":`,
+		`openace render frames --composition Main --count 6`, `openace render video`,
+		`openace render frames --in renders/video.mp4`, `--composition Slide --props '{"index":`,
 		"SlideSquare", "1020000", "Langkah carousel saja", "slide ke-N tidak ada; jumlah slide M",
 		"timing.ts", "types.ts", "registerRoot(RemotionRoot)", "ekor",
-		"design/carousel.md", "Rasio:", `"layout":"card"`, "## Video atau carousel", `"$OPENACE_BIN" artifact list`, "report",
+		"design/carousel.md", "Rasio:", `"layout":"card"`, "## Video atau carousel", `openace artifact list`, "report",
 	} {
 		if !strings.Contains(c, w) {
 			t.Errorf("skill kurang %q", w)
@@ -398,7 +398,7 @@ func TestContentBlueprintSkill(t *testing.T) {
 		t.Fatalf("frontmatter %v %v", fm, err)
 	}
 	for _, w := range []string{
-		`"$OPENACE_BIN" fetch`, `"$OPENACE_BIN" transcribe`, "source/lokal-", "meta.json", "transcript.json",
+		`openace fetch`, `openace transcribe`, "source/lokal-", "meta.json", "transcript.json",
 		"[m:ss]", "## Asal", "Diambil dari luar: <url>", "yt-dlp", "halaman Agent", "--meta --transcript",
 		"source/transcript.md", "source/blueprint.md",
 	} {
@@ -511,7 +511,7 @@ func TestContentPlanningSkill(t *testing.T) {
 	if !strings.Contains(c, "plan save --file plan/plan.json") || !strings.Contains(s.Description, "Pakai saat") {
 		t.Errorf("isi skill kurang: %q", s.Description)
 	}
-	if strings.Contains(c, `OPENACE_BIN" fetch`) {
+	if strings.Contains(c, `openace fetch`) {
 		t.Error("skill tidak boleh menyuruh memakai fetch (diblokir untuk peran ini)")
 	}
 }
@@ -571,4 +571,17 @@ func TestAudioLengthNeverJudged(t *testing.T) {
 	}
 	check("narration-tts", []string{"10 persen"}, []string{"Durasi tidak dibatasi"})
 	check("review-rubric", []string{"Durasi sesuai batas platform", "durasi sesuai platform"}, []string{"Durasi bukan alasan", "`revisi`"})
+}
+
+func TestBuiltinSkillsAreShellNeutral(t *testing.T) {
+	lib, _ := openTmp(t)
+	for _, name := range wantNames {
+		_, c, err := lib.Get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(c, "$OPENACE_BIN") {
+			t.Errorf("%s memuat $OPENACE_BIN", name)
+		}
+	}
 }

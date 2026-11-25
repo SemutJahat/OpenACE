@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -52,6 +53,9 @@ type Manager struct {
 	Now func() time.Time
 	// Bin and Socket are handed to agents as OPENACE_BIN and OPENACE_SOCKET.
 	Bin, Socket string
+	// PathDir, when set, is put first in every session's PATH, so agents
+	// can run the plain `openace` command. Set it before the first Start.
+	PathDir string
 	// LogDir, when set, is where an ended session's scrollback is saved,
 	// as <LogDir>/<id>.log. Set it before the first Start.
 	LogDir string
@@ -115,6 +119,9 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 		"OPENACE_BIN="+m.Bin,
 		"OPENACE_SOCKET="+m.Socket,
 	)
+	if m.PathDir != "" {
+		cmd.Env = pathFirst(cmd.Env, m.PathDir)
+	}
 	cols, rows := spec.Cols, spec.Rows
 	if cols == 0 || rows == 0 {
 		cols, rows = defaultCols, defaultRows
@@ -591,4 +598,22 @@ func randomHex(n int) (string, error) {
 		return "", fmt.Errorf("session: random: %w", err)
 	}
 	return hex.EncodeToString(b), nil
+}
+
+// pathFirst returns env with dir first in PATH. Every earlier PATH entry is
+// replaced by one, built from the value that would take effect (the last).
+func pathFirst(env []string, dir string) []string {
+	old := ""
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			old = v
+			continue
+		}
+		out = append(out, kv)
+	}
+	if old != "" {
+		dir += string(os.PathListSeparator) + old
+	}
+	return append(out, "PATH="+dir)
 }

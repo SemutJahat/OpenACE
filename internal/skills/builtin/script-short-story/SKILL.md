@@ -31,6 +31,6 @@ Durasi perkiraan: <detik> detik
 - Tulis angka dan singkatan dengan ejaan yang diucapkan agar TTS tidak keliru.
 
 ## Selesai
-`"$OPENACE_BIN" artifact put script/script.md`
-`"$OPENACE_BIN" artifact put script/storyboard.json`
-`"$OPENACE_BIN" report --outcome done --note "cerita N detik, M adegan"`
+`openace artifact put script/script.md`
+`openace artifact put script/storyboard.json`
+`openace report --outcome done --note "cerita N detik, M adegan"`
