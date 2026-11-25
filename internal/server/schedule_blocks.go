@@ -54,18 +54,28 @@ func (s *Server) schedulePlanBlock(ctx context.Context, p store.ContentPlan) (st
 	return msg, err
 }
 
+// itemBlockMsg is what stops an item, given whether its copywriting or visual
+// style is gone. The scheduler and the API both use it.
+func itemBlockMsg(copywritingMissing, visualStyleMissing bool) string {
+	switch {
+	case copywritingMissing:
+		return errNoCopywriting
+	case visualStyleMissing:
+		return errNoVisualStyle
+	}
+	return ""
+}
+
 // scheduleItemBlock is what stops one item: its copywriting or visual style.
 func (s *Server) scheduleItemBlock(ctx context.Context, it store.PlanItem) (string, error) {
 	st := s.cfg.Store
-	if _, err := st.GetCopywriting(ctx, it.CopywritingID); errors.Is(err, store.ErrNotFound) {
-		return errNoCopywriting, nil
-	} else if err != nil {
-		return "", err
+	_, cwErr := st.GetCopywriting(ctx, it.CopywritingID)
+	if cwErr != nil && !errors.Is(cwErr, store.ErrNotFound) {
+		return "", cwErr
 	}
-	if _, err := st.GetVisualStyle(ctx, it.VisualStyleID); errors.Is(err, store.ErrNotFound) {
-		return errNoVisualStyle, nil
-	} else if err != nil {
-		return "", err
+	_, vsErr := st.GetVisualStyle(ctx, it.VisualStyleID)
+	if vsErr != nil && !errors.Is(vsErr, store.ErrNotFound) {
+		return "", vsErr
 	}
-	return "", nil
+	return itemBlockMsg(cwErr != nil, vsErr != nil), nil
 }

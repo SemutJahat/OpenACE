@@ -538,13 +538,7 @@ func (l *itemLookup) out(it store.PlanItem) planItemJSON {
 	j.CopywritingMissing = !ok
 	j.VisualStyleName, ok = l.vss[it.VisualStyleID]
 	j.VisualStyleMissing = !ok
-	var itemBlock string
-	switch {
-	case j.CopywritingMissing:
-		itemBlock = errNoCopywriting
-	case j.VisualStyleMissing:
-		itemBlock = errNoVisualStyle
-	}
+	itemBlock := itemBlockMsg(j.CopywritingMissing, j.VisualStyleMissing)
 	planBlock := l.planBlocks[it.PlanID]
 	j.ScheduleState, j.ScheduleError, j.DueDate = itemScheduleState(p, it, planToday(), planBlock, itemBlock)
 	j.ScheduleErrorStored = j.ScheduleState == "error" && j.ScheduleError == it.ScheduleError && itemBlock == "" && planBlock == ""
