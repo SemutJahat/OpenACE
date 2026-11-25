@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -114,5 +115,33 @@ func TestIsCommand(t *testing.T) {
 		if IsCommand(n) {
 			t.Errorf("IsCommand(%q) = true, want false", n)
 		}
+	}
+}
+
+// countingDesktop is a server.Desktop that counts RefreshPath calls.
+type countingDesktop struct{ refreshed atomic.Int32 }
+
+func (d *countingDesktop) PickFolder(context.Context) (string, error) { return "", nil }
+func (d *countingDesktop) UseHome(string) error                       { return nil }
+func (d *countingDesktop) RefreshPath()                               { d.refreshed.Add(1) }
+
+func TestStartPassesDesktop(t *testing.T) {
+	shortHome(t)
+	d := &countingDesktop{}
+	r, err := Start(context.Background(), Options{Addr: "127.0.0.1:0", Desktop: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	resp, err := http.Post(r.URL()+"api/setup/path/refresh", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("POST api/setup/path/refresh: status %d", resp.StatusCode)
+	}
+	if n := d.refreshed.Load(); n != 1 {
+		t.Fatalf("RefreshPath called %d times, want 1: Desktop did not reach the server", n)
 	}
 }
