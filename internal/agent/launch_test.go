@@ -67,3 +67,12 @@ func TestDetectMissing(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestBuildLaunchWindowsHasNoAntigravityHooks(t *testing.T) {
+	if l := buildLaunchFor(mustFind("antigravity"), "", "", "", nil, "windows"); l.Files != nil {
+		t.Errorf("Files = %v", l.Files)
+	}
+	if l := buildLaunchFor(mustFind("antigravity"), "", "", "", nil, "darwin"); l.Files == nil {
+		t.Error("darwin lacks hooks.json")
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +42,7 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 			path, version, _ := agent.Detect(p)
 			out[i] = agentInfo{
 				ID: p.ID, Name: p.Name, Installed: path != "", Path: path, Version: version,
-				SignIn: strings.Join(p.SignIn, " "), Install: p.Install, Homepage: p.Homepage,
+				SignIn: strings.Join(p.SignIn, " "), Install: p.InstallFor(runtime.GOOS), Homepage: p.Homepage,
 			}
 		}()
 	}
@@ -262,7 +263,7 @@ func (s *Server) launchFor(p store.AgentProfile, prompt string) (agent.Launch, e
 	if _, err := exec.LookPath(launch.Argv[0]); err != nil {
 		return agent.Launch{}, errors.New(launch.Argv[0] + " tidak ditemukan di PATH")
 	}
-	if preset.ID == "codex" {
+	if preset.ID == "codex" && agent.HooksFor(preset.ID, runtime.GOOS) {
 		// Codex runs the hooks in its -c flags only once trusted.
 		if err := agent.TrustCodexHooks(""); err != nil {
 			log.Printf("openace: %v", err)

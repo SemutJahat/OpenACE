@@ -286,3 +286,31 @@ func TestNoHooksForOpencode(t *testing.T) {
 		t.Fatal("opencode has files")
 	}
 }
+
+func TestNoHooksOnWindowsExceptClaude(t *testing.T) {
+	if hookArgsFor("codex", "windows") != nil {
+		t.Error("codex has hooks on windows")
+	}
+	if hookArgsFor("claude", "windows") == nil {
+		t.Error("claude lacks hooks on windows")
+	}
+	if hookArgsFor("codex", "darwin") == nil {
+		t.Error("codex lacks hooks on darwin")
+	}
+	if !HooksFor("antigravity", "darwin") || HooksFor("antigravity", "windows") {
+		t.Error("HooksFor antigravity")
+	}
+}
+
+func TestInstallFor(t *testing.T) {
+	c := mustFind("claude")
+	if got := c.InstallFor("windows"); got != "irm https://claude.ai/install.ps1 | iex" {
+		t.Errorf("windows: %q", got)
+	}
+	if got := c.InstallFor("darwin"); !strings.HasPrefix(got, "curl ") {
+		t.Errorf("darwin: %q", got)
+	}
+	if got := mustFind("antigravity").InstallFor("windows"); got != "" {
+		t.Errorf("antigravity windows: %q", got)
+	}
+}

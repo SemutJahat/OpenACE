@@ -4,6 +4,7 @@ import {
   canContinue,
   commandLinkText,
   firstOpenStep,
+  GIT_BASH_TEXT,
   needsNode,
   reminderText,
   waitForSwitch,
@@ -23,6 +24,7 @@ function status(steps: Partial<Record<(typeof STEPS)[number], StepState>>): Setu
     reminders: [],
     commandLinkError: "",
     switching: false,
+    gitBashMissing: false,
   }
 }
 
@@ -96,4 +98,10 @@ test("waitForSwitch menunggu selama penggantian masih tertunda", async () => {
   const s = server([{ home: OLD, switching: true }])
   expect(await waitForSwitch(OLD, s.get, noSleep, { tries: 20 })).toBe("timeout")
   expect(s.polls()).toBe(20)
+})
+
+test("peringatan Git for Windows menyebut Git Bash dan tautan unduhan", () => {
+  expect(GIT_BASH_TEXT).toContain("Git for Windows (Git Bash)")
+  expect(GIT_BASH_TEXT).toContain("https://git-scm.com/downloads/win")
+  expect(GIT_BASH_TEXT).toContain("Cek lagi")
 })

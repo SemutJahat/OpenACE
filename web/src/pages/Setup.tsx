@@ -24,6 +24,7 @@ import { openNewProduction } from "../nav"
 import {
   STEPS,
   canContinue,
+  GIT_BASH_TEXT,
   commandLinkText,
   firstOpenStep,
   needsNode,
@@ -383,6 +384,11 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
       {st.commandLinkError && (
         <Alert>
           <AlertDescription className={TONE_TEXT.warning}>{commandLinkText(st.commandLinkError)}</AlertDescription>
+        </Alert>
+      )}
+      {st.gitBashMissing && (
+        <Alert>
+          <AlertDescription className={TONE_TEXT.warning}>{GIT_BASH_TEXT}</AlertDescription>
         </Alert>
       )}
       {!agents && !error && <Skeleton className="h-28 w-full" />}

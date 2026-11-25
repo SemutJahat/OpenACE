@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -370,5 +371,33 @@ func TestSetupDefaultProfileHidesStoreError(t *testing.T) {
 	code, b := e.do(t, "POST", "/api/setup/default-profile", map[string]string{"profileId": "p1"})
 	if code != 500 || string(b) != `{"error":"gagal mengisi profil bawaan"}`+"\n" {
 		t.Fatalf("%d %q", code, b)
+	}
+}
+
+func TestGitBashMissing(t *testing.T) {
+	has := func(names ...string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			for _, x := range names {
+				if x == n {
+					return n, nil
+				}
+			}
+			return "", errors.New("not found")
+		}
+	}
+	for _, c := range []struct {
+		name, goos string
+		look       func(string) (string, error)
+		want       bool
+	}{
+		{"windows claude only", "windows", has("claude"), true},
+		{"windows with git", "windows", has("claude", "git"), false},
+		{"windows with bash", "windows", has("claude", "bash"), false},
+		{"windows no claude", "windows", has(), false},
+		{"darwin claude only", "darwin", has("claude"), false},
+	} {
+		if got := gitBashMissing(c.goos, c.look); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
 	}
 }

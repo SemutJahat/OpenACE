@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -669,8 +668,8 @@ func TestCloseWaitsForRenderKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.srv.Close()
-	if syscall.Kill(pid, 0) == nil {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	if processAlive(pid) {
+		killProcess(pid)
 		t.Fatal("render process still alive after Close")
 	}
 	<-done

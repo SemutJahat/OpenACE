@@ -17,6 +17,8 @@ export type SetupStatus = {
   commandLinkError: string
   /** A home switch the desktop app accepted is still pending. */
   switching: boolean
+  /** Windows: Claude Code is installed but Git for Windows (Git Bash) is not. */
+  gitBashMissing: boolean
 }
 
 /** The steps the server tracks; the page adds a sixth, "Selesai", at index STEPS.length. */
@@ -57,6 +59,9 @@ export function needsNode(install: string): boolean {
 export function commandLinkText(err: string): string {
   return `Perintah openace untuk agent gagal disiapkan (${err}). Agent tidak bisa memanggil OpenACE sampai ini diperbaiki; coba buka ulang OpenACE.`
 }
+
+export const GIT_BASH_TEXT =
+  "Claude Code di Windows butuh Git for Windows (Git Bash). Pasang dari https://git-scm.com/downloads/win, lalu tekan Cek lagi."
 
 export type SwitchResult = "switched" | "failed" | "timeout"
 

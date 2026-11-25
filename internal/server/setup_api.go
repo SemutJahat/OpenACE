@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -193,6 +194,8 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		// commandLinkError is why agents' `openace` command may fail.
 		"commandLinkError": s.cfg.CommandLinkError,
 		"switching":        switching,
+		// gitBashMissing: Claude Code on Windows needs Git Bash.
+		"gitBashMissing": gitBashMissing(runtime.GOOS, exec.LookPath),
 	})
 }
 
@@ -410,4 +413,18 @@ func (s *Server) setupDefaultProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"updated": n})
+}
+
+// gitBashMissing reports whether Claude Code is installed on Windows without
+// Git for Windows, which it needs for its Bash tool. look is exec.LookPath.
+func gitBashMissing(goos string, look func(string) (string, error)) bool {
+	if goos != "windows" {
+		return false
+	}
+	if _, err := look("claude"); err != nil {
+		return false
+	}
+	_, bashErr := look("bash")
+	_, gitErr := look("git")
+	return bashErr != nil && gitErr != nil
 }
