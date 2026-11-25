@@ -217,7 +217,11 @@ export default function App() {
           </nav>
         </aside>
         <main className="min-w-0 flex-1 overflow-auto p-6">
-          <SetupReminder reminders={setup?.reminders ?? []} onChanged={loadSetup} />
+          <SetupReminder
+            reminders={setup?.reminders ?? []}
+            commandLinkError={setup?.commandLinkError ?? ""}
+            onChanged={loadSetup}
+          />
           <View />
         </main>
       </div>

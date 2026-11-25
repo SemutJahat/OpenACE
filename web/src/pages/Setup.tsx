@@ -3,9 +3,7 @@ import { toast } from "sonner"
 import { CheckIcon, CopyIcon } from "@radix-ui/react-icons"
 import {
   finishSetup,
-  getPrereqs,
   getSetup,
-  installNode,
   killSession,
   listAgents,
   listCredentials,
@@ -20,17 +18,17 @@ import {
   HTTPError,
   type AgentInfo,
   type CredentialStatus,
-  type NodeStatus,
   type Profile,
 } from "../api"
 import { openNewProduction } from "../nav"
-import { nodeAction } from "../prereqs"
 import {
   STEPS,
   canContinue,
+  commandLinkText,
   firstOpenStep,
   needsNode,
   reminderText,
+  waitForSwitch,
   type SetupStatus,
   type SetupStep,
   type StepState,
@@ -44,12 +42,10 @@ import { Logo } from "@/components/app/Logo"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import { prereqLabel } from "../board"
 import { readyBadge, TONE_BADGE, TONE_TEXT } from "../statusMeta"
 
 /** Index of the sixth page step, after the five server steps. */
@@ -211,7 +207,7 @@ export default function Setup({ initialStep, onClose }: { initialStep?: SetupSte
                 <p className="text-sm text-muted-foreground">{info.description}</p>
               </div>
               {step === "data" && <DataStep st={st} busy={busy} onConfirm={confirmData} />}
-              {step === "agent" && <AgentStep onChange={load} />}
+              {step === "agent" && <AgentStep st={st} onChange={load} />}
               {step === "profile" && <ProfileStep onChange={load} />}
               {step === "keys" && <KeysStep onChange={load} />}
               {step === "render" && <RenderStep st={st} />}
@@ -251,19 +247,7 @@ export default function Setup({ initialStep, onClose }: { initialStep?: SetupSte
   )
 }
 
-/** Polls GET /api/setup until the server answers from the new folder (or after it went away), up to a minute. */
-async function waitForServer(prevHome: string): Promise<void> {
-  let wentAway = false
-  for (let i = 0; i < 60; i++) {
-    await new Promise((r) => setTimeout(r, 1000))
-    try {
-      const s = await getSetup()
-      if (wentAway || s.home !== prevHome) return
-    } catch {
-      wentAway = true
-    }
-  }
-}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 function DataStep({ st, busy, onConfirm }: { st: SetupStatus; busy: boolean; onConfirm: () => void }) {
   const [switching, setSwitching] = useState(false)
@@ -284,7 +268,12 @@ function DataStep({ st, busy, onConfirm }: { st: SetupStatus; busy: boolean; onC
         // 202 arrives, the fetch fails at the network level. Keep waiting.
         if (e instanceof HTTPError) throw e
       }
-      await waitForServer(st.home)
+      if ((await waitForSwitch(st.home, getSetup, sleep)) === "failed") {
+        // The new folder did not start and the old one runs again.
+        setSwitching(false)
+        toast.error("Folder data gagal diganti. OpenACE tetap memakai folder lama.")
+        return
+      }
       window.location.reload()
     } catch (e) {
       setSwitching(false)
@@ -323,11 +312,24 @@ function DataStep({ st, busy, onConfirm }: { st: SetupStatus; busy: boolean; onC
   )
 }
 
-function AgentStep({ onChange }: { onChange: () => Promise<void> }) {
+function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<void> }) {
   const [agents, setAgents] = useState<AgentInfo[] | null>(null)
   const [error, setError] = useState("")
   const [checking, setChecking] = useState(false)
   const [term, setTerm] = useState<{ id: string; name: string } | null>(null)
+
+  // The sign-in session ends with the step too (leaving it, or closing the
+  // setup): left running it would count as a running task.
+  const termId = useRef<string | null>(null)
+  useEffect(() => {
+    termId.current = term?.id ?? null
+  }, [term])
+  useEffect(
+    () => () => {
+      if (termId.current) killSession(termId.current).catch(() => {}) // sesi mungkin sudah selesai sendiri
+    },
+    [],
+  )
 
   const load = useCallback(async () => {
     try {
@@ -378,6 +380,11 @@ function AgentStep({ onChange }: { onChange: () => Promise<void> }) {
   return (
     <div className="space-y-4">
       <ErrorAlert message={error} />
+      {st.commandLinkError && (
+        <Alert>
+          <AlertDescription className={TONE_TEXT.warning}>{commandLinkText(st.commandLinkError)}</AlertDescription>
+        </Alert>
+      )}
       {!agents && !error && <Skeleton className="h-28 w-full" />}
       {agents && (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -615,102 +622,9 @@ function KeysStep({ onChange }: { onChange: () => Promise<void> }) {
 }
 
 function RenderStep({ st }: { st: SetupStatus }) {
-  const [node, setNode] = useState<NodeStatus | null>(null)
-  const [error, setError] = useState("")
-  const [remotionKey, setRemotionKey] = useState(0)
-  const watchUntil = useRef(0)
-  const prevState = useRef<string | undefined>(undefined)
-  const logRef = useRef<HTMLPreElement>(null)
-
-  const load = useCallback(async () => {
-    try {
-      const p = await getPrereqs()
-      setNode(p.node ?? null)
-      setError("")
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }, [])
-  useEffect(() => {
-    load()
-  }, [load])
-
-  // Poll while installing, and for a few seconds after the 202 in case the state flips late.
-  useEffect(() => {
-    if (node?.state !== "installing" && Date.now() >= watchUntil.current) return
-    const id = setTimeout(load, 1500)
-    return () => clearTimeout(id)
-  }, [node, load])
-
-  // A fresh Node changes what Remotion setup sees: remount it.
-  useEffect(() => {
-    if (prevState.current === "installing" && node?.state === "ready") setRemotionKey((k) => k + 1)
-    prevState.current = node?.state
-  }, [node])
-
-  const lines = node?.log ?? []
-  useEffect(() => {
-    const el = logRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [lines.length])
-
-  async function install() {
-    setError("")
-    try {
-      await installNode()
-      watchUntil.current = Date.now() + 10_000
-      toast.success("Pemasangan Node dimulai.")
-    } catch (e) {
-      setError((e as Error).message)
-      toast.error((e as Error).message)
-    }
-    await load()
-  }
-
-  const action = node ? nodeAction({ node }) : null
-  const installing = node?.state === "installing"
   return (
     <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Node.js</CardTitle>
-          <CardDescription>Dipakai Remotion untuk merender. Node terkelola dipasang ke folder OpenACE.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <ErrorAlert message={error} />
-          {!node && !error && <Skeleton className="h-10 w-full" />}
-          {node && (
-            <>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">Node.js:</span>
-                {node.path ? (
-                  <span className="text-muted-foreground">
-                    v{node.version.replace(/^v/, "")} · {node.managed ? "terkelola OpenACE" : "dari sistem"}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">Node.js tidak ditemukan</span>
-                )}
-                {(installing || node.state === "failed") && (
-                  <Badge variant="outline" className={readyBadge(false)}>
-                    {prereqLabel(node.state)}
-                  </Badge>
-                )}
-              </div>
-              {action && (
-                <Button disabled={installing} onClick={install}>
-                  {action === "update" ? "Perbarui Node" : "Pasang Node"}
-                </Button>
-              )}
-              {lines.length > 0 && (
-                <pre ref={logRef} className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">
-                  {lines.join("\n")}
-                </pre>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-      <RemotionSetup key={remotionKey} />
+      <RemotionSetup />
       {st.steps.render !== "ready" && <p className={cn("text-sm", TONE_TEXT.warning)}>{reminderText("render")}</p>}
       <p className="text-sm text-muted-foreground">Opsional: yt-dlp untuk mengunduh video referensi.</p>
       <ClonerPrereqs />

@@ -1,5 +1,15 @@
 import { expect, test } from "vitest"
-import { STEPS, canContinue, firstOpenStep, needsNode, reminderText, type SetupStatus, type StepState } from "./setup"
+import {
+  STEPS,
+  canContinue,
+  commandLinkText,
+  firstOpenStep,
+  needsNode,
+  reminderText,
+  waitForSwitch,
+  type SetupStatus,
+  type StepState,
+} from "./setup"
 
 function status(steps: Partial<Record<(typeof STEPS)[number], StepState>>): SetupStatus {
   return {
@@ -11,6 +21,8 @@ function status(steps: Partial<Record<(typeof STEPS)[number], StepState>>): Setu
     finished: false,
     show: true,
     reminders: [],
+    commandLinkError: "",
+    switching: false,
   }
 }
 
@@ -43,4 +55,45 @@ test("needsNode mengenali perintah pasang lewat npm", () => {
   expect(needsNode("npm i -g opencode-ai")).toBe(true)
   expect(needsNode("curl -fsSL https://claude.ai/install.sh | bash")).toBe(false)
   expect(needsNode("")).toBe(false)
+})
+
+test("commandLinkText menyebut galatnya", () => {
+  expect(commandLinkText("x bukan symlink")).toContain("x bukan symlink")
+})
+
+/** A fake GET /api/setup that answers from answers in turn; null means the server is down. */
+function server(answers: ({ home: string; switching: boolean } | null)[]) {
+  let i = 0
+  const get = async () => {
+    const a = answers[Math.min(i++, answers.length - 1)]
+    if (!a) throw new Error("down")
+    return a
+  }
+  return { get, polls: () => i }
+}
+const noSleep = async () => {}
+const OLD = "/old"
+
+test("waitForSwitch selesai saat server menjawab dari folder baru", async () => {
+  const s = server([{ home: OLD, switching: true }, null, { home: "/new", switching: false }])
+  expect(await waitForSwitch(OLD, s.get, noSleep)).toBe("switched")
+})
+
+test("waitForSwitch gagal saat folder lama kembali setelah server mati", async () => {
+  const s = server([{ home: OLD, switching: true }, null, { home: OLD, switching: false }])
+  expect(await waitForSwitch(OLD, s.get, noSleep)).toBe("failed")
+  expect(s.polls()).toBe(3)
+})
+
+test("waitForSwitch gagal saat folder lama terus menjawab tanpa penggantian tertunda", async () => {
+  // The old server came back between two polls: never seen down.
+  const s = server([{ home: OLD, switching: false }])
+  expect(await waitForSwitch(OLD, s.get, noSleep, { failAfter: 5 })).toBe("failed")
+  expect(s.polls()).toBe(5)
+})
+
+test("waitForSwitch menunggu selama penggantian masih tertunda", async () => {
+  const s = server([{ home: OLD, switching: true }])
+  expect(await waitForSwitch(OLD, s.get, noSleep, { tries: 20 })).toBe("timeout")
+  expect(s.polls()).toBe(20)
 })
