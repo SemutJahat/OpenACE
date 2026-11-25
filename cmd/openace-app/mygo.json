@@ -1,0 +1,10 @@
+{
+  "name": "OpenACE",
+  "identifier": "dev.openace.app",
+  "version": "0.1.0",
+  "copyright": "© 2026 OpenACE",
+  "out": "../../build",
+  "macos": {
+    "minimumSystemVersion": "13.0"
+  }
+}
