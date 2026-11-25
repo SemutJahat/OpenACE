@@ -38,10 +38,12 @@ var ErrHomeBusy = errors.New("server lain sudah berjalan")
 
 // Options says how Start serves. A non-nil Listener is used and Addr is
 // ignored; Stderr receives the server's log lines (nil discards them).
+// Desktop is the desktop app's side of the server; nil for `openace serve`.
 type Options struct {
 	Addr     string
 	Listener net.Listener
 	Stderr   io.Writer
+	Desktop  server.Desktop
 }
 
 // Running is a started server.
@@ -207,7 +209,8 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
 		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm, Node: in,
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
-		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google}})
+		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google},
+		Desktop: opts.Desktop})
 	undo = append(undo, srv.Close)
 
 	hookLn, removeSock, err := listenSocket(sock)
