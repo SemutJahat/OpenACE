@@ -324,7 +324,8 @@ Perilaku lain:
   - port bagian 5 (ConPTY, Job Object, junction, `O_NOFOLLOW`, FIFO, hook);
   - PATH dari registry;
   - Git for Windows di onboarding;
-  - `Setup.exe`;
+  - `Setup.exe`. Di Mac, MyGo membuat installer Windows hanya kalau NSIS (`makensis`, lewat Homebrew) terpasang. Ini
+    ditemukan setelah spec disetujui, dan memasangnya perlu izin pemilik dulu;
   - workflow GitHub Actions (`.github/workflows/`) yang menjalankan `go test ./...` di `windows-latest` dan
     `macos-latest`. Workflow ini tidak di-push tanpa izin pemilik;
   - uji manual satu produksi di Windows oleh pemilik.
