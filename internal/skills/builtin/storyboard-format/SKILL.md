@@ -34,4 +34,4 @@ Kolom wajib: `id` (string), `durationSec` (angka), `narration` (string), `onScre
 - Total `durationSec` dicocokkan dengan audio oleh Narrator, jadi jangan dibulatkan sembarangan.
 
 ## Selesai
-`"$OPENACE_BIN" artifact put script/storyboard.json`
+`openace artifact put script/storyboard.json`

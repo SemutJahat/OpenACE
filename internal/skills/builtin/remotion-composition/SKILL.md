@@ -55,11 +55,11 @@ Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan rend
 
 ## Langkah video
 1. Isi `remotion/src/data/video.json`.
-2. Cek cepat: `"$OPENACE_BIN" render frames --composition Main --count 6` (hasil `renders/contact.png`). Pakai `--at 1,5.5,10` untuk detik tertentu.
+2. Cek cepat: `openace render frames --composition Main --count 6` (hasil `renders/contact.png`). Pakai `--at 1,5.5,10` untuk detik tertentu.
 3. Periksa lembar kontak: gambar tiap adegan benar, teks di dalam safe zone, tidak ada frame kosong. Perbaiki lalu ulangi langkah 2.
-4. Render penuh: `"$OPENACE_BIN" render video` (default `--composition Main --out renders/video.mp4`).
-5. Cek hasil: `"$OPENACE_BIN" render frames --in renders/video.mp4 --count 6`, lalu periksa lagi lembar kontaknya.
-6. Lapor: `"$OPENACE_BIN" report --outcome done --note "video N detik, M adegan"`.
+4. Render penuh: `openace render video` (default `--composition Main --out renders/video.mp4`).
+5. Cek hasil: `openace render frames --in renders/video.mp4 --count 6`, lalu periksa lagi lembar kontaknya.
+6. Lapor: `openace report --outcome done --note "video N detik, M adegan"`.
 
 ## Langkah carousel
 1. Baca `design/carousel.md` dari Designer (skill carousel-design). Tiap bagian `## Slide N` menjadi satu entri `slides[]` dengan urutan yang sama: `Judul:` → `title`, `Isi:` → `body`, `Gambar:` → `image` (path apa adanya, mis. `design/slide-1.png`; `null` kalau tidak ada). Pakai teks Designer apa adanya, jangan menulis ulang.
@@ -68,13 +68,13 @@ Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan rend
 4. Gambar Designer adalah latar penuh dengan ruang kosong di atas untuk teks, jadi biarkan `layout` bawaan (`background`). Pakai `"layout":"card"` hanya kalau gambarnya ilustrasi kecil yang tidak cocok jadi latar.
 5. Isi `remotion/src/data/carousel.json`.
 6. Render tiap slide, `index` mulai dari 0 dan nama file mulai dari 01:
-   `"$OPENACE_BIN" render still --composition Slide --props '{"index":0}' --out slides/01.png`
+   `openace render still --composition Slide --props '{"index":0}' --out slides/01.png`
    lalu `{"index":1}` ke `slides/02.png`, dan seterusnya. Pakai `--composition SlideSquare` untuk rasio 1:1.
 7. Buka tiap PNG, pastikan teks tidak terpotong dan terbaca di atas gambar, lalu lapor dengan jumlah slide.
 
 ## Waktu dan ulangan
 - Render bisa makan beberapa menit, ditambah waktu antre. Jalankan perintah render dengan batas waktu panjang (timeout Bash 1020000 ms).
-- Kalau perintah terpotong, cek dulu `"$OPENACE_BIN" artifact list` atau apakah file output sudah ada sebelum mengulang.
+- Kalau perintah terpotong, cek dulu `openace artifact list` atau apakah file output sudah ada sebelum mengulang.
 - Hanya satu render berjalan sekaligus di server; perintah berikutnya menunggu giliran.
 - File hasil render didaftarkan otomatis sebagai artefak.
 - Kalau render gagal, baca pesan galatnya, perbaiki data atau kode, lalu ulangi. Kalau galat menyebut Remotion belum disiapkan, report blocked. Kalau galat menyebut setup Remotion sedang berjalan, tunggu beberapa menit lalu ulangi.

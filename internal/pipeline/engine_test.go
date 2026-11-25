@@ -1226,7 +1226,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	p := r.newProd(t, "tim-uji")
 	prompt := r.lastPrompt(t)
 	for _, w := range []string{"research-sources", "Cara mencari dan mencatat sumber.",
-		`"$OPENACE_BIN" skill show <nama>`, `"$OPENACE_BIN" skill path <nama>`} {
+		`openace skill show <nama>`, `openace skill path <nama>`} {
 		if !strings.Contains(prompt, w) {
 			t.Errorf("prompt lacks %q:\n%s", w, prompt)
 		}
@@ -1240,7 +1240,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{`"$OPENACE_BIN" skill show <nama>`, `"$OPENACE_BIN" skill path <nama>`} {
+	for _, w := range []string{`openace skill show <nama>`, `openace skill path <nama>`} {
 		if !strings.Contains(string(instr), w) {
 			t.Errorf("CLAUDE.md lacks %q", w)
 		}

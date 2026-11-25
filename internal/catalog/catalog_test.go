@@ -77,7 +77,7 @@ func TestTaskPromptMentionsReportAndOutputs(t *testing.T) {
 	p := store.Production{Title: "Judul X", Brief: "Brief Y", Language: "id"}
 	out := TaskPrompt(PromptInput{Role: role, Production: p, Inputs: []string{"research/research.md"}, Note: "perbaiki hook"})
 	wants := []string{
-		`"$OPENACE_BIN" report --outcome done`, `"$OPENACE_BIN" artifact put`, `"$OPENACE_BIN" ask`,
+		`openace report --outcome done`, `openace artifact put`, `openace ask`,
 		"script/script.md", "script/storyboard.json", "research/research.md",
 		"Judul X", "Brief Y", "perbaiki hook", "partly", "refused",
 	}
@@ -104,7 +104,7 @@ func TestProductionInstructionsMentionsTaskShow(t *testing.T) {
 			t.Errorf("instruksi kurang %q", w)
 		}
 	}
-	if !strings.Contains(s, `"$OPENACE_BIN" task show`) || !strings.Contains(s, "report") {
+	if !strings.Contains(s, `openace task show`) || !strings.Contains(s, "report") {
 		t.Error("instruksi kurang")
 	}
 }
@@ -114,7 +114,7 @@ func TestPromptsWarnAboutLongTools(t *testing.T) {
 		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
 		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
 	} {
-		for _, w := range []string{"10 menit", "2 menit", "1020000", `"$OPENACE_BIN" artifact list`} {
+		for _, w := range []string{"10 menit", "2 menit", "1020000", `openace artifact list`} {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s kurang %q", name, w)
 			}
@@ -185,7 +185,7 @@ func TestComposerUsesRemotion(t *testing.T) {
 	if !reflect.DeepEqual(r.Skills, []string{"remotion-composition", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"renders/*.mp4"}) {
 		t.Fatalf("%+v", r)
 	}
-	for _, w := range []string{"remotion/src/data/video.json", `"$OPENACE_BIN" render video`, `"$OPENACE_BIN" render frames`, "renders/video.mp4"} {
+	for _, w := range []string{"remotion/src/data/video.json", `openace render video`, `openace render frames`, "renders/video.mp4"} {
 		if !strings.Contains(r.Instructions, w) {
 			t.Errorf("instruksi kurang %q", w)
 		}
@@ -209,7 +209,7 @@ func TestPromptsWarnAboutLongRender(t *testing.T) {
 		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
 		"prompt":    TaskPrompt(PromptInput{Role: role}),
 	} {
-		for _, w := range []string{`"$OPENACE_BIN" render`, "beberapa menit", "1020000", `"$OPENACE_BIN" artifact list`} {
+		for _, w := range []string{`openace render`, "beberapa menit", "1020000", `openace artifact list`} {
 			if !strings.Contains(s, w) {
 				t.Errorf("%s kurang %q", name, w)
 			}
@@ -223,7 +223,7 @@ func TestPromptsWarnAboutLongRender(t *testing.T) {
 func TestDesignerAndComposerHandoff(t *testing.T) {
 	designer, _ := FindRole("designer")
 	p := TaskPrompt(PromptInput{Role: designer, Outputs: []string{"design/style.md", "design/*.png"}})
-	for _, w := range []string{"- design/*.png", `"$OPENACE_BIN" image`, "1080x1920", "tanpa teks", "design/s1.png", "design/s2.png", "urutan adegan", "design/carousel.md"} {
+	for _, w := range []string{"- design/*.png", `openace image`, "1080x1920", "tanpa teks", "design/s1.png", "design/s2.png", "urutan adegan", "design/carousel.md"} {
 		if !strings.Contains(p, w) {
 			t.Errorf("prompt Designer kurang %q", w)
 		}
@@ -332,7 +332,7 @@ func TestPublisherRole(t *testing.T) {
 	if !reflect.DeepEqual(r.Skills, []string{"export-package", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"export/*/files.json"}) {
 		t.Errorf("publisher %+v", r)
 	}
-	for _, w := range []string{"export-package", "post.json", `"$OPENACE_BIN" export pack --platform`, "mengunggah", "youtube-shorts, instagram, facebook, dan tiktok untuk video", "instagram, facebook, dan tiktok untuk carousel"} {
+	for _, w := range []string{"export-package", "post.json", `openace export pack --platform`, "mengunggah", "youtube-shorts, instagram, facebook, dan tiktok untuk video", "instagram, facebook, dan tiktok untuk carousel"} {
 		if !strings.Contains(r.Instructions, w) {
 			t.Errorf("instruksi publisher kurang %q", w)
 		}
@@ -384,7 +384,7 @@ func TestReviewerPromptHasLongTools(t *testing.T) {
 			t.Errorf("prompt reviewer kurang %q", w)
 		}
 	}
-	for _, w := range []string{"review-rubric", `"$OPENACE_BIN" render probe --in`, `"$OPENACE_BIN" render frames --in`, "review.json", "assets/", "design/"} {
+	for _, w := range []string{"review-rubric", `openace render probe --in`, `openace render frames --in`, "review.json", "assets/", "design/"} {
 		if !strings.Contains(r.Instructions+out, w) {
 			t.Errorf("reviewer kurang %q", w)
 		}
@@ -409,7 +409,7 @@ func TestDirectorPrompt(t *testing.T) {
 		"Director", r.Goal, r.Instructions, "Judul X", "<brief>\nBrief Y\n</brief>", "https://contoh.id/v",
 		"- research (Researcher)\n", "- script (Scriptwriter) setelah research\n", "- compose (Composer) setelah design, narration\n",
 		"[OpenACE]", "[Pemilik]",
-		`"$OPENACE_BIN" say`, `"$OPENACE_BIN" director status`, `"$OPENACE_BIN" director retry <tahap> --note`, `"$OPENACE_BIN" director answer <tahap>`,
+		`openace say`, `openace director status`, `openace director retry <tahap> --note`, `openace director answer <tahap>`,
 		"pemilik tidak membaca terminal", "jangan memanggil `report`",
 	} {
 		if !strings.Contains(out, w) {
@@ -483,5 +483,61 @@ func TestPlannerCatalog(t *testing.T) {
 	}
 	if PlanKind != "plan" {
 		t.Error(PlanKind)
+	}
+}
+
+// TestNoOpenaceBinInBuiltinPrompts: built-in prompts name the shell-neutral
+// `openace` command, never the shell-specific "$OPENACE_BIN".
+func TestNoOpenaceBinInBuiltinPrompts(t *testing.T) {
+	check := func(name, s string) {
+		t.Helper()
+		if strings.Contains(s, "$OPENACE_BIN") {
+			t.Errorf("%s memuat $OPENACE_BIN", name)
+		}
+		if !strings.Contains(s, "openace ") {
+			t.Errorf("%s tidak memuat \"openace \"", name)
+		}
+	}
+	check("skillCommands", skillCommands)
+	check("longTools", longTools)
+	check("askRules", askRules)
+	for _, r := range Roles {
+		if strings.Contains(r.Instructions, "$OPENACE_BIN") {
+			t.Errorf("peran %s memuat $OPENACE_BIN", r.ID)
+		}
+		p := store.Production{Title: "T", Brief: "B", Language: "id"}
+		check("TaskPrompt "+r.ID, TaskPrompt(PromptInput{Role: r, Production: p}))
+		check("DirectorPrompt "+r.ID, DirectorPrompt(DirectorInput{Role: r, Production: p}))
+	}
+}
+
+// TestEditedRoleKeepsOpenaceBin: a stored role that is an old version plus an
+// owner edit stays untouched by the upgrade.
+func TestEditedRoleKeepsOpenaceBin(t *testing.T) {
+	n := 0
+	for _, old := range oldBuiltinRoles {
+		if !strings.Contains(old.Instructions, "$OPENACE_BIN") {
+			continue
+		}
+		n++
+		lib, _ := newLib(t, nil)
+		edited := old
+		edited.Instructions += " Tambahan pemilik."
+		if err := lib.putRole(ctx, edited); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got, err := lib.Role(ctx, old.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Instructions != edited.Instructions {
+			t.Errorf("%s: editan pemilik tertimpa", old.ID)
+		}
+	}
+	if n < 5 {
+		t.Fatalf("hanya %d versi lama dengan $OPENACE_BIN", n)
 	}
 }
