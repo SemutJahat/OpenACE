@@ -180,7 +180,19 @@ func TestStartPortTakenStartsNothing(t *testing.T) {
 }
 
 func TestStartWiresManagedNode(t *testing.T) {
-	shortHome(t)
+	dir := shortHome(t)
+	// A fake managed node: only a Node found through rm.Managed (and reported
+	// through Config.Node) can make prereqs say managed with this path.
+	fake := filepath.Join(dir, "bin", "node", "bin", "node")
+	if err := os.MkdirAll(filepath.Dir(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho v26.13.1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := (&nodeinst.Installer{Home: dir}).NodePath(); got != fake {
+		t.Fatalf("NodePath() = %q, want %q", got, fake)
+	}
 	r, err := Start(context.Background(), Options{Addr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -192,14 +204,16 @@ func TestStartWiresManagedNode(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var body struct {
-		Node *struct {
-			Wanted string `json:"wanted"`
+		Node struct {
+			Path    string `json:"path"`
+			Managed bool   `json:"managed"`
+			Wanted  string `json:"wanted"`
 		} `json:"node"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Node == nil || body.Node.Wanted != nodeinst.Version {
-		t.Fatalf("prereqs node = %+v, want wanted %q", body.Node, nodeinst.Version)
+	if !body.Node.Managed || body.Node.Path != fake || body.Node.Wanted != nodeinst.Version {
+		t.Fatalf("prereqs node = %+v, want managed at %q", body.Node, fake)
 	}
 }
