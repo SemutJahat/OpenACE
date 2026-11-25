@@ -6,14 +6,16 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestWindowsCommandLineForCmdShim(t *testing.T) {
 	got := commandLine(`C:\npm\codex.CMD`, []string{"codex", "-c", `model="gpt 5"`, "a b"})
-	want := `cmd.exe /d /s /c ""C:\npm\codex.CMD" -c "model=\"gpt 5\"" "a b""`
+	want := `cmd.exe /d /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
 	if got != want {
 		t.Fatalf("commandLine = %s, want %s", got, want)
 	}
@@ -32,6 +34,44 @@ func TestWindowsDedupEnvLastWinsAnyCase(t *testing.T) {
 	want := []string{"A=1", "term=y", "=C:=C:\\b", "B=2"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("dedupEnv = %q, want %q", got, want)
+	}
+}
+
+func TestResolveNpmShim(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, data string) string {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	shim := write("codex.cmd", modernShim)
+	if _, _, ok := resolveNpmShim(shim); ok {
+		t.Fatal("resolved a shim whose script does not exist")
+	}
+	script := write(`node_modules\@openai\codex\bin\codex.js`, "")
+	node := write("node.exe", "")
+	gotNode, gotScript, ok := resolveNpmShim(shim)
+	if !ok || gotNode != node || gotScript != script {
+		t.Fatalf("resolveNpmShim = %q, %q, %v; want %q, %q, true", gotNode, gotScript, ok, node, script)
+	}
+	if _, _, ok := resolveNpmShim(write("other.cmd", "@echo off\r\necho %*\r\n")); ok {
+		t.Fatal("resolved a .cmd that is not an npm shim")
+	}
+}
+
+func TestStartTermRefusesNewlineForBatch(t *testing.T) {
+	bat := filepath.Join(t.TempDir(), "tool.bat")
+	if err := os.WriteFile(bat, []byte("@echo %*\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := startTerm(bat, []string{"tool", "baris 1\nbaris 2"}, os.Environ(), t.TempDir(), 80, 24)
+	if err == nil || !strings.Contains(err.Error(), "berisi baris baru") {
+		t.Fatalf("startTerm = %v, want a newline refusal", err)
 	}
 }
 

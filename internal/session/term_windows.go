@@ -9,7 +9,9 @@ package session
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -42,6 +44,13 @@ type conTerm struct {
 // startTerm runs path with argv (argv[0] is the name the program sees) in dir,
 // with env, in a new cols×rows pseudo-terminal.
 func startTerm(path string, argv, env []string, dir string, cols, rows uint16) (term, error) {
+	if node, script, ok := resolveNpmShim(path); ok {
+		path, argv = node, append([]string{"node", script}, argv[min(1, len(argv)):]...)
+	} else if isBatch(path) {
+		if err := checkBatchArgs(path, argv); err != nil {
+			return nil, err
+		}
+	}
 	if err := procCreatePseudoConsole.Find(); err != nil {
 		return nil, errors.New("ConPTY butuh Windows 10 1809 atau lebih baru")
 	}
@@ -219,12 +228,6 @@ func coord(cols, rows uint16) windows.Coord {
 	return windows.Coord{X: clamp(cols), Y: clamp(rows)}
 }
 
-// isBatch reports whether path is a batch file, which only cmd.exe runs.
-func isBatch(path string) bool {
-	ext := filepath.Ext(path)
-	return strings.EqualFold(ext, ".cmd") || strings.EqualFold(ext, ".bat")
-}
-
 // appName is the program CreateProcess runs for path: cmd.exe for a batch
 // file, path itself otherwise.
 func appName(path string) string {
@@ -241,22 +244,58 @@ func appName(path string) string {
 }
 
 // commandLine joins path and argv[1:] as the C runtime splits them. A batch
-// file (an npm shim such as codex.cmd) is run by cmd.exe: /s takes the outer
-// quotes off the rest of the line and runs what is inside as it is.
+// file is run by cmd.exe, with every part quoted so that cmd.exe reads none
+// of it as its own syntax (see batchCommandLine).
 func commandLine(path string, argv []string) string {
-	var b strings.Builder
 	if isBatch(path) {
-		b.WriteString(`cmd.exe /d /s /c ""` + path + `"`)
-	} else {
-		b.WriteString(syscall.EscapeArg(path))
+		return batchCommandLine(path, argv)
 	}
+	var b strings.Builder
+	b.WriteString(syscall.EscapeArg(path))
 	for _, a := range argv[min(1, len(argv)):] {
 		b.WriteString(" " + syscall.EscapeArg(a))
 	}
-	if isBatch(path) {
-		b.WriteString(`"`)
-	}
 	return b.String()
+}
+
+// maxShim bounds how much of a .cmd file is read to find an npm shim's
+// script; npm's shims are well under 1 KiB.
+const maxShim = 64 << 10
+
+// resolveNpmShim returns node and the script when path is an npm cmd-shim
+// (codex.cmd, opencode.cmd from `npm install -g`), so the script can run
+// under node directly, without cmd.exe reading its arguments. node is the
+// node.exe beside the shim, else the one found in OpenACE's own PATH (not
+// the session's, which only adds PathDir in front of it).
+func resolveNpmShim(path string) (node, script string, ok bool) {
+	if !strings.EqualFold(filepath.Ext(path), ".cmd") {
+		return "", "", false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", "", false
+	}
+	text, err := io.ReadAll(io.LimitReader(f, maxShim))
+	_ = f.Close()
+	if err != nil {
+		return "", "", false
+	}
+	dir := filepath.Dir(path)
+	script, ok = npmShimScript(string(text), dir)
+	if !ok {
+		return "", "", false
+	}
+	script = filepath.Clean(script)
+	if fi, err := os.Stat(script); err != nil || !fi.Mode().IsRegular() {
+		return "", "", false
+	}
+	node = filepath.Join(dir, "node.exe")
+	if fi, err := os.Stat(node); err != nil || !fi.Mode().IsRegular() {
+		if node, err = exec.LookPath("node"); err != nil || isBatch(node) {
+			return "", "", false
+		}
+	}
+	return node, script, true
 }
 
 // dedupEnv keeps the last entry of each name, whatever its case, as Windows
