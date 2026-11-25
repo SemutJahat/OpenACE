@@ -159,11 +159,13 @@ func (t *conTerm) Read(p []byte) (int, error) { return t.out.Read(p) }
 // Write types p into the console.
 func (t *conTerm) Write(p []byte) (int, error) { return t.in.Write(p) }
 
+// Resize sets the console's size. Once the console is closed (the session
+// is ending) there is nothing to resize, and that is not an error.
 func (t *conTerm) Resize(cols, rows uint16) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.console == 0 {
-		return os.ErrClosed
+		return nil
 	}
 	return windows.ResizePseudoConsole(t.console, coord(cols, rows))
 }
@@ -315,15 +317,18 @@ func dedupEnv(env []string) []string {
 	return out
 }
 
-// envKey is the upper-cased name of kv. A name may start with "=", as the
-// per-drive "=C:" entries do.
-func envKey(kv string) string {
+// envKey is the upper-cased name of kv.
+func envKey(kv string) string { return strings.ToUpper(envName(kv)) }
+
+// envName is the name of kv. A name may start with "=", as the per-drive
+// "=C:" entries do.
+func envName(kv string) string {
 	name, _, _ := strings.Cut(kv, "=")
 	if name == "" && kv != "" {
 		name, _, _ = strings.Cut(kv[1:], "=")
 		name = "=" + name
 	}
-	return strings.ToUpper(name)
+	return name
 }
 
 // environmentBlock encodes env as CreateProcess takes it: NUL-terminated
@@ -332,7 +337,8 @@ func environmentBlock(env []string) ([]uint16, error) {
 	var b []uint16
 	for _, kv := range env {
 		if strings.IndexByte(kv, 0) >= 0 {
-			return nil, fmt.Errorf("conpty: variabel lingkungan berisi NUL: %q", kv)
+			// Only the name: the value may be a secret.
+			return nil, fmt.Errorf("conpty: variabel lingkungan %s berisi karakter NUL", envName(kv))
 		}
 		b = append(b, utf16.Encode([]rune(kv))...)
 		b = append(b, 0)

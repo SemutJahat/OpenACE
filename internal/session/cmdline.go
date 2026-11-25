@@ -51,19 +51,20 @@ func isBatch(path string) bool {
 func checkBatchArgs(path string, argv []string) error {
 	for _, a := range argv[min(1, len(argv)):] {
 		if strings.ContainsAny(a, "\r\n\x00") {
-			return fmt.Errorf("argumen untuk %s berisi baris baru; program .cmd/.bat tidak bisa menerimanya dengan aman", path)
+			return fmt.Errorf("argumen untuk %s berisi baris baru atau karakter NUL; program .cmd/.bat tidak bisa menerimanya dengan aman", path)
 		}
 	}
 	return nil
 }
 
 // batchCommandLine is the command line that runs the batch file path with
-// argv[1:] through cmd.exe: /d skips AutoRun, /s takes the outer quotes off
+// argv[1:] through cmd.exe: /d skips AutoRun, /v:off turns delayed !var!
+// expansion off whatever the registry says, /s takes the outer quotes off
 // the rest of the line, and every part is quoted by batchQuote, so cmd.exe
 // reads none of it as its own syntax. checkBatchArgs must accept argv.
 func batchCommandLine(path string, argv []string) string {
 	var b strings.Builder
-	b.WriteString(`cmd.exe /d /s /c "` + batchQuote(path))
+	b.WriteString(`cmd.exe /d /v:off /s /c "` + batchQuote(path))
 	for _, a := range argv[min(1, len(argv)):] {
 		b.WriteString(" " + batchQuote(a))
 	}

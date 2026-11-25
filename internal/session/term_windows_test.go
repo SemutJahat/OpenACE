@@ -15,7 +15,7 @@ import (
 
 func TestWindowsCommandLineForCmdShim(t *testing.T) {
 	got := commandLine(`C:\npm\codex.CMD`, []string{"codex", "-c", `model="gpt 5"`, "a b"})
-	want := `cmd.exe /d /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
+	want := `cmd.exe /d /v:off /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
 	if got != want {
 		t.Fatalf("commandLine = %s, want %s", got, want)
 	}
@@ -75,6 +75,9 @@ func TestStartTermRefusesNewlineForBatch(t *testing.T) {
 	}
 }
 
+// TestConPTYEcho runs the console as a session does: Wait on its own
+// goroutine, Read until an error. The output must reach the end (the final
+// frame is not lost) within a second of the exit, with no Close.
 func TestConPTYEcho(t *testing.T) {
 	cmd, err := exec.LookPath("cmd.exe")
 	if err != nil {
@@ -85,32 +88,42 @@ func TestConPTYEcho(t *testing.T) {
 		t.Fatalf("startTerm: %v", err)
 	}
 	defer tm.Close()
-	found := make(chan struct{})
+	waited := make(chan int, 1)
+	go func() { waited <- tm.Wait() }()
+	read := make(chan []byte, 1)
 	go func() {
 		var out []byte
 		buf := make([]byte, 4096)
 		for {
 			n, err := tm.Read(buf)
 			out = append(out, buf[:n]...)
-			if bytes.Contains(out, []byte("hello")) {
-				close(found)
-				// Keep draining so the console never blocks on its output.
-				for err == nil {
-					_, err = tm.Read(buf)
-				}
-				return
-			}
 			if err != nil {
+				read <- out
 				return
 			}
 		}
 	}()
 	select {
-	case <-found:
+	case code := <-waited:
+		if code != 0 {
+			t.Fatalf("Wait() = %d, want 0", code)
+		}
 	case <-time.After(5 * time.Second):
-		t.Fatal(`"hello" not read in 5s`)
+		t.Fatal("process not exited in 5s")
 	}
-	if code := tm.Wait(); code != 0 {
-		t.Fatalf("Wait() = %d, want 0", code)
+	select {
+	case out := <-read:
+		if !bytes.Contains(out, []byte("hello")) {
+			t.Fatalf("output %q lacks hello", out)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Read did not end within 1s of the exit")
+	}
+}
+
+func TestWindowsEnvironmentBlockHidesValue(t *testing.T) {
+	_, err := environmentBlock([]string{"OPENACE_TOKEN=rahasia\x00x"})
+	if err == nil || !strings.Contains(err.Error(), "OPENACE_TOKEN") || strings.Contains(err.Error(), "rahasia") {
+		t.Fatalf("environmentBlock error = %v, want the name only", err)
 	}
 }
