@@ -4,6 +4,7 @@ import {
   deleteProfile,
   listAgents,
   listProfiles,
+  restartSetup,
   type AgentInfo,
   type Profile,
 } from "../api"
@@ -24,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PersonIcon } from "@radix-ui/react-icons"
 import { readyBadge } from "../statusMeta"
+import { openSetup } from "../nav"
 
 export default function Agents() {
   const [agents, setAgents] = useState<AgentInfo[]>([])
@@ -60,9 +62,26 @@ export default function Agents() {
     }
   }
 
+  async function rerunSetup() {
+    try {
+      await restartSetup()
+      openSetup()
+    } catch (err) {
+      toast.error((err as Error).message)
+    }
+  }
+
   return (
     <div data-ui className="space-y-6">
-      <PageHeader title="Agent" description="Agent terpasang, profil, kunci layanan, dan alat pendukung produksi." />
+      <PageHeader
+        title="Agent"
+        description="Agent terpasang, profil, kunci layanan, dan alat pendukung produksi."
+        actions={
+          <Button variant="outline" onClick={rerunSetup}>
+            Jalankan setup lagi
+          </Button>
+        }
+      />
       {/* forceMount keeps every tab mounted, so install polling, unsaved edits and the
           YouTube auth link survive a tab switch. */}
       <Tabs defaultValue="profil">

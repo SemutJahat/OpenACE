@@ -42,7 +42,7 @@ import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
 import { AssetThumb } from "./Assets"
 import Board from "./Board"
 import { Pick } from "../components/planner/NewPlanDialog"
-import { takePendingProduction, OPEN_PRODUCTION_EVENT } from "../nav"
+import { takePendingNewProduction, takePendingProduction, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT } from "../nav"
 import { roleProfile } from "../roleProfile"
 
 const TITLE_TEAM = "judul-ke-video"
@@ -319,6 +319,9 @@ export default function Productions() {
   const [error, setError] = useState("")
   const [loaded, setLoaded] = useState(false)
   const [creating, setCreating] = useState(false)
+  // "Buat produksi pertama" from setup: open the form once the lists have loaded,
+  // since the form picks its first team when it mounts.
+  const [wantNew, setWantNew] = useState(false)
   const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
   const [open, setOpen] = useState("")
   // The "Produksi baru" dialog can't be dismissed by outside click or Esc while this is true.
@@ -366,6 +369,21 @@ export default function Productions() {
     window.addEventListener(OPEN_PRODUCTION_EVENT, take)
     return () => window.removeEventListener(OPEN_PRODUCTION_EVENT, take)
   }, [])
+
+  useEffect(() => {
+    const take = () => {
+      if (takePendingNewProduction()) setWantNew(true)
+    }
+    take()
+    window.addEventListener(OPEN_NEW_PRODUCTION_EVENT, take)
+    return () => window.removeEventListener(OPEN_NEW_PRODUCTION_EVENT, take)
+  }, [])
+  useEffect(() => {
+    if (!wantNew || !loaded) return
+    setWantNew(false)
+    setOpen("")
+    setCreating(true)
+  }, [wantNew, loaded])
 
   const refreshList = useCallback(() => {
     clearTimeout(timer.current)

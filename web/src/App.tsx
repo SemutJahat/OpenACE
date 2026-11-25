@@ -27,10 +27,13 @@ import Copywriting from "./pages/Copywriting"
 import Personas from "./pages/Personas"
 import Visual from "./pages/Visual"
 import ContentPlanner from "./pages/ContentPlanner"
-import { listProductions } from "./api"
+import Setup from "./pages/Setup"
+import SetupReminder from "./components/SetupReminder"
+import { getSetup, listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
-import { OPEN_AGENTS_EVENT, OPEN_PRODUCTION_EVENT } from "./nav"
+import { OPEN_AGENTS_EVENT, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT, OPEN_SETUP_EVENT, takePendingSetupStep } from "./nav"
+import type { SetupStatus, SetupStep } from "./setup"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
@@ -110,6 +113,41 @@ function useNeedsYou(kind: string): number {
   return count
 }
 
+/**
+ * Onboarding status for the reminders, reloaded on every page switch, and the
+ * setup overlay: opened on load when the server says show, or by openSetup().
+ */
+function useSetup(page: Page) {
+  const [setup, setSetup] = useState<SetupStatus | null>(null)
+  const [setupAt, setSetupAt] = useState<{ step?: SetupStep } | null>(null)
+  const firstLoad = useRef(true)
+  const loadSetup = useCallback(async () => {
+    try {
+      const s = await getSetup()
+      setSetup(s)
+      return s
+    } catch {
+      return null // reminders are a hint; the setup page shows load errors itself
+    }
+  }, [])
+  useEffect(() => {
+    loadSetup().then((s) => {
+      if (firstLoad.current && s?.show) setSetupAt({})
+      firstLoad.current = false
+    })
+  }, [page, loadSetup])
+  useEffect(() => {
+    const go = () => setSetupAt({ step: takePendingSetupStep() })
+    window.addEventListener(OPEN_SETUP_EVENT, go)
+    return () => window.removeEventListener(OPEN_SETUP_EVENT, go)
+  }, [])
+  const closeSetup = useCallback(() => {
+    setSetupAt(null)
+    loadSetup()
+  }, [loadSetup])
+  return { setup, setupAt, closeSetup, loadSetup }
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>("productions")
   const needsYou: Partial<Record<Page, number>> = {
@@ -121,8 +159,13 @@ export default function App() {
   useEffect(() => {
     const go = () => setPage("productions")
     window.addEventListener(OPEN_PRODUCTION_EVENT, go)
-    return () => window.removeEventListener(OPEN_PRODUCTION_EVENT, go)
+    window.addEventListener(OPEN_NEW_PRODUCTION_EVENT, go)
+    return () => {
+      window.removeEventListener(OPEN_PRODUCTION_EVENT, go)
+      window.removeEventListener(OPEN_NEW_PRODUCTION_EVENT, go)
+    }
   }, [])
+  const { setup, setupAt, closeSetup, loadSetup } = useSetup(page)
   useEffect(() => {
     const go = () => setPage("agents")
     window.addEventListener(OPEN_AGENTS_EVENT, go)
@@ -174,9 +217,11 @@ export default function App() {
           </nav>
         </aside>
         <main className="min-w-0 flex-1 overflow-auto p-6">
+          <SetupReminder reminders={setup?.reminders ?? []} onChanged={loadSetup} />
           <View />
         </main>
       </div>
+      {setupAt && <Setup initialStep={setupAt.step} onClose={closeSetup} />}
       <Toaster position="bottom-right" richColors />
     </TooltipProvider>
   )
