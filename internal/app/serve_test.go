@@ -2,14 +2,17 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"openace/internal/home"
+	"openace/internal/tools/nodeinst"
 )
 
 // shortHome points OPENACE_HOME at a short folder: Unix socket paths are
@@ -114,5 +117,89 @@ func TestIsCommand(t *testing.T) {
 		if IsCommand(n) {
 			t.Errorf("IsCommand(%q) = true, want false", n)
 		}
+	}
+}
+
+func TestStartLinksCommand(t *testing.T) {
+	dir := shortHome(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Start(context.Background(), Options{Listener: ln})
+	if err != nil {
+		ln.Close()
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	link := filepath.Join(dir, "run", "bin", "openace")
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("%s should be a symlink: %v", link, err)
+	}
+	got, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("link resolves to %q, want %q", got, want)
+	}
+	if err := r.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestStartPortTakenStartsNothing(t *testing.T) {
+	shortHome(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	if r, err := Start(context.Background(), Options{Addr: taken.Addr().String()}); err == nil {
+		r.Stop()
+		t.Fatal("Start on a taken port should fail")
+	}
+	// The failed Start released everything: its socket is gone and a second
+	// Start on a free port works.
+	if _, err := os.Lstat(home.SocketPath()); !os.IsNotExist(err) {
+		t.Fatalf("socket should be removed after a failed Start, got %v", err)
+	}
+	r, err := Start(context.Background(), Options{Addr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	r.Stop()
+}
+
+func TestStartWiresManagedNode(t *testing.T) {
+	shortHome(t)
+	r, err := Start(context.Background(), Options{Addr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	resp, err := http.Get(r.URL() + "api/prereqs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Node *struct {
+			Wanted string `json:"wanted"`
+		} `json:"node"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Node == nil || body.Node.Wanted != nodeinst.Version {
+		t.Fatalf("prereqs node = %+v, want wanted %q", body.Node, nodeinst.Version)
 	}
 }

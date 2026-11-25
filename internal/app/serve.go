@@ -26,6 +26,7 @@ import (
 	"openace/internal/store"
 	"openace/internal/tools/fetch"
 	"openace/internal/tools/image"
+	"openace/internal/tools/nodeinst"
 	"openace/internal/tools/stt"
 	"openace/internal/tools/youtube"
 	"openace/web"
@@ -182,13 +183,21 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	mgr := session.NewManager(func(s *session.Session) { srv.SessionChanged(s) })
 	mgr.Socket = sock
 	mgr.LogDir = filepath.Join(home.Dir(), "logs")
+	// Prompts call plain `openace`: put a link to this binary on the agents'
+	// PATH. A failure is reported, not fatal.
+	if dir, err := EnsureCommandLink(filepath.Join(home.Dir(), "run", "bin"), bin); err != nil {
+		fmt.Fprintf(stderr, "openace: %v\n", err)
+	} else {
+		mgr.PathDir = dir
+	}
 	// Productions live in <home>/productions; the server resolves it.
 	engine := &pipeline.Engine{Store: st, Library: lib, SkillInfo: server.SkillInfo(sk), MaxParallel: 3}
 	// The shared Remotion template is refreshed when OpenACE's copy changed;
 	// rendering then waits for the owner's setup. A failure here only makes
 	// render refuse until it is fixed: productions are still created, their
 	// remotion/ folder is filled before each render.
-	rm := &render.Manager{Home: home.Dir()}
+	in := &nodeinst.Installer{Home: home.Dir()}
+	rm := &render.Manager{Home: home.Dir(), Managed: in.NodePath}
 	if err := rm.Install(); err != nil {
 		fmt.Fprintf(stderr, "openace: template Remotion: %v\n", err)
 	}
@@ -196,7 +205,7 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	// ffmpeg; the managed yt-dlp is installed only when the owner asks.
 	// Reference videos wait in <home>/uploads until a production takes them.
 	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, Web: web.Dist, Pipeline: engine, Secrets: box,
-		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm,
+		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm, Node: in,
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
 		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google}})
 	undo = append(undo, srv.Close)
@@ -211,17 +220,20 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 			fmt.Fprintf(stderr, "openace: socket hook: %v\n", err)
 		}
 	}()
-	// Once agents can reach the socket: recover what the last run left,
-	// start queued tasks, and check turns every few seconds.
-	stopPipeline := srv.StartPipeline(ctx)
-	undo = append(undo, stopPipeline)
-
+	// The HTTP port is taken before the pipeline starts any session, so a
+	// busy port fails Start while nothing is running.
 	httpLn := opts.Listener
 	if httpLn == nil {
 		if httpLn, err = net.Listen("tcp", opts.Addr); err != nil {
 			return nil, err
 		}
 	}
+	undo = append(undo, func() { httpLn.Close() })
+	// Once agents can reach the socket: recover what the last run left,
+	// start queued tasks, and check turns every few seconds.
+	stopPipeline := srv.StartPipeline(ctx)
+	undo = append(undo, stopPipeline)
+
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	r := &Running{
 		url: "http://" + httpLn.Addr().String() + "/", st: st, mgr: mgr, srv: srv, httpSrv: httpSrv,
