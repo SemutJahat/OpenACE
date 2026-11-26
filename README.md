@@ -442,15 +442,15 @@ OpenACE juga tersedia sebagai aplikasi Windows (amd64 dan arm64) yang membungkus
 
 **Membuat paket.** `make app-windows` membangun UI, `openace.exe` untuk kedua arsitektur, lalu dua installer NSIS di `build/`: `OpenACE Setup <versi> amd64.exe` dan `OpenACE Setup <versi> arm64.exe`. Pembuatan installer butuh `makensis` (NSIS) terpasang.
 
-**Memasang.** Jalankan `OpenACE Setup <versi> <arch>.exe` yang sesuai dengan komputermu. Installer memasang OpenACE untuk pengguna yang sedang masuk, tanpa hak administrator.
+**Memasang.** Jalankan `OpenACE Setup <versi> <arch>.exe` yang sesuai dengan komputermu. Installer memasang OpenACE untuk pengguna yang sedang masuk, tanpa hak administrator, ke `%LOCALAPPDATA%\Programs\OpenACE`.
 
 **SmartScreen.** Build ini belum ditandatangani, jadi Windows SmartScreen menampilkan "Windows protected your PC". Klik **More info** lalu **Run anyway**. Cukup sekali.
 
-**Git for Windows untuk Claude Code.** Claude Code di Windows butuh Git for Windows. Kalau Claude Code terpasang tetapi Git for Windows tidak ada, halaman Setup menampilkan peringatan.
+**Git for Windows untuk Claude Code.** Claude Code di Windows butuh Git for Windows. Kalau Claude Code terpasang tetapi `bash` dan `git` tidak ditemukan di PATH, halaman Setup menampilkan peringatan.
 
-**Perintah `openace` untuk agent.** Perintah `openace` yang dipanggil agent adalah `bin\openace.exe` di folder pemasangan, di samping `OpenACE.exe`. Folder `<folder data>\run\bin` ditaruh di PATH sesi agent, jadi prompt cukup memanggil `openace ...`.
+**Perintah `openace` untuk agent.** Perintah `openace` yang dipanggil agent adalah `bin\openace.exe` di folder pemasangan, di samping `OpenACE.exe`. Folder `bin` itu ditaruh paling depan di PATH sesi agent, jadi prompt cukup memanggil `openace ...`. Di Windows tidak ada tautan di `<folder data>\run\bin`.
 
-**Hook agent.** Hook hanya dipasang untuk Claude Code di Windows.
+**Hook agent.** Di Windows hook hanya dipasang untuk Claude Code (lewat Git Bash). Agent lain berjalan tanpa hook.
 
 ## Perhatian: prompt pertama agent
 

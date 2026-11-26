@@ -32,4 +32,5 @@ app-windows:
 	@git checkout web/dist/.gitkeep 2>/dev/null || touch web/dist/.gitkeep
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o cmd/openace-app/resources/windows-amd64/bin/openace.exe ./cmd/openace
 	GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o cmd/openace-app/resources/windows-arm64/bin/openace.exe ./cmd/openace
-	go tool mygo build -platform windows/amd64,windows/arm64 -o ../../build ./cmd/openace-app
+	# makensis 3.13 crashes (std::bad_alloc) without a locale, e.g. in agent shells.
+	LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 go tool mygo build -platform windows/amd64,windows/arm64 -o ../../build ./cmd/openace-app
