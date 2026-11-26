@@ -107,10 +107,10 @@ func (in *Installer) Archive() (string, error) {
 		return "node-" + Version + "-darwin-arm64.tar.gz", nil
 	case goos == "darwin" && goarch == "amd64":
 		return "node-" + Version + "-darwin-x64.tar.gz", nil
-	case goos == "windows" && goarch == "amd64":
+	case goos == "windows" && (goarch == "amd64" || goarch == "arm64"):
+		// x64 on arm64 too (Windows 11 emulates it): Remotion ships only a
+		// win32-x64-msvc compositor, which npm skips under an arm64 Node.
 		return "node-" + Version + "-win-x64.zip", nil
-	case goos == "windows" && goarch == "arm64":
-		return "node-" + Version + "-win-arm64.zip", nil
 	}
 	return "", ErrUnsupported
 }

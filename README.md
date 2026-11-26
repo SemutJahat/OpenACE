@@ -444,6 +444,8 @@ OpenACE juga tersedia sebagai aplikasi Windows (amd64 dan arm64) yang membungkus
 
 **Memasang.** Jalankan `OpenACE Setup <versi> <arch>.exe` yang sesuai dengan komputermu. Installer memasang OpenACE untuk pengguna yang sedang masuk, tanpa hak administrator, ke `%LOCALAPPDATA%\Programs\OpenACE`.
 
+**Render di Windows arm64.** Tombol Pasang Node memasang Node x64, yang jalan lewat emulasi x64 Windows 11, karena Remotion hanya punya compositor x64 untuk Windows. Node arm64 di PATH tidak bisa merender, jadi pakai Node dari tombol itu.
+
 **SmartScreen.** Build ini belum ditandatangani, jadi Windows SmartScreen menampilkan "Windows protected your PC". Klik **More info** lalu **Run anyway**. Cukup sekali.
 
 **Git for Windows untuk Claude Code.** Claude Code di Windows butuh Git for Windows. Kalau Claude Code terpasang tetapi `bash` dan `git` tidak ditemukan di PATH, halaman Setup menampilkan peringatan.

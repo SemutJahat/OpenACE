@@ -124,7 +124,7 @@ func TestNodeArchiveNames(t *testing.T) {
 		{"darwin", "arm64", "node-" + Version + "-darwin-arm64.tar.gz"},
 		{"darwin", "amd64", "node-" + Version + "-darwin-x64.tar.gz"},
 		{"windows", "amd64", "node-" + Version + "-win-x64.zip"},
-		{"windows", "arm64", "node-" + Version + "-win-arm64.zip"},
+		{"windows", "arm64", "node-" + Version + "-win-x64.zip"}, // x64 under emulation: Remotion has no win32 arm64 compositor
 	} {
 		got, err := (&Installer{GOOS: c.goos, GOARCH: c.goarch}).Archive()
 		if err != nil || got != c.want {
