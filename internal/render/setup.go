@@ -9,9 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+
+	"openace/internal/proc"
 )
 
 var (
@@ -66,7 +69,9 @@ func (m *Manager) nodeVersion(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	out, err := exec.CommandContext(ctx, node, "--version").Output()
+	cmd := exec.CommandContext(ctx, node, "--version")
+	proc.HideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
@@ -84,31 +89,37 @@ func (m *Manager) nodeVersion(ctx context.Context) string {
 // tool finds npm/npx next to the resolved node binary first, else in PATH.
 func (m *Manager) tool(name string) (string, error) {
 	if node, err := m.nodePath(); err == nil {
-		p := filepath.Join(filepath.Dir(node), name)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+		if p, ok := toolBeside(filepath.Dir(node), name, runtime.GOOS); ok {
 			return p, nil
 		}
 	}
 	return exec.LookPath(name)
 }
 
-// env is os.Environ() without OPENACE_* and with the node directory first in PATH.
+// toolBeside finds the tool name in dir, node's folder: on Windows name.cmd
+// (Node's npm/npx shims) or name.exe, which need no execute bit there;
+// elsewhere name with an execute bit.
+func toolBeside(dir, name, goos string) (string, bool) {
+	names := []string{name}
+	if goos == "windows" {
+		names = []string{name + ".cmd", name + ".exe"}
+	}
+	for _, n := range names {
+		if p := filepath.Join(dir, n); proc.IsExecutableFor(p, goos) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// env is os.Environ() without OPENACE_* and with the node directory first in
+// PATH (one PATH entry; on Windows matched whatever its case).
 func (m *Manager) env() []string {
-	var nodeDir string
+	env := proc.Env()
 	if node, err := m.nodePath(); err == nil {
-		nodeDir = filepath.Dir(node)
+		env = proc.PathFirst(env, filepath.Dir(node))
 	}
-	var out []string
-	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "OPENACE_") {
-			continue
-		}
-		if nodeDir != "" && strings.HasPrefix(e, "PATH=") {
-			e = "PATH=" + nodeDir + string(os.PathListSeparator) + strings.TrimPrefix(e, "PATH=")
-		}
-		out = append(out, e)
-	}
-	return out
+	return env
 }
 
 // lineWriter splits written bytes into lines for fn.

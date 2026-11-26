@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"openace/internal/proc"
 )
 
 // Version is the Node.js release OpenACE installs (the LTS line when this
@@ -264,7 +266,9 @@ func (in *Installer) install(ctx context.Context, name string) error {
 	if goos == "windows" {
 		newNode = filepath.Join(tmpDir, "node.exe")
 	}
-	out, err := exec.CommandContext(ctx, newNode, "--version").Output()
+	cmd := exec.CommandContext(ctx, newNode, "--version")
+	proc.HideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("Node baru gagal dijalankan (--version): %w", err)
 	}

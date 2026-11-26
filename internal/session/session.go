@@ -13,13 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"openace/internal/agent"
+	"openace/internal/proc"
 )
 
 const (
@@ -115,7 +114,7 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 		"OPENACE_SOCKET="+m.Socket,
 	)
 	if m.PathDir != "" {
-		env = pathFirst(env, m.PathDir)
+		env = proc.PathFirst(env, m.PathDir)
 	}
 	cols, rows := spec.Cols, spec.Rows
 	if cols == 0 || rows == 0 {
@@ -569,35 +568,4 @@ func randomHex(n int) (string, error) {
 		return "", fmt.Errorf("session: random: %w", err)
 	}
 	return hex.EncodeToString(b), nil
-}
-
-// pathFirst returns env with dir first in PATH. Every earlier PATH entry is
-// replaced by one, built from the value that would take effect (the last).
-// On Windows the name matches whatever its case, and the entry is written as
-// Path.
-func pathFirst(env []string, dir string) []string {
-	return pathFirstFor(env, dir, runtime.GOOS == "windows", string(os.PathListSeparator))
-}
-
-// pathFirstFor is pathFirst with the OS rules given: fold matches the PATH
-// name whatever its case, and sep joins the list.
-func pathFirstFor(env []string, dir string, fold bool, sep string) []string {
-	name := "PATH"
-	if fold {
-		name = "Path"
-	}
-	old := ""
-	out := make([]string, 0, len(env)+1)
-	for _, kv := range env {
-		k, v, ok := strings.Cut(kv, "=")
-		if ok && (k == "PATH" || fold && strings.EqualFold(k, "PATH")) {
-			old = v
-			continue
-		}
-		out = append(out, kv)
-	}
-	if old != "" {
-		dir += sep + old
-	}
-	return append(out, name+"="+dir)
 }

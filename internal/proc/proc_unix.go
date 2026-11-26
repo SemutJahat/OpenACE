@@ -23,6 +23,10 @@ func (c *Cmd) init() {
 	c.groups = map[int]bool{}
 }
 
+// HideWindow makes cmd start without a console window on Windows; Unix has
+// none, so it does nothing.
+func HideWindow(cmd *exec.Cmd) {}
+
 // sysAttr puts the command in a process group of its own.
 func sysAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
 
