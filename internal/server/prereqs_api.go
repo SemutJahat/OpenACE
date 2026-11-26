@@ -66,7 +66,7 @@ func (s *Server) getPrereqs(w http.ResponseWriter, r *http.Request) {
 	if t := s.cfg.Fetch; t != nil {
 		y.Path, y.Version, y.Managed = t.YtDlp(r.Context())
 		if dir, src := t.FFmpegDir(); dir != "" {
-			f = ffmpegJSON{Path: filepath.Join(dir, "ffmpeg"), Source: src}
+			f = ffmpegJSON{Path: filepath.Join(dir, fetch.ExeName("ffmpeg")), Source: src}
 		}
 	}
 	s.setupMu.Lock()

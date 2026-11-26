@@ -977,7 +977,7 @@ func TestPrereqsAPI(t *testing.T) {
 
 	// A system yt-dlp is ready, not managed; no ffmpeg reports empty.
 	g := newFakeYtDlp(t, false)
-	e3 := fetchEnv(t, g, nil, func(c *Config) { c.Installer = &fetch.Installer{Home: c.Fetch.Home, GOOS: "windows", GOARCH: "amd64"} })
+	e3 := fetchEnv(t, g, nil, func(c *Config) { c.Installer = &fetch.Installer{Home: c.Fetch.Home, GOOS: "freebsd", GOARCH: "amd64"} })
 	p = e3.prereqs(t)
 	if p.Ytdlp.State != "ready" || p.Ytdlp.Managed || p.Ytdlp.Path != g.bin || p.Ytdlp.Version != "2026.01.01" || p.Ffmpeg.Path != "" || p.Ffmpeg.Source != "" {
 		t.Fatalf("system %+v", p)
