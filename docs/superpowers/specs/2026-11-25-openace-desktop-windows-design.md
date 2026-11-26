@@ -89,7 +89,7 @@ hentikan job. Untuk sesi ConPTY, langkah lembutnya adalah menutup pseudo console
     fallback Antigravity sekarang.
   - Onboarding Windows memeriksa Git for Windows (`git.exe` di PATH, atau `CLAUDE_CODE_GIT_BASH_PATH` yang menunjuk ke
     file yang ada) saat Claude Code ada. `bash.exe` tidak dihitung, karena bisa jadi peluncur WSL di `System32`.
-- **Agent `.cmd`/`.bat`** (shim npm) dijalankan lewat `cmd.exe /d /s /c` di ConPTY.
+- **Agent `.cmd`/`.bat`** (shim npm) dijalankan lewat `cmd.exe /d /e:on /v:off /s /c` di ConPTY.
 - **Build:**
   - `make app-windows`:
     1. build web;

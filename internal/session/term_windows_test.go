@@ -15,7 +15,7 @@ import (
 
 func TestWindowsCommandLineForCmdShim(t *testing.T) {
 	got := commandLine(`C:\npm\codex.CMD`, []string{"codex", "-c", `model="gpt 5"`, "a b"})
-	want := `cmd.exe /d /v:off /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
+	want := `cmd.exe /d /e:on /v:off /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
 	if got != want {
 		t.Fatalf("commandLine = %s, want %s", got, want)
 	}

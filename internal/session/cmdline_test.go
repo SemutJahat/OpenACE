@@ -73,7 +73,7 @@ func TestNpmShimScriptRefusesOthers(t *testing.T) {
 
 func TestBatchCommandLine(t *testing.T) {
 	got := batchCommandLine(`C:\npm\codex.CMD`, []string{"codex", "-c", `model="gpt 5"`, "a b"})
-	want := `cmd.exe /d /v:off /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
+	want := `cmd.exe /d /e:on /v:off /s /c ""C:\npm\codex.CMD" "-c" "model=""gpt 5""" "a b""`
 	if got != want {
 		t.Fatalf("batchCommandLine = %s, want %s", got, want)
 	}
