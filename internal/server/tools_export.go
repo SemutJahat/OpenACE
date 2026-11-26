@@ -218,7 +218,10 @@ func defaultExists(p store.Production, rel string) bool {
 // pattern is globbed, relative to the production folder, so metacharacters in
 // the folder's own path do not count.
 func globSlides(p store.Production, pattern string) ([]string, error) {
-	absPattern, err := store.SafeJoin(p.Dir, pattern)
+	// The pattern is checked lexically only: Windows refuses to stat a name
+	// holding * or ?. Each match goes through inputFile (SafeJoin) below, which
+	// rejects one reached through a symlink out of the production.
+	relPattern, err := store.CleanRel(pattern)
 	if err != nil {
 		return nil, badInput{err.Error()}
 	}
@@ -229,10 +232,6 @@ func globSlides(p store.Production, pattern string) ([]string, error) {
 	realRoot, err := filepath.EvalSymlinks(absRoot)
 	if err != nil {
 		return nil, err
-	}
-	relPattern, err := filepath.Rel(realRoot, absPattern)
-	if err != nil || relPattern == ".." || strings.HasPrefix(relPattern, ".."+string(filepath.Separator)) {
-		return nil, badInput{"path keluar dari folder produksi"}
 	}
 	matches, err := fs.Glob(os.DirFS(realRoot), filepath.ToSlash(relPattern))
 	if err != nil {
