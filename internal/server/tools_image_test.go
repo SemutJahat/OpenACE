@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +121,6 @@ func noTemps(t *testing.T, dir string) {
 }
 
 func TestImageLogged(t *testing.T) {
-	needsUnix(t)
 	img := testPNG(t)
 	gem, keys := fakeGemini(t, img)
 	e := newImageEnv(t, nil, func(c *Config) { c.GeminiBaseURL = gem.URL })
@@ -152,7 +152,7 @@ func TestImageLogged(t *testing.T) {
 	if err != nil || !bytes.Equal(got, img) {
 		t.Fatalf("image file %d bytes %v", len(got), err)
 	}
-	if fi, err := os.Stat(filepath.Join(it.dir, "visual", "scene1.png")); err != nil || fi.Mode().Perm() != 0o644 {
+	if fi, err := os.Stat(filepath.Join(it.dir, "visual", "scene1.png")); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644) {
 		t.Fatalf("image mode %v %v", fi.Mode(), err)
 	}
 	noTemps(t, filepath.Join(it.dir, "visual"))

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -164,7 +165,6 @@ func TestSetupHomePick(t *testing.T) {
 }
 
 func TestSetupHomeCallsUseHome(t *testing.T) {
-	needsUnix(t)
 	e, fd := desktopEnv(t)
 	if code, _ := e.do(t, "POST", "/api/setup/home", map[string]string{"path": "relatif/x"}); code != 400 {
 		t.Fatalf("relative: %d", code)
@@ -174,7 +174,7 @@ func TestSetupHomeCallsUseHome(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	st, err := os.Stat(dir)
-	if err != nil || st.Mode().Perm() != 0o700 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o700) {
 		t.Fatalf("%v %v", err, st)
 	}
 	if len(fd.useHome) != 1 || fd.useHome[0] != dir {

@@ -27,7 +27,6 @@ func mkdir(t *testing.T, p string) string {
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 func TestRemoveProductionDirs(t *testing.T) {
-	needsUnix(t)
 	base := t.TempDir()
 	root := mkdir(t, filepath.Join(base, "productions"))
 	inside := mkdir(t, filepath.Join(root, "p1"))
@@ -35,7 +34,7 @@ func TestRemoveProductionDirs(t *testing.T) {
 	target := mkdir(t, filepath.Join(base, "target"))
 	link := filepath.Join(root, "link")
 	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
+		t.Skip("symlinks unavailable:", err)
 	}
 	// A symlink inside the root that points at another production's folder.
 	keep := mkdir(t, filepath.Join(root, "keep"))
@@ -82,12 +81,11 @@ func TestRemoveProductionDirs(t *testing.T) {
 // When the root itself is reached through a symlink, folders inside it
 // still count as inside.
 func TestRemoveProductionDirsSymlinkedRoot(t *testing.T) {
-	needsUnix(t)
 	base := t.TempDir()
 	real := mkdir(t, filepath.Join(base, "real"))
 	root := filepath.Join(base, "productions")
 	if err := os.Symlink(real, root); err != nil {
-		t.Fatal(err)
+		t.Skip("symlinks unavailable:", err)
 	}
 	p := mkdir(t, filepath.Join(real, "p1"))
 	var log bytes.Buffer

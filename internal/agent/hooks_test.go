@@ -106,7 +106,6 @@ func TestClaudeHooksReportEachState(t *testing.T) {
 }
 
 func TestCodexNotifyReportsDoneAndRunsTheUsersOwn(t *testing.T) {
-	needsSh(t)
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	user := []string{"sh", "-c", `echo "user $1 $2" >> ` + log, "x", "turn-ended"}
@@ -126,6 +125,7 @@ func TestCodexNotifyReportsDoneAndRunsTheUsersOwn(t *testing.T) {
 	if _, err := toml.Decode(args[1], &cfg); err != nil {
 		t.Fatalf("%s: %v", args[1], err)
 	}
+	needsSh(t) // the rest runs the notify command through sh
 	cmd := exec.Command(cfg.Notify[0], append(cfg.Notify[1:], `{"type":"agent-turn-complete"}`)...)
 	cmd.Env = append(os.Environ(), EnvBin+"="+fakeBin(t, log))
 	if out, err := cmd.CombinedOutput(); err != nil {
