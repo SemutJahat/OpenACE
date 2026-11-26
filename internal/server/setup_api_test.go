@@ -183,6 +183,7 @@ func TestSetupHomeCallsUseHome(t *testing.T) {
 }
 
 func TestSetupHomeRefusedWhileBusy(t *testing.T) {
+	needsSh(t) // runs /bin/sleep
 	e, fd := desktopEnv(t, "/bin/sleep", "30")
 	pid := e.profile(t, "claude")
 	if code, b := e.do(t, "POST", "/api/sessions", map[string]string{"profileId": pid}); code != 201 {

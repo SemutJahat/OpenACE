@@ -232,6 +232,7 @@ func TestTermBacklogOnReconnect(t *testing.T) {
 }
 
 func TestTermInputAndExit(t *testing.T) {
+	needsTool(t, "cat")
 	e := newEnv(t, "cat")
 	events := e.dial(t, "/api/events")
 	defer events.CloseNow()
@@ -345,6 +346,7 @@ func hookClient(t *testing.T, e *testEnv) func(body map[string]string) int {
 }
 
 func TestHookTokenRejected(t *testing.T) {
+	needsTool(t, "sleep")
 	e := newEnv(t, "sleep", "5")
 	post := hookClient(t, e)
 	a, b := e.startSession(t), e.startSession(t)
@@ -564,6 +566,7 @@ func TestTermServesLogOfEndedSession(t *testing.T) {
 // TestRejectsForeignHost guards against DNS rebinding: a page on another
 // name resolving to 127.0.0.1 must not reach the API or the terminals.
 func TestRejectsForeignHost(t *testing.T) {
+	needsTool(t, "sleep")
 	e := newEnv(t, "sleep", "5")
 	s := e.startSession(t)
 	pid := e.profile(t, "claude")

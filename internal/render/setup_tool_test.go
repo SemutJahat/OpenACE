@@ -3,6 +3,7 @@ package render
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -22,7 +23,11 @@ func TestToolBesideWindowsNeedsNoExecBit(t *testing.T) {
 	if p, ok := toolBeside(dir, "npx", "windows"); !ok || p != filepath.Join(dir, "npx.cmd") {
 		t.Fatalf("windows npx = %q, %v", p, ok)
 	}
-	// Unix still wants an execute bit.
+	// Unix still wants an execute bit (which a Windows file system cannot
+	// show).
+	if runtime.GOOS == "windows" {
+		return
+	}
 	if p, ok := toolBeside(dir, "npm", "darwin"); ok {
 		t.Fatalf("darwin npm without exec bit = %q", p)
 	}

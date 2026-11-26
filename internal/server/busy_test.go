@@ -11,6 +11,7 @@ import (
 // A task's live session counts once, with the task; a session outside any
 // task counts on its own.
 func TestBusyCountsTaskOnceAndOtherSessions(t *testing.T) {
+	needsTool(t, "sleep")
 	e := newEnv(t, "sleep", "30")
 	ctx := context.Background()
 	if n := e.srv.Busy(ctx); n != 0 {

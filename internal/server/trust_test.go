@@ -16,6 +16,7 @@ import (
 // a Claude config and an Antigravity CLI folder.
 func trustEnv(t *testing.T) (*testEnv, string) {
 	t.Helper()
+	needsTool(t, "sleep")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	fake := t.TempDir()
 	if err := os.WriteFile(filepath.Join(fake, ".claude.json"), []byte(`{"theme":"dark"}`), 0o600); err != nil {
@@ -164,6 +165,7 @@ func TestSymlinkedHomeTrustsResolvedPaths(t *testing.T) {
 // TestNoTrustHomeWritesNothing: tests that replace the launch and give no
 // TrustHome must never write any agent config, even the (here fake) user's.
 func TestNoTrustHomeWritesNothing(t *testing.T) {
+	needsTool(t, "sleep")
 	e := newEnv(t, "sleep", "5")
 	userHome := os.Getenv("HOME")
 	claudeFile := filepath.Join(userHome, ".claude.json")

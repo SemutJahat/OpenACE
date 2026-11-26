@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -53,6 +54,9 @@ func TestIsExecutableFor(t *testing.T) {
 		{dir, "windows", false},
 		{filepath.Join(dir, "missing"), "windows", false},
 	} {
+		if c.want && c.goos != "windows" && runtime.GOOS == "windows" {
+			continue // no execute bits to find on a Windows file system
+		}
 		if got := IsExecutableFor(c.path, c.goos); got != c.want {
 			t.Errorf("IsExecutableFor(%s, %s) = %v", filepath.Base(c.path), c.goos, got)
 		}
