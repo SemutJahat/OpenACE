@@ -79,14 +79,16 @@ hentikan job. Untuk sesi ConPTY, langkah lembutnya adalah menutup pseudo console
 - **`loginpath` Windows:** PATH sistem (`HKLM\...\Session Manager\Environment`) lalu PATH pengguna (`HKCU\Environment`),
   dengan `REG_EXPAND_SZ` diperluas. Entri dari PATH proses yang belum ada ikut disimpan di belakang. Kalau registry
   gagal dibaca, PATH dibiarkan.
-- **`nodeinst`:** tambah `win-arm64.zip`.
+- **`nodeinst`:** tambah `win-x64.zip`, juga untuk Windows arm64 (jalan lewat emulasi x64 Windows 11), karena Remotion
+  hanya punya compositor `win32-x64-msvc`. Node arm64 asli tidak dipakai.
 - **Aplikasi (`cmd/openace-app`):** server dihentikan di `OnQuit`, sehingga juga jalan saat logout Windows. `Stop`
   setelah `Run` tetap ada dan aman dipanggil dua kali. Komentar di `session_other.go` dibetulkan.
 - **Hook:**
   - Claude Code di Windows tetap memakai hook (dijalankan lewat Git Bash).
   - Codex, Antigravity, dan OpenCode di Windows tidak mendapat hook atau notify. Statusnya dibaca dari layar, seperti
     fallback Antigravity sekarang.
-  - Onboarding Windows memeriksa Git for Windows (`bash.exe` atau `git.exe`) saat Claude Code ada.
+  - Onboarding Windows memeriksa Git for Windows (`git.exe` di PATH, atau `CLAUDE_CODE_GIT_BASH_PATH` yang menunjuk ke
+    file yang ada) saat Claude Code ada. `bash.exe` tidak dihitung, karena bisa jadi peluncur WSL di `System32`.
 - **Agent `.cmd`/`.bat`** (shim npm) dijalankan lewat `cmd.exe /d /s /c` di ConPTY.
 - **Build:**
   - `make app-windows`:

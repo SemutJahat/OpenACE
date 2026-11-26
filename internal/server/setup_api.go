@@ -195,7 +195,7 @@ func (s *Server) getSetup(w http.ResponseWriter, r *http.Request) {
 		"commandLinkError": s.cfg.CommandLinkError,
 		"switching":        switching,
 		// gitBashMissing: Claude Code on Windows needs Git Bash.
-		"gitBashMissing": gitBashMissing(runtime.GOOS, exec.LookPath),
+		"gitBashMissing": gitBashMissing(runtime.GOOS, exec.LookPath, os.Getenv),
 	})
 }
 
@@ -416,15 +416,22 @@ func (s *Server) setupDefaultProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // gitBashMissing reports whether Claude Code is installed on Windows without
-// Git for Windows, which it needs for its Bash tool. look is exec.LookPath.
-func gitBashMissing(goos string, look func(string) (string, error)) bool {
+// Git for Windows, which it needs for its Bash tool. Claude Code finds Git
+// Bash through git.exe or CLAUDE_CODE_GIT_BASH_PATH, never through a bash on
+// PATH (often WSL's System32\bash.exe), so only those count. look is
+// exec.LookPath, getenv os.Getenv.
+func gitBashMissing(goos string, look func(string) (string, error), getenv func(string) string) bool {
 	if goos != "windows" {
 		return false
 	}
 	if _, err := look("claude"); err != nil {
 		return false
 	}
-	_, bashErr := look("bash")
+	if p := getenv("CLAUDE_CODE_GIT_BASH_PATH"); p != "" {
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return false
+		}
+	}
 	_, gitErr := look("git")
-	return bashErr != nil && gitErr != nil
+	return gitErr != nil
 }

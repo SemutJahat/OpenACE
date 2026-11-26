@@ -388,18 +388,34 @@ func TestGitBashMissing(t *testing.T) {
 			return "", errors.New("not found")
 		}
 	}
+	bash := filepath.Join(t.TempDir(), "bash.exe")
+	if err := os.WriteFile(bash, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == "CLAUDE_CODE_GIT_BASH_PATH" {
+				return v
+			}
+			return ""
+		}
+	}
 	for _, c := range []struct {
 		name, goos string
 		look       func(string) (string, error)
+		bashPath   string
 		want       bool
 	}{
-		{"windows claude only", "windows", has("claude"), true},
-		{"windows with git", "windows", has("claude", "git"), false},
-		{"windows with bash", "windows", has("claude", "bash"), false},
-		{"windows no claude", "windows", has(), false},
-		{"darwin claude only", "darwin", has("claude"), false},
+		{"windows claude only", "windows", has("claude"), "", true},
+		{"windows with git", "windows", has("claude", "git"), "", false},
+		// bash alone may be WSL's System32\bash.exe, which Claude Code never uses.
+		{"windows with bash only", "windows", has("claude", "bash"), "", true},
+		{"windows with CLAUDE_CODE_GIT_BASH_PATH", "windows", has("claude"), bash, false},
+		{"windows with CLAUDE_CODE_GIT_BASH_PATH missing", "windows", has("claude"), bash + ".gone", true},
+		{"windows no claude", "windows", has(), "", false},
+		{"darwin claude only", "darwin", has("claude"), "", false},
 	} {
-		if got := gitBashMissing(c.goos, c.look); got != c.want {
+		if got := gitBashMissing(c.goos, c.look, env(c.bashPath)); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
 		}
 	}
