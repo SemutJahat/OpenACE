@@ -268,12 +268,12 @@ func TestReplyCommandInsideOpenACE(t *testing.T) {
 }
 
 func TestBuildLaunchAddsHooks(t *testing.T) {
-	l := BuildLaunch(mustFind("antigravity"), "", "", "", nil)
+	l := buildLaunchFor(mustFind("antigravity"), "", "", "", nil, "darwin")
 	if l.Files[".agents/hooks.json"] == nil {
 		t.Fatal("no antigravity hooks file")
 	}
-	l = BuildLaunch(mustFind("claude"), "opus", "", "halo", nil)
-	hook := HookArgs("claude")
+	l = buildLaunchFor(mustFind("claude"), "opus", "", "halo", nil, "darwin")
+	hook := hookArgsFor("claude", "darwin")
 	want := append(append([]string{"claude", "--dangerously-skip-permissions"}, hook...), "--model", "opus", "halo")
 	if !reflect.DeepEqual(l.Argv, want) {
 		t.Fatalf("argv = %q", l.Argv)

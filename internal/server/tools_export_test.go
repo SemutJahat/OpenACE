@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -346,7 +347,11 @@ func TestExportPackExplicitMedia(t *testing.T) {
 // A production folder whose path holds glob metacharacters still globs only
 // the pattern, and a slide symlinked out of the production is refused.
 func TestGlobSlidesMetacharDir(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "prod [1] *?")
+	name := "prod [1] *?"
+	if runtime.GOOS == "windows" {
+		name = "prod [1]" // * and ? are not legal in Windows names
+	}
+	dir := filepath.Join(t.TempDir(), name)
 	writeProdFileBytes(t, dir, "slides/b.png", testPNG(t))
 	writeProdFileBytes(t, dir, "slides/a.png", testPNG(t))
 	writeProdFileBytes(t, dir, "slides/notes.txt", []byte("x"))
