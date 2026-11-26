@@ -12,6 +12,7 @@ import (
 
 func fakeAgy(t *testing.T, body string) {
 	t.Helper()
+	needsSh(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)

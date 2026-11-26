@@ -89,6 +89,9 @@ func asset(goos, goarch string) (string, error) {
 		return "yt-dlp_linux", nil
 	case goos == "linux" && goarch == "arm64":
 		return "yt-dlp_linux_aarch64", nil
+	case goos == "windows" && (goarch == "amd64" || goarch == "arm64"):
+		// The x64 build; on arm64 it runs under Windows 11's x64 emulation.
+		return "yt-dlp.exe", nil
 	}
 	return "", ErrUnsupportedOS
 }
@@ -113,8 +116,10 @@ func (in *Installer) Supported() error {
 }
 
 // Status reports the state: installing while Install runs, failed if the
-// latest Install failed, ready if <home>/bin/yt-dlp exists, else absent.
+// latest Install failed, ready if <home>/bin/yt-dlp (yt-dlp.exe on Windows)
+// exists, else absent.
 func (in *Installer) Status() InstallStatus {
+	goos, _ := in.system()
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	st := StateAbsent
@@ -123,7 +128,7 @@ func (in *Installer) Status() InstallStatus {
 		st = StateInstalling
 	case in.failed:
 		st = StateFailed
-	case isExecutable(managedYtDlp(in.Home)):
+	case isExecutableFor(managedYtDlp(in.Home, goos), goos):
 		st = StateReady
 	}
 	return InstallStatus{State: st, Log: append([]string{}, in.log...)}
@@ -140,7 +145,8 @@ func (in *Installer) logf(format string, args ...any) {
 
 // Install downloads the yt-dlp build for this system and its checksum,
 // verifies it, checks that it runs (--version), and only then puts it at
-// <home>/bin/yt-dlp; on any failure the old binary stays. Only one Install
+// <home>/bin/yt-dlp (yt-dlp.exe on Windows); on any failure the old binary
+// stays. Only one Install
 // runs at a time: another one gets ErrInstallRunning. A system without a
 // build gets ErrUnsupportedOS.
 func (in *Installer) Install(ctx context.Context) error {
@@ -197,7 +203,9 @@ func (in *Installer) install(ctx context.Context, name string) (string, error) {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(binDir, ".yt-dlp-*")
+	goos, _ := in.system()
+	// On Windows the file must end in .exe to run.
+	tmp, err := os.CreateTemp(binDir, exeNameFor(".yt-dlp-*", goos))
 	if err != nil {
 		return "", err
 	}
@@ -231,7 +239,7 @@ func (in *Installer) install(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("yt-dlp baru gagal dijalankan (--version): %w", err)
 	}
-	if err := os.Rename(tmpPath, managedYtDlp(in.Home)); err != nil {
+	if err := os.Rename(tmpPath, managedYtDlp(in.Home, goos)); err != nil {
 		return "", err
 	}
 	keep = true

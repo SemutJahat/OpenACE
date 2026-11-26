@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	"openace/internal/safeopen"
 	"openace/internal/store"
 )
 
@@ -137,7 +137,7 @@ func readReviewAt(dir, rel string) ([]byte, time.Time, error) {
 	// Non-blocking: a FIFO swapped in after the output check must not make
 	// open wait for a writer with the engine's lock held. It is refused
 	// below as not a regular file; reads of a regular file are unaffected.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := safeopen.NonBlock(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, time.Time{}, errReviewMissing
 	}

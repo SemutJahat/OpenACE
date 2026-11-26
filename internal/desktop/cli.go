@@ -1,9 +1,6 @@
 package desktop
 
-import (
-	"path/filepath"
-	"strings"
-)
+import "strings"
 
 // WantsCLI reports whether the app binary, run with argv (os.Args), should
 // act as the openace CLI rather than open the app. It is the CLI when
@@ -14,7 +11,7 @@ func WantsCLI(argv []string) bool {
 	if len(argv) == 0 {
 		return false
 	}
-	if filepath.Base(argv[0]) == "openace" {
+	if isOpenaceCommand(argv[0]) {
 		return true
 	}
 	return len(CLIArgs(argv)) > 0
@@ -30,4 +27,18 @@ func CLIArgs(argv []string) []string {
 		args = append(args, a)
 	}
 	return args
+}
+
+// isOpenaceCommand reports whether prog is the openace command: its base
+// name, without a .exe extension (any case), is exactly "openace". Both
+// path separators count, so a Windows path is read the same on any OS. The
+// app's own OpenACE.exe is not the command.
+func isOpenaceCommand(prog string) bool {
+	if i := strings.LastIndexAny(prog, `/\`); i >= 0 {
+		prog = prog[i+1:]
+	}
+	if n := len(prog); n > 4 && strings.EqualFold(prog[n-4:], ".exe") {
+		prog = prog[:n-4]
+	}
+	return prog == "openace"
 }

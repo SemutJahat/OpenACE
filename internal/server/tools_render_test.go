@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -115,6 +114,7 @@ func (f *fakeRender) read(t *testing.T, name string) string {
 
 func writeScript(t *testing.T, p, body string) {
 	t.Helper()
+	needsSh(t)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -669,8 +669,8 @@ func TestCloseWaitsForRenderKill(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.srv.Close()
-	if syscall.Kill(pid, 0) == nil {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	if processAlive(pid) {
+		killProcess(pid)
 		t.Fatal("render process still alive after Close")
 	}
 	<-done

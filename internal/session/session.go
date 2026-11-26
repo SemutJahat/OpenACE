@@ -14,14 +14,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/creack/pty"
-
 	"openace/internal/agent"
+	"openace/internal/proc"
 )
 
 const (
@@ -107,26 +104,23 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 		return nil, err
 	}
 
-	cmd := exec.Command(path)
-	cmd.Args = append([]string(nil), argv...)
-	cmd.Dir = spec.Dir
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
-	cmd.Env = append(cmd.Env, spec.Launch.Env...)
-	cmd.Env = append(cmd.Env, spec.Env...)
-	cmd.Env = append(cmd.Env,
+	env := append(os.Environ(), "TERM=xterm-256color")
+	env = append(env, spec.Launch.Env...)
+	env = append(env, spec.Env...)
+	env = append(env,
 		"OPENACE_SESSION="+id,
 		"OPENACE_TOKEN="+token,
 		"OPENACE_BIN="+m.Bin,
 		"OPENACE_SOCKET="+m.Socket,
 	)
 	if m.PathDir != "" {
-		cmd.Env = pathFirst(cmd.Env, m.PathDir)
+		env = proc.PathFirst(env, m.PathDir)
 	}
 	cols, rows := spec.Cols, spec.Rows
 	if cols == 0 || rows == 0 {
 		cols, rows = defaultCols, defaultRows
 	}
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
+	t, err := startTerm(path, argv, env, spec.Dir, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("session: start %s: %w", argv[0], err)
 	}
@@ -136,8 +130,7 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 		id:       id,
 		token:    token,
 		created:  time.Now(),
-		cmd:      cmd,
-		ptmx:     ptmx,
+		t:        t,
 		ring:     newRing(scrollback),
 		subs:     map[chan []byte]struct{}{},
 		state:    StateStarting,
@@ -149,7 +142,7 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 	if _, dup := m.sessions[id]; dup {
 		m.mu.Unlock()
 		s.noLog = true // the id's log belongs to the session that has it
-		s.signal(syscall.SIGKILL)
+		s.t.Kill()
 		go s.wait()
 		go s.read()
 		return nil, fmt.Errorf("session: %s already exists", id)
@@ -237,16 +230,15 @@ func (m *Manager) remove(s *Session) {
 
 // Session is one program running in a PTY.
 //
-// Goroutines: read owns reading ptmx; wait owns reaping the process and
-// closing ptmx, subscriber channels and done; tick evaluates the state.
+// Goroutines: read owns reading t; wait owns reaping the process and
+// closing t, subscriber channels and done; tick evaluates the state.
 // mu guards every field below it.
 type Session struct {
 	m        *Manager
 	id       string
 	token    string
 	created  time.Time
-	cmd      *exec.Cmd
-	ptmx     *os.File
+	t        term
 	done     chan struct{}
 	readDone chan struct{}
 	reaped   chan struct{} // closed once the process was waited for
@@ -298,7 +290,7 @@ func (s *Session) Write(p []byte) error {
 	}
 	s.lastInput = s.m.now()
 	s.mu.Unlock()
-	if _, err := s.ptmx.Write(p); err != nil {
+	if _, err := s.t.Write(p); err != nil {
 		return fmt.Errorf("session: write %s: %w", s.id, err)
 	}
 	return nil
@@ -306,13 +298,13 @@ func (s *Session) Write(p []byte) error {
 
 // Resize sets the terminal's size.
 func (s *Session) Resize(cols, rows uint16) error {
-	// Under mu: Setsize reads the descriptor, which wait closes under mu.
+	// Under mu: Resize uses the terminal, which wait closes under mu.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.exited {
 		return fmt.Errorf("session: %s exited", s.id)
 	}
-	if err := pty.Setsize(s.ptmx, &pty.Winsize{Cols: cols, Rows: rows}); err != nil {
+	if err := s.t.Resize(cols, rows); err != nil {
 		return fmt.Errorf("session: resize %s: %w", s.id, err)
 	}
 	return nil
@@ -382,7 +374,7 @@ func (s *Session) read() {
 	defer close(s.readDone)
 	buf := make([]byte, 32<<10)
 	for {
-		n, err := s.ptmx.Read(buf)
+		n, err := s.t.Read(buf)
 		if n > 0 {
 			frame := append([]byte(nil), buf[:n]...)
 			s.mu.Lock()
@@ -405,22 +397,21 @@ func (s *Session) read() {
 }
 
 func (s *Session) wait() {
-	_ = s.cmd.Wait()
+	code := s.t.Wait()
 	close(s.reaped)
-	code := exitCode(s.cmd.ProcessState)
 	// Let read drain what the program printed last; a child that outlives
 	// it and holds the terminal open is killed, and is not waited for.
 	select {
 	case <-s.readDone:
 	case <-time.After(drainGrace):
-		s.signal(syscall.SIGKILL)
+		s.t.Kill()
 		select {
 		case <-s.readDone:
 		case <-time.After(drainGrace):
 		}
 	}
 	s.mu.Lock()
-	_ = s.ptmx.Close()
+	_ = s.t.Close()
 	s.exited, s.exitCode = true, code
 	changed := s.state != StateExited
 	s.state = StateExited
@@ -449,9 +440,9 @@ func (s *Session) wait() {
 	close(s.done)
 }
 
-// stop sends SIGTERM to the session's process group, and SIGKILL after
-// termGrace unless the process was reaped by then. Only the first call
-// does anything.
+// stop asks the session's process tree to end (SIGTERM to its group on
+// Unix), and kills it after termGrace unless the process was reaped by
+// then. Only the first call does anything.
 func (s *Session) stop() {
 	s.stopOnce.Do(func() {
 		select {
@@ -459,14 +450,14 @@ func (s *Session) stop() {
 			return // wait already kills whatever still holds the terminal
 		default:
 		}
-		s.signal(syscall.SIGTERM)
+		s.t.Terminate()
 		go func() {
 			t := time.NewTimer(termGrace)
 			defer t.Stop()
 			select {
 			case <-s.reaped:
 			case <-t.C:
-				s.signal(syscall.SIGKILL)
+				s.t.Kill()
 			}
 		}()
 	})
@@ -507,27 +498,6 @@ func (s *Session) tick() {
 			s.evaluate()
 		}
 	}
-}
-
-// signal sends sig to the session's process group (the PTY's session leader
-// and its children).
-func (s *Session) signal(sig syscall.Signal) {
-	if s.cmd.Process == nil {
-		return
-	}
-	if err := syscall.Kill(-s.cmd.Process.Pid, sig); err != nil {
-		_ = s.cmd.Process.Signal(sig)
-	}
-}
-
-func exitCode(ps *os.ProcessState) int {
-	if ps == nil {
-		return -1
-	}
-	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return 128 + int(ws.Signal())
-	}
-	return ps.ExitCode()
 }
 
 // writeFiles puts the launch files in dir. A .json file that already exists
@@ -598,22 +568,4 @@ func randomHex(n int) (string, error) {
 		return "", fmt.Errorf("session: random: %w", err)
 	}
 	return hex.EncodeToString(b), nil
-}
-
-// pathFirst returns env with dir first in PATH. Every earlier PATH entry is
-// replaced by one, built from the value that would take effect (the last).
-func pathFirst(env []string, dir string) []string {
-	old := ""
-	out := make([]string, 0, len(env)+1)
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			old = v
-			continue
-		}
-		out = append(out, kv)
-	}
-	if old != "" {
-		dir += string(os.PathListSeparator) + old
-	}
-	return append(out, "PATH="+dir)
 }

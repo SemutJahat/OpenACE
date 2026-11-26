@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"openace/internal/proc"
 )
 
 // Model is one selectable model of an agent.
@@ -58,6 +60,7 @@ func ListModels(ctx context.Context, p Preset) (models []Model, source string, e
 	cctx, cancel := context.WithTimeout(ctx, modelListTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, path, p.ModelList[1:]...)
+	proc.HideWindow(cmd)
 	cmd.WaitDelay = time.Second
 	out, rerr := cmd.Output()
 	if rerr != nil {

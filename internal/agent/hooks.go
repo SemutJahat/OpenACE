@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -46,7 +47,19 @@ func eventCommand(event, state string) string {
 // HookArgs returns the arguments that make agent id report its state through
 // its own hooks, or nil when OpenACE has none for it. They add to the user's
 // configuration and replace none of it.
-func HookArgs(id string) []string {
+func HookArgs(id string) []string { return hookArgsFor(id, runtime.GOOS) }
+
+// HooksFor reports whether OpenACE's hooks run for agent id on goos. Hook
+// commands are POSIX shell, which only Claude Code runs on Windows (through
+// Git Bash); the other agents run them with cmd.exe or PowerShell.
+func HooksFor(id, goos string) bool {
+	return goos != "windows" || id == "claude"
+}
+
+func hookArgsFor(id, goos string) []string {
+	if !HooksFor(id, goos) {
+		return nil
+	}
 	switch id {
 	case "claude":
 		return claudeHookArgs()

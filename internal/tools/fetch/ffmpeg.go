@@ -34,7 +34,7 @@ func (e *ToolError) Unwrap() error { return e.Err }
 // variables, whole tree ended when ctx ends). A failure is a *ToolError,
 // or ctx's error once ctx has ended.
 func runFF(ctx context.Context, ffmpegDir, name string, stdout io.Writer, args ...string) error {
-	cmd := proc.Command(ctx, filepath.Join(ffmpegDir, name), args...)
+	cmd := proc.Command(ctx, filepath.Join(ffmpegDir, ExeName(name)), args...)
 	errs := &lastLine{}
 	cmd.Stdout, cmd.Stderr = stdout, errs
 	err := cmd.Run()

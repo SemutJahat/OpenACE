@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"openace/internal/proc"
 )
 
 // Version is the Node.js release OpenACE installs (the LTS line when this
@@ -105,7 +107,9 @@ func (in *Installer) Archive() (string, error) {
 		return "node-" + Version + "-darwin-arm64.tar.gz", nil
 	case goos == "darwin" && goarch == "amd64":
 		return "node-" + Version + "-darwin-x64.tar.gz", nil
-	case goos == "windows" && goarch == "amd64":
+	case goos == "windows" && (goarch == "amd64" || goarch == "arm64"):
+		// x64 on arm64 too (Windows 11 emulates it): Remotion ships only a
+		// win32-x64-msvc compositor, which npm skips under an arm64 Node.
 		return "node-" + Version + "-win-x64.zip", nil
 	}
 	return "", ErrUnsupported
@@ -262,7 +266,9 @@ func (in *Installer) install(ctx context.Context, name string) error {
 	if goos == "windows" {
 		newNode = filepath.Join(tmpDir, "node.exe")
 	}
-	out, err := exec.CommandContext(ctx, newNode, "--version").Output()
+	cmd := exec.CommandContext(ctx, newNode, "--version")
+	proc.HideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("Node baru gagal dijalankan (--version): %w", err)
 	}

@@ -34,7 +34,7 @@ func TestRemoveProductionDirs(t *testing.T) {
 	target := mkdir(t, filepath.Join(base, "target"))
 	link := filepath.Join(root, "link")
 	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
+		t.Skip("symlinks unavailable:", err)
 	}
 	// A symlink inside the root that points at another production's folder.
 	keep := mkdir(t, filepath.Join(root, "keep"))
@@ -85,7 +85,7 @@ func TestRemoveProductionDirsSymlinkedRoot(t *testing.T) {
 	real := mkdir(t, filepath.Join(base, "real"))
 	root := filepath.Join(base, "productions")
 	if err := os.Symlink(real, root); err != nil {
-		t.Fatal(err)
+		t.Skip("symlinks unavailable:", err)
 	}
 	p := mkdir(t, filepath.Join(real, "p1"))
 	var log bytes.Buffer

@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package app holds the pieces the desktop app and `openace serve` share.
 package app
 
@@ -41,4 +43,12 @@ func EnsureCommandLink(dir, exe string) (string, error) {
 		return "", fmt.Errorf("perintah openace: %w", err)
 	}
 	return dir, nil
+}
+
+// CommandPath returns the program agents' OPENACE_BIN points at (exe itself)
+// and the folder to put first on their PATH, which holds an `openace` link
+// to exe in runBin.
+func CommandPath(runBin, exe string) (bin, dir string, err error) {
+	dir, err = EnsureCommandLink(runBin, exe)
+	return exe, dir, err
 }

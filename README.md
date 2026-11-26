@@ -364,8 +364,8 @@ Render dijalankan oleh server, bukan oleh agent. Agent (Composer) mengisi data k
 
 **Prasyarat.**
 
-- **yt-dlp:** dipakai `openace fetch`. OpenACE memakai `<OPENACE_HOME>/bin/yt-dlp` (terkelola) kalau ada, selain itu `yt-dlp` di PATH. Tombol **Pasang yt-dlp** di halaman Agent (setelah dialog konfirmasi) mengunduh binary rilis resmi terbaru dari GitHub (`yt-dlp_macos`, `yt-dlp_linux`, atau `yt-dlp_linux_aarch64`, sekitar 35 MB) beserta `SHA2-256SUMS`, mencocokkan SHA-256, menjalankan `--version`, baru menggantikan binary lama. Unduhan paling besar 100 MiB dan paling lama 10 menit; kalau gagal, binary lama tetap dipakai. Tombol yang sama memperbarui ke rilis terbaru. OS lain: pasang sendiri.
-- **ffmpeg:** dari PATH (`ffmpeg` dan `ffprobe`), atau bawaan Remotion kalau Remotion sudah disiapkan. Tanpa ffmpeg, fetch tetap bisa mengambil meta dan subtitle, tetapi video terbaik (gabungan stream) dan transkripsi audio butuh ffmpeg (mis. `brew install ffmpeg`).
+- **yt-dlp:** dipakai `openace fetch`. OpenACE memakai `<OPENACE_HOME>/bin/yt-dlp` (terkelola; di Windows `yt-dlp.exe`) kalau ada, selain itu `yt-dlp` di PATH. Tombol **Pasang yt-dlp** di halaman Agent (setelah dialog konfirmasi) mengunduh binary rilis resmi terbaru dari GitHub (`yt-dlp_macos`, `yt-dlp_linux`, `yt-dlp_linux_aarch64`, atau `yt-dlp.exe` untuk Windows, sekitar 35 MB; Windows arm64 memakai `yt-dlp.exe` x64 itu lewat emulasi) beserta `SHA2-256SUMS`, mencocokkan SHA-256, menjalankan `--version`, baru menggantikan binary lama. Unduhan paling besar 100 MiB dan paling lama 10 menit; kalau gagal, binary lama tetap dipakai. Tombol yang sama memperbarui ke rilis terbaru. OS lain: pasang sendiri.
+- **ffmpeg:** dari PATH (`ffmpeg` dan `ffprobe`), atau bawaan Remotion kalau Remotion sudah disiapkan (di Windows `ffmpeg.exe` dan `ffprobe.exe`). Tanpa ffmpeg, fetch tetap bisa mengambil meta dan subtitle, tetapi video terbaik (gabungan stream) dan transkripsi audio butuh ffmpeg (mis. `brew install ffmpeg`).
 - **Kunci `elevenlabs`:** untuk transkripsi audio (ElevenLabs Scribe, model `stt.model`, awal `scribe_v2`), dipakai kalau video tidak punya subtitle dan untuk `openace transcribe`.
 
 **`openace fetch <url>`** (hanya peran ber-skill `content-blueprint`, `copywriting-format`, atau `visual-style-analysis`):
@@ -435,6 +435,24 @@ OpenACE juga tersedia sebagai aplikasi macOS (`OpenACE.app`) yang membungkus ser
 **Prompt memanggil `openace ...`.** Folder `<folder data>/run/bin` ditaruh di PATH sesi agent dan berisi perintah `openace`, jadi prompt sekarang cukup memanggil `openace task show`, `openace report`, dan seterusnya tanpa `$OPENACE_BIN`. `OPENACE_BIN` tetap diisi di setiap sesi.
 
 **Izin privasi macOS.** Sesi agent sekarang berjalan sebagai proses anak `OpenACE.app`, jadi permintaan izin macOS untuk folder seperti Downloads, Desktop, atau Documents menyebut OpenACE, bukan Terminal.
+
+## Aplikasi desktop di Windows
+
+OpenACE juga tersedia sebagai aplikasi Windows (amd64 dan arm64) yang membungkus server dan UI yang sama dalam satu jendela.
+
+**Membuat paket.** `make app-windows` membangun UI, `openace.exe` untuk kedua arsitektur, lalu dua installer NSIS di `build/`: `OpenACE Setup <versi> amd64.exe` dan `OpenACE Setup <versi> arm64.exe`. Pembuatan installer butuh `makensis` (NSIS) terpasang.
+
+**Memasang.** Jalankan `OpenACE Setup <versi> <arch>.exe` yang sesuai dengan komputermu. Installer memasang OpenACE untuk pengguna yang sedang masuk, tanpa hak administrator, ke `%LOCALAPPDATA%\Programs\OpenACE`.
+
+**Render di Windows arm64.** Tombol Pasang Node memasang Node x64, yang jalan lewat emulasi x64 Windows 11, karena Remotion hanya punya compositor x64 untuk Windows. Node arm64 di PATH tidak bisa merender, jadi pakai Node dari tombol itu.
+
+**SmartScreen.** Build ini belum ditandatangani, jadi Windows SmartScreen menampilkan "Windows protected your PC". Klik **More info** lalu **Run anyway**. Cukup sekali.
+
+**Git for Windows untuk Claude Code.** Claude Code di Windows butuh Git for Windows. Kalau Claude Code terpasang tetapi `git` tidak ditemukan di PATH dan `CLAUDE_CODE_GIT_BASH_PATH` tidak menunjuk ke file yang ada, halaman Setup menampilkan peringatan. `bash` saja tidak cukup, karena bisa jadi peluncur WSL.
+
+**Perintah `openace` untuk agent.** Perintah `openace` yang dipanggil agent adalah `bin\openace.exe` di folder pemasangan, di samping `OpenACE.exe`. Folder `bin` itu ditaruh paling depan di PATH sesi agent, jadi prompt cukup memanggil `openace ...`. Di Windows tidak ada tautan di `<folder data>\run\bin`.
+
+**Hook agent.** Di Windows hook hanya dipasang untuk Claude Code (lewat Git Bash). Agent lain berjalan tanpa hook.
 
 ## Perhatian: prompt pertama agent
 

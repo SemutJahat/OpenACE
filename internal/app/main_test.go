@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestListenSocketLeavesReplacedSocket(t *testing.T) {
 	if _, err := os.Lstat(sock); err != nil {
 		t.Fatalf("old server removed the new socket: %v", err)
 	}
-	if fi, _ := os.Lstat(sock); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Lstat(sock); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("socket mode %v", fi.Mode().Perm())
 	}
 	newLn.Close()

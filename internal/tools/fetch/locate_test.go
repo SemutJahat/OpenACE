@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -103,16 +104,86 @@ func TestFFmpegDirFallsBackToRemotion(t *testing.T) {
 
 func TestCompositorName(t *testing.T) {
 	for in, want := range map[[2]string]string{
-		{"darwin", "arm64"}: "compositor-darwin-arm64",
-		{"darwin", "amd64"}: "compositor-darwin-x64",
-		{"linux", "amd64"}:  "compositor-linux-x64-gnu",
-		{"linux", "arm64"}:  "compositor-linux-arm64-gnu",
+		{"darwin", "arm64"}:  "compositor-darwin-arm64",
+		{"darwin", "amd64"}:  "compositor-darwin-x64",
+		{"linux", "amd64"}:   "compositor-linux-x64-gnu",
+		{"linux", "arm64"}:   "compositor-linux-arm64-gnu",
+		{"windows", "amd64"}: "compositor-win32-x64-msvc",
+		{"windows", "arm64"}: "compositor-win32-x64-msvc", // x64 Node under emulation
 	} {
 		if got, err := compositorName(in[0], in[1]); err != nil || got != want {
 			t.Errorf("compositorName(%v) = %q, %v", in, got, err)
 		}
 	}
-	if _, err := compositorName("windows", "amd64"); !errors.Is(err, errNoCompositor) {
-		t.Errorf("windows: %v", err)
+	if _, err := compositorName("freebsd", "amd64"); !errors.Is(err, errNoCompositor) {
+		t.Errorf("freebsd: %v", err)
+	}
+}
+
+// touchFile writes an empty file without execute bits, as every file looks
+// on Windows.
+func touchFile(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFFmpegDirWindows(t *testing.T) {
+	home := t.TempDir()
+	comp := filepath.Join(home, "remotion-template", "node_modules", "@remotion", "compositor-win32-x64-msvc")
+	tools := &Tools{Home: home, LookPath: lookIn("")}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if d, s := tools.ffmpegDir("windows", arch); d != "" || s != "" {
+			t.Fatalf("%s absent: %q %q", arch, d, s)
+		}
+	}
+
+	// Remotion's compositor ships ffmpeg.exe and ffprobe.exe.
+	touchFile(t, filepath.Join(comp, "ffmpeg.exe"))
+	touchFile(t, filepath.Join(comp, "ffprobe.exe"))
+	for _, arch := range []string{"amd64", "arm64"} {
+		if d, s := tools.ffmpegDir("windows", arch); d != comp || s != "remotion" {
+			t.Fatalf("%s remotion: %q %q", arch, d, s)
+		}
+	}
+
+	// ffmpeg.exe on PATH with ffprobe.exe beside it wins.
+	sys := t.TempDir()
+	touchFile(t, filepath.Join(sys, "ffmpeg.exe"))
+	touchFile(t, filepath.Join(sys, "ffprobe.exe"))
+	tools.LookPath = func(name string) (string, error) {
+		if name == "ffmpeg" {
+			return filepath.Join(sys, "ffmpeg.exe"), nil
+		}
+		return "", exec.ErrNotFound
+	}
+	if d, s := tools.ffmpegDir("windows", "amd64"); d != sys || s != "system" {
+		t.Fatalf("system: %q %q", d, s)
+	}
+}
+
+func TestYtDlpManagedWindows(t *testing.T) {
+	home := t.TempDir()
+	p := filepath.Join(home, "bin", "yt-dlp.exe")
+	touchFile(t, p)
+	tools := &Tools{Home: home, LookPath: lookIn("")}
+	if got, _, managed := tools.ytDlp(context.Background(), "windows"); got != p || !managed {
+		t.Fatalf("windows managed: %q %v", got, managed)
+	}
+	if got, _, _ := tools.ytDlp(context.Background(), "linux"); got != "" {
+		t.Fatalf("linux sees %q", got)
+	}
+}
+
+func TestExeName(t *testing.T) {
+	if got := exeNameFor("ffprobe", "windows"); got != "ffprobe.exe" {
+		t.Errorf("windows: %q", got)
+	}
+	if got := exeNameFor("ffprobe", "darwin"); got != "ffprobe" {
+		t.Errorf("darwin: %q", got)
 	}
 }

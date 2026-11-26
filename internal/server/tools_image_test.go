@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,7 @@ func TestImageLogged(t *testing.T) {
 	if err != nil || !bytes.Equal(got, img) {
 		t.Fatalf("image file %d bytes %v", len(got), err)
 	}
-	if fi, err := os.Stat(filepath.Join(it.dir, "visual", "scene1.png")); err != nil || fi.Mode().Perm() != 0o644 {
+	if fi, err := os.Stat(filepath.Join(it.dir, "visual", "scene1.png")); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644) {
 		t.Fatalf("image mode %v %v", fi.Mode(), err)
 	}
 	noTemps(t, filepath.Join(it.dir, "visual"))
@@ -327,6 +328,7 @@ func (e *prodEnv) putEngine(t *testing.T, id string, body map[string]any) {
 }
 
 func TestCLIOutputMissing502(t *testing.T) {
+	needsSh(t)
 	e := newImageEnv(t, nil, nil)
 	e.putEngine(t, "noop", map[string]any{"name": "Noop", "kind": "cli", "command": `/bin/sh -c 'exit 0' {out}`})
 	it := e.imageTask(t)
@@ -345,6 +347,7 @@ func TestCLIOutputMissing502(t *testing.T) {
 }
 
 func TestCLIEngineThroughServer(t *testing.T) {
+	needsSh(t)
 	e := newImageEnv(t, nil, nil)
 	fixture := filepath.Join(t.TempDir(), "f.png")
 	img := testPNG(t)
@@ -367,6 +370,7 @@ func TestCLIEngineThroughServer(t *testing.T) {
 }
 
 func TestImageTimeout504(t *testing.T) {
+	needsSh(t)
 	old := imageCLITimeout
 	imageCLITimeout = 300 * time.Millisecond
 	t.Cleanup(func() { imageCLITimeout = old })
@@ -649,6 +653,7 @@ func TestImageSymlinkSwapMidCall(t *testing.T) {
 }
 
 func TestImageCLIOutputSymlinkMidCall(t *testing.T) {
+	needsSh(t)
 	victim, content := outsideFile(t)
 	e := newImageEnv(t, nil, nil)
 	// The tool writes a real image, then swaps its output for a symlink.

@@ -105,21 +105,7 @@ func ensureNodeModulesLink(link, target string) error {
 	if err != nil {
 		return err
 	}
-	st, err := os.Lstat(link)
-	switch {
-	case err == nil && st.Mode()&os.ModeSymlink != 0:
-		if cur, err := os.Readlink(link); err == nil && cur == absTarget {
-			return nil
-		}
-		if err := os.Remove(link); err != nil {
-			return err
-		}
-	case err == nil:
-		return nil // a real folder: leave the owner's setup alone
-	case !os.IsNotExist(err):
-		return err
-	}
-	return os.Symlink(absTarget, link)
+	return linkDir(link, absTarget)
 }
 
 func copyTemplateFile(src, dst string) error {

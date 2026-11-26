@@ -101,6 +101,7 @@ func checkOld(t *testing.T, home string) {
 }
 
 func TestInstallVerifiesChecksum(t *testing.T) {
+	needsSh(t)
 	rl := &release{asset: "yt-dlp_linux_aarch64", body: goodBinary}
 	in := newInstaller(t, rl.server(t))
 	if s := in.Status(); s.State != "absent" {
@@ -132,17 +133,27 @@ func TestInstallVerifiesChecksum(t *testing.T) {
 }
 
 func TestInstallAssetNames(t *testing.T) {
-	for _, c := range []struct{ goos, goarch, asset string }{
-		{"darwin", "arm64", "yt-dlp_macos"},
-		{"darwin", "amd64", "yt-dlp_macos"},
-		{"linux", "amd64", "yt-dlp_linux"},
-		{"linux", "arm64", "yt-dlp_linux_aarch64"},
+	needsSh(t) // the fake release binary is a sh script
+	for _, c := range []struct{ goos, goarch, asset, file string }{
+		{"darwin", "arm64", "yt-dlp_macos", "yt-dlp"},
+		{"darwin", "amd64", "yt-dlp_macos", "yt-dlp"},
+		{"linux", "amd64", "yt-dlp_linux", "yt-dlp"},
+		{"linux", "arm64", "yt-dlp_linux_aarch64", "yt-dlp"},
+		{"windows", "amd64", "yt-dlp.exe", "yt-dlp.exe"},
+		{"windows", "arm64", "yt-dlp.exe", "yt-dlp.exe"}, // x64 build under emulation
 	} {
 		rl := &release{asset: c.asset, body: goodBinary}
 		in := newInstaller(t, rl.server(t))
 		in.GOOS, in.GOARCH = c.goos, c.goarch
 		if err := in.Install(context.Background()); err != nil || rl.hits.Load() != 1 {
 			t.Errorf("%s/%s: err = %v, hits = %d", c.goos, c.goarch, err, rl.hits.Load())
+		}
+		ents, _ := os.ReadDir(filepath.Join(in.Home, "bin"))
+		if len(ents) != 1 || ents[0].Name() != c.file {
+			t.Errorf("%s/%s: bin = %v", c.goos, c.goarch, ents)
+		}
+		if s := in.Status(); s.State != StateReady {
+			t.Errorf("%s/%s: state = %q", c.goos, c.goarch, s.State)
 		}
 	}
 }
@@ -226,6 +237,7 @@ func TestInstallKeepsOldOnFailure(t *testing.T) {
 }
 
 func TestInstallSingleFlight(t *testing.T) {
+	needsSh(t)
 	rl := &release{asset: "yt-dlp_linux_aarch64", body: goodBinary, block: make(chan struct{}), entered: make(chan struct{})}
 	entered := rl.entered
 	in := newInstaller(t, rl.server(t))
@@ -295,7 +307,7 @@ func TestInstallTimesOut(t *testing.T) {
 }
 
 func TestInstallUnsupportedOS(t *testing.T) {
-	for _, c := range [][2]string{{"windows", "amd64"}, {"linux", "386"}, {"freebsd", "amd64"}} {
+	for _, c := range [][2]string{{"windows", "386"}, {"linux", "386"}, {"freebsd", "amd64"}} {
 		in := &Installer{Home: t.TempDir(), BaseURL: "http://127.0.0.1:1", GOOS: c[0], GOARCH: c[1]}
 		err := in.Install(context.Background())
 		if !errors.Is(err, ErrUnsupportedOS) || err.Error() != "pemasangan otomatis yt-dlp tidak didukung di sistem ini; pasang sendiri" {
@@ -308,7 +320,7 @@ func TestInstallUnsupportedOS(t *testing.T) {
 			t.Errorf("%v: Supported = %v", c, err)
 		}
 	}
-	for _, c := range [][2]string{{"darwin", "arm64"}, {"darwin", "amd64"}, {"linux", "amd64"}, {"linux", "arm64"}} {
+	for _, c := range [][2]string{{"darwin", "arm64"}, {"darwin", "amd64"}, {"linux", "amd64"}, {"linux", "arm64"}, {"windows", "amd64"}, {"windows", "arm64"}} {
 		in := &Installer{GOOS: c[0], GOARCH: c[1]}
 		if err := in.Supported(); err != nil {
 			t.Errorf("%v: Supported = %v", c, err)

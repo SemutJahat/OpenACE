@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -168,15 +167,15 @@ func (c CLI) Generate(ctx context.Context, req Request) (Result, error) {
 	cmd.Dir = req.Dir
 	cmd.Env = cleanEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = logf, logf
-	// Its own process group, so a timeout kills the CLI's children too.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	// Its own process tree, so a timeout kills the CLI's children too.
+	start, cleanup := isolate(cmd)
 	cmd.WaitDelay = 5 * time.Second
-	err = cmd.Run()
-	if cmd.Process != nil {
-		// Children left behind after a normal exit go too.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	err = start()
+	if err == nil {
+		err = cmd.Wait()
 	}
+	// Children left behind after a normal exit go too.
+	cleanup()
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}

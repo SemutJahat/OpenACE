@@ -25,6 +25,10 @@ func TestWantsCLI(t *testing.T) {
 		{[]string{"openace"}, true},
 		{[]string{link, "--help"}, true},
 		{[]string{"/tmp/openace-app"}, false},
+		{[]string{`C:\x\openace.exe`}, true},
+		{[]string{`C:\x\openace.EXE`}, true},
+		{[]string{`C:\x\OpenACE.exe`}, false},
+		{[]string{"/a/openace"}, true},
 	}
 	for _, c := range cases {
 		if got := WantsCLI(c.argv); got != c.want {

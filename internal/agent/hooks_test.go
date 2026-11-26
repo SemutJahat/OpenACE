@@ -23,6 +23,7 @@ func mustFind(id string) Preset {
 // fakeBin is an OPENACE_BIN that records its arguments in log.
 func fakeBin(t *testing.T, log string) string {
 	t.Helper()
+	needsSh(t)
 	bin := filepath.Join(t.TempDir(), "openace")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\" >> "+log+"\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -80,6 +81,7 @@ func TestClaudeHookArgs(t *testing.T) {
 }
 
 func TestClaudeHooksReportEachState(t *testing.T) {
+	needsSh(t)
 	var s struct {
 		Hooks map[string][]struct {
 			Hooks []struct{ Command string }
@@ -123,6 +125,7 @@ func TestCodexNotifyReportsDoneAndRunsTheUsersOwn(t *testing.T) {
 	if _, err := toml.Decode(args[1], &cfg); err != nil {
 		t.Fatalf("%s: %v", args[1], err)
 	}
+	needsSh(t) // the rest runs the notify command through sh
 	cmd := exec.Command(cfg.Notify[0], append(cfg.Notify[1:], `{"type":"agent-turn-complete"}`)...)
 	cmd.Env = append(os.Environ(), EnvBin+"="+fakeBin(t, log))
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -238,6 +241,7 @@ func TestAntigravityHooks(t *testing.T) {
 }
 
 func TestReplyCommandOutsideOpenACE(t *testing.T) {
+	needsSh(t)
 	cmd := exec.Command("sh", "-c", replyCommand("turn.done", "done", `{"decision":"stop"}`))
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 	out, err := cmd.Output()
@@ -250,6 +254,7 @@ func TestReplyCommandOutsideOpenACE(t *testing.T) {
 }
 
 func TestReplyCommandInsideOpenACE(t *testing.T) {
+	needsSh(t)
 	log := filepath.Join(t.TempDir(), "log")
 	cmd := exec.Command("sh", "-c", replyCommand("turn.done", "done", `{}`))
 	cmd.Env = append(os.Environ(), "OPENACE_BIN="+fakeBin(t, log))
@@ -284,5 +289,33 @@ func TestNoHooksForOpencode(t *testing.T) {
 	}
 	if BuildLaunch(mustFind("opencode"), "", "", "", nil).Files != nil {
 		t.Fatal("opencode has files")
+	}
+}
+
+func TestNoHooksOnWindowsExceptClaude(t *testing.T) {
+	if hookArgsFor("codex", "windows") != nil {
+		t.Error("codex has hooks on windows")
+	}
+	if hookArgsFor("claude", "windows") == nil {
+		t.Error("claude lacks hooks on windows")
+	}
+	if hookArgsFor("codex", "darwin") == nil {
+		t.Error("codex lacks hooks on darwin")
+	}
+	if !HooksFor("antigravity", "darwin") || HooksFor("antigravity", "windows") {
+		t.Error("HooksFor antigravity")
+	}
+}
+
+func TestInstallFor(t *testing.T) {
+	c := mustFind("claude")
+	if got := c.InstallFor("windows"); got != "irm https://claude.ai/install.ps1 | iex" {
+		t.Errorf("windows: %q", got)
+	}
+	if got := c.InstallFor("darwin"); !strings.HasPrefix(got, "curl ") {
+		t.Errorf("darwin: %q", got)
+	}
+	if got := mustFind("antigravity").InstallFor("windows"); got != "" {
+		t.Errorf("antigravity windows: %q", got)
 	}
 }

@@ -14,6 +14,17 @@ type Preset struct {
 	// ModelList prints the model ids; ModelHints is a fixed list for agents without one.
 	ModelList, ModelHints []string
 	Install, Homepage     string
+	// InstallWindows is the install command on Windows; empty when the UI
+	// should show only the homepage.
+	InstallWindows string
+}
+
+// InstallFor returns the install command for goos.
+func (p Preset) InstallFor(goos string) string {
+	if goos == "windows" {
+		return p.InstallWindows
+	}
+	return p.Install
 }
 
 // Presets are the built-in agents, in display order.
@@ -26,6 +37,7 @@ var Presets = []Preset{
 		SignIn:          []string{"claude", "auth", "login"},
 		ModelHints:      []string{"fable", "opus", "sonnet", "haiku"},
 		Install:         "curl -fsSL https://claude.ai/install.sh | bash",
+		InstallWindows:  "irm https://claude.ai/install.ps1 | iex",
 		Homepage:        "https://code.claude.com/docs",
 	},
 	{
@@ -35,6 +47,7 @@ var Presets = []Preset{
 		EffortFlag:      []string{"-c", `model_reasoning_effort="%s"`},
 		SignIn:          []string{"codex", "login", "--device-auth"},
 		Install:         "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+		InstallWindows:  "npm install -g @openai/codex",
 		Homepage:        "https://github.com/openai/codex",
 	},
 	{
@@ -57,6 +70,7 @@ var Presets = []Preset{
 		SignIn:          []string{"opencode", "auth", "login"},
 		ModelList:       []string{"opencode", "models"},
 		Install:         "curl -fsSL https://opencode.ai/install | bash",
+		InstallWindows:  "npm install -g opencode-ai",
 		Homepage:        "https://opencode.ai/docs/cli/",
 	},
 }

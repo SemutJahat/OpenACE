@@ -27,6 +27,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 }
 
 func TestKeyFileCreated0600(t *testing.T) {
+	needsUnix(t)
 	home := filepath.Join(t.TempDir(), "h")
 	if _, err := Open(home); err != nil {
 		t.Fatal(err)

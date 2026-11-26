@@ -44,7 +44,9 @@ func newEnvWith(t *testing.T, edit func(*Config), argv ...string) *testEnv {
 	t.Helper()
 	t.Setenv("OPENACE_HOME", t.TempDir())
 	// No test may reach the user's own agent config.
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows reads this for the home folder
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	st, err := store.Open(filepath.Join(t.TempDir(), "openace.db"))
 	if err != nil {
@@ -208,6 +210,7 @@ func TestCreateSessionMissingCLI(t *testing.T) {
 }
 
 func TestTermBacklogOnReconnect(t *testing.T) {
+	needsSh(t)
 	e := newEnv(t, "/bin/sh", "-c", "echo halo; sleep 5")
 	s := e.startSession(t)
 
@@ -229,6 +232,7 @@ func TestTermBacklogOnReconnect(t *testing.T) {
 }
 
 func TestTermInputAndExit(t *testing.T) {
+	needsTool(t, "cat")
 	e := newEnv(t, "cat")
 	events := e.dial(t, "/api/events")
 	defer events.CloseNow()
@@ -342,6 +346,7 @@ func hookClient(t *testing.T, e *testEnv) func(body map[string]string) int {
 }
 
 func TestHookTokenRejected(t *testing.T) {
+	needsTool(t, "sleep")
 	e := newEnv(t, "sleep", "5")
 	post := hookClient(t, e)
 	a, b := e.startSession(t), e.startSession(t)
@@ -431,6 +436,7 @@ func TestAgentsAndProfiles(t *testing.T) {
 }
 
 func TestAgentModels(t *testing.T) {
+	needsSh(t)
 	e := newEnv(t)
 	dir := t.TempDir()
 	script := "#!/bin/sh\nprintf 'gemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n"
@@ -488,6 +494,7 @@ func TestUpdateProfileAPI(t *testing.T) {
 }
 
 func TestHookRevokedAfterExit(t *testing.T) {
+	needsSh(t)
 	// It waits for a line, so it is still running when looked up.
 	e := newEnv(t, "/bin/sh", "-c", "read x; exit 3")
 	post := hookClient(t, e)
@@ -516,6 +523,7 @@ func TestHookRevokedAfterExit(t *testing.T) {
 // TestTermServesLogOfEndedSession: once a session ended and left the
 // Manager, its terminal replays the saved log and closes with 1000.
 func TestTermServesLogOfEndedSession(t *testing.T) {
+	needsSh(t)
 	e := newEnv(t, "/bin/sh", "-c", "read x; echo log-$x")
 	s := e.startSession(t)
 	sess, ok := e.mgr.Get(s.ID)
@@ -558,6 +566,7 @@ func TestTermServesLogOfEndedSession(t *testing.T) {
 // TestRejectsForeignHost guards against DNS rebinding: a page on another
 // name resolving to 127.0.0.1 must not reach the API or the terminals.
 func TestRejectsForeignHost(t *testing.T) {
+	needsTool(t, "sleep")
 	e := newEnv(t, "sleep", "5")
 	s := e.startSession(t)
 	pid := e.profile(t, "claude")

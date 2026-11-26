@@ -124,6 +124,7 @@ func TestNodeArchiveNames(t *testing.T) {
 		{"darwin", "arm64", "node-" + Version + "-darwin-arm64.tar.gz"},
 		{"darwin", "amd64", "node-" + Version + "-darwin-x64.tar.gz"},
 		{"windows", "amd64", "node-" + Version + "-win-x64.zip"},
+		{"windows", "arm64", "node-" + Version + "-win-x64.zip"}, // x64 under emulation: Remotion has no win32 arm64 compositor
 	} {
 		got, err := (&Installer{GOOS: c.goos, GOARCH: c.goarch}).Archive()
 		if err != nil || got != c.want {
@@ -136,6 +137,7 @@ func TestNodeArchiveNames(t *testing.T) {
 }
 
 func TestNodeInstallVerifiesChecksum(t *testing.T) {
+	needsSh(t)
 	in, home := newInstaller(t, &site{archive: tarGz(t, goodEntries())})
 	if st := in.Status(); st.State != StateAbsent || in.NodePath() != "" {
 		t.Fatalf("before: %+v", st)
@@ -230,6 +232,7 @@ func TestNodeInstallRejectsEscapes(t *testing.T) {
 // TestNodeExtractRejectsSymlinkChain: x -> ".", then x/y -> "..", then a file
 // through y must not land outside the destination.
 func TestNodeExtractRejectsSymlinkChain(t *testing.T) {
+	needsUnix(t)
 	top := "node-" + Version + "-darwin-arm64/"
 	chain := []entry{
 		{name: top + "x", link: ".", mode: 0o755},
@@ -279,6 +282,7 @@ func TestNodeExtractRejectsSymlinkChain(t *testing.T) {
 // TestNodeExtractCreatesNoEscapingLinks: chains through earlier symlinks are
 // refused before any link is created, so nothing in dest points outside it.
 func TestNodeExtractCreatesNoEscapingLinks(t *testing.T) {
+	needsUnix(t)
 	top := "node-" + Version + "-darwin-arm64/"
 	for name, chain := range map[string][]entry{
 		"dot then dotdot": {
@@ -383,6 +387,7 @@ func TestNodeInstallKeepsOldOnFailure(t *testing.T) {
 }
 
 func TestNodeInstallReplacesOld(t *testing.T) {
+	needsSh(t)
 	in, home := newInstaller(t, &site{archive: tarGz(t, goodEntries())})
 	stale := filepath.Join(home, "bin", "node", "stale")
 	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
@@ -404,6 +409,7 @@ func TestNodeInstallReplacesOld(t *testing.T) {
 }
 
 func TestNodeInstallSingleFlight(t *testing.T) {
+	needsSh(t)
 	s := &site{archive: tarGz(t, goodEntries()), block: make(chan struct{}), entered: make(chan struct{})}
 	in, _ := newInstaller(t, s)
 	entered := s.entered

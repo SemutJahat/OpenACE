@@ -142,7 +142,7 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	if err := image.UpgradeBuiltins(ctx, st); err != nil {
 		return nil, err
 	}
-	bin, err := os.Executable()
+	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,8 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	// Prompts call plain `openace`: put a link to this binary on the agents'
 	// PATH. A failure is reported (stderr and the UI), not fatal.
 	var linkErr string
-	if dir, err := EnsureCommandLink(filepath.Join(home.Dir(), "run", "bin"), bin); err != nil {
+	bin, dir, err := CommandPath(filepath.Join(home.Dir(), "run", "bin"), exe)
+	if err != nil {
 		fmt.Fprintf(stderr, "openace: %v\n", err)
 		linkErr = err.Error()
 	} else {

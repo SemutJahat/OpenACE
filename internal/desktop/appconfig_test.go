@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -30,7 +31,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := fi.Mode().Perm(); m != 0o600 {
+	if m := fi.Mode().Perm(); runtime.GOOS != "windows" && m != 0o600 {
 		t.Fatalf("mode = %o, want 600", m)
 	}
 	// Saving again replaces the file and leaves no temporary file behind.

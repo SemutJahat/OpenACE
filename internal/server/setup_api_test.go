@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -32,6 +34,7 @@ func desktopEnv(t *testing.T, argv ...string) (*testEnv, *fakeDesktop) {
 // pathWith makes PATH hold only the named fake commands.
 func pathWith(t *testing.T, cmds ...string) {
 	t.Helper()
+	needsSh(t)
 	dir := t.TempDir()
 	for _, c := range cmds {
 		if err := os.WriteFile(filepath.Join(dir, c), []byte("#!/bin/sh\necho 1.0\n"), 0o755); err != nil {
@@ -171,7 +174,7 @@ func TestSetupHomeCallsUseHome(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	st, err := os.Stat(dir)
-	if err != nil || st.Mode().Perm() != 0o700 {
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o700) {
 		t.Fatalf("%v %v", err, st)
 	}
 	if len(fd.useHome) != 1 || fd.useHome[0] != dir {
@@ -180,6 +183,7 @@ func TestSetupHomeCallsUseHome(t *testing.T) {
 }
 
 func TestSetupHomeRefusedWhileBusy(t *testing.T) {
+	needsSh(t) // runs /bin/sleep
 	e, fd := desktopEnv(t, "/bin/sleep", "30")
 	pid := e.profile(t, "claude")
 	if code, b := e.do(t, "POST", "/api/sessions", map[string]string{"profileId": pid}); code != 201 {
@@ -300,6 +304,7 @@ func TestSetupStatusHidesKeys(t *testing.T) {
 }
 
 func TestSetupAgentStepDoesNotRunAgents(t *testing.T) {
+	needsSh(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
 	script := "#!/bin/sh\n/usr/bin/touch " + marker + "\necho 1.0\n"
@@ -370,5 +375,49 @@ func TestSetupDefaultProfileHidesStoreError(t *testing.T) {
 	code, b := e.do(t, "POST", "/api/setup/default-profile", map[string]string{"profileId": "p1"})
 	if code != 500 || string(b) != `{"error":"gagal mengisi profil bawaan"}`+"\n" {
 		t.Fatalf("%d %q", code, b)
+	}
+}
+
+func TestGitBashMissing(t *testing.T) {
+	has := func(names ...string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			for _, x := range names {
+				if x == n {
+					return n, nil
+				}
+			}
+			return "", errors.New("not found")
+		}
+	}
+	bash := filepath.Join(t.TempDir(), "bash.exe")
+	if err := os.WriteFile(bash, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == "CLAUDE_CODE_GIT_BASH_PATH" {
+				return v
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		name, goos string
+		look       func(string) (string, error)
+		bashPath   string
+		want       bool
+	}{
+		{"windows claude only", "windows", has("claude"), "", true},
+		{"windows with git", "windows", has("claude", "git"), "", false},
+		// bash alone may be WSL's System32\bash.exe, which Claude Code never uses.
+		{"windows with bash only", "windows", has("claude", "bash"), "", true},
+		{"windows with CLAUDE_CODE_GIT_BASH_PATH", "windows", has("claude"), bash, false},
+		{"windows with CLAUDE_CODE_GIT_BASH_PATH missing", "windows", has("claude"), bash + ".gone", true},
+		{"windows no claude", "windows", has(), "", false},
+		{"darwin claude only", "darwin", has("claude"), "", false},
+	} {
+		if got := gitBashMissing(c.goos, c.look, env(c.bashPath)); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
 	}
 }
