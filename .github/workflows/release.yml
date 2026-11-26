@@ -1,0 +1,92 @@
+name: release
+
+# A version tag (v0.1.0) builds the Windows installers and publishes them in a
+# GitHub Release. A pull request that touches the app build, or a manual run,
+# only builds them and keeps them as a workflow artifact.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Makefile
+      - cmd/openace-app/**
+      - go.mod
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # On Windows, mygo downloads its pinned NSIS (3.13, checked by SHA-256)
+    # for the installer; elsewhere it needs makensis installed.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Version
+        id: version
+        run: |
+          v=$(node -p "require('./cmd/openace-app/mygo.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$v" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match cmd/openace-app/mygo.json version $v"
+            exit 1
+          fi
+
+      # The same steps as make app-windows.
+      - name: Web
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Console openace.exe
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH=$arch go build -trimpath -ldflags "-s -w" \
+              -o cmd/openace-app/resources/windows-$arch/bin/openace.exe ./cmd/openace
+          done
+      - name: App and installers
+        run: go tool mygo build -platform windows/amd64,windows/arm64 -o ../../build ./cmd/openace-app
+
+      # mygo only warns when it skips an installer, so check both are there.
+      - name: Collect
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            cp "build/windows-$arch/OpenACE Setup ${{ steps.version.outputs.version }} $arch.exe" dist/
+          done
+          cd dist && sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openace-windows-${{ steps.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "OpenACE $GITHUB_REF_NAME" --generate-notes --verify-tag
