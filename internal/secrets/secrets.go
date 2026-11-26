@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 const keyFile = "secret.key"
@@ -19,7 +20,8 @@ type Box struct{ aead cipher.AEAD }
 
 // Open reads <home>/secret.key, creating it (32 random bytes, mode 0600, in
 // a 0700 folder) when it does not exist. A key file readable by others is
-// refused.
+// refused. Windows has no Unix mode bits (Go reports every file as 0666);
+// there the file lives in the user's own profile and its ACL guards it.
 func Open(home string) (*Box, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
@@ -49,7 +51,7 @@ func Open(home string) (*Box, error) {
 		if err != nil {
 			return nil, err
 		}
-		if fi.Mode().Perm()&0o077 != 0 {
+		if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 			return nil, fmt.Errorf("%s terlalu longgar (mode %04o): jalankan chmod 600 atau hapus file itu", path, fi.Mode().Perm())
 		}
 	}
