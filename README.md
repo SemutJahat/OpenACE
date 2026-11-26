@@ -436,6 +436,22 @@ OpenACE juga tersedia sebagai aplikasi macOS (`OpenACE.app`) yang membungkus ser
 
 **Izin privasi macOS.** Sesi agent sekarang berjalan sebagai proses anak `OpenACE.app`, jadi permintaan izin macOS untuk folder seperti Downloads, Desktop, atau Documents menyebut OpenACE, bukan Terminal.
 
+## Aplikasi desktop di Windows
+
+OpenACE juga tersedia sebagai aplikasi Windows (amd64 dan arm64) yang membungkus server dan UI yang sama dalam satu jendela.
+
+**Membuat paket.** `make app-windows` membangun UI, `openace.exe` untuk kedua arsitektur, lalu dua installer NSIS di `build/`: `OpenACE Setup <versi> amd64.exe` dan `OpenACE Setup <versi> arm64.exe`. Pembuatan installer butuh `makensis` (NSIS) terpasang.
+
+**Memasang.** Jalankan `OpenACE Setup <versi> <arch>.exe` yang sesuai dengan komputermu. Installer memasang OpenACE untuk pengguna yang sedang masuk, tanpa hak administrator.
+
+**SmartScreen.** Build ini belum ditandatangani, jadi Windows SmartScreen menampilkan "Windows protected your PC". Klik **More info** lalu **Run anyway**. Cukup sekali.
+
+**Git for Windows untuk Claude Code.** Claude Code di Windows butuh Git for Windows. Kalau Claude Code terpasang tetapi Git for Windows tidak ada, halaman Setup menampilkan peringatan.
+
+**Perintah `openace` untuk agent.** Perintah `openace` yang dipanggil agent adalah `bin\openace.exe` di folder pemasangan, di samping `OpenACE.exe`. Folder `<folder data>\run\bin` ditaruh di PATH sesi agent, jadi prompt cukup memanggil `openace ...`.
+
+**Hook agent.** Hook hanya dipasang untuk Claude Code di Windows.
+
 ## Perhatian: prompt pertama agent
 
 Ada satu prompt yang tidak dijawab OpenACE untukmu:
