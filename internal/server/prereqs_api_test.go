@@ -19,6 +19,7 @@ import (
 // script. While block is non-nil the archive waits for it to close.
 func nodeSite(t *testing.T, block chan struct{}) *httptest.Server {
 	t.Helper()
+	needsSh(t)
 	top := "node-" + nodeinst.Version + "-darwin-arm64/"
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)

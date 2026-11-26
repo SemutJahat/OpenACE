@@ -33,6 +33,7 @@ func desktopEnv(t *testing.T, argv ...string) (*testEnv, *fakeDesktop) {
 // pathWith makes PATH hold only the named fake commands.
 func pathWith(t *testing.T, cmds ...string) {
 	t.Helper()
+	needsSh(t)
 	dir := t.TempDir()
 	for _, c := range cmds {
 		if err := os.WriteFile(filepath.Join(dir, c), []byte("#!/bin/sh\necho 1.0\n"), 0o755); err != nil {
@@ -163,6 +164,7 @@ func TestSetupHomePick(t *testing.T) {
 }
 
 func TestSetupHomeCallsUseHome(t *testing.T) {
+	needsUnix(t)
 	e, fd := desktopEnv(t)
 	if code, _ := e.do(t, "POST", "/api/setup/home", map[string]string{"path": "relatif/x"}); code != 400 {
 		t.Fatalf("relative: %d", code)
@@ -301,6 +303,7 @@ func TestSetupStatusHidesKeys(t *testing.T) {
 }
 
 func TestSetupAgentStepDoesNotRunAgents(t *testing.T) {
+	needsSh(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
 	script := "#!/bin/sh\n/usr/bin/touch " + marker + "\necho 1.0\n"

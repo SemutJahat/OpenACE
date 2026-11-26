@@ -120,6 +120,7 @@ func noTemps(t *testing.T, dir string) {
 }
 
 func TestImageLogged(t *testing.T) {
+	needsUnix(t)
 	img := testPNG(t)
 	gem, keys := fakeGemini(t, img)
 	e := newImageEnv(t, nil, func(c *Config) { c.GeminiBaseURL = gem.URL })
@@ -327,6 +328,7 @@ func (e *prodEnv) putEngine(t *testing.T, id string, body map[string]any) {
 }
 
 func TestCLIOutputMissing502(t *testing.T) {
+	needsSh(t)
 	e := newImageEnv(t, nil, nil)
 	e.putEngine(t, "noop", map[string]any{"name": "Noop", "kind": "cli", "command": `/bin/sh -c 'exit 0' {out}`})
 	it := e.imageTask(t)
@@ -345,6 +347,7 @@ func TestCLIOutputMissing502(t *testing.T) {
 }
 
 func TestCLIEngineThroughServer(t *testing.T) {
+	needsSh(t)
 	e := newImageEnv(t, nil, nil)
 	fixture := filepath.Join(t.TempDir(), "f.png")
 	img := testPNG(t)
@@ -367,6 +370,7 @@ func TestCLIEngineThroughServer(t *testing.T) {
 }
 
 func TestImageTimeout504(t *testing.T) {
+	needsSh(t)
 	old := imageCLITimeout
 	imageCLITimeout = 300 * time.Millisecond
 	t.Cleanup(func() { imageCLITimeout = old })
@@ -649,6 +653,7 @@ func TestImageSymlinkSwapMidCall(t *testing.T) {
 }
 
 func TestImageCLIOutputSymlinkMidCall(t *testing.T) {
+	needsSh(t)
 	victim, content := outsideFile(t)
 	e := newImageEnv(t, nil, nil)
 	// The tool writes a real image, then swaps its output for a symlink.

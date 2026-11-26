@@ -408,6 +408,7 @@ func TestCLITemplateExpandsRefs(t *testing.T) {
 // --out.
 func fakeTool(t *testing.T, mode string) (string, string) {
 	t.Helper()
+	needsSh(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "fixture.png"), pngBytes(t), 0o644)
 	script := filepath.Join(dir, "gen.sh")
@@ -472,6 +473,7 @@ func TestCLIEnvDropsOpenace(t *testing.T) {
 }
 
 func TestCLIRunsInDir(t *testing.T) {
+	needsSh(t)
 	work := t.TempDir()
 	_, err := CLI{Command: `/bin/sh -c 'pwd > where; cp "$0" o.png' ` + writeFixture(t)}.Generate(context.Background(),
 		Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})

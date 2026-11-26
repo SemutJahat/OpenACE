@@ -111,6 +111,7 @@ func TestStartUsesGivenListener(t *testing.T) {
 }
 
 func TestStartLinksCommand(t *testing.T) {
+	needsUnix(t)
 	dir := shortHome(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -170,6 +171,7 @@ func TestStartPortTakenStartsNothing(t *testing.T) {
 }
 
 func TestStartWiresManagedNode(t *testing.T) {
+	needsSh(t)
 	dir := shortHome(t)
 	// A fake managed node: only a Node found through rm.Managed (and reported
 	// through Config.Node) can make prereqs say managed with this path.
@@ -238,6 +240,7 @@ func TestStartPassesDesktop(t *testing.T) {
 }
 
 func TestStartReportsCommandLinkError(t *testing.T) {
+	needsUnix(t)
 	dir := shortHome(t)
 	bin := filepath.Join(dir, "run", "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {

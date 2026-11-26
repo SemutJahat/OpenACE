@@ -873,6 +873,7 @@ func TestFetchQueueCountsTowardLimit(t *testing.T) {
 // version; the binary download waits for gate when it is not nil.
 func releaseServer(t *testing.T, version string, badSum bool, gate <-chan struct{}) *httptest.Server {
 	t.Helper()
+	needsSh(t)
 	bin := []byte("#!/bin/sh\necho " + version + "\n")
 	sum := sha256.Sum256(bin)
 	if badSum {

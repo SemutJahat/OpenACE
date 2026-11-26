@@ -55,6 +55,7 @@ type prodEnv struct {
 
 func newProdEnv(t *testing.T, scripts map[string]string, edit func(*Config)) *prodEnv {
 	t.Helper()
+	needsSh(t)
 	dir, err := os.MkdirTemp("", "oa")
 	if err != nil {
 		t.Fatal(err)

@@ -101,6 +101,7 @@ func checkOld(t *testing.T, home string) {
 }
 
 func TestInstallVerifiesChecksum(t *testing.T) {
+	needsSh(t)
 	rl := &release{asset: "yt-dlp_linux_aarch64", body: goodBinary}
 	in := newInstaller(t, rl.server(t))
 	if s := in.Status(); s.State != "absent" {
@@ -226,6 +227,7 @@ func TestInstallKeepsOldOnFailure(t *testing.T) {
 }
 
 func TestInstallSingleFlight(t *testing.T) {
+	needsSh(t)
 	rl := &release{asset: "yt-dlp_linux_aarch64", body: goodBinary, block: make(chan struct{}), entered: make(chan struct{})}
 	entered := rl.entered
 	in := newInstaller(t, rl.server(t))

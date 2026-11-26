@@ -23,6 +23,7 @@ func mustFind(id string) Preset {
 // fakeBin is an OPENACE_BIN that records its arguments in log.
 func fakeBin(t *testing.T, log string) string {
 	t.Helper()
+	needsSh(t)
 	bin := filepath.Join(t.TempDir(), "openace")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\" >> "+log+"\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -80,6 +81,7 @@ func TestClaudeHookArgs(t *testing.T) {
 }
 
 func TestClaudeHooksReportEachState(t *testing.T) {
+	needsSh(t)
 	var s struct {
 		Hooks map[string][]struct {
 			Hooks []struct{ Command string }
@@ -104,6 +106,7 @@ func TestClaudeHooksReportEachState(t *testing.T) {
 }
 
 func TestCodexNotifyReportsDoneAndRunsTheUsersOwn(t *testing.T) {
+	needsSh(t)
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	user := []string{"sh", "-c", `echo "user $1 $2" >> ` + log, "x", "turn-ended"}
@@ -238,6 +241,7 @@ func TestAntigravityHooks(t *testing.T) {
 }
 
 func TestReplyCommandOutsideOpenACE(t *testing.T) {
+	needsSh(t)
 	cmd := exec.Command("sh", "-c", replyCommand("turn.done", "done", `{"decision":"stop"}`))
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 	out, err := cmd.Output()
@@ -250,6 +254,7 @@ func TestReplyCommandOutsideOpenACE(t *testing.T) {
 }
 
 func TestReplyCommandInsideOpenACE(t *testing.T) {
+	needsSh(t)
 	log := filepath.Join(t.TempDir(), "log")
 	cmd := exec.Command("sh", "-c", replyCommand("turn.done", "done", `{}`))
 	cmd.Env = append(os.Environ(), "OPENACE_BIN="+fakeBin(t, log))

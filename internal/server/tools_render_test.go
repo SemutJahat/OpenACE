@@ -114,6 +114,7 @@ func (f *fakeRender) read(t *testing.T, name string) string {
 
 func writeScript(t *testing.T, p, body string) {
 	t.Helper()
+	needsSh(t)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}

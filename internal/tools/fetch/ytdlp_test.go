@@ -11,13 +11,13 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
 
 func writeExe(t *testing.T, p, body string) {
 	t.Helper()
+	needsSh(t)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -25,8 +25,6 @@ func writeExe(t *testing.T, p, body string) {
 		t.Fatal(err)
 	}
 }
-
-func pidAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
 // fakeYtDlp writes a yt-dlp stand-in that appends its arguments, one per
 // line and then "--END--", to the returned log, and then acts like yt-dlp
@@ -495,8 +493,8 @@ wait
 	deadline := time.Now().Add(2 * time.Second)
 	for pidAlive(parent) || pidAlive(child) {
 		if time.Now().After(deadline) {
-			_ = syscall.Kill(child, syscall.SIGKILL)
-			_ = syscall.Kill(parent, syscall.SIGKILL)
+			killPid(child)
+			killPid(parent)
 			t.Fatalf("survived: yt-dlp %v, child %v", pidAlive(parent), pidAlive(child))
 		}
 		time.Sleep(50 * time.Millisecond)

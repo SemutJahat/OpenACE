@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -14,7 +15,9 @@ import (
 // temporary folders, so no test can reach the user's own files.
 func isolate(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows reads this for the home folder
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 }
 
@@ -97,7 +100,7 @@ func TestTrustClaudeDirPreserves(t *testing.T) {
 		t.Fatalf("project entry:\n%s", data)
 	}
 	fi, _ := os.Stat(path)
-	if fi.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 	if ents, _ := os.ReadDir(home); len(ents) != 1 {
@@ -234,7 +237,7 @@ func TestTrustAntigravityDirCreates(t *testing.T) {
 		t.Fatalf("trusted %v", got)
 	}
 	fi, _ := os.Stat(agySettings(home))
-	if fi.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 }

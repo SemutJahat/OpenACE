@@ -137,6 +137,7 @@ func TestNodeArchiveNames(t *testing.T) {
 }
 
 func TestNodeInstallVerifiesChecksum(t *testing.T) {
+	needsSh(t)
 	in, home := newInstaller(t, &site{archive: tarGz(t, goodEntries())})
 	if st := in.Status(); st.State != StateAbsent || in.NodePath() != "" {
 		t.Fatalf("before: %+v", st)
@@ -231,6 +232,7 @@ func TestNodeInstallRejectsEscapes(t *testing.T) {
 // TestNodeExtractRejectsSymlinkChain: x -> ".", then x/y -> "..", then a file
 // through y must not land outside the destination.
 func TestNodeExtractRejectsSymlinkChain(t *testing.T) {
+	needsUnix(t)
 	top := "node-" + Version + "-darwin-arm64/"
 	chain := []entry{
 		{name: top + "x", link: ".", mode: 0o755},
@@ -280,6 +282,7 @@ func TestNodeExtractRejectsSymlinkChain(t *testing.T) {
 // TestNodeExtractCreatesNoEscapingLinks: chains through earlier symlinks are
 // refused before any link is created, so nothing in dest points outside it.
 func TestNodeExtractCreatesNoEscapingLinks(t *testing.T) {
+	needsUnix(t)
 	top := "node-" + Version + "-darwin-arm64/"
 	for name, chain := range map[string][]entry{
 		"dot then dotdot": {
@@ -384,6 +387,7 @@ func TestNodeInstallKeepsOldOnFailure(t *testing.T) {
 }
 
 func TestNodeInstallReplacesOld(t *testing.T) {
+	needsSh(t)
 	in, home := newInstaller(t, &site{archive: tarGz(t, goodEntries())})
 	stale := filepath.Join(home, "bin", "node", "stale")
 	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
@@ -405,6 +409,7 @@ func TestNodeInstallReplacesOld(t *testing.T) {
 }
 
 func TestNodeInstallSingleFlight(t *testing.T) {
+	needsSh(t)
 	s := &site{archive: tarGz(t, goodEntries()), block: make(chan struct{}), entered: make(chan struct{})}
 	in, _ := newInstaller(t, s)
 	entered := s.entered
