@@ -49,12 +49,31 @@ func TestKeyFileCreated0600(t *testing.T) {
 }
 
 func TestLooseKeyFileRejected(t *testing.T) {
+	needsUnix(t)
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "secret.key"), make([]byte, 32), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Open(home); err == nil {
 		t.Fatal("want error for 0644 key")
+	}
+}
+
+// An existing key file opens again on every OS (on Windows the mode check
+// does not apply).
+func TestExistingKeyReopens(t *testing.T) {
+	home := t.TempDir()
+	b1, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := b1.Seal([]byte("x"))
+	b2, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := b2.Open(s); err != nil || string(p) != "x" {
+		t.Fatal("key not stable", err)
 	}
 }
 

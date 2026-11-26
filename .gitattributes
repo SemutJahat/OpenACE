@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Skill files are compared by SHA-256 (internal/skills/upgrade.go): keep them
+# byte-identical on every OS, never CRLF on a Windows checkout.
+internal/skills/builtin/** -text
+internal/skills/testdata/** -text

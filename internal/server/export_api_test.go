@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -69,6 +70,9 @@ func exportLayout(t *testing.T, e *testEnv) (string, string) {
 		t.Fatal(err)
 	}
 	for _, name := range unsafeNames {
+		if runtime.GOOS == "windows" && strings.ContainsAny(name, "\\\x01") {
+			continue // not a legal file name on Windows
+		}
 		if err := os.WriteFile(filepath.Join(dir, "export/youtube-shorts", name), []byte("UNSAFE"), 0o644); err != nil {
 			t.Fatal(err)
 		}
