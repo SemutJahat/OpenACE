@@ -217,14 +217,14 @@ export default function CopywritingPage() {
         description="Copywriting formats from viral videos, ready to reuse."
         actions={
           <>
-            <div className="relative">
+            <div className="relative min-w-0 flex-1 sm:flex-none">
               <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search copywriting"
                 aria-label="Search copywriting"
-                className="w-56 pl-8"
+                className="w-full pl-8 sm:w-56"
               />
             </div>
             <Button onClick={() => setGenerate(true)}>
@@ -241,7 +241,7 @@ export default function CopywritingPage() {
         </Alert>
       )}
       {loading && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-28 rounded-xl" />
           ))}
@@ -262,7 +262,7 @@ export default function CopywritingPage() {
           }
         />
       )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {items.map((c) => (
           <Card key={c.id} className="min-w-0 gap-0 p-0">
             <button

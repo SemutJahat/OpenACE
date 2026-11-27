@@ -111,7 +111,7 @@ export default function Personas() {
         </Alert>
       )}
       {loading && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-32 rounded-xl" />
           ))}
@@ -120,7 +120,7 @@ export default function Personas() {
       {!loading && items.length === 0 && !error && (
         <EmptyState icon={PersonIcon} title="No personas yet" description="Create a brand persona so your content always sounds and looks consistent." action={newButton} />
       )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {items.map((p) => {
           const identity = normalizeIdentity(p.identity)
           const { filled, total } = filledCount({ name: p.name, description: p.description, identity })

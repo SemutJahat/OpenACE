@@ -39,7 +39,7 @@ export function BoardCard({
       aria-current={selected || undefined}
       onClick={onOpen}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-2.5 rounded-lg border bg-card p-3 text-left text-sm text-card-foreground shadow-xs transition-colors outline-none",
+        "flex w-full cursor-pointer flex-col gap-2 rounded-lg border bg-card p-2.5 text-left text-sm text-card-foreground shadow-xs transition-colors outline-none",
         "hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring",
         selected && "border-transparent ring-2 ring-ring",
       )}

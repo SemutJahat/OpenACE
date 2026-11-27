@@ -108,8 +108,8 @@ export default function Sessions() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <div className="grid gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <div className="min-w-0 space-y-6 lg:min-h-0 lg:overflow-y-auto">
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div className="min-w-0 space-y-4 lg:min-h-0 lg:overflow-y-auto">
           <Card>
             <CardHeader>
               <CardTitle>Start a session</CardTitle>
