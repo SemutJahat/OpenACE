@@ -158,7 +158,7 @@ export default function Setup({ initialStep, onClose }: { initialStep?: SetupSte
       aria-labelledby="setup-title"
       className="fixed inset-0 z-50 overflow-y-auto bg-background text-foreground"
     >
-      <div className="mx-auto flex min-h-full max-w-5xl flex-col gap-6 p-6">
+      <div className="mx-auto flex min-h-full max-w-5xl flex-col gap-4 p-4 sm:gap-6 sm:p-6">
         <header className="flex items-center justify-between gap-4 border-b pb-4">
           <div className="flex items-center gap-2">
             <Logo />
@@ -396,7 +396,7 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
       {agents && (
         <div className="grid gap-3 sm:grid-cols-2">
           {agents.map((a) => (
-            <div key={a.id} className="space-y-2 rounded-lg border p-4">
+            <div key={a.id} className="min-w-0 space-y-2 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{a.name}</h3>
                 <Badge variant="outline" className={readyBadge(a.installed)}>

@@ -158,7 +158,7 @@ export default function Board({
   }
 
   return (
-    <div data-ui className="flex h-full min-w-0 flex-col gap-4">
+    <div data-ui className="flex h-full min-w-0 flex-col gap-3">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex min-w-0 items-center gap-2">
           <Tooltip>
@@ -253,7 +253,7 @@ export default function Board({
       )}
 
       {production && (
-        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
+        <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto pb-2 sm:gap-3">
           {COLUMNS.map((c) => {
             const list = grouped[c.key]
             if (collapsed[c.key])

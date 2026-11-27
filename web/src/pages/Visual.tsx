@@ -314,14 +314,14 @@ export default function VisualPage() {
         description="Visual styles from viral videos, ready to reuse."
         actions={
           <>
-            <div className="relative">
+            <div className="relative min-w-0 flex-1 sm:flex-none">
               <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search visual styles"
                 aria-label="Search visual styles"
-                className="w-56 pl-8"
+                className="w-full pl-8 sm:w-56"
               />
             </div>
             <Button onClick={() => setGenerate(true)}>
@@ -365,7 +365,7 @@ export default function VisualPage() {
         </Alert>
       )}
       {loading && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-56 rounded-xl" />
           ))}
@@ -386,7 +386,7 @@ export default function VisualPage() {
           }
         />
       )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((v) => (
           <Card key={v.id} className="min-w-0 gap-0 overflow-hidden p-0">
             <button

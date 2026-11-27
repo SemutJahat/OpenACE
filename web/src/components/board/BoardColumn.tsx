@@ -30,7 +30,7 @@ export function BoardRail({ column, label, count, onExpand }: { column: Column; 
       data-column={column}
       onClick={onExpand}
       aria-label={`Open ${label} column (${plural(count, "card")})`}
-      className="flex w-11 shrink-0 cursor-pointer flex-col items-center gap-3 self-stretch rounded-xl border bg-card/40 py-3 text-muted-foreground transition-colors outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex w-9 shrink-0 cursor-pointer flex-col items-center gap-2.5 self-stretch rounded-xl border bg-card/40 py-2.5 text-muted-foreground transition-colors outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className={cn("grid size-6 place-items-center rounded-md border", meta.chip)}>
         <Icon className="size-3.5" aria-hidden />
