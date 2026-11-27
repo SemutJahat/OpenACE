@@ -5,20 +5,23 @@ export type SceneRegistry = Record<string, React.FC<SceneProps>>;
 
 export const validateMotion = (d: MotionData, registry: SceneRegistry): void => {
   if (!Number.isInteger(d.fps) || d.fps < 24 || d.fps > 60) {
-    throw new Error('fps harus bilangan bulat 24 sampai 60');
+    throw new Error('fps must be an integer from 24 to 60');
   }
-  if (d.scenes.length === 0) throw new Error('adegan kosong');
+  if (d.scenes.length === 0) throw new Error('no scenes');
   let prevEnd = 0;
   for (const s of d.scenes) {
     if (s.end <= s.start || Math.abs(s.start - prevEnd) > 0.001) {
-      throw new Error(`adegan harus berurutan tanpa celah: ${s.id}`);
+      throw new Error(`scenes must follow one another with no gaps: ${s.id}`);
     }
     prevEnd = s.end;
   }
   for (const s of d.scenes) {
-    if (!Object.prototype.hasOwnProperty.call(registry, s.id)) throw new Error(`komponen adegan tidak ada: ${s.id}`);
+    if (!Object.prototype.hasOwnProperty.call(registry, s.id)) throw new Error(`scene component not found: ${s.id}`);
   }
-  if (d.sources.length > 5) throw new Error('sumber maksimal 5');
+  if (d.sources.length > 5) throw new Error('at most 5 sources');
+  if (d.sourcesTitle !== undefined && typeof d.sourcesTitle !== 'string') {
+    throw new Error('sourcesTitle must be a string');
+  }
 };
 
 export type MotionTimeline = {

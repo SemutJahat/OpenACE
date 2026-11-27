@@ -1,6 +1,6 @@
 import type { PersonaIdentity } from "./api"
 
-/** Terima RRGGBB atau #RRGGBB (huruf apa pun); kembalikan #RRGGBB huruf besar, atau null. */
+/** Accepts RRGGBB or #RRGGBB (any letter case); returns uppercase #RRGGBB, or null. */
 export function normalizeHex(s: string): string | null {
   const m = /^#?([0-9a-fA-F]{6})$/.exec(s.trim())
   return m ? `#${m[1].toUpperCase()}` : null
@@ -29,50 +29,50 @@ const f = (key: FieldKey, label: string, hint: string, example: string, multilin
 export const PERSONA_SECTIONS: PersonaSection[] = [
   {
     id: "dasar",
-    title: "Dasar",
+    title: "Basics",
     fields: [
-      f("name", "Nama brand/channel", "Nama yang dipakai di semua konten. Wajib diisi.", "Kopi Pagi Sains", false),
-      f("slogan", "Slogan", "Satu kalimat pendek yang mudah diingat.", "Sains ringan sebelum kopimu dingin", false),
-      f("description", "Deskripsi singkat", "Satu atau dua kalimat tentang brand ini.", "Channel sains populer berdurasi pendek untuk teman ngopi pagi."),
+      f("name", "Brand or channel name", "The name used in all content. Required.", "Sunrise Science", false),
+      f("slogan", "Slogan", "One short, memorable sentence.", "Easy science before your coffee gets cold", false),
+      f("description", "Short description", "One or two sentences about this brand.", "A short-form science channel for your morning coffee break."),
     ],
   },
   {
     id: "cerita",
-    title: "Cerita dan arah",
+    title: "Story and direction",
     fields: [
-      f("story", "Cerita brand", "Bagaimana brand ini berawal dan kenapa ada.", "Berawal dari obrolan dua sahabat di warung kopi yang bosan dengan penjelasan sains yang kaku."),
-      f("vision", "Visi", "Keadaan yang ingin dicapai dalam jangka panjang.", "Sains jadi bahan obrolan sehari-hari semua orang."),
-      f("mission", "Misi", "Apa yang dikerjakan tiap hari untuk mencapai visi.", "Menjelaskan satu fakta sains dalam 60 detik, tanpa istilah rumit."),
-      f("culture", "Nilai dan budaya", "Nilai yang dipegang dan cara tim bekerja.", "Rasa ingin tahu, jujur soal batas pengetahuan, hangat dan tidak menggurui."),
+      f("story", "Brand story", "How this brand began and why it exists.", "Started by two friends in a coffee shop who were tired of stiff, textbook science explanations."),
+      f("vision", "Vision", "The long-term state you want to reach.", "Science becomes everyday conversation for everyone."),
+      f("mission", "Mission", "What you do every day to reach the vision.", "Explain one science fact in 60 seconds, with no complicated terms."),
+      f("culture", "Values and culture", "The values you hold and how the team works.", "Curious, honest about what we don't know, warm and never preachy."),
     ],
   },
   {
     id: "audiens",
-    title: "Audiens dan penawaran",
+    title: "Audience and offerings",
     fields: [
-      f("audience", "Target audiens", "Siapa mereka, apa yang dibutuhkan, dan apa yang mengganggu mereka.", "Pekerja 20–35 tahun yang penasaran tapi sibuk"),
-      f("offerings", "Produk dan layanan", "Apa yang ditawarkan brand ini.", "Video sains 60 detik tiap pagi, buletin mingguan, dan kelas daring bulanan."),
+      f("audience", "Target audience", "Who they are, what they need, and what bothers them.", "Curious but busy workers aged 20–35"),
+      f("offerings", "Products and services", "What this brand offers.", "A 60-second science video every morning, a weekly newsletter, and a monthly online class."),
     ],
   },
   {
     id: "kepribadian",
-    title: "Kepribadian dan komunikasi",
+    title: "Personality and communication",
     fields: [
-      f("personality", "Kepribadian", "Beberapa sifat yang menggambarkan brand.", "Penasaran, hangat, jenaka, rendah hati."),
-      f("tone", "Nada bicara", "Cara brand terdengar saat berbicara.", "Santai seperti teman ngobrol, tetap akurat, sesekali bercanda ringan."),
-      f("language", "Bahasa", "Bahasa, tingkat keformalan, kata yang dipakai dan dihindari.", "Bahasa Indonesia santai. Pakai \"kamu\" dan \"kita\". Hindari jargon dan kata \"sebenarnya\" berulang."),
-      f("communication", "Gaya komunikasi", "Bagaimana dan di mana brand berbicara, format yang disukai.", "Video vertikal 60 detik di TikTok dan Reels, pembuka berupa pertanyaan, penutup mengajak komentar."),
-      f("behavior", "Perilaku", "Cara brand bertindak dan menanggapi. Apa yang boleh dan tidak.", "Membalas komentar dalam sehari. Mengakui kesalahan di video lanjutan. Tidak menyerang kreator lain."),
+      f("personality", "Personality", "A few traits that describe the brand.", "Curious, warm, playful, humble."),
+      f("tone", "Tone of voice", "How the brand sounds when it speaks.", "Casual like a chat with a friend, still accurate, with the occasional light joke."),
+      f("language", "Language", "The language, level of formality, and words to use and avoid.", "Casual English. Say \"you\" and \"we\". Avoid jargon and the repeated word \"actually\"."),
+      f("communication", "Communication style", "How and where the brand speaks, and the formats it prefers.", "60-second vertical videos on TikTok and Reels, a question as the opener, and a closing that invites comments."),
+      f("behavior", "Behavior", "How the brand acts and responds. What is and is not allowed.", "Reply to comments within a day. Admit mistakes in a follow-up video. Never attack other creators."),
     ],
   },
   {
     id: "desain",
-    title: "Desain dan indra",
+    title: "Design and senses",
     fields: [
-      f("colors", "Warna", "Nama, kode hex, dan peran tiap warna, misalnya utama, aksen, latar.", "Cokelat Espresso #4B2E1E (utama), Oranye Uap #F38020 (aksen), Krem Susu #FFF4E0 (latar)", false),
-      f("fonts", "Font", "Font untuk judul dan font untuk isi.", "Judul: Poppins Bold. Isi: Inter Regular.", false),
-      f("sensory", "Elemen indra", "Suara, musik, jingle, tekstur, dan unsur visual khas.", "Jingle pendek bunyi sendok di cangkir, musik lo-fi akustik, uap kopi di tiap pembuka."),
-      f("designNotes", "Catatan desain lain", "Aturan desain lain yang perlu dijaga.", "Sudut membulat, banyak ruang kosong, ikon garis tipis, teks tidak lebih dari dua baris."),
+      f("colors", "Colors", "Name, hex code, and role of each color, for example primary, accent, background.", "Espresso Brown #4B2E1E (primary), Steam Orange #F38020 (accent), Milk Cream #FFF4E0 (background)", false),
+      f("fonts", "Fonts", "The font for headings and the font for body text.", "Heading: Poppins Bold. Body: Inter Regular.", false),
+      f("sensory", "Sensory elements", "Sound, music, jingle, texture, and signature visual touches.", "A short jingle of a spoon clinking in a cup, acoustic lo-fi music, coffee steam in every opener."),
+      f("designNotes", "Other design notes", "Other design rules to keep.", "Rounded corners, lots of white space, thin line icons, no more than two lines of text."),
     ],
   },
 ]
@@ -84,29 +84,29 @@ export const emptyIdentity = (): PersonaIdentity => ({
 })
 
 export const PERSONA_EXAMPLE: { name: string; description: string; identity: PersonaIdentity } = {
-  name: "Kopi Pagi Sains",
-  description: "Channel sains populer berdurasi pendek untuk teman ngopi pagi.",
+  name: "Sunrise Science",
+  description: "A short-form science channel for your morning coffee break.",
   identity: {
-    slogan: "Sains ringan sebelum kopimu dingin",
-    story: "Berawal dari obrolan dua sahabat di warung kopi yang bosan dengan penjelasan sains yang kaku.",
-    vision: "Sains jadi bahan obrolan sehari-hari semua orang.",
-    mission: "Menjelaskan satu fakta sains dalam 60 detik, tanpa istilah rumit.",
-    culture: "Rasa ingin tahu, jujur soal batas pengetahuan, hangat dan tidak menggurui.",
-    audience: "Pekerja 20–35 tahun yang penasaran tapi sibuk",
-    offerings: "Video sains 60 detik tiap pagi, buletin mingguan, dan kelas daring bulanan.",
-    personality: "Penasaran, hangat, jenaka, rendah hati.",
-    tone: "Santai seperti teman ngobrol, tetap akurat, sesekali bercanda ringan.",
-    language: "Bahasa Indonesia santai. Pakai \"kamu\" dan \"kita\". Hindari jargon dan kata \"sebenarnya\" berulang.",
-    communication: "Video vertikal 60 detik di TikTok dan Reels, pembuka berupa pertanyaan, penutup mengajak komentar.",
-    behavior: "Membalas komentar dalam sehari. Mengakui kesalahan di video lanjutan. Tidak menyerang kreator lain.",
+    slogan: "Easy science before your coffee gets cold",
+    story: "Started by two friends in a coffee shop who were tired of stiff, textbook science explanations.",
+    vision: "Science becomes everyday conversation for everyone.",
+    mission: "Explain one science fact in 60 seconds, with no complicated terms.",
+    culture: "Curious, honest about what we don't know, warm and never preachy.",
+    audience: "Curious but busy workers aged 20–35",
+    offerings: "A 60-second science video every morning, a weekly newsletter, and a monthly online class.",
+    personality: "Curious, warm, playful, humble.",
+    tone: "Casual like a chat with a friend, still accurate, with the occasional light joke.",
+    language: "Casual English. Say \"you\" and \"we\". Avoid jargon and the repeated word \"actually\".",
+    communication: "60-second vertical videos on TikTok and Reels, a question as the opener, and a closing that invites comments.",
+    behavior: "Reply to comments within a day. Admit mistakes in a follow-up video. Never attack other creators.",
     colors: [
-      { name: "Cokelat Espresso", hex: "#4B2E1E", role: "utama" },
-      { name: "Oranye Uap", hex: "#F38020", role: "aksen" },
-      { name: "Krem Susu", hex: "#FFF4E0", role: "latar" },
+      { name: "Espresso Brown", hex: "#4B2E1E", role: "primary" },
+      { name: "Steam Orange", hex: "#F38020", role: "accent" },
+      { name: "Milk Cream", hex: "#FFF4E0", role: "background" },
     ],
     fonts: { heading: "Poppins Bold", body: "Inter Regular" },
-    sensory: "Jingle pendek bunyi sendok di cangkir, musik lo-fi akustik, uap kopi di tiap pembuka.",
-    designNotes: "Sudut membulat, banyak ruang kosong, ikon garis tipis, teks tidak lebih dari dua baris.",
+    sensory: "A short jingle of a spoon clinking in a cup, acoustic lo-fi music, coffee steam in every opener.",
+    designNotes: "Rounded corners, lots of white space, thin line icons, no more than two lines of text.",
     voice: "",
   },
 }
@@ -117,7 +117,7 @@ export interface PersonaBasics {
   identity: PersonaIdentity
 }
 
-/** Isi hanya kolom kosong milik satu seksi dengan contoh, termasuk nama dan deskripsi di seksi Dasar. */
+/** Fills only the empty fields of one section with the example, including the name and description in the Basics section. */
 export function applySectionExample(p: PersonaBasics, sectionId: string): PersonaBasics {
   const sec = PERSONA_SECTIONS.find((s) => s.id === sectionId)
   if (!sec) return p
@@ -143,9 +143,9 @@ export function applySectionExample(p: PersonaBasics, sectionId: string): Person
 
 export function validatePersona(p: { name: string; identity: PersonaIdentity }): Record<string, string> {
   const errs: Record<string, string> = {}
-  if (!p.name.trim()) errs.name = "Nama wajib diisi"
+  if (!p.name.trim()) errs.name = "Name is required"
   p.identity.colors.forEach((c, i) => {
-    if (normalizeHex(c.hex) === null) errs[`colors.${i}`] = "Hex harus #RRGGBB"
+    if (normalizeHex(c.hex) === null) errs[`colors.${i}`] = "Hex must be #RRGGBB"
   })
   return errs
 }
@@ -167,7 +167,7 @@ export function filledCount(p: { name: string; description: string; identity: Pe
   return { filled, total: PERSONA_SECTIONS.reduce((n, s) => n + s.fields.length, 0) }
 }
 
-/** Server bisa mengirim identitas dengan `colors: null` atau kunci hilang; samakan bentuknya dengan emptyIdentity(). */
+/** The server may send an identity with `colors: null` or missing keys; give it the same shape as emptyIdentity(). */
 export function normalizeIdentity(raw: Partial<PersonaIdentity> | null | undefined): PersonaIdentity {
   const base = emptyIdentity()
   const r = (raw ?? {}) as Record<string, unknown>

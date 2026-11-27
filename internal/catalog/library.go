@@ -13,9 +13,9 @@ import (
 )
 
 var (
-	ErrInUse    = errors.New("peran masih dipakai team")
-	ErrInvalid  = errors.New("data tidak valid")
-	ErrNotFound = errors.New("tidak ditemukan")
+	ErrInUse    = errors.New("role is still used by a team")
+	ErrInvalid  = errors.New("invalid data")
+	ErrNotFound = errors.New("not found")
 )
 
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -294,15 +294,15 @@ func (l *Library) Teams(ctx context.Context) ([]Team, error) {
 // SaveRole validates and upserts a role.
 func (l *Library) SaveRole(ctx context.Context, r Role) error {
 	if !idPattern.MatchString(r.ID) {
-		return invalid("ID peran harus huruf kecil, angka, atau tanda hubung (maks. 32 karakter, diawali huruf)")
+		return invalid("role ID must be lowercase letters, digits, or hyphens (max 32 characters, starting with a letter)")
 	}
 	if strings.TrimSpace(r.Name) == "" {
-		return invalid("nama peran wajib diisi")
+		return invalid("role name is required")
 	}
 	if l.skillExists != nil {
 		for _, s := range r.Skills {
 			if !l.skillExists(s) {
-				return invalid("skill tidak ada: %s", s)
+				return invalid("skill not found: %s", s)
 			}
 		}
 	}
@@ -327,10 +327,10 @@ func (l *Library) DeleteRole(ctx context.Context, id string) error {
 // SaveTeam validates and upserts a team. Stage roles must exist in the store.
 func (l *Library) SaveTeam(ctx context.Context, t Team) error {
 	if !idPattern.MatchString(t.ID) {
-		return invalid("ID team harus huruf kecil, angka, atau tanda hubung (maks. 32 karakter, diawali huruf)")
+		return invalid("team ID must be lowercase letters, digits, or hyphens (max 32 characters, starting with a letter)")
 	}
 	if strings.TrimSpace(t.Name) == "" {
-		return invalid("nama team wajib diisi")
+		return invalid("team name is required")
 	}
 	var lookupErr error
 	exists := func(id string) bool {

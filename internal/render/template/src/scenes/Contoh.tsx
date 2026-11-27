@@ -25,7 +25,7 @@ export const Contoh: React.FC<SceneProps> = ({durationInFrames, theme}) => {
           transform: `scale(${scale})`,
         }}
       >
-        Contoh
+        Example
       </div>
     </AbsoluteFill>
   );

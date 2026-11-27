@@ -84,7 +84,7 @@ function TeamEditor({
       setError(problem)
       return
     }
-    // buang pemetaan untuk peran yang tidak ada di alur
+    // drop mappings for roles that are not in the flow
     const keep = (m: Record<string, string> | null) => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => roleIds.includes(k)))
     let id = t.id
     if (isNew) {
@@ -99,11 +99,11 @@ function TeamEditor({
     setBusy(true)
     try {
       await saveTeam({ ...t, id, stages: clean, roles: keep(t.roles), imageEngines: keep(t.imageEngines) })
-      toast.success("Team disimpan.")
+      toast.success("Team saved.")
       onSaved()
     } catch (err) {
       setError((err as Error).message)
-      toast.error(`Gagal menyimpan team: ${(err as Error).message}`)
+      toast.error(`Couldn't save team: ${(err as Error).message}`)
     } finally {
       setBusy(false)
     }
@@ -113,11 +113,11 @@ function TeamEditor({
     setError("")
     try {
       await deleteTeam(t.id)
-      toast.success("Team dihapus.")
+      toast.success("Team deleted.")
       onSaved()
     } catch (err) {
       setError((err as Error).message)
-      toast.error(`Gagal menghapus team: ${(err as Error).message}`)
+      toast.error(`Couldn't delete team: ${(err as Error).message}`)
       throw err
     }
   }
@@ -125,8 +125,8 @@ function TeamEditor({
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <SheetHeader>
-        <SheetTitle>{isNew ? "Team baru" : `Ubah team: ${team.name}`}</SheetTitle>
-        <SheetDescription>Atur alur tahap, peran, profil, dan mesin gambar untuk team ini.</SheetDescription>
+        <SheetTitle>{isNew ? "New team" : `Edit team: ${team.name}`}</SheetTitle>
+        <SheetDescription>Set the stage flow, roles, profiles and image engines for this team.</SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-5 overflow-y-auto px-4 pb-4">
         {error && (
@@ -135,51 +135,51 @@ function TeamEditor({
           </Alert>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <LibraryField label="Nama" htmlFor="team-name">
+          <LibraryField label="Name" htmlFor="team-name">
             <Input id="team-name" value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} required />
           </LibraryField>
-          <LibraryField label="Jenis konten">
+          <LibraryField label="Content type">
             <LibrarySelect
               value={t.contentType}
               onChange={(v) => setT({ ...t, contentType: v })}
               options={CONTENT_TYPES.map((c) => ({ value: c.id, label: c.label }))}
-              ariaLabel="Jenis konten"
+              ariaLabel="Content type"
             />
           </LibraryField>
         </div>
         <Separator />
         <section className="space-y-3">
-          <h3 className="text-sm font-medium">Alur</h3>
+          <h3 className="text-sm font-medium">Flow</h3>
           <FlowEditor stages={stages} roles={roles} onChange={(s) => setT({ ...t, stages: s })} />
         </section>
         {roleIds.length > 0 && (
           <section className="space-y-3">
             <Separator />
-            <h3 className="text-sm font-medium">Peran di alur</h3>
+            <h3 className="text-sm font-medium">Roles in the flow</h3>
             {roleIds.map((r) => (
               <div key={r} className="rounded-lg border bg-card/50 p-3">
                 <div className="mb-2 text-sm font-medium">{roleName(r)}</div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <LibraryField label="Profil">
+                  <LibraryField label="Profile">
                     <LibrarySelect
                       value={t.roles?.[r] ?? ""}
                       onChange={(v) => setMap("roles", r, v)}
-                      emptyLabel="(pilih saat membuat produksi)"
+                      emptyLabel="(choose when creating a production)"
                       options={profiles.map((p) => ({ value: p.id, label: `${p.name} (${p.model || "default"})` }))}
-                      ariaLabel={`Profil ${roleName(r)}`}
+                      ariaLabel={`Profile ${roleName(r)}`}
                     />
                   </LibraryField>
                   {showImageEngine(
                     roles.find((x) => x.id === r),
                     t.imageEngines?.[r],
                   ) && (
-                    <LibraryField label="Mesin gambar">
+                    <LibraryField label="Image engine">
                       <LibrarySelect
                         value={t.imageEngines?.[r] ?? ""}
                         onChange={(v) => setMap("imageEngines", r, v)}
                         emptyLabel="(default)"
                         options={engines.map((en) => ({ value: en.id, label: en.name }))}
-                        ariaLabel={`Mesin gambar ${roleName(r)}`}
+                        ariaLabel={`Image engine ${roleName(r)}`}
                       />
                     </LibraryField>
                   )}
@@ -188,14 +188,14 @@ function TeamEditor({
             ))}
           </section>
         )}
-        {!isNew && team.builtin && <p className="text-sm text-muted-foreground">Team bawaan tidak bisa dihapus.</p>}
+        {!isNew && team.builtin && <p className="text-sm text-muted-foreground">Built-in teams can't be deleted.</p>}
       </div>
       <SheetFooter className="flex-row border-t">
         <Button type="submit" disabled={busy}>
-          Simpan
+          Save
         </Button>
         <Button type="button" variant="outline" onClick={onCancel}>
-          Batal
+          Cancel
         </Button>
         {!isNew && (
           <Button
@@ -204,18 +204,18 @@ function TeamEditor({
             className="ml-auto"
             onClick={() => setConfirmDelete(true)}
             disabled={team.builtin}
-            title={team.builtin ? "Team bawaan tidak bisa dihapus" : ""}
+            title={team.builtin ? "Built-in teams can't be deleted" : ""}
           >
-            Hapus
+            Delete
           </Button>
         )}
       </SheetFooter>
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title={`Hapus team ${team.name}?`}
-        description="Team yang dihapus tidak bisa dikembalikan."
-        confirmLabel="Hapus"
+        title={`Delete team ${team.name}?`}
+        description="A deleted team can't be restored."
+        confirmLabel="Delete"
         destructive
         onConfirm={remove}
       />
@@ -267,11 +267,11 @@ export default function Teams() {
   return (
     <div data-ui>
       <PageHeader
-        title="Team"
-        description="Alur tahap dan peran untuk satu jenis konten."
+        title="Teams"
+        description="The stage flow and roles for one content type."
         actions={
           <Button onClick={startNew}>
-            <PlusIcon /> Team baru
+            <PlusIcon /> New team
           </Button>
         }
       />
@@ -289,11 +289,11 @@ export default function Teams() {
       ) : teams.length === 0 ? (
         <EmptyState
           icon={LayersIcon}
-          title="Belum ada team"
-          description="Buat team untuk menyusun alur tahap dan peran."
+          title="No teams yet"
+          description="Create a team to set up a stage flow and roles."
           action={
             <Button onClick={startNew}>
-              <PlusIcon /> Team baru
+              <PlusIcon /> New team
             </Button>
           }
         />
@@ -304,7 +304,7 @@ export default function Teams() {
               key={t.id}
               role="button"
               tabIndex={0}
-              aria-label={`Ubah team ${t.name}`}
+              aria-label={`Edit team ${t.name}`}
               className="min-w-0 cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => edit(t)}
               onKeyDown={(e) => {
@@ -320,7 +320,7 @@ export default function Teams() {
                     {t.name}
                   </span>
                   <Badge variant="secondary">{t.contentType}</Badge>
-                  {t.builtin && <Badge variant="outline">bawaan</Badge>}
+                  {t.builtin && <Badge variant="outline">built-in</Badge>}
                 </div>
                 <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                   {(t.stages ?? []).map((s, i) => (
@@ -329,7 +329,7 @@ export default function Teams() {
                       <span className="rounded bg-muted px-1.5 py-0.5 break-all">{s.id}</span>
                     </span>
                   ))}
-                  {(t.stages ?? []).length === 0 && <span>Belum ada tahap</span>}
+                  {(t.stages ?? []).length === 0 && <span>No stages yet</span>}
                 </div>
               </CardContent>
             </Card>

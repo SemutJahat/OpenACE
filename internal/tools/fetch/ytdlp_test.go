@@ -186,7 +186,7 @@ func TestMetaRejectsPlaylist(t *testing.T) {
 	for _, typ := range []string{"playlist", "multi_video", "url", "url_transparent"} {
 		bin, log := fakeYtDlp(t, writeMeta(t, `{"_type":"`+typ+`","id":"PL1","extractor_key":"YoutubeTab","entries":[]}`))
 		_, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://www.youtube.com/playlist?list=PL1")
-		if !errors.Is(err, ErrNotSingleVideo) || err.Error() != "tautan harus menunjuk ke satu video, bukan playlist atau kanal" {
+		if !errors.Is(err, ErrNotSingleVideo) || err.Error() != "the link must point to a single video, not a playlist or channel" {
 			t.Errorf("_type %s: err = %v", typ, err)
 		}
 		if runs := invocations(t, log); len(runs) != 1 || !slices.Contains(runs[0], "--flat-playlist") {
@@ -209,7 +209,7 @@ func TestMetaRejectsLive(t *testing.T) {
 	} {
 		bin, _ := fakeYtDlp(t, writeMeta(t, body))
 		_, _, err := (&Runner{Bin: bin}).Meta(context.Background(), "https://youtu.be/a")
-		if !errors.Is(err, ErrLive) || err.Error() != "siaran langsung tidak bisa diambil; tunggu sampai selesai" {
+		if !errors.Is(err, ErrLive) || err.Error() != "a live stream cannot be fetched; wait until it ends" {
 			t.Errorf("%s: err = %v", body, err)
 		}
 	}
@@ -386,7 +386,7 @@ func TestArgsEndWithURLAfterDashes(t *testing.T) {
 func TestAudioNeedsFFmpeg(t *testing.T) {
 	bin, log := fakeYtDlp(t, writeMeta(t, sampleMeta))
 	_, err := (&Runner{Bin: bin}).Audio(context.Background(), "https://youtu.be/x", t.TempDir())
-	if !errors.Is(err, ErrNoFFmpeg) || err.Error() != "ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion" {
+	if !errors.Is(err, ErrNoFFmpeg) || err.Error() != "ffmpeg is needed to transcribe audio; install ffmpeg or set up Remotion" {
 		t.Fatalf("err = %v", err)
 	}
 	if _, statErr := os.Stat(log); statErr == nil {
@@ -463,7 +463,7 @@ func TestVideoProgress(t *testing.T) {
 func TestRunKillsTreeOnTimeout(t *testing.T) {
 	perl, err := exec.LookPath("perl")
 	if err != nil {
-		t.Skip("perl tidak ada")
+		t.Skip("perl is not available")
 	}
 	pidFile := filepath.Join(t.TempDir(), "pids")
 	bin := filepath.Join(t.TempDir(), "yt-dlp")

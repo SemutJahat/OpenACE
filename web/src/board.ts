@@ -2,12 +2,12 @@ export type Column = "backlog" | "antre" | "dikerjakan" | "butuh_kamu" | "review
 
 export const COLUMNS: { key: Column; label: string }[] = [
   { key: "backlog", label: "Backlog" },
-  { key: "antre", label: "Antre" },
-  { key: "dikerjakan", label: "Dikerjakan" },
-  { key: "butuh_kamu", label: "Butuh kamu" },
+  { key: "antre", label: "Queued" },
+  { key: "dikerjakan", label: "In progress" },
+  { key: "butuh_kamu", label: "Needs you" },
   { key: "review", label: "Review" },
-  { key: "selesai", label: "Selesai" },
-  { key: "gagal", label: "Gagal" },
+  { key: "selesai", label: "Done" },
+  { key: "gagal", label: "Failed" },
 ]
 
 export interface TaskInfo {
@@ -49,11 +49,11 @@ export function duration(t: TaskInfo, now: number): string {
   if (Number.isNaN(start)) return ""
   const end = t.endedAt ? Date.parse(t.endedAt) : now
   const s = Math.max(0, Math.floor(((Number.isNaN(end) ? now : end) - start) / 1000))
-  if (s < 60) return `${s}d`
+  if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
-  if (m < 60) return s % 60 ? `${m}m ${s % 60}d` : `${m}m`
+  if (m < 60) return s % 60 ? `${m}m ${s % 60}s` : `${m}m`
   const h = Math.floor(m / 60)
-  return m % 60 ? `${h}j ${m % 60}m` : `${h}j`
+  return m % 60 ? `${h}h ${m % 60}m` : `${h}h`
 }
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
@@ -72,34 +72,34 @@ export function previewKind(path: string): PreviewKind {
 }
 
 const PRODUCTION_STATUS: Record<string, string> = {
-  active: "Berjalan",
-  done: "Selesai",
-  failed: "Gagal",
-  draft: "Draf",
+  active: "Running",
+  done: "Done",
+  failed: "Failed",
+  draft: "Draft",
 }
 export const productionStatusLabel = (s: string) => PRODUCTION_STATUS[s] ?? s
 
 const EVENT_KIND: Record<string, string> = {
   status: "Status",
-  report: "Laporan",
-  ask: "Pertanyaan",
-  answer: "Jawaban",
-  retry: "Ulangi",
-  approve: "Disetujui",
+  report: "Report",
+  ask: "Question",
+  answer: "Answer",
+  retry: "Retry",
+  approve: "Approved",
   review: "Review",
-  artifact: "Artefak",
+  artifact: "Artifact",
 }
 export const eventKindLabel = (k: string) => EVENT_KIND[k] ?? k
 
 export const columnLabel = (k: string) => COLUMNS.find((c) => c.key === k)?.label ?? k
 
 const OUTCOME: Record<string, string> = {
-  done: "Selesai",
-  partly: "Sebagian",
-  nothing: "Tidak ada hasil",
-  blocked: "Terhambat",
-  refused: "Ditolak",
-  failed: "Gagal",
+  done: "Done",
+  partly: "Partly done",
+  nothing: "No result",
+  blocked: "Blocked",
+  refused: "Refused",
+  failed: "Failed",
 }
 export const outcomeLabel = (o: string) => OUTCOME[o] ?? o
 
@@ -109,17 +109,17 @@ export const sessionLive = (t: TaskInfo) => !!t.sessionId && t.sessionState !== 
 /** The answer box shows for a needs_you task whose session still runs, question or not. */
 export const canAnswer = (t: TaskInfo) => t.status === "needs_you" && sessionLive(t)
 
-/** Setujui: hanya untuk tugas Butuh kamu. */
+/** Approve: only for Needs you tasks. */
 export const canApprove = (t: TaskInfo) => t.status === "needs_you"
 
 /** The Director chat shows while a Director runs or ran, and without one when
- * messages exist (such as "Director gagal dimulai: …"). */
+ * messages exist (such as "Director failed to start: …"). */
 export const showDirectorChat = (state: string, messages: number) => state !== "none" || messages > 0
 
 /** A running agent waits for input in its terminal: the owner types there. */
 export const waitingInTerminal = (t: TaskInfo) => t.status === "running" && sessionLive(t) && t.sessionState === "waiting"
 
-/** The profile to send with Ulangi: only when it differs from the task's own. */
+/** The profile to send with Retry: only when it differs from the task's own. */
 export const retryProfile = (t: TaskInfo, selected: string) => (selected && selected !== t.profileId ? selected : undefined)
 
 export function latestArtifact<T extends { version: number; createdAt: string }>(list: T[]): T | undefined {
@@ -131,8 +131,8 @@ export function latestArtifact<T extends { version: number; createdAt: string }>
   return best
 }
 
-const STAGE: Record<string, string> = { bundling: "Menyiapkan", rendering: "Merender", encoding: "Encode",
-  meta: "Metadata", captions: "Subtitle", transcribe: "Transkrip", download: "Unduh" }
+const STAGE: Record<string, string> = { bundling: "Preparing", rendering: "Rendering", encoding: "Encoding",
+  meta: "Metadata", captions: "Captions", transcribe: "Transcript", download: "Download" }
 
 /** Tools whose taskProgress events show on the task card. */
 const PROGRESS_TOOLS = new Set(["render", "fetch", "transcribe"])
@@ -143,29 +143,29 @@ export function progressLabel(stage: string, percent: number): string {
 }
 
 const REMOTION_STATE: Record<string, string> = {
-  absent: "Belum disiapkan",
-  installing: "Sedang disiapkan…",
-  ready: "Siap",
-  failed: "Gagal",
-  outdated: "Perlu disiapkan ulang",
+  absent: "Not set up",
+  installing: "Setting up…",
+  ready: "Ready",
+  failed: "Failed",
+  outdated: "Needs setup again",
 }
 export const remotionStateLabel = (s: string) => REMOTION_STATE[s] ?? s
 
 const PREREQ_STATE: Record<string, string> = {
-  absent: "Belum terpasang",
-  installing: "Sedang dipasang…",
-  ready: "Siap",
-  failed: "Gagal",
+  absent: "Not installed",
+  installing: "Installing…",
+  ready: "Ready",
+  failed: "Failed",
 }
 export const prereqLabel = (s: string) => PREREQ_STATE[s] ?? s
 
-const ORIGIN: Record<string, string> = { upload: "Unggahan", role: "Buatan peran", external: "Dari luar" }
+const ORIGIN: Record<string, string> = { upload: "Uploaded", role: "Made by a role", external: "External" }
 export const originLabel = (o: string) => ORIGIN[o] ?? o
 
 export interface ProgressState {
-  /** Progres alat (render, fetch, transcribe) per tugas yang sedang berjalan. */
+  /** Tool progress (render, fetch, transcribe) per running task. */
   byTask: Record<string, { stage: string; percent: number }>
-  /** Status terakhir tiap tugas, untuk mendeteksi perubahan status. */
+  /** The last status of each task, to detect status changes. */
   status: Record<string, string>
 }
 export const emptyProgress: ProgressState = { byTask: {}, status: {} }
@@ -174,7 +174,7 @@ export type ProgressAction =
   | { kind: "progress"; taskId: string; stage: string; percent: number }
   | { kind: "task"; taskId: string; status: string }
 
-/** Progres hilang saat percent 100 dan saat event task berstatus bukan running atau status berubah; event running dengan status sama tidak menghapusnya. */
+/** Progress goes away at percent 100, and when a task event has a status other than running or a changed status; a running event with the same status does not remove it. */
 export function progressReducer(s: ProgressState, a: ProgressAction): ProgressState {
   if (a.kind === "progress") {
     const byTask = { ...s.byTask }

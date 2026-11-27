@@ -142,9 +142,9 @@ func TestAgentCommandsDispatch(t *testing.T) {
 		case "director":
 			args = []string{c, "status"}
 		}
-		want := "bukan sesi tugas OpenACE"
+		want := "not an OpenACE task session"
 		if c == "say" || c == "director" {
-			want = "bukan sesi Director OpenACE"
+			want = "not an OpenACE Director session"
 		}
 		if code := Run(args, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
 			t.Errorf("%s: exit %d stderr %q", c, code, errOut.String())
@@ -195,7 +195,7 @@ func TestMainDispatchesMasterCommands(t *testing.T) {
 		t.Setenv("OPENACE_TASK", "")
 		var out, errOut bytes.Buffer
 		code := Run(args, &out, &errOut)
-		if code != 1 || !strings.Contains(errOut.String(), "bukan sesi tugas OpenACE") || strings.Contains(errOut.String(), "tak dikenal") {
+		if code != 1 || !strings.Contains(errOut.String(), "not an OpenACE task session") || strings.Contains(errOut.String(), "unknown") {
 			t.Errorf("%v: exit %d stderr %q", args, code, errOut.String())
 		}
 	}

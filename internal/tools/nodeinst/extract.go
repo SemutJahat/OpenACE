@@ -24,12 +24,12 @@ const maxExtracted int64 = 1 << 30
 func target(name string) (p string, ok bool, err error) {
 	name = strings.ReplaceAll(name, "\\", "/")
 	if strings.HasPrefix(name, "/") || (len(name) > 1 && name[1] == ':') {
-		return "", false, fmt.Errorf("entri arsip memakai path absolut: %q", name)
+		return "", false, fmt.Errorf("archive entry uses an absolute path: %q", name)
 	}
 	parts := strings.Split(name, "/")
 	for _, c := range parts {
 		if c == ".." {
-			return "", false, fmt.Errorf("entri arsip keluar dari folder tujuan: %q", name)
+			return "", false, fmt.Errorf("archive entry escapes the target folder: %q", name)
 		}
 	}
 	rel := path.Clean(strings.Join(parts[1:], "/"))
@@ -45,11 +45,11 @@ func target(name string) (p string, ok bool, err error) {
 // os.Root only stops writes through a link, not a link whose target points out.
 func checkLink(rel, linkname string) error {
 	if strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, "\\") || filepath.IsAbs(linkname) {
-		return fmt.Errorf("symlink menunjuk ke path absolut: %q", linkname)
+		return fmt.Errorf("symlink points to an absolute path: %q", linkname)
 	}
 	resolved := path.Join(path.Dir(rel), strings.ReplaceAll(linkname, "\\", "/"))
 	if resolved == ".." || strings.HasPrefix(resolved, "../") {
-		return fmt.Errorf("symlink keluar dari folder tujuan: %q", linkname)
+		return fmt.Errorf("symlink escapes the target folder: %q", linkname)
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func noSymlinkParents(root *os.Root, rel string, self bool) error {
 			return err
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("entri arsip berada di bawah symlink: %q", rel)
+			return fmt.Errorf("archive entry is under a symlink: %q", rel)
 		}
 	}
 	return nil
@@ -121,7 +121,7 @@ func extractTarGz(r io.Reader, dest string) error {
 		case tar.TypeReg:
 			total += h.Size
 			if total > maxExtracted {
-				return errors.New("arsip terlalu besar setelah diekstrak")
+				return errors.New("the archive is too large once extracted")
 			}
 			if err := writeFile(root, p, tr, h.FileInfo().Mode()); err != nil {
 				return err
@@ -137,7 +137,7 @@ func extractTarGz(r io.Reader, dest string) error {
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("hard link tanpa target: %q", h.Name)
+				return fmt.Errorf("hard link without a target: %q", h.Name)
 			}
 			if err := noSymlinkParents(root, p, false); err != nil {
 				return err
@@ -150,7 +150,7 @@ func extractTarGz(r io.Reader, dest string) error {
 			}
 		default:
 			// Devices, FIFOs and the like are not in Node's archives.
-			return fmt.Errorf("jenis entri arsip tidak didukung: %q", h.Name)
+			return fmt.Errorf("unsupported archive entry type: %q", h.Name)
 		}
 	}
 }
@@ -200,7 +200,7 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 		case mode.IsRegular():
 			total += int64(f.UncompressedSize64)
 			if total > maxExtracted {
-				return errors.New("arsip terlalu besar setelah diekstrak")
+				return errors.New("the archive is too large once extracted")
 			}
 			rc, err := f.Open()
 			if err != nil {
@@ -212,7 +212,7 @@ func extractZip(r io.ReaderAt, size int64, dest string) error {
 				return err
 			}
 		default:
-			return fmt.Errorf("jenis entri arsip tidak didukung: %q", f.Name)
+			return fmt.Errorf("unsupported archive entry type: %q", f.Name)
 		}
 	}
 	return nil

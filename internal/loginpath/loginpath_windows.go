@@ -34,7 +34,7 @@ func Apply(logf func(string, ...any)) bool {
 	machine, merr := readRegistryPath(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`)
 	user, uerr := readRegistryPath(registry.CURRENT_USER, `Environment`)
 	if merr != nil && uerr != nil {
-		logf("openace: gagal membaca PATH dari registry: %v; %v", merr, uerr)
+		logf("openace: could not read PATH from the registry: %v; %v", merr, uerr)
 		return false
 	}
 	expand := func(s string) string {
@@ -45,7 +45,7 @@ func Apply(logf func(string, ...any)) bool {
 	}
 	path := MergePath(machine, user, os.Getenv("PATH"), ";", expand, true)
 	if err := os.Setenv("PATH", path); err != nil {
-		logf("openace: gagal mengatur PATH: %v", err)
+		logf("openace: could not set PATH: %v", err)
 		return false
 	}
 	return true

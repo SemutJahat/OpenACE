@@ -64,7 +64,7 @@ func contentType(name string) string {
 // leaving the folder (.., absolute, symlinks pointing out), folders and
 // missing files are all 404.
 func (s *Server) productionFile(w http.ResponseWriter, r *http.Request) {
-	notFound := func() { writeError(w, http.StatusNotFound, "file tidak ditemukan") }
+	notFound := func() { writeError(w, http.StatusNotFound, "file not found") }
 	p, err := s.cfg.Store.GetProduction(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) || (err == nil && p.Dir == "") {
 		notFound()

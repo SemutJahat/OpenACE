@@ -86,22 +86,22 @@ func TestTitleVideoChecks(t *testing.T) {
 	x = in()
 	x.VisualStyleID = "nope"
 	check("style", x, 400, errNoVisualStyle)
-	check("key", in(), 400, "kunci ElevenLabs belum diisi; isi di halaman Agent")
+	check("key", in(), 400, "the ElevenLabs key is not set on the Agents page")
 	e.putElevenKey(t)
-	check("voice", in(), 400, "pilih suara untuk persona ini, atau suara default di halaman Agent")
+	check("voice", in(), 400, "choose a voice for this persona, or a default voice on the Agents page")
 	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "d1"); err != nil {
 		t.Fatal(err)
 	}
 	x = in()
 	x.Roles = nil
-	check("role", x, 400, "peran researcher belum punya profil")
+	check("role", x, 400, "role researcher has no profile yet")
 	x = in()
 	x.Roles = tvRoles("nope")
-	check("profile", x, 400, "profil untuk peran researcher tidak ditemukan")
+	check("profile", x, 400, "profile for role researcher not found")
 	if err := e.srv.cfg.Library.DeleteTeam(ctx, catalog.TitleVideoTeam); err != nil {
 		t.Fatal(err)
 	}
-	check("team", in(), 409, "team judul-ke-video tidak ada; jalankan ulang OpenACE untuk memulihkannya")
+	check("team", in(), 409, "team judul-ke-video does not exist; restart OpenACE to restore it")
 }
 
 func tvPost(t *testing.T, e *prodEnv, pid, cid, vid, prof string) prodResp {
@@ -112,6 +112,23 @@ func tvPost(t *testing.T, e *prodEnv, pid, cid, vid, prof string) prodResp {
 		t.Fatalf("create: %d %s", code, body)
 	}
 	return decode[prodResp](t, body)
+}
+
+// The persona decides the language of a title-to-video production: any
+// language sent with the request is ignored and "" is stored.
+func TestTitleVideoStoresNoLanguage(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	code, body := e.do(t, "POST", "/api/productions", map[string]any{"title": "Judul X", "teamId": catalog.TitleVideoTeam,
+		"personaId": pid, "copywritingId": cid, "visualStyleId": vid, "roles": tvRoles(prof), "language": "en"})
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	if lang, _ := decode[prodResp](t, body).Production["language"].(string); lang != "" {
+		t.Fatalf("language %q, want empty", lang)
+	}
 }
 
 func TestTitleVideoBriefFiles(t *testing.T) {
@@ -142,7 +159,7 @@ func TestTitleVideoBriefFiles(t *testing.T) {
 		}
 		return string(b)
 	}
-	if s := read("item.md"); !strings.Contains(s, "# Judul X") || !strings.Contains(s, "Goal: (tidak diisi)") {
+	if s := read("item.md"); !strings.Contains(s, "# Judul X") || !strings.Contains(s, "Goal: (not set)") {
 		t.Fatalf("item.md: %q", s)
 	}
 	if read("voice.txt") != "v1" {
@@ -186,11 +203,11 @@ func TestTitleVideoAssetsAndEngine(t *testing.T) {
 		return e.do(t, "POST", "/api/productions", body)
 	}
 	code, body := post(map[string]any{"assetIds": []string{"nope"}})
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "aset tidak ditemukan atau belum aktif: nope") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "asset not found or not active: nope") {
 		t.Fatalf("bad asset: %d %s", code, body)
 	}
 	code, body = post(map[string]any{"imageEngine": "nope"})
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "mesin gambar tidak dikenal: nope") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "unknown image engine: nope") {
 		t.Fatalf("bad engine: %d %s", code, body)
 	}
 	if n := e.productionCount(t); n != 0 {
@@ -282,7 +299,7 @@ func TestTitleVideoResolvedVoice(t *testing.T) {
 	}
 	pid := persona("N", `{"voice":"gemini:Nope"}`)
 	_, _, c, m := e.srv.startTitleVideo(ctx, titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)})
-	if c != 400 || m != "suara Gemini tidak dikenal: Nope" {
+	if c != 400 || m != "unknown Gemini voice: Nope" {
 		t.Fatalf("unknown: %d %q", c, m)
 	}
 }
@@ -366,7 +383,7 @@ func TestProducePlanItem(t *testing.T) {
 	}
 
 	code, body = e.do(t, "POST", url, map[string]any{"roles": tvRoles(prof)})
-	if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+	if code != 409 || !strings.Contains(string(body), "this item has already been produced") {
 		t.Fatalf("second: %d %s", code, body)
 	}
 	if n := e.productionCount(t); n != 1 {
@@ -403,7 +420,7 @@ func TestProductionMasterDataNames(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("get: %d %s", code, body)
 	}
-	if got := ref(decode[prodResp](t, body).Production, "copywriting"); got["name"] != "(dihapus)" || got["id"] != cid {
+	if got := ref(decode[prodResp](t, body).Production, "copywriting"); got["name"] != "(deleted)" || got["id"] != cid {
 		t.Fatalf("deleted: %v", got)
 	}
 	// A production without master data has null refs, in the list too.
@@ -518,7 +535,7 @@ func TestReproduceFailedItem(t *testing.T) {
 			t.Fatalf("item: %+v %v", stored, err)
 		}
 		// the new production is active, so the item is locked again
-		if code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)}); code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+		if code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)}); code != 409 || !strings.Contains(string(body), "this item has already been produced") {
 			t.Fatalf("again: %d %s", code, body)
 		}
 	})
@@ -526,7 +543,7 @@ func TestReproduceFailedItem(t *testing.T) {
 		it := tvPlanItem(t, e, pid, cid, vid)
 		first := produceOnce(t, e, it.ID, prof)
 		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
-		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+		if code != 409 || !strings.Contains(string(body), "this item has already been produced") {
 			t.Fatalf("active: %d %s", code, body)
 		}
 		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != first || stored.Status != store.PlanItemProducing {
@@ -540,7 +557,7 @@ func TestReproduceFailedItem(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
-		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+		if code != 409 || !strings.Contains(string(body), "this item has already been produced") {
 			t.Fatalf("done: %d %s", code, body)
 		}
 		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != first || stored.Status != store.PlanItemDone {
@@ -599,7 +616,7 @@ func TestReproduceFailedItem(t *testing.T) {
 			t.Fatalf("list: %+v", got)
 		}
 		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
-		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+		if code != 409 || !strings.Contains(string(body), "this item has already been produced") {
 			t.Fatalf("running: %d %s", code, body)
 		}
 		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.ProductionID != first {
@@ -640,7 +657,7 @@ func TestReproduceFailedItem(t *testing.T) {
 		}
 		defer func() { e.srv.testBeforeReproduceCheck = nil }()
 		code, body := e.do(t, "POST", url(it.ID), map[string]any{"roles": tvRoles(prof)})
-		if code != 409 || !strings.Contains(string(body), "item ini sudah diproduksi") {
+		if code != 409 || !strings.Contains(string(body), "this item has already been produced") {
 			t.Fatalf("race: %d %s", code, body)
 		}
 		if stored, _ := st.GetPlanItem(ctx, it.ID); stored.Status != store.PlanItemProducing || stored.ProductionID != first {
@@ -673,7 +690,7 @@ func TestTitleVideoGeminiKeyChecked(t *testing.T) {
 	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "G", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	in := titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)}
 	_, _, c, m := e.srv.startTitleVideo(ctx, in)
-	if c != 400 || m != "kunci Gemini belum diisi; isi di halaman Agent" {
+	if c != 400 || m != "the Gemini key is not set on the Agents page" {
 		t.Fatalf("no gemini key: %d %q", c, m)
 	}
 	if n := e.productionCount(t); n != 0 {

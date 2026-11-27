@@ -117,6 +117,30 @@ func TestReplaceImageEngineCommand(t *testing.T) {
 	}
 }
 
+// TestReplaceImageEngineName: only a name still equal to the old one is
+// replaced, so an owner's rename is kept.
+func TestReplaceImageEngineName(t *testing.T) {
+	s := openTemp(t)
+	if err := s.SeedImageEngines(ctx, []store.ImageEngine{{ID: "b", Name: "Old", Kind: "api", Provider: "openai"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceImageEngineName(ctx, "b", "Old", "New"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.GetImageEngine(ctx, "b"); e.Name != "New" {
+		t.Fatalf("not replaced: %q", e.Name)
+	}
+	if err := s.ReplaceImageEngineName(ctx, "b", "Old", "Newer"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := s.GetImageEngine(ctx, "b"); e.Name != "New" {
+		t.Fatalf("edited name overwritten: %q", e.Name)
+	}
+	if err := s.ReplaceImageEngineName(ctx, "missing", "a", "b"); err != nil {
+		t.Fatalf("missing engine: %v", err)
+	}
+}
+
 func TestDeleteDefaultImageEngineRefused(t *testing.T) {
 	s := openTemp(t)
 	if err := s.SeedImageEngines(ctx, seedEngines); err != nil {

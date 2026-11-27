@@ -77,7 +77,7 @@ export default function ExportPanel({
     return () => clearTimeout(timer.current)
   }, [load, loadYt])
 
-  // Judul dibaca ulang setiap kali paket youtube-shorts dipaketkan ulang.
+  // The title is re-read every time the youtube-shorts package is repacked.
   const ytPackedAt = (info?.packages ?? []).find((p) => p.platform === YT)?.manifest?.packedAt ?? ""
   useEffect(() => {
     if (!ytPackedAt) {
@@ -101,7 +101,7 @@ export default function ExportPanel({
     } else if (m.type === "youtube") {
       setYt(m.data)
     } else if (m.type === "task" && m.data.productionId === productionId) {
-      clearTimeout(timer.current) // paket ditulis Publisher: muat ulang ringan
+      clearTimeout(timer.current) // the Publisher writes the package: light reload
       timer.current = setTimeout(load, 800)
     }
   }, () => {
@@ -118,7 +118,7 @@ export default function ExportPanel({
     try {
       const u = await uploadYouTube(productionId, { privacy, madeForKids: kids, syntheticMedia: synthetic })
       setUploads((cur) => upsertUpload(cur, u))
-      toast.success("Unggahan ke YouTube dimulai")
+      toast.success("YouTube upload started")
     } catch (e) {
       setUploadError((e as Error).message)
       toast.error((e as Error).message)
@@ -133,32 +133,32 @@ export default function ExportPanel({
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent data-ui className="w-full gap-0 p-0 sm:max-w-[560px]">
         <SheetHeader className="border-b p-4 pr-12">
-          <SheetTitle className="text-lg">Ekspor</SheetTitle>
-          <SheetDescription>Paket per platform dan unggahan ke YouTube.</SheetDescription>
+          <SheetTitle className="text-lg">Export</SheetTitle>
+          <SheetDescription>Packages by platform and the YouTube upload.</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           {error && (
             <Alert variant="destructive">
               <ExclamationTriangleIcon />
-              <AlertTitle>Gagal memuat ekspor</AlertTitle>
+              <AlertTitle>Couldn't load the export</AlertTitle>
               <AlertDescription>
                 <p>{error}</p>
                 <Button variant="outline" size="xs" className="mt-1" onClick={() => load()}>
                   <ReloadIcon />
-                  Coba lagi
+                  Try again
                 </Button>
               </AlertDescription>
             </Alert>
           )}
           {!info && !error && (
-            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Memuat ekspor">
+            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading export">
               <Skeleton className="h-36 w-full rounded-xl" />
               <Skeleton className="h-36 w-full rounded-xl" />
             </div>
           )}
           {info && packages.length === 0 && (
-            <EmptyState icon={UploadIcon} title="Belum ada paket." description="Paket dibuat Publisher setelah persetujuan akhir." />
+            <EmptyState icon={UploadIcon} title="No packages yet." description="The Publisher builds packages after the final approval." />
           )}
 
           {packages.map((p) => (
@@ -177,7 +177,7 @@ export default function ExportPanel({
                       <Button variant="outline" size="xs" asChild>
                         <a href={exportZipURL(productionId, p.platform)} download>
                           <DownloadIcon />
-                          Unduh zip
+                          Download zip
                         </a>
                       </Button>
                     )}
@@ -200,7 +200,7 @@ export default function ExportPanel({
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatBytes(f.bytes)}</span>
                     </li>
                   ))}
-                  {(p.files ?? []).length === 0 && <li className="px-3 py-2 text-muted-foreground">Folder kosong.</li>}
+                  {(p.files ?? []).length === 0 && <li className="px-3 py-2 text-muted-foreground">Empty folder.</li>}
                 </ul>
 
                 {p.manifest && p.platform === YT && (
@@ -208,12 +208,12 @@ export default function ExportPanel({
                     <Separator />
                     {title && (
                       <p className="text-sm">
-                        <span className="text-muted-foreground">Judul:</span> <span className="font-medium">{title}</span>
+                        <span className="text-muted-foreground">Title:</span> <span className="font-medium">{title}</span>
                       </p>
                     )}
                     <div className="flex items-center gap-3">
                       <Label htmlFor="yt-privacy" className="w-16 shrink-0">
-                        Privasi
+                        Privacy
                       </Label>
                       <Select value={privacy} onValueChange={(v) => setPrivacy(v as "private" | "unlisted")}>
                         <SelectTrigger id="yt-privacy" size="sm" className="w-40">
@@ -228,21 +228,21 @@ export default function ExportPanel({
                     <div className="flex items-center gap-2">
                       <Checkbox id="yt-kids" checked={kids} onCheckedChange={(v) => setKids(v === true)} />
                       <Label htmlFor="yt-kids" className="font-normal">
-                        Konten untuk anak
+                        Made for kids
                       </Label>
                     </div>
                     <div className="flex items-center gap-2">
                       <Checkbox id="yt-synthetic" checked={synthetic} onCheckedChange={(v) => setSynthetic(v === true)} />
                       <Label htmlFor="yt-synthetic" className="font-normal">
-                        Berisi konten sintetis/AI yang realistis
+                        Contains realistic synthetic/AI content
                       </Label>
                     </div>
                     <Button className="self-start" onClick={upload} disabled={!connected || active || busy}>
                       {busy ? <ReloadIcon className="animate-spin" /> : <UploadIcon />}
-                      Unggah ke YouTube
+                      Upload to YouTube
                     </Button>
-                    {/* Hasil klik langsung terlihat: status unggahan terbaru tepat di bawah tombol. */}
-                    {busy && <p className="text-sm text-muted-foreground">Memulai unggahan…</p>}
+                    {/* The result of the click shows right away: the latest upload status sits just under the button. */}
+                    {busy && <p className="text-sm text-muted-foreground">Starting upload…</p>}
                     {uploadError && (
                       <Alert variant="destructive">
                         <ExclamationTriangleIcon />
@@ -254,8 +254,8 @@ export default function ExportPanel({
                         <UploadItem u={latest} />
                       </div>
                     )}
-                    {!connected && <p className="text-sm text-amber-400">Sambungkan YouTube di halaman Agent</p>}
-                    <p className="text-xs text-muted-foreground">Proyek Google yang belum lolos audit hanya bisa mengunggah sebagai Private.</p>
+                    {!connected && <p className="text-sm text-amber-400">Connect YouTube on the Agents page</p>}
+                    <p className="text-xs text-muted-foreground">A Google project that has not passed audit can only upload as Private.</p>
                   </div>
                 )}
               </CardContent>
@@ -264,7 +264,7 @@ export default function ExportPanel({
 
           {older.length > 0 && (
             <section className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium">Unggahan sebelumnya</h3>
+              <h3 className="text-sm font-medium">Previous uploads</h3>
               <ul className="flex flex-col gap-2">
                 {older.map((u) => (
                   <li key={u.id} className="rounded-lg border p-3">
@@ -280,7 +280,7 @@ export default function ExportPanel({
   )
 }
 
-/** Status, progres, galat, dan tautan satu unggahan YouTube. */
+/** Status, progress, error and link of one YouTube upload. */
 function UploadItem({ u }: { u: UploadInfo }) {
   const activeNow = isUploadActive(u)
   const pct = uploadPercent(u)

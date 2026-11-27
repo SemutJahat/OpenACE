@@ -164,7 +164,7 @@ export interface NewProduction {
   title: string
   brief: string
   teamId: string
-  language: string
+  language?: string
   platforms: string[]
   roles: Record<string, string>
   imageEngine: string
@@ -252,7 +252,7 @@ export interface UploadedVideo {
   size: number
 }
 
-/** href hanya untuk http(s); selain itu null supaya ditampilkan sebagai teks biasa. */
+/** href only for http(s); otherwise null so it shows as plain text. */
 export function safeHref(u: string | null | undefined): string | null {
   if (!u) return null
   try {
@@ -265,13 +265,13 @@ export function safeHref(u: string | null | undefined): string | null {
 
 export const MAX_SOURCE_URLS = 5
 export const MAX_SOURCE_VIDEOS = 3
-/** Batas video per job analisis Master Data. */
+/** Limit of videos per Master Data analysis job. */
 export const MAX_JOB_VIDEOS = 10
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024
 
-/** Teks risiko persis seperti di server, tampil di form produksi dan dialog pasang yt-dlp. */
+/** The risk text, the same as on the server; shown in the production form and the yt-dlp install dialog. */
 export const RISK_TEXT =
-  "Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar."
+  "Re-uploading someone else's script or assets as they are can draw copyright claims (Content ID, takedown, strike) on the target platform. Downloading from YouTube also breaks YouTube's terms of service. You decide how to use it; OpenACE records the origin of every external file."
 
 const SOURCE_HOSTS = new Set([
   "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
@@ -279,9 +279,9 @@ const SOURCE_HOSTS = new Set([
   "instagram.com", "www.instagram.com",
 ])
 
-export const BAD_SOURCE_HOST = "tautan harus dari YouTube, TikTok, atau Instagram"
+export const BAD_SOURCE_HOST = "links must be from YouTube, TikTok, or Instagram"
 
-/** Satu link per baris: spasi dibuang, baris kosong dan duplikat dilewati; pesan error sama dengan server. */
+/** One link per line: whitespace is trimmed, blank lines and duplicates are skipped; the error message is the same as the server's. */
 export function parseSourceUrls(text: string, limit = MAX_SOURCE_URLS): { urls: string[]; error: string } {
   const urls: string[] = []
   for (const raw of text.split("\n")) {
@@ -298,15 +298,15 @@ export function parseSourceUrls(text: string, limit = MAX_SOURCE_URLS): { urls: 
     }
     urls.push(line)
   }
-  if (urls.length > limit) return { urls: [], error: `paling banyak ${limit} tautan referensi` }
+  if (urls.length > limit) return { urls: [], error: `at most ${limit} reference links` }
   return { urls, error: "" }
 }
 
-/** Cek cepat sebelum unggah; "" berarti lolos. `count` = jumlah video yang sudah ada di daftar. */
+/** Quick check before upload; "" means it passes. `count` = the number of videos already in the list. */
 export function checkSourceVideo(f: { name: string; size: number }, count: number, max = MAX_SOURCE_VIDEOS): string {
-  if (!/\.(mp4|mov|webm)$/i.test(f.name)) return "file harus video MP4, MOV, atau WebM"
-  if (f.size > MAX_VIDEO_BYTES) return "video lebih dari 500 MiB"
-  if (count >= max) return `paling banyak ${max} video referensi`
+  if (!/\.(mp4|mov|webm)$/i.test(f.name)) return "the file must be an MP4, MOV, or WebM video"
+  if (f.size > MAX_VIDEO_BYTES) return "the video is larger than 500 MiB"
+  if (count >= max) return `at most ${max} reference videos`
   return ""
 }
 
@@ -327,7 +327,7 @@ export interface RemotionStatus {
   node: string
   state: string
   log: string[] | null
-  /** Pengaturan render.gpu hanya berlaku di server macOS. */
+  /** The render.gpu setting only applies on a macOS server. */
   gpuSupported: boolean
 }
 
@@ -341,7 +341,7 @@ export function parseTags(s: string): string[] {
   return s.split(",").map((t) => t.trim()).filter(Boolean)
 }
 
-/** Hanya {provider, set, updatedAt}: nilai kunci tidak pernah dibawa ke UI. */
+/** Only {provider, set, updatedAt}: the key value never reaches the UI. */
 export function parseCredentials(raw: unknown): CredentialStatus[] {
   if (!Array.isArray(raw)) return []
   const out: CredentialStatus[] = []
@@ -369,7 +369,7 @@ export function encodeInput(data: string): string {
 }
 
 export function closeMessage(code: number): string {
-  return code === 1000 ? "[sesi selesai]" : "[koneksi terputus]"
+  return code === 1000 ? "[session ended]" : "[connection lost]"
 }
 
 export function encodeResize(cols: number, rows: number): string {
@@ -399,7 +399,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       const body = await res.json()
       if (body && typeof body.error === "string") msg = body.error
     } catch {
-      /* body bukan JSON */
+      /* body is not JSON */
     }
     throw new HTTPError(msg, res.status)
   }
@@ -487,7 +487,7 @@ export const saveArtifactAsAsset = (
   body: { path: string; kind: string; name: string; description: string; tags: string[] },
 ) => request<AssetInfo>(`/api/productions/${enc(productionId)}/artifacts/save-asset`, json("POST", body))
 
-/** XMLHttpRequest, bukan fetch, supaya ada progres unggah. Same-origin tanpa header khusus. */
+/** XMLHttpRequest, not fetch, so there is upload progress. Same-origin, no special headers. */
 export function uploadSourceVideo(file: File, onProgress: (percent: number) => void, signal?: AbortSignal): Promise<UploadedVideo> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -495,10 +495,10 @@ export function uploadSourceVideo(file: File, onProgress: (percent: number) => v
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) onProgress(Math.round((e.loaded / e.total) * 100))
     }
-    xhr.onerror = () => reject(new Error("koneksi terputus saat mengunggah"))
-    xhr.onabort = () => reject(new Error("unggahan dibatalkan"))
+    xhr.onerror = () => reject(new Error("connection lost during upload"))
+    xhr.onabort = () => reject(new Error("upload canceled"))
     if (signal) {
-      if (signal.aborted) return reject(new Error("unggahan dibatalkan"))
+      if (signal.aborted) return reject(new Error("upload canceled"))
       signal.addEventListener("abort", () => xhr.abort(), { once: true })
     }
     xhr.onload = () => {
@@ -506,7 +506,7 @@ export function uploadSourceVideo(file: File, onProgress: (percent: number) => v
       try {
         body = JSON.parse(xhr.responseText)
       } catch {
-        /* bukan JSON */
+        /* not JSON */
       }
       if (xhr.status >= 200 && xhr.status < 300 && body && typeof (body as UploadedVideo).token === "string") {
         resolve(body as UploadedVideo)
@@ -685,7 +685,7 @@ export function openTerm(id: string): WebSocket {
   return ws
 }
 
-// ---- Master Data (Copywriting, Visual) dan Persona ----
+// ---- Master Data (Copywriting, Visual) and Persona ----
 
 export type MasterKind = "copywriting" | "visual"
 
@@ -705,7 +705,7 @@ export interface CopySignature {
   length: string
 }
 
-/** `format` dan `transcript` hanya terisi di detail, tidak di daftar. */
+/** `format` and `transcript` are filled only in the detail, not in the list. */
 export interface Copywriting {
   id: string
   name: string
@@ -727,7 +727,7 @@ export interface VisualSignature {
   camera: string
 }
 
-/** `style` hanya terisi di detail, tidak di daftar. */
+/** `style` is filled only in the detail, not in the list. */
 export interface VisualStyle {
   id: string
   name: string
@@ -782,7 +782,7 @@ export interface PersonaIdentity {
   fonts: { heading: string; body: string }
   sensory: string
   designNotes: string
-  /** ID suara ElevenLabs; kosong berarti suara default. */
+  /** ElevenLabs voice ID; empty means the default voice. */
   voice: string
 }
 
@@ -827,7 +827,7 @@ export const visualFrameURL = (id: string, name: string) =>
   `/api/visual-styles/${encodeURIComponent(id)}/frames/${encodeURIComponent(name)}`
 export const getVisualTaxonomy = () => request<VisualTaxonomy>("/api/visual-taxonomy")
 
-/** Galat dari startMasterJob; `skipped` terisi saat server menolak job sambil melaporkan video yang dilewati. */
+/** Error from startMasterJob; `skipped` is filled when the server refuses the job and reports the skipped videos. */
 export class MasterJobError extends Error {
   skipped: JobSkip[]
   constructor(message: string, skipped: JobSkip[]) {
@@ -845,7 +845,7 @@ export async function startMasterJob(
   try {
     data = await res.json()
   } catch {
-    /* body bukan JSON */
+    /* body is not JSON */
   }
   const d = (data ?? {}) as { error?: unknown; skipped?: JobSkip[] | null }
   if (!res.ok) {
@@ -903,7 +903,7 @@ export interface Plan {
   autoEnabled: boolean
   /** Profile per role of the title-to-video team, used by the scheduler. */
   roles: Record<string, string>
-  /** Why the schedule of this plan cannot run; "" when nothing blocks it or auto is off. */
+  /** Why the schedule of this plan can't run; "" when nothing blocks it or auto is off. */
   scheduleBlock: string
 }
 
@@ -932,7 +932,7 @@ export interface PlanItem {
   canReproduce: boolean
   scheduleState: "" | "off" | "scheduled" | "waiting" | "error"
   scheduleError: string
-  /** True when the error is the stored one, so Coba lagi applies. */
+  /** True when the error is the stored one, so Retry applies. */
   scheduleErrorStored: boolean
   /** YYYY-MM-DD, "" for mode now. */
   dueDate: string

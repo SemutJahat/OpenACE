@@ -11,15 +11,16 @@ export const platformLabel = (id: string) => PLATFORM_LABEL[id] ?? id
 const pad = (n: number) => String(n).padStart(2, "0")
 
 /**
- * Status paket: "Belum dipaketkan" tanpa files.json (paket setengah jadi),
- * kalau ada "Dipaketkan <tanggal waktu lokal packedAt>".
+ * Package status: "Not packaged yet" without files.json (a half-made package),
+ * otherwise "Packaged <local date and time of packedAt>".
  */
 export function packedLabel(manifest: Pick<ExportManifest, "packedAt"> | null): string {
-  if (!manifest) return "Belum dipaketkan"
+  if (!manifest) return "Not packaged yet"
   const d = new Date(manifest.packedAt)
-  if (Number.isNaN(d.getTime())) return "Dipaketkan"
-  const date = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
-  return `Dipaketkan ${date} ${pad(d.getHours())}.${pad(d.getMinutes())}`
+  if (Number.isNaN(d.getTime())) return "Packaged"
+  const date = `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`
+  const h12 = d.getHours() % 12 || 12
+  return `Packaged ${date} ${h12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? "AM" : "PM"}`
 }
 
 export function formatBytes(n: number): string {
@@ -31,14 +32,14 @@ export function formatBytes(n: number): string {
     v /= 1024
     i++
   }
-  return `${v.toFixed(1).replace(".", ",")} ${units[i]}`
+  return `${v.toFixed(1)} ${units[i]}`
 }
 
 const UPLOAD_STATUS: Record<string, string> = {
-  queued: "Menunggu",
-  uploading: "Mengunggah",
-  done: "Selesai",
-  failed: "Gagal",
+  queued: "Waiting",
+  uploading: "Uploading",
+  done: "Done",
+  failed: "Failed",
 }
 export const uploadStatusLabel = (s: string) => UPLOAD_STATUS[s] ?? s
 
@@ -51,7 +52,7 @@ export function uploadPercent(u: UploadInfo): number {
 export const isUploadActive = (u: UploadInfo) => u.status === "queued" || u.status === "uploading"
 export const youtubeLink = (videoId: string) => `https://youtu.be/${videoId}`
 
-/** Ganti unggahan dengan id yang sama; yang baru ditaruh paling depan (terbaru dulu). */
+/** Replace the upload with the same id; a new one goes first (newest first). */
 export function upsertUpload(list: UploadInfo[], u: UploadInfo): UploadInfo[] {
   const i = list.findIndex((x) => x.id === u.id)
   if (i < 0) return [u, ...list]
@@ -61,8 +62,8 @@ export function upsertUpload(list: UploadInfo[], u: UploadInfo): UploadInfo[] {
 }
 
 /**
- * Unggahan terbaru (daftar sudah urut terbaru dulu) tampil di bawah tombol
- * unggah supaya hasil klik langsung terlihat; sisanya jadi riwayat.
+ * The latest upload (the list is already newest first) shows under the upload
+ * button so the result of a click is visible at once; the rest is history.
  */
 export function splitUploads(list: UploadInfo[]): { latest: UploadInfo | null; older: UploadInfo[] } {
   return { latest: list[0] ?? null, older: list.slice(1) }

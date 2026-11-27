@@ -12,22 +12,22 @@ test("platformLabel", () => {
   expect(platformLabel("instagram")).toBe("Instagram")
   expect(platformLabel("facebook")).toBe("Facebook")
   expect(platformLabel("tiktok")).toBe("TikTok")
-  expect(platformLabel("lain")).toBe("lain")
+  expect(platformLabel("other")).toBe("other")
 })
 
 test("formatBytes", () => {
   expect(formatBytes(0)).toBe("0 B")
   expect(formatBytes(512)).toBe("512 B")
-  expect(formatBytes(1536)).toBe("1,5 KB")
-  expect(formatBytes(5 * 1024 * 1024)).toBe("5,0 MB")
-  expect(formatBytes(3 * 1024 ** 3)).toBe("3,0 GB")
+  expect(formatBytes(1536)).toBe("1.5 KB")
+  expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB")
+  expect(formatBytes(3 * 1024 ** 3)).toBe("3.0 GB")
 })
 
 test("uploadStatusLabel", () => {
-  expect(uploadStatusLabel("queued")).toBe("Menunggu")
-  expect(uploadStatusLabel("uploading")).toBe("Mengunggah")
-  expect(uploadStatusLabel("done")).toBe("Selesai")
-  expect(uploadStatusLabel("failed")).toBe("Gagal")
+  expect(uploadStatusLabel("queued")).toBe("Waiting")
+  expect(uploadStatusLabel("uploading")).toBe("Uploading")
+  expect(uploadStatusLabel("done")).toBe("Done")
+  expect(uploadStatusLabel("failed")).toBe("Failed")
   expect(uploadStatusLabel("x")).toBe("x")
 })
 
@@ -54,14 +54,14 @@ test("upsertUpload replaces by id and puts new first", () => {
 })
 
 test("packedLabel", () => {
-  expect(packedLabel(null)).toBe("Belum dipaketkan")
-  // Dibuat dari komponen waktu lokal, jadi lolos di zona waktu mana pun.
+  expect(packedLabel(null)).toBe("Not packaged yet")
+  // Built from local time parts, so it passes in any time zone.
   const at = new Date(2026, 10, 22, 9, 5, 30).toISOString()
-  expect(packedLabel({ packedAt: at })).toBe("Dipaketkan 22/11/2026 09.05")
-  expect(packedLabel({ packedAt: "bukan tanggal" })).toBe("Dipaketkan")
+  expect(packedLabel({ packedAt: at })).toBe("Packaged 11/22/2026 9:05 AM")
+  expect(packedLabel({ packedAt: "not a date" })).toBe("Packaged")
 })
 
-test("splitUploads: terbaru di dekat tombol, sisanya riwayat", () => {
+test("splitUploads: the newest next to the button, the rest history", () => {
   expect(splitUploads([])).toEqual({ latest: null, older: [] })
   const a = up({ id: "a" })
   const b = up({ id: "b" })

@@ -1,28 +1,28 @@
 ---
 name: content-planning
-description: "Pakai saat menyusun rencana konten beberapa hari ke depan untuk satu persona brand: judul dan goal per slot, tanpa mengulang judul lama, lalu menyimpannya lewat plan save."
+description: "Use when drafting a content plan for the next few days for one brand persona: a title and goal per slot, without repeating old titles, then saving it with plan save."
 ---
-# Perencanaan konten
+# Content planning
 
-Kerjakan dari bahan di folder `plan/`, lalu simpan rencananya dan tulis laporan.
+Work from the material in the `plan/` folder, then save the plan and write the report.
 
-## Langkah kerja
-1. **Baca bahannya.** Baca `brief.md` (arahan pemilik), `plan/persona.md`, `plan/copywriting.md`, `plan/visual.md`, dan `plan/slots.json` berisi `[{"date": "YYYY-MM-DD", "count": N}]`. Tiap tanggal wajib punya tepat `count` item, tidak lebih dan tidak kurang.
-2. **Pahami persona.** Tangkap bahasa, suara, audiens, dan topik brand dari `plan/persona.md`.
-3. **Opsional: riset topik yang sedang relevan.** Hanya kalau membantu, cari topik terkini lewat pencarian web milikmu sendiri. Tulis apa pun hanya di dalam folder job ini. Lewati langkah ini kalau persona dan arahan pemilik sudah cukup.
-4. **Tulis judul dan goal.** Tiap item punya `title` dan `goal`.
-   - `title` (1-150 karakter) mengikuti pola hook dari `plan/copywriting.md`, dan cocok dengan gaya di `plan/visual.md`.
-   - `goal` (1-500 karakter) menyatakan apa yang dipahami atau dilakukan penonton setelah menonton.
-   - Tulis keduanya dalam bahasa persona, bukan bahasa skill ini.
-5. **Variasikan topik dan hindari judul lama.** Variasikan topik antar hari dan antar slot di hari yang sama. `plan/previous.md` berisi judul yang sudah dipakai rencana lain untuk persona ini (bisa kosong atau tidak ada). Judul baru tidak boleh sama dengan judul di sana, atau dengan judul lain di rencana ini. Judul dibandingkan tanpa beda huruf besar-kecil dan tanpa beda spasi berlebih.
-6. **Tulis dan simpan `plan/plan.json`:**
+## Steps
+1. **Read the material.** Read `brief.md` (the owner's direction), `plan/persona.md`, `plan/copywriting.md`, `plan/visual.md`, and `plan/slots.json` containing `[{"date": "YYYY-MM-DD", "count": N}]`. Each date must have exactly `count` items, no more and no fewer.
+2. **Understand the persona.** Pick up the language, voice, audience, and topics of the brand from `plan/persona.md`.
+3. **Optional: research topics that are relevant right now.** Only if it helps, look up current topics with your own web search. Write anything only inside this job's folder. Skip this step if the persona and the owner's direction are enough.
+4. **Write the titles and goals.** Each item has a `title` and a `goal`.
+   - `title` (1-150 characters) follows the hook pattern from `plan/copywriting.md`, and matches the style in `plan/visual.md`.
+   - `goal` (1-500 characters) states what the viewer understands or does after watching.
+   - Write both in the persona's language, not the language of this skill.
+5. **Vary the topics and avoid old titles.** Vary topics across days and across slots on the same day. `plan/previous.md` holds the titles already used by other plans for this persona (it may be empty or missing). A new title must not equal a title there, or another title in this plan. Titles are compared ignoring case and ignoring extra spaces.
+6. **Write and save `plan/plan.json`:**
    ```json
    [{"date": "YYYY-MM-DD", "title": "...", "goal": "..."}]
    ```
-   Pakai tanggal persis seperti di `slots.json`, satu objek per item. Lalu jalankan `openace plan save --file plan/plan.json`. Server memeriksa dengan ketat: jumlah item per tanggal, tanggal di luar rentang, judul ganda, dan batas panjang. Kalau ditolak, baca pesannya, perbaiki `plan/plan.json`, lalu jalankan perintah yang sama lagi sampai lolos.
-7. **Lapor.** Setelah `plan save` berhasil: `openace report --outcome done --note "rencana konten tersimpan"`.
+   Use the dates exactly as in `slots.json`, one object per item. Then run `openace plan save --file plan/plan.json`. The server checks strictly: the number of items per date, dates out of range, duplicate titles, and length limits. If it is rejected, read the message, fix `plan/plan.json`, and run the same command again until it passes.
+7. **Report.** After `plan save` succeeds: `openace report --outcome done --note "content plan saved"`.
 
-## Aturan
-- Jangan mengarang tanggal di luar `slots.json`.
-- Goal harus spesifik pada satu konten, bukan tujuan brand yang umum.
-- Kalau bahan di `plan/` tidak lengkap atau tidak bisa dibaca, report blocked dengan alasannya.
+## Rules
+- Do not invent dates outside `slots.json`.
+- The goal must be specific to one piece of content, not a general brand goal.
+- If the material in `plan/` is incomplete or unreadable, report blocked with the reason.

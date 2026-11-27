@@ -20,7 +20,7 @@ test("parseReview reads a valid review", () => {
 })
 
 test("parseReview returns null for broken input", () => {
-  expect(parseReview("bukan json")).toBeNull()
+  expect(parseReview("not json")).toBeNull()
   expect(parseReview("[]")).toBeNull()
   expect(parseReview("null")).toBeNull()
   expect(parseReview('{"decision":"mungkin"}')).toBeNull()
@@ -30,7 +30,7 @@ test("parseReview ignores bad fields", () => {
   const r = parseReview(
     JSON.stringify({
       decision: "lolos",
-      scores: { isi: 9, visual: 3.5, teknis: "5", lain: 2 },
+      scores: { isi: 9, visual: 3.5, teknis: "5", other: 2 },
       issues: [{ role: "writer", problem: "", fix: "x" }, "x", { role: "writer", problem: "p", fix: "f" }],
     }),
   )!

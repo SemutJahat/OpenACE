@@ -21,6 +21,7 @@ import {
   type Profile,
 } from "../api"
 import { openNewProduction } from "../nav"
+import { plural } from "@/lib/plural"
 import {
   STEPS,
   canContinue,
@@ -54,22 +55,22 @@ const DONE = STEPS.length
 const TOTAL = STEPS.length + 1
 
 const STEP_INFO: Record<SetupStep | "done", { label: string; title: string; description: string }> = {
-  data: { label: "Data", title: "Folder data", description: "Semua produksi, profil, dan pengaturan OpenACE disimpan di folder ini." },
-  agent: { label: "Agent", title: "Agent", description: "OpenACE menjalankan agent CLI di komputermu. Pasang minimal satu." },
-  profile: { label: "Profil", title: "Profil agent", description: "Profil menentukan agent, model, dan effort yang dipakai peran." },
+  data: { label: "Data", title: "Data folder", description: "All your productions, profiles and OpenACE settings are stored in this folder." },
+  agent: { label: "Agent", title: "Agent", description: "OpenACE runs CLI agents on your computer. Install at least one." },
+  profile: { label: "Profile", title: "Agent profile", description: "A profile sets the agent, model and effort a role uses." },
   keys: {
-    label: "Kunci",
-    title: "Kunci layanan",
-    description: "Kunci disimpan terenkripsi dan tidak pernah ditampilkan kembali.",
+    label: "Keys",
+    title: "Service keys",
+    description: "Keys are stored encrypted and never shown again.",
   },
-  render: { label: "Render", title: "Render", description: "Node.js dan Remotion untuk merender video." },
-  done: { label: "Selesai", title: "Selesai", description: "Ringkasan setup. Langkah yang belum beres muncul sebagai pengingat di dashboard." },
+  render: { label: "Render", title: "Render", description: "Node.js and Remotion, used to render videos." },
+  done: { label: "Done", title: "Done", description: "A summary of your setup. Steps still open show up as reminders on the dashboard." },
 }
 
 const STATE_META: Record<StepState, { label: string; badge: string }> = {
-  ready: { label: "Siap", badge: TONE_BADGE.success },
-  skipped: { label: "Dilewati", badge: TONE_BADGE.neutral },
-  todo: { label: "Belum", badge: TONE_BADGE.warning },
+  ready: { label: "Ready", badge: TONE_BADGE.success },
+  skipped: { label: "Skipped", badge: TONE_BADGE.neutral },
+  todo: { label: "To do", badge: TONE_BADGE.warning },
 }
 
 function StateBadge({ state }: { state: StepState }) {
@@ -89,7 +90,7 @@ function ErrorAlert({ message }: { message: string }) {
   )
 }
 
-/** Full-screen onboarding: five server steps plus Selesai. */
+/** Full-screen onboarding: five server steps plus Done. */
 export default function Setup({ initialStep, onClose }: { initialStep?: SetupStep; onClose: () => void }) {
   const [st, setSt] = useState<SetupStatus | null>(null)
   const [index, setIndex] = useState<number | null>(null)
@@ -162,12 +163,12 @@ export default function Setup({ initialStep, onClose }: { initialStep?: SetupSte
           <div className="flex items-center gap-2">
             <Logo />
             <h1 id="setup-title" className="text-xl font-semibold tracking-tight">
-              Selamat datang di OpenACE
+              Welcome to OpenACE
             </h1>
           </div>
           {index !== null && (
             <span className="text-sm text-muted-foreground tabular-nums">
-              Langkah {index + 1}/{TOTAL}
+              Step {index + 1}/{TOTAL}
             </span>
           )}
         </header>
@@ -178,7 +179,7 @@ export default function Setup({ initialStep, onClose }: { initialStep?: SetupSte
           !error && <Skeleton className="h-64 w-full" />
         ) : (
           <div className="grid flex-1 gap-6 md:grid-cols-[12rem_minmax(0,1fr)]">
-            <nav aria-label="Langkah setup">
+            <nav aria-label="Setup steps">
               <ol className="flex flex-col gap-1">
                 {[...STEPS, "done" as const].map((s, i) => (
                   <li key={s}>
@@ -219,26 +220,26 @@ export default function Setup({ initialStep, onClose }: { initialStep?: SetupSte
 
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
           <Button variant="outline" disabled={busy || !index} onClick={() => setIndex((i) => (i ?? 1) - 1)}>
-            Kembali
+            Back
           </Button>
           <div className="flex flex-wrap gap-2">
             {st ? (
               <Button variant="ghost" disabled={busy} onClick={later}>
-                Nanti saja
+                Later
               </Button>
             ) : (
               <Button variant="ghost" onClick={onClose}>
-                Tutup
+                Close
               </Button>
             )}
             {(step === "keys" || step === "render") && (
               <Button variant="outline" disabled={busy} onClick={() => skip(step)}>
-                Lewati
+                Skip
               </Button>
             )}
             {step && st && (
               <Button disabled={busy || !canContinue(step, st)} onClick={() => setIndex((i) => (i ?? 0) + 1)}>
-                Lanjut
+                Continue
               </Button>
             )}
           </div>
@@ -256,7 +257,7 @@ function DataStep({ st, busy, onConfirm }: { st: SetupStatus; busy: boolean; onC
   async function pick() {
     try {
       const { path } = await pickHome()
-      if (!path) return // dialog dibatalkan
+      if (!path) return // dialog canceled
       if (path === st.home) {
         onConfirm()
         return
@@ -272,7 +273,7 @@ function DataStep({ st, busy, onConfirm }: { st: SetupStatus; busy: boolean; onC
       if ((await waitForSwitch(st.home, getSetup, sleep)) === "failed") {
         // The new folder did not start and the old one runs again.
         setSwitching(false)
-        toast.error("Folder data gagal diganti. OpenACE tetap memakai folder lama.")
+        toast.error("Couldn't switch the data folder. OpenACE is still using the old one.")
         return
       }
       window.location.reload()
@@ -285,26 +286,26 @@ function DataStep({ st, busy, onConfirm }: { st: SetupStatus; busy: boolean; onC
   return (
     <div className="space-y-4">
       <dl className="grid gap-2 rounded-md border p-4 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
-        <dt className="text-muted-foreground">Folder data</dt>
+        <dt className="text-muted-foreground">Data folder</dt>
         <dd className="break-all font-mono text-xs leading-5">{st.home}</dd>
         <dt className="text-muted-foreground">Database</dt>
         <dd>SQLite (openace.db)</dd>
       </dl>
       {st.homeHasData && (
         <p className="text-sm">
-          Folder ini sudah berisi data: <span className="font-medium tabular-nums">{st.productions}</span> produksi.
+          This folder already has data: <span className="font-medium tabular-nums">{plural(st.productions, "production")}</span>.
         </p>
       )}
       {switching ? (
-        <p className="text-sm text-muted-foreground">Menyalakan ulang OpenACE dengan folder baru…</p>
+        <p className="text-sm text-muted-foreground">Restarting OpenACE with the new folder…</p>
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={onConfirm}>
-            Pakai folder ini
+            Use this folder
           </Button>
           {st.desktop && (
             <Button variant="outline" disabled={busy} onClick={pick}>
-              Pilih folder lain
+              Choose another folder
             </Button>
           )}
         </div>
@@ -327,7 +328,7 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
   }, [term])
   useEffect(
     () => () => {
-      if (termId.current) killSession(termId.current).catch(() => {}) // sesi mungkin sudah selesai sendiri
+      if (termId.current) killSession(termId.current).catch(() => {}) // the session may have ended on its own
     },
     [],
   )
@@ -367,14 +368,14 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
   }
 
   function closeTerm() {
-    if (term) killSession(term.id).catch(() => {}) // sesi mungkin sudah selesai sendiri
+    if (term) killSession(term.id).catch(() => {}) // the session may have ended on its own
     setTerm(null)
   }
 
   function copy(text: string) {
     navigator.clipboard.writeText(text).then(
-      () => toast.success("Perintah disalin."),
-      () => toast.error("Gagal menyalin perintah."),
+      () => toast.success("Command copied."),
+      () => toast.error("Couldn't copy the command."),
     )
   }
 
@@ -399,7 +400,7 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{a.name}</h3>
                 <Badge variant="outline" className={readyBadge(a.installed)}>
-                  {a.installed ? `Terpasang${a.version ? ` · v${a.version}` : ""}` : "Belum terpasang"}
+                  {a.installed ? `Installed${a.version ? ` · v${a.version}` : ""}` : "Not installed"}
                 </Badge>
               </div>
               {!a.installed && a.install && (
@@ -408,12 +409,12 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
                     <pre className="min-w-0 flex-1 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs">{a.install}</pre>
                     <Button size="sm" variant="outline" onClick={() => copy(a.install)}>
                       <CopyIcon />
-                      Salin
+                      Copy
                     </Button>
                   </div>
                   {needsNode(a.install) && (
                     <p className={cn("text-xs", TONE_TEXT.warning)}>
-                      Perintah ini butuh npm: pasang Node.js lebih dulu dari{" "}
+                      This command needs npm: install Node.js first from{" "}
                       <a className="underline underline-offset-4" href="https://nodejs.org" target="_blank" rel="noreferrer">
                         nodejs.org
                       </a>
@@ -434,7 +435,7 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
               )}
               {a.installed && a.signIn && (
                 <Button size="sm" variant="outline" disabled={!!term} onClick={() => signin(a)}>
-                  Buka terminal untuk login
+                  Open a terminal to sign in
                 </Button>
               )}
             </div>
@@ -443,19 +444,19 @@ function AgentStep({ st, onChange }: { st: SetupStatus; onChange: () => Promise<
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" disabled={checking} onClick={recheck}>
-          Cek lagi
+          Check again
         </Button>
-        <span className="text-xs text-muted-foreground">Setelah memasang agent, tekan Cek lagi.</span>
+        <span className="text-xs text-muted-foreground">After installing an agent, press Check again.</span>
       </div>
       {term && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm">
-              Login ke <span className="font-medium">{term.name}</span> di terminal ini. OpenACE tidak bisa memastikan
-              agent sudah login.
+              Sign in to <span className="font-medium">{term.name}</span> in this terminal. OpenACE can't confirm
+              the agent is signed in.
             </p>
             <Button size="sm" variant="outline" onClick={closeTerm}>
-              Tutup terminal
+              Close terminal
             </Button>
           </div>
           <div className="flex h-80 flex-col">
@@ -489,7 +490,7 @@ function ProfileStep({ onChange }: { onChange: () => Promise<void> }) {
   async function saved(p: Profile) {
     try {
       const { updated } = await setDefaultProfile(p.id)
-      if (updated > 0) toast.success(`Profil ${p.name} jadi profil default untuk ${updated} peran.`)
+      if (updated > 0) toast.success(`${p.name} is now the default profile for ${plural(updated, "role")}.`)
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -522,11 +523,11 @@ function ProfileStep({ onChange }: { onChange: () => Promise<void> }) {
       {profiles &&
         profiles.length === 0 &&
         (detected.length === 0 ? (
-          <p className={cn("text-sm", TONE_TEXT.warning)}>Belum ada agent terpasang. Kembali ke langkah Agent dulu.</p>
+          <p className={cn("text-sm", TONE_TEXT.warning)}>No agents installed yet. Go back to the Agent step first.</p>
         ) : (
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">
-              Profil pertama dijadikan profil default untuk peran bawaan yang belum punya profil default.
+              Your first profile becomes the default for built-in roles that don't have a default profile yet.
             </p>
             <ProfileForm agents={detected} onSaved={saved} />
           </div>
@@ -536,9 +537,9 @@ function ProfileStep({ onChange }: { onChange: () => Promise<void> }) {
 }
 
 const KEYS = [
-  { id: "gemini", label: "Gemini", hint: "Dianjurkan: dipakai suara Gemini dan mesin gambar bawaan." },
-  { id: "elevenlabs", label: "ElevenLabs", hint: "Opsional: suara ElevenLabs." },
-  { id: "openai", label: "OpenAI", hint: "Opsional: mesin gambar OpenAI." },
+  { id: "gemini", label: "Gemini", hint: "Recommended: used by Gemini voices and the built-in image engine." },
+  { id: "elevenlabs", label: "ElevenLabs", hint: "Optional: ElevenLabs voices." },
+  { id: "openai", label: "OpenAI", hint: "Optional: the OpenAI image engine." },
 ]
 
 function KeysStep({ onChange }: { onChange: () => Promise<void> }) {
@@ -563,8 +564,8 @@ function KeysStep({ onChange }: { onChange: () => Promise<void> }) {
     setSaving(provider)
     try {
       await saveCredential(provider, (values[provider] ?? "").trim())
-      setValues((v) => ({ ...v, [provider]: "" })) // nilai tidak disimpan di UI setelah dikirim
-      toast.success(`Kunci ${label} disimpan.`)
+      setValues((v) => ({ ...v, [provider]: "" })) // the value is not kept in the UI after it is sent
+      toast.success(`${label} key saved.`)
       await load()
       await onChange()
     } catch (e) {
@@ -592,7 +593,7 @@ function KeysStep({ onChange }: { onChange: () => Promise<void> }) {
                       {k.label}
                     </Label>
                     <Badge variant="outline" className={readyBadge(set)}>
-                      {set ? "terisi" : "belum diisi"}
+                      {set ? "set" : "not set"}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">{k.hint}</p>
@@ -611,10 +612,10 @@ function KeysStep({ onChange }: { onChange: () => Promise<void> }) {
                     className="w-56"
                     value={val}
                     onChange={(e) => setValues((v) => ({ ...v, [k.id]: e.target.value }))}
-                    placeholder={set ? "Ganti kunci" : "Tempel kunci"}
+                    placeholder={set ? "Replace key" : "Paste key"}
                   />
                   <Button type="submit" disabled={!val.trim() || saving === k.id}>
-                    Simpan
+                    Save
                   </Button>
                 </form>
               </li>
@@ -632,7 +633,7 @@ function RenderStep({ st }: { st: SetupStatus }) {
     <div className="space-y-4">
       <RemotionSetup />
       {st.steps.render !== "ready" && <p className={cn("text-sm", TONE_TEXT.warning)}>{reminderText("render")}</p>}
-      <p className="text-sm text-muted-foreground">Opsional: yt-dlp untuk mengunduh video referensi.</p>
+      <p className="text-sm text-muted-foreground">Optional: yt-dlp, for downloading reference videos.</p>
       <ClonerPrereqs />
     </div>
   )
@@ -650,7 +651,7 @@ function DoneStep({ st, busy, onCreate }: { st: SetupStatus; busy: boolean; onCr
         ))}
       </ul>
       <Button disabled={busy} onClick={onCreate}>
-        Buat produksi pertama
+        Create your first production
       </Button>
     </div>
   )

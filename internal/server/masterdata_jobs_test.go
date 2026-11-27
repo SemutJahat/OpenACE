@@ -71,7 +71,7 @@ func TestJobAllSkippedCreatesNothing(t *testing.T) {
 	e.seenCopy(t, "Hook tanya", "youtube:dQw4w9WgXcQ")
 	code, r, body := e.startJob(t, "copywriting", map[string]any{"sourceUrls": []string{"https://youtu.be/dQw4w9WgXcQ"}})
 	if code != 200 || !strings.Contains(body, `"job":null`) || len(r.Skipped) != 1 ||
-		r.Skipped[0].Reason != "sudah dianalisis: tersimpan sebagai Hook tanya" || r.Skipped[0].Video != "https://youtu.be/dQw4w9WgXcQ" {
+		r.Skipped[0].Reason != "already analyzed: saved as Hook tanya" || r.Skipped[0].Video != "https://youtu.be/dQw4w9WgXcQ" {
 		t.Fatalf("%d %s", code, body)
 	}
 	if n := e.productionCount(t); n != 0 {
@@ -92,12 +92,15 @@ func TestJobDuplicateLinkForms(t *testing.T) {
 	prof := e.profile(t, "claude")
 	code, r, body := e.startJob(t, "copywriting", map[string]any{"profileId": prof,
 		"sourceUrls": []string{"https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}})
-	if code != 201 || r.Job["title"] != "Analisis copywriting: 1 video" || len(r.Skipped) != 1 || r.Skipped[0].Reason != "ganda" ||
+	if code != 201 || r.Job["title"] != "copywriting analysis: 1 video" || len(r.Skipped) != 1 || r.Skipped[0].Reason != "duplicate" ||
 		r.Skipped[0].Video != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
 		t.Fatalf("%d %s", code, body)
 	}
 	if urls, _ := r.Job["sourceUrls"].([]any); len(urls) != 1 || urls[0] != "https://youtu.be/dQw4w9WgXcQ" {
 		t.Fatalf("sourceUrls %v", r.Job["sourceUrls"])
+	}
+	if r.Job["language"] != "en" {
+		t.Fatalf("job language %v, want en", r.Job["language"])
 	}
 }
 
@@ -116,12 +119,12 @@ func TestJobPartialSkipBrief(t *testing.T) {
 		t.Fatal(err)
 	}
 	brief := string(b)
-	v, d := strings.Index(brief, "## Video"), strings.Index(brief, "## Dilewati")
+	v, d := strings.Index(brief, "## Video"), strings.Index(brief, "## Skipped")
 	if v < 0 || d < v {
 		t.Fatalf("brief:\n%s", brief)
 	}
 	if !strings.Contains(brief[v:d], "https://youtu.be/bbbbbbbbbbb") || strings.Contains(brief[v:d], "aaaaaaaaaaa") ||
-		!strings.Contains(brief[d:], "https://youtu.be/aaaaaaaaaaa: sudah dianalisis: tersimpan sebagai Lama") {
+		!strings.Contains(brief[d:], "https://youtu.be/aaaaaaaaaaa: already analyzed: saved as Lama") {
 		t.Fatalf("brief:\n%s", brief)
 	}
 	// The job is not a content production.
@@ -146,7 +149,7 @@ func TestJobRunningKeysAndFailedRelease(t *testing.T) {
 	}
 	code, r, b := e.startJob(t, "copywriting", map[string]any{"profileId": prof,
 		"sourceUrls": []string{"https://www.youtube.com/shorts/dQw4w9WgXcQ"}})
-	if code != 200 || r.Job != nil || len(r.Skipped) != 1 || r.Skipped[0].Reason != "sedang dianalisis" {
+	if code != 200 || r.Job != nil || len(r.Skipped) != 1 || r.Skipped[0].Reason != "being analyzed" {
 		t.Fatalf("again: %d %s", code, b)
 	}
 	// Another kind is not blocked by it.
@@ -172,7 +175,7 @@ func TestJobVisualThresholds(t *testing.T) {
 	e := jobEnv(t)
 	prof := e.profile(t, "claude")
 	code, r, b := e.startJob(t, "visual", map[string]any{"profileId": prof, "sourceUrls": []string{"https://youtu.be/aaaaaaaaaaa"}})
-	if code != 400 || r.Error != "gaya visual butuh minimal 2 video" {
+	if code != 400 || r.Error != "a visual style needs at least 2 videos" {
 		t.Fatalf("one: %d %s", code, b)
 	}
 	if err := e.srv.cfg.Store.RecordSeen(context.Background(), "visual", []string{"youtube:aaaaaaaaaaa"}, "same", "x"); err != nil {
@@ -180,8 +183,8 @@ func TestJobVisualThresholds(t *testing.T) {
 	}
 	code, r, b = e.startJob(t, "visual", map[string]any{"profileId": prof,
 		"sourceUrls": []string{"https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"}})
-	if code != 400 || r.Error != "gaya visual butuh minimal 2 video baru" || len(r.Skipped) != 1 ||
-		!strings.HasPrefix(r.Skipped[0].Reason, "sudah dianalisis") {
+	if code != 400 || r.Error != "a visual style needs at least 2 new videos" || len(r.Skipped) != 1 ||
+		!strings.HasPrefix(r.Skipped[0].Reason, "already analyzed") {
 		t.Fatalf("one new: %d %s", code, b)
 	}
 	var many []string
@@ -189,11 +192,11 @@ func TestJobVisualThresholds(t *testing.T) {
 		many = append(many, fmt.Sprintf("https://youtu.be/vid%08d", i))
 	}
 	code, r, b = e.startJob(t, "visual", map[string]any{"profileId": prof, "sourceUrls": many})
-	if code != 400 || r.Error != "paling banyak 10 video per job" {
+	if code != 400 || r.Error != "at most 10 videos per job" {
 		t.Fatalf("eleven: %d %s", code, b)
 	}
 	code, r, b = e.startJob(t, "copywriting", map[string]any{"profileId": prof, "sourceUrls": []string{" "}})
-	if code != 400 || r.Error != "tambahkan minimal satu video" {
+	if code != 400 || r.Error != "add at least one video" {
 		t.Fatalf("none: %d %s", code, b)
 	}
 	code, _, b = e.startJob(t, "copywriting", map[string]any{"profileId": prof, "sourceUrls": []string{"https://example.com/v"}})
@@ -206,11 +209,11 @@ func TestJobVisualThresholds(t *testing.T) {
 	// Two new ones start a job titled for Visual, with the style name.
 	code, r, b = e.startJob(t, "visual", map[string]any{"profileId": prof, "name": "Cat air",
 		"sourceUrls": []string{"https://youtu.be/bbbbbbbbbbb", "https://youtu.be/ccccccccccc"}})
-	if code != 201 || r.Job["title"] != "Analisis visual: 2 video" || r.Job["kind"] != "visual" || r.Tasks[0]["roleId"] != "visual-analyst" {
+	if code != 201 || r.Job["title"] != "visual analysis: 2 videos" || r.Job["kind"] != "visual" || r.Tasks[0]["roleId"] != "visual-analyst" {
 		t.Fatalf("two: %d %s", code, b)
 	}
 	brief, _ := os.ReadFile(filepath.Join(jobDir(t, r), "brief.md"))
-	if !strings.Contains(string(brief), "## Nama gaya\n\nCat air") {
+	if !strings.Contains(string(brief), "## Style name\n\nCat air") {
 		t.Fatalf("brief:\n%s", brief)
 	}
 }
@@ -245,7 +248,7 @@ func TestJobUploadWithoutHash(t *testing.T) {
 	stripUploadHash(t, e, old.Token)
 	code, r, b := e.startJob(t, "copywriting", map[string]any{"profileId": prof, "sourceVideos": []string{old.Token}})
 	if code != 200 || r.Job != nil || len(r.Skipped) != 1 || r.Skipped[0].Video != "lama.mp4" ||
-		r.Skipped[0].Reason != "sudah dianalisis: tersimpan sebagai Unggahan lama" {
+		r.Skipped[0].Reason != "already analyzed: saved as Unggahan lama" {
 		t.Fatalf("%d %s", code, b)
 	}
 	// The skipped upload is kept, so its token still works.
@@ -260,7 +263,7 @@ func TestJobUploadWithoutHash(t *testing.T) {
 	c := e.uploadOK(t, "c.mp4", other)
 	stripUploadHash(t, e, a.Token)
 	code, r, b = e.startJob(t, "copywriting", map[string]any{"profileId": prof, "sourceVideos": []string{a.Token, c.Token}})
-	if code != 201 || len(r.Skipped) != 1 || r.Skipped[0].Video != "c.mp4" || r.Skipped[0].Reason != "ganda" {
+	if code != 201 || len(r.Skipped) != 1 || r.Skipped[0].Video != "c.mp4" || r.Skipped[0].Reason != "duplicate" {
 		t.Fatalf("pair: %d %s", code, b)
 	}
 	vids, _ := r.Job["sourceVideos"].([]any)
@@ -293,7 +296,7 @@ func TestJobTeamMissing(t *testing.T) {
 	}
 	code, r, b := e.startJob(t, "visual", map[string]any{"profileId": prof,
 		"sourceUrls": []string{"https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"}})
-	if code != http.StatusConflict || r.Error != "team analisis-visual tidak ada; jalankan ulang OpenACE untuk memulihkannya" {
+	if code != http.StatusConflict || r.Error != "team analisis-visual does not exist; restart OpenACE to restore it" {
 		t.Fatalf("%d %s", code, b)
 	}
 }
@@ -302,11 +305,11 @@ func TestJobProfile(t *testing.T) {
 	e := jobEnv(t)
 	urls := []string{"https://youtu.be/aaaaaaaaaaa"}
 	code, r, b := e.startJob(t, "copywriting", map[string]any{"sourceUrls": urls})
-	if code != 400 || r.Error != "pilih profil agent" {
+	if code != 400 || r.Error != "choose an agent profile" {
 		t.Fatalf("none: %d %s", code, b)
 	}
 	code, r, b = e.startJob(t, "copywriting", map[string]any{"sourceUrls": urls, "profileId": "nope"})
-	if code != 400 || r.Error != "profil tidak ditemukan" {
+	if code != 400 || r.Error != "profile not found" {
 		t.Fatalf("unknown: %d %s", code, b)
 	}
 	if n := e.productionCount(t); n != 0 {

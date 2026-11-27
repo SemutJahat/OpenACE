@@ -90,7 +90,7 @@ func TestCopywritingSaveDuplicateStyle(t *testing.T) {
 	writeProdFile(t, it.dir, "analysis/sig.json",
 		`{"hookType":"  pertanyaan ","structure":["hook","MASALAH","solusi "],"ctaPattern":"klik   LINK","length":"short"}`)
 	code, body := copySave(e, t, it, b, "Kembar")
-	if code != http.StatusConflict || !strings.Contains(body, "sama dengan Hook tanya") {
+	if code != http.StatusConflict || !strings.Contains(body, "same as Hook tanya") {
 		t.Fatalf("duplicate: %d %s", code, body)
 	}
 }
@@ -114,7 +114,7 @@ func TestCopywritingSaveDropsBlankStructure(t *testing.T) {
 	}
 	// The same structure without blanks is the same format.
 	writeProdFile(t, it.dir, "analysis/sig.json", `{"hookType":"Pertanyaan","structure":["Hook","CTA"],"ctaPattern":"Klik link","length":"short"}`)
-	if code, body := copySave(e, t, it, b, "Kembar"); code != http.StatusConflict || !strings.Contains(body, "sama dengan Hook tanya") {
+	if code, body := copySave(e, t, it, b, "Kembar"); code != http.StatusConflict || !strings.Contains(body, "same as Hook tanya") {
 		t.Fatalf("duplicate: %d %s", code, body)
 	}
 }
@@ -228,7 +228,7 @@ func TestVisualSaveCopiesFrames(t *testing.T) {
 	it2 := e.roleTask(t, "visual-analyst")
 	visualFiles(t, it2)
 	code, body = e.agentCall(t, "visual-save", visualBody(it2, map[string]any{"artStyle": " pixar-style  3d", "sources": []string{"source/youtube-b", "source/youtube-c"}}))
-	if code != http.StatusConflict || !strings.Contains(body, "sama dengan Pixar") {
+	if code != http.StatusConflict || !strings.Contains(body, "same as Pixar") {
 		t.Fatalf("again: %d %s", code, body)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(root, "visual")); len(ents) != 1 {
@@ -262,7 +262,7 @@ func TestVisualSaveOnePerJob(t *testing.T) {
 		t.Fatalf("first: %d %s", code, body)
 	}
 	code, body := e.agentCall(t, "visual-save", visualBody(it, map[string]any{"name": "Lain", "artStyle": "Lain", "sources": []string{"source/youtube-b", "source/youtube-c"}}))
-	if code != 400 || !strings.Contains(body, "job ini sudah menyimpan satu gaya visual") {
+	if code != 400 || !strings.Contains(body, "this job has already saved a visual style") {
 		t.Fatalf("second: %d %s", code, body)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(root, "visual")); len(ents) != 1 {
@@ -290,7 +290,7 @@ func TestVisualSaveNeedsTwoSources(t *testing.T) {
 	it := e.roleTask(t, "visual-analyst")
 	visualFiles(t, it)
 	writeProdFile(t, it.dir, "source/youtube-a2/meta.json", `{"platform":"youtube","id":"aaaaaaaaaaa"}`)
-	const msg = "gaya visual butuh minimal 2 video sumber dengan tampilan yang sama"
+	const msg = "a visual style needs at least 2 source videos with the same look"
 	for name, srcs := range map[string][]string{
 		"one":      {"source/youtube-a"},
 		"repeated": {"source/youtube-a", "source/youtube-a2"},
@@ -336,7 +336,7 @@ func TestSkipRecordsSame(t *testing.T) {
 	if code != 200 || c.Status != "sudah" || c.Result != "same" || c.EntryName != "Pixar" || c.EntryID != id {
 		t.Fatalf("check: %d %s", code, body)
 	}
-	if code, body = e.agentCall(t, "visual-skip", it.body(map[string]any{"sources": []string{"source/youtube-c"}, "sameAs": "nope"})); code != 400 || !strings.Contains(body, "entri nope tidak ada") {
+	if code, body = e.agentCall(t, "visual-skip", it.body(map[string]any{"sources": []string{"source/youtube-c"}, "sameAs": "nope"})); code != 400 || !strings.Contains(body, "entry nope does not exist") {
 		t.Fatalf("nope: %d %s", code, body)
 	}
 }

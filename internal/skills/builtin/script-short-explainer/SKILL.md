@@ -1,35 +1,35 @@
 ---
 name: script-short-explainer
-description: "Pakai saat menulis naskah video pendek vertikal bergaya penjelasan (explainer) berdurasi 30 sampai 60 detik dari bahan riset."
+description: "Use when writing a script for a short vertical explainer-style video of 30 to 60 seconds from research material."
 ---
-# Naskah explainer pendek
+# Short explainer script
 
-## Langkah kerja
-1. Baca `research/research.md` dan brief. Pilih satu ide utama saja.
-2. Tulis hook 1 kalimat (maks 12 kata) yang berupa pertanyaan, angka mengejutkan, atau klaim berani. Harus kuat dalam 3 detik pertama.
-3. Susun 3 sampai 5 poin isi. Tiap poin: satu fakta, satu penjelasan sederhana, satu gambaran.
-4. Tutup dengan satu kalimat simpulan dan ajakan (simpan, ikuti, komentar).
-5. Hitung durasi: 2,5 sampai 3 kata per detik. Target total 30 sampai 60 detik, maksimal 90 detik.
-6. Bagi menjadi adegan 3 sampai 8 detik. Detail pembagian ada di skill `storyboard-format`.
+## Steps
+1. Read `research/research.md` and the brief. Pick only one main idea.
+2. Write a 1-sentence hook (max 12 words) that is a question, a surprising number, or a bold claim. It must be strong within the first 3 seconds.
+3. Build 3 to 5 body points. Each point: one fact, one simple explanation, one picture.
+4. Close with one sentence of conclusion and a call to action (save, follow, comment).
+5. Calculate the duration: 2.5 to 3 words per second. Target a total of 30 to 60 seconds, at most 90 seconds.
+6. Split it into scenes of 3 to 8 seconds. The details of the split are in the `storyboard-format` skill.
 
 ## Output
 - `script/script.md`:
 ```
-# <judul>
-Durasi perkiraan: <detik> detik | Jumlah kata: <n>
+# <title>
+Estimated duration: <seconds> seconds | Word count: <n>
 ## Hook
-## Isi
-## Penutup
+## Body
+## Closing
 ```
-- `script/storyboard.json` (lihat `storyboard-format`).
+- `script/storyboard.json` (see `storyboard-format`).
 
-## Gaya
-- Kalimat pendek, bahasa lisan, tanpa istilah yang tidak dijelaskan.
-- Satu adegan, satu gagasan. Hindari paragraf panjang.
-- Teks layar memperkuat narasi, bukan menyalinnya kata demi kata.
-- Teks narasi harus bisa dibaca mesin TTS: tulis angka dan singkatan dengan ejaan yang diucapkan.
+## Style
+- Short sentences, spoken language, no term left unexplained.
+- One scene, one idea. Avoid long paragraphs.
+- On-screen text reinforces the narration, it does not copy it word for word.
+- The narration text must be readable by a TTS engine: write numbers and abbreviations as they are spoken.
 
-## Selesai
+## Finish
 `openace artifact put script/script.md`
 `openace artifact put script/storyboard.json`
-`openace report --outcome done --note "naskah N detik, M adegan"`
+`openace report --outcome done --note "script N seconds, M scenes"`

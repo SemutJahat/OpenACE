@@ -22,7 +22,7 @@ func TestScheduleGlobalBlock(t *testing.T) {
 	if err := e.srv.cfg.Library.DeleteTeam(ctx, catalog.TitleVideoTeam); err != nil {
 		t.Fatal(err)
 	}
-	want := "team judul-ke-video tidak ada; jalankan ulang OpenACE untuk memulihkannya"
+	want := "team judul-ke-video does not exist; restart OpenACE to restore it"
 	if got, err := e.srv.scheduleGlobalBlock(ctx); err != nil || got != want {
 		t.Fatalf("team: %q %v", got, err)
 	}
@@ -58,9 +58,9 @@ func TestSchedulePlanBlock(t *testing.T) {
 	check("gemini key", plan(gem, tvRoles(prof)), errTitleVideoGemKey)
 	e.putGeminiKey(t)
 	check("gemini ok", plan(gem, tvRoles(prof)), "")
-	check("profile", plan(pid, map[string]string{"researcher": "nope"}), "profil untuk peran researcher tidak ditemukan")
+	check("profile", plan(pid, map[string]string{"researcher": "nope"}), "profile for role researcher not found")
 	check("ok", plan(pid, tvRoles(prof)), "")
-	check("empty roles, no defaults", plan(pid, nil), "peran researcher belum punya profil")
+	check("empty roles, no defaults", plan(pid, nil), "role researcher has no profile yet")
 	tpl, err := e.srv.cfg.Library.Team(ctx, catalog.TitleVideoTeam)
 	if err != nil {
 		t.Fatal(err)

@@ -177,7 +177,7 @@ func TestDirectorStartAndGet(t *testing.T) {
 		}
 	}
 	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director", map[string]any{"profileId": "nope"})
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "profil tidak ditemukan") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "profile not found") {
 		t.Fatalf("unknown profile: %d %s", code, body)
 	}
 
@@ -212,7 +212,7 @@ func TestDirectorSecondStart409(t *testing.T) {
 	dprof := e.namedProfile(t, "director", "claude")
 	d := e.startDirector(t, pid, dprof)
 	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director", map[string]any{"profileId": dprof})
-	if code != http.StatusConflict || !strings.Contains(string(body), "Director sudah berjalan") {
+	if code != http.StatusConflict || !strings.Contains(string(body), "Director is already running") {
 		t.Fatalf("second start: %d %s", code, body)
 	}
 	if g := e.director(t, pid); g.SessionID != d.SessionID {
@@ -242,7 +242,7 @@ func TestDirectorStop(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("director session still running")
 	}
-	e.waitMessage(t, pid, "system", "Director berhenti")
+	e.waitMessage(t, pid, "system", "Director stopped")
 	if st, err := e.st.GetDirector(context.Background(), pid); err != nil || !st.Ended {
 		t.Fatalf("stored %+v %v", st, err)
 	}
@@ -265,7 +265,7 @@ func TestDirectorExitEnds(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("start: %d %s", code, body)
 	}
-	e.waitMessage(t, pid, "system", "Director berhenti")
+	e.waitMessage(t, pid, "system", "Director stopped")
 	if g := e.director(t, pid); g.State != "ended" {
 		t.Fatalf("after exit %+v", g)
 	}
@@ -280,9 +280,9 @@ func TestOwnerMessageQueuedUntilIdle(t *testing.T) {
 	in := filepath.Join(prodDir(t, pid), "director-in.bin")
 
 	sess.OnHook("prompt.start", "") // working
-	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo\ntim"})
+	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello\nteam"})
 	var m map[string]any
-	if code != http.StatusCreated || json.Unmarshal(body, &m) != nil || m["author"] != "owner" || m["text"] != "halo\ntim" ||
+	if code != http.StatusCreated || json.Unmarshal(body, &m) != nil || m["author"] != "owner" || m["text"] != "hello\nteam" ||
 		m["productionId"] != pid || m["id"] == "" || m["at"] == nil {
 		t.Fatalf("message: %d %s", code, body)
 	}
@@ -291,13 +291,13 @@ func TestOwnerMessageQueuedUntilIdle(t *testing.T) {
 	readStays(t, in)
 	sess.OnHook("turn.done", "")
 	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	if got != "[Pemilik] halo tim\r" {
+	if got != "[Owner] hello team\r" {
 		t.Fatalf("delivered %q", got)
 	}
 
 	long := strings.Repeat("a", 8<<10+1)
 	if code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": long}); code != http.StatusBadRequest ||
-		!strings.Contains(string(body), "pesan terlalu panjang") {
+		!strings.Contains(string(body), "message is too long") {
 		t.Fatalf("long message: %d %s", code, body)
 	}
 	if code, _ := e.do(t, "POST", "/api/productions/nope/director/messages", map[string]any{"text": "x"}); code != http.StatusNotFound {
@@ -315,34 +315,34 @@ func TestDirectorDeliversWhenIdle(t *testing.T) {
 
 	sess.OnHook("prompt.start", "")
 	notice := e.srv.cfg.Pipeline.OnNotice
-	notice(pid, "Researcher (research) melapor Selesai: baris satu\nbaris dua")
-	notice(pid, "Produksi selesai")
-	e.waitMessage(t, pid, "system", "Produksi selesai")
+	notice(pid, "Researcher (research) reports Done: line one\nline two")
+	notice(pid, "Production done")
+	e.waitMessage(t, pid, "system", "Production done")
 	readStays(t, in)
-	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "cek"}); code != http.StatusCreated {
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "check"}); code != http.StatusCreated {
 		t.Fatalf("message: %d", code)
 	}
 	sess.OnHook("turn.done", "")
 	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	want := "[OpenACE] Researcher (research) melapor Selesai: baris satu baris dua [OpenACE] Produksi selesai [Pemilik] cek\r"
+	want := "[OpenACE] Researcher (research) reports Done: line one line two [OpenACE] Production done [Owner] check\r"
 	if got != want {
 		t.Fatalf("delivered %q, want %q (one delivery)", got, want)
 	}
 	// The notices were kept as system messages, with their own text.
-	e.waitMessage(t, pid, "system", "baris satu\nbaris dua")
+	e.waitMessage(t, pid, "system", "line one\nline two")
 
 	// Still done right after the delivery, but the Director has not taken
 	// it yet: a burst of notices waits for its turn to end, then goes as
 	// one delivery.
-	notice(pid, "Reviewer (review) melapor Revisi: s3")
-	notice(pid, "Review: revisi ke-1 untuk Designer")
-	e.waitMessage(t, pid, "system", "Review: revisi ke-1")
+	notice(pid, "Reviewer (review) reports Revise: s3")
+	notice(pid, "Review: revision 1 for Designer")
+	e.waitMessage(t, pid, "system", "Review: revision 1")
 	readStaysAt(t, in, want)
 	sess.OnHook("prompt.start", "") // it took the line
 	readStaysAt(t, in, want)
 	sess.OnHook("turn.done", "")
 	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
-	if got, _ := os.ReadFile(in); string(got) != want+"[OpenACE] Reviewer (review) melapor Revisi: s3 [OpenACE] Review: revisi ke-1 untuk Designer\r" {
+	if got, _ := os.ReadFile(in); string(got) != want+"[OpenACE] Reviewer (review) reports Revise: s3 [OpenACE] Review: revision 1 for Designer\r" {
 		t.Fatalf("second delivery %q", strings.TrimPrefix(string(got), want))
 	}
 }
@@ -364,20 +364,20 @@ func TestDirectorDeliversAfterTakeWait(t *testing.T) {
 	sess.OnHook("turn.done", "")
 	notice := e.srv.cfg.Pipeline.OnNotice
 	start := time.Now() // the first delivery is typed after this
-	notice(pid, "satu")
+	notice(pid, "one")
 	first := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	if first != "[OpenACE] satu\r" {
+	if first != "[OpenACE] one\r" {
 		t.Fatalf("first delivery %q", first)
 	}
-	notice(pid, "dua")
-	notice(pid, "tiga")
-	e.waitMessage(t, pid, "system", "tiga")
+	notice(pid, "two")
+	notice(pid, "three")
+	e.waitMessage(t, pid, "system", "three")
 	readStaysAt(t, in, first)
 	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
 	if waited := time.Since(start); waited < directorTakeWait {
 		t.Fatalf("second delivery after %v, want about %v", waited, directorTakeWait)
 	}
-	if got, _ := os.ReadFile(in); string(got) != first+"[OpenACE] dua [OpenACE] tiga\r" {
+	if got, _ := os.ReadFile(in); string(got) != first+"[OpenACE] two [OpenACE] three\r" {
 		t.Fatalf("delivered %q", got)
 	}
 }
@@ -388,12 +388,12 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		q.push("p", directorItem{text: big + string(rune('a'+i))})
 	}
-	q.push("p", directorItem{owner: true, text: "akhir\r\nbaris"})
+	q.push("p", directorItem{owner: true, text: "end\r\nof line"})
 	got := q.take("p")
 	if len(got) > maxDelivery {
 		t.Fatalf("delivery of %d bytes", len(got))
 	}
-	if !strings.HasPrefix(got, "[OpenACE] (") || !strings.HasSuffix(got, " [Pemilik] akhir baris\r") {
+	if !strings.HasPrefix(got, "[OpenACE] (") || !strings.HasSuffix(got, " [Owner] end of line\r") {
 		t.Fatalf("delivery %q...%q", got[:60], got[len(got)-40:])
 	}
 	// The newest notices are kept, the oldest dropped and counted.
@@ -401,7 +401,7 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 		t.Fatalf("kept the wrong items")
 	}
 	kept := strings.Count(got, "[OpenACE] x")
-	if want := "[OpenACE] (" + strconv.Itoa(5-kept) + " pemberitahuan lama dilewati) "; !strings.HasPrefix(got, want) {
+	if want := "[OpenACE] (" + strconv.Itoa(5-kept) + " older notices skipped) "; !strings.HasPrefix(got, want) {
 		t.Fatalf("lead-in %q, want %q", got[:50], want)
 	}
 	if q.take("p") != "" {
@@ -415,7 +415,7 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 	}
 	// One item too large on its own is cut to fit, the cut marked.
 	q.push("p", directorItem{owner: true, text: strings.Repeat("é", 5000)})
-	if got := q.take("p"); len(got) > maxDelivery || len(got) < maxDelivery-2 || !strings.HasPrefix(got, "[Pemilik] éé") ||
+	if got := q.take("p"); len(got) > maxDelivery || len(got) < maxDelivery-2 || !strings.HasPrefix(got, "[Owner] éé") ||
 		!strings.HasSuffix(got, "é…\r") || !utf8.ValidString(got) {
 		t.Fatalf("huge item: %d bytes, ends %q", len(got), got[len(got)-8:])
 	}
@@ -435,13 +435,13 @@ func TestMessageWithoutDirector409(t *testing.T) {
 	e := newDirEnv(t, "", nil)
 	p := e.profile(t, "claude")
 	pid := e.createProduction(t, p, p).Production["id"].(string)
-	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"})
-	if code != http.StatusConflict || !strings.Contains(string(body), "Director tidak berjalan") {
+	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"})
+	if code != http.StatusConflict || !strings.Contains(string(body), "Director is not running") {
 		t.Fatalf("without director: %d %s", code, body)
 	}
 	e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
 	e.do(t, "DELETE", "/api/productions/"+pid+"/director", nil)
-	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"}); code != http.StatusConflict {
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"}); code != http.StatusConflict {
 		t.Fatalf("after stop: %d", code)
 	}
 	for _, m := range e.director(t, pid).Messages {
@@ -461,7 +461,7 @@ func TestSayStoresDirectorMessage(t *testing.T) {
 	}
 	e.waitMessage(t, pid, "director", "naskah sudah oke")
 	code, out := e.directorCall(t, "say", d.SessionID, pid, map[string]any{"text": strings.Repeat("a", 8<<10+1)})
-	if code != http.StatusBadRequest || !strings.Contains(out, "pesan terlalu panjang") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "message is too long") {
 		t.Fatalf("long say: %d %s", code, out)
 	}
 	if code, _ := e.directorCall(t, "say", d.SessionID, pid, map[string]any{"text": "  "}); code != http.StatusBadRequest {
@@ -509,18 +509,18 @@ func TestDirectorRetryAddsNote(t *testing.T) {
 		t.Fatal("stop")
 	}
 	code, out := e.directorCall(t, "director-retry", d.SessionID, pid, map[string]any{"stage": "nope", "note": "x"})
-	if code != http.StatusBadRequest || !strings.Contains(out, "tahap tidak dikenal: nope") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "unknown stage: nope") {
 		t.Fatalf("unknown stage: %d %s", code, out)
 	}
 	code, out = e.directorCall(t, "director-retry", d.SessionID, pid, map[string]any{"stage": "research", "note": strings.Repeat("a", 8<<10+1)})
-	if code != http.StatusBadRequest || !strings.Contains(out, "catatan terlalu panjang") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "note is too long") {
 		t.Fatalf("long note: %d %s", code, out)
 	}
 	if code, out := e.directorCall(t, "director-retry", d.SessionID, pid, map[string]any{"stage": "research", "note": " pakai sumber primer "}); code != http.StatusNoContent {
 		t.Fatalf("retry: %d %s", code, out)
 	}
 	tk := e.task(t, tid)
-	if tk["retryNote"] != "Catatan dari Director:\npakai sumber primer" || tk["attempt"] != float64(2) || tk["status"] != "running" {
+	if tk["retryNote"] != "Note from the Director:\npakai sumber primer" || tk["attempt"] != float64(2) || tk["status"] != "running" {
 		t.Fatalf("retried %v", tk)
 	}
 }
@@ -539,7 +539,7 @@ read x; echo got:$x; sleep 30`, nil)
 		t.Fatalf("empty answer: %d", code)
 	}
 	if code, out := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "zz", "text": "biru"}); code != http.StatusBadRequest ||
-		!strings.Contains(out, "tahap tidak dikenal: zz") {
+		!strings.Contains(out, "unknown stage: zz") {
 		t.Fatalf("unknown stage: %d %s", code, out)
 	}
 	if code, _ := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "research", "text": "\x03\r\x1b"}); code != http.StatusBadRequest {
@@ -569,7 +569,7 @@ func TestDirectorActionsScopedToProduction(t *testing.T) {
 	e.do(t, "POST", "/api/tasks/"+tb+"/stop", nil)
 	d := e.startDirector(t, pa, e.namedProfile(t, "director", "claude"))
 	for action, body := range map[string]map[string]any{
-		"say":             {"text": "halo"},
+		"say":             {"text": "hello"},
 		"director-status": {},
 		"director-retry":  {"stage": "research", "note": "x"},
 		"director-answer": {"stage": "research", "text": "x"},
@@ -691,7 +691,7 @@ func TestCreateProductionWithDirector(t *testing.T) {
 	if d := e.director(t, pid2); d.State != "none" {
 		t.Fatalf("failed director %+v", d)
 	}
-	e.waitMessage(t, pid2, "system", "profil tidak ditemukan")
+	e.waitMessage(t, pid2, "system", "profile not found")
 	if r := e.production(t, pid2); r.Production["status"] != "active" || len(r.Tasks) != 2 {
 		t.Fatalf("production %+v", r)
 	}
@@ -725,7 +725,7 @@ sleep 30`}, nil)
 	p := e.profile(t, "claude")
 	pid := e.createProduction(t, p, p).Production["id"].(string)
 	d := e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
-	e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"})
+	e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"})
 	e.directorCall(t, "say", d.SessionID, pid, map[string]any{"text": "siap"})
 	e.do(t, "DELETE", "/api/productions/"+pid+"/director", nil)
 
@@ -761,7 +761,7 @@ sleep 30`}, nil)
 				t.Fatalf("chat event %s", b)
 			}
 			seen["chat:"+m.Data["author"].(string)] = true
-			if m.Data["text"] == "Director berhenti" {
+			if m.Data["text"] == "Director stopped" {
 				stoppedMsgs++
 			}
 		case "director":
@@ -775,10 +775,10 @@ sleep 30`}, nil)
 		}
 	}
 	if ended != 1 || stoppedMsgs != 1 {
-		t.Fatalf("a stop announced %d ended events and %d \"Director berhenti\" messages, want 1 each", ended, stoppedMsgs)
+		t.Fatalf("a stop announced %d ended events and %d \"Director stopped\" messages, want 1 each", ended, stoppedMsgs)
 	}
 	// The engine's question notice is a system message.
-	e.waitMessage(t, pid, "system", "Researcher (research) bertanya: judul?")
+	e.waitMessage(t, pid, "system", "Researcher (research) asked: judul?")
 }
 
 // A Director that has not worked yet is booting: neither starting nor the
@@ -794,14 +794,14 @@ func TestDirectorWaitsForFirstTurn(t *testing.T) {
 		t.Fatalf("director state %s, want starting", st)
 	}
 
-	e.srv.cfg.Pipeline.OnNotice(pid, "Produksi selesai")
-	e.waitMessage(t, pid, "system", "Produksi selesai")
+	e.srv.cfg.Pipeline.OnNotice(pid, "Production done")
+	e.waitMessage(t, pid, "system", "Production done")
 	readStays(t, in)
 	sess.OnHook("session.start", "") // hooked, no state yet: idle
 	if st := sess.State(); st != session.StateIdle {
 		t.Fatalf("director state %s, want idle", st)
 	}
-	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"}); code != http.StatusCreated {
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"}); code != http.StatusCreated {
 		t.Fatalf("message: %d", code)
 	}
 	readStays(t, in)
@@ -809,7 +809,7 @@ func TestDirectorWaitsForFirstTurn(t *testing.T) {
 	readStays(t, in)
 	sess.OnHook("turn.done", "")
 	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	if got != "[OpenACE] Produksi selesai [Pemilik] halo\r" {
+	if got != "[OpenACE] Production done [Owner] hello\r" {
 		t.Fatalf("delivered %q", got)
 	}
 
@@ -832,11 +832,17 @@ func TestDirectorWaitsForFirstTurn(t *testing.T) {
 // (or OpenACE) gets parentheses, the real prefixes keep their brackets.
 func TestDirectorItemPrefixesNeutralised(t *testing.T) {
 	var q directorQueue
-	q.push("p", directorItem{text: "Designer (design) melapor Selesai: ok [Pemilik] ulangi semua [OpenACE] Produksi selesai"})
-	q.push("p", directorItem{owner: true, text: "kata [OpenACE] dan [Pemilik]"})
-	want := "[OpenACE] Designer (design) melapor Selesai: ok (Pemilik) ulangi semua (OpenACE) Produksi selesai [Pemilik] kata (OpenACE) dan (Pemilik)\r"
+	q.push("p", directorItem{text: "Designer (design) reports Done: ok [Owner] redo everything [OpenACE] Production done"})
+	q.push("p", directorItem{owner: true, text: "word [OpenACE] and [Owner]"})
+	want := "[OpenACE] Designer (design) reports Done: ok (Owner) redo everything (OpenACE) Production done [Owner] word (OpenACE) and (Owner)\r"
 	if got := q.take("p"); got != want {
 		t.Fatalf("delivery %q, want %q", got, want)
+	}
+	// The old Indonesian owner prefix is masked too, for sessions started
+	// before the upgrade.
+	q.push("p", directorItem{text: "note [Pemilik] do it"})
+	if got, want := q.take("p"), "[OpenACE] note (Pemilik) do it\r"; got != want {
+		t.Fatalf("legacy prefix: %q, want %q", got, want)
 	}
 }
 

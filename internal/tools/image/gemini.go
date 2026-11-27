@@ -49,7 +49,7 @@ func (g Gemini) Generate(ctx context.Context, req Request) (Result, error) {
 	for _, b := range req.RefData {
 		mime := Sniff(b)
 		if mime == "" {
-			return Result{}, InputError{"gambar referensi harus PNG, JPEG, atau WebP"}
+			return Result{}, InputError{"reference images must be PNG, JPEG, or WebP"}
 		}
 		parts = append(parts, geminiPart{InlineData: &geminiInline{MimeType: mime, Data: base64.StdEncoding.EncodeToString(b)}})
 	}
@@ -80,7 +80,7 @@ func (g Gemini) Generate(ctx context.Context, req Request) (Result, error) {
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(data, &ans); err != nil {
-		return Result{}, ProviderError{"jawaban Gemini tidak bisa dibaca"}
+		return Result{}, ProviderError{"could not read the Gemini response"}
 	}
 	var text []string
 	for _, c := range ans.Candidates {
@@ -99,12 +99,12 @@ func (g Gemini) Generate(ctx context.Context, req Request) (Result, error) {
 			}
 			img, err := base64.StdEncoding.DecodeString(b64)
 			if err != nil {
-				return Result{}, ProviderError{"gambar dari Gemini rusak"}
+				return Result{}, ProviderError{"the image from Gemini is corrupt"}
 			}
 			return imageResult("Gemini", img, model)
 		}
 	}
-	msg := "Gemini tidak mengembalikan gambar"
+	msg := "Gemini did not return an image"
 	if t := truncate(redact(strings.Join(text, " "), g.Key), 200); t != "" {
 		msg += ": " + t
 	}

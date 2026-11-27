@@ -12,7 +12,7 @@ func TestPersonaVoice(t *testing.T) {
 	}
 	for _, v := range []string{"a b", strings.Repeat("a", 101)} {
 		p := PersonaIdentity{Voice: v}
-		if err := p.Clean(); err == nil || err.Error() != "suara tidak valid" {
+		if err := p.Clean(); err == nil || err.Error() != "invalid voice" {
 			t.Fatalf("%q: %v", v, err)
 		}
 	}

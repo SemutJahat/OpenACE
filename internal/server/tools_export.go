@@ -51,7 +51,7 @@ type exportResult struct {
 func (s *Server) agentExportPack(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in exportRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(r.Context(), b, "export", "export-package")
@@ -61,7 +61,7 @@ func (s *Server) agentExportPack(w http.ResponseWriter, r *http.Request, b agent
 	}
 	platform := in.Platform
 	if !export.KnownPlatform(platform) {
-		s.agentDone(w, badInput{"platform tidak dikenal: " + platform}, nil)
+		s.agentDone(w, badInput{"unknown platform: " + platform}, nil)
 		return
 	}
 	warnings := []string{}
@@ -94,12 +94,12 @@ func (s *Server) agentExportPack(w http.ResponseWriter, r *http.Request, b agent
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				s.agentDone(w, err, nil)
 			} else {
-				s.agentDone(w, badInput{"file media tidak bisa dibaca"}, nil)
+				s.agentDone(w, badInput{"the media file could not be read"}, nil)
 			}
 			return
 		}
 		if !(pr.Seconds > 0) || math.IsInf(pr.Seconds, 0) {
-			s.agentDone(w, badInput{"file media tidak bisa dibaca"}, nil)
+			s.agentDone(w, badInput{"the media file could not be read"}, nil)
 			return
 		}
 		media.VideoSeconds = pr.Seconds
@@ -165,9 +165,9 @@ func exportMedia(p store.Production, platform string, in exportRequest) (export.
 	if platform == "youtube-shorts" {
 		// Shorts take no slides; only say so when there were some.
 		if slides != "" {
-			warnings = append(warnings, "slide diabaikan untuk youtube-shorts")
+			warnings = append(warnings, "slides are ignored for youtube-shorts")
 		} else if found, _ := globSlides(p, exportDefaultSlides); len(found) > 0 {
-			warnings = append(warnings, "slide diabaikan untuk youtube-shorts")
+			warnings = append(warnings, "slides are ignored for youtube-shorts")
 		}
 	} else {
 		pattern, named := slides, slides != ""
@@ -179,7 +179,7 @@ func exportMedia(p store.Production, platform string, in exportRequest) (export.
 			return m, nil, err
 		}
 		if named && len(found) == 0 {
-			return m, nil, badInput{"tidak ada slide yang cocok: " + pattern}
+			return m, nil, badInput{"no slides match: " + pattern}
 		}
 		m.Slides = found
 	}
@@ -196,11 +196,11 @@ func exportMedia(p store.Production, platform string, in exportRequest) (export.
 			}
 			data, err := readCapped(abs, maxAlignmentBytes)
 			if err != nil {
-				return m, nil, badInput{"alignment tidak bisa dibaca: " + align}
+				return m, nil, badInput{"the alignment could not be read: " + align}
 			}
 			m.Alignment = data
 		} else if m.Video != "" {
-			warnings = append(warnings, "alignment tidak ada, subtitles.srt tidak dibuat")
+			warnings = append(warnings, "no alignment, subtitles.srt was not created")
 		}
 	}
 	return m, warnings, nil
@@ -235,7 +235,7 @@ func globSlides(p store.Production, pattern string) ([]string, error) {
 	}
 	matches, err := fs.Glob(os.DirFS(realRoot), filepath.ToSlash(relPattern))
 	if err != nil {
-		return nil, badInput{"pola slide tidak sah: " + pattern}
+		return nil, badInput{"invalid slide pattern: " + pattern}
 	}
 	if len(matches) == 0 {
 		return nil, nil
@@ -244,7 +244,7 @@ func globSlides(p store.Production, pattern string) ([]string, error) {
 	var out []slide
 	for _, rel := range matches {
 		if !strings.EqualFold(filepath.Ext(rel), ".png") {
-			return nil, badInput{"slide harus file PNG: " + rel}
+			return nil, badInput{"slides must be PNG files: " + rel}
 		}
 		abs, err := inputFile(p, rel)
 		if err != nil {
@@ -276,7 +276,7 @@ func openPackageForPack(p store.Production, platform string) (*os.Root, export.P
 	defer prod.Close()
 	if missing {
 		if err := prod.MkdirAll(rel, 0o755); err != nil {
-			return nil, export.Post{}, badInput{rel + " tidak bisa dibuat"}
+			return nil, export.Post{}, badInput{rel + " could not be created"}
 		}
 		if _, err := checkPackagePath(p, platform); err != nil {
 			return nil, export.Post{}, err
@@ -286,7 +286,7 @@ func openPackageForPack(p store.Production, platform string) (*os.Root, export.P
 	// the check still cannot lead outside the production.
 	root, err := prod.OpenRoot(rel)
 	if err != nil {
-		return nil, export.Post{}, badInput{rel + " bukan folder biasa"}
+		return nil, export.Post{}, badInput{rel + " is not a regular folder"}
 	}
 	post, err := readPost(root, rel)
 	if err != nil {
@@ -313,7 +313,7 @@ func checkPackagePath(p store.Production, platform string) (missing bool, err er
 			return false, err
 		}
 		if fi.Mode()&fs.ModeSymlink != 0 || !fi.IsDir() {
-			return false, badInput{rel + " bukan folder biasa (symlink tidak diizinkan)"}
+			return false, badInput{rel + " is not a regular folder (symlinks are not allowed)"}
 		}
 	}
 	return false, nil
@@ -325,17 +325,17 @@ func readPost(root *os.Root, rel string) ([]byte, error) {
 	name := rel + "/post.json"
 	fi, err := root.Lstat("post.json")
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, badInput{"post.json belum ada: " + name}
+		return nil, badInput{"post.json does not exist yet: " + name}
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, badInput{name + " bukan file biasa"}
+		return nil, badInput{name + " is not a regular file"}
 	}
 	f, err := root.Open("post.json")
 	if err != nil {
-		return nil, badInput{"post.json tidak bisa dibaca: " + name}
+		return nil, badInput{"post.json could not be read: " + name}
 	}
 	defer f.Close()
 	return io.ReadAll(io.LimitReader(f, exportPostMax+1))
@@ -353,7 +353,7 @@ func readCapped(file string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > max {
-		return nil, errors.New("terlalu besar")
+		return nil, errors.New("too large")
 	}
 	return data, nil
 }

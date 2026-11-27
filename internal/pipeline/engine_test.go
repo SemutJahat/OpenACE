@@ -68,7 +68,7 @@ func (f *fakeStarter) Inject(sid, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.alive[sid] {
-		return errors.New("sesi mati")
+		return errors.New("session died")
 	}
 	f.injects = append(f.injects, [2]string{sid, text})
 	return nil
@@ -360,7 +360,7 @@ func TestReportDoneNeedsArtifacts(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "research")
 	wantStatus(t, got, "needs_you")
-	if !strings.Contains(got.Note, "artefak wajib belum ada: research/research.md") {
+	if !strings.Contains(got.Note, "required artifact missing: research/research.md") {
 		t.Fatalf("note %q", got.Note)
 	}
 	if r.fake.stopped(res.SessionID) {
@@ -400,12 +400,12 @@ func TestReportOutcomes(t *testing.T) {
 		outcome, status, label string
 		stop                   bool
 	}{
-		{"done", "done", "Selesai", true},
-		{"partly", "needs_you", "Sebagian", false},
-		{"nothing", "needs_you", "Tidak ada hasil", false},
-		{"blocked", "needs_you", "Terhambat", false},
-		{"refused", "needs_you", "Ditolak", false},
-		{"failed", "failed", "Gagal", true},
+		{"done", "done", "Done", true},
+		{"partly", "needs_you", "Partly done", false},
+		{"nothing", "needs_you", "No result", false},
+		{"blocked", "needs_you", "Blocked", false},
+		{"refused", "needs_you", "Refused", false},
+		{"failed", "failed", "Failed", true},
 	}
 	for _, c := range cases {
 		t.Run(c.outcome, func(t *testing.T) {
@@ -482,7 +482,7 @@ func TestReportForbiddenAndConflict(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "script")
 	wantStatus(t, got, "failed")
-	if got.Note != "dihentikan pemilik" || !r.fake.stopped(scr.SessionID) || got.EndedAt == nil {
+	if got.Note != "stopped by the owner" || !r.fake.stopped(scr.SessionID) || got.EndedAt == nil {
 		t.Fatalf("%+v", got)
 	}
 	// the owner's stop kills at once; a done report keeps the grace
@@ -518,7 +518,7 @@ func TestTurnDoneWithoutReport(t *testing.T) {
 	r.e.Tick(ctx)
 	got := r.task(t, p.ID, "research")
 	wantStatus(t, got, "needs_you")
-	if got.Note != "giliran selesai tanpa laporan" {
+	if got.Note != "turn ended without a report" {
 		t.Fatalf("note %q", got.Note)
 	}
 	if r.fake.stopped(res.SessionID) || got.SessionID != res.SessionID {
@@ -540,7 +540,7 @@ func TestExitWithoutReportFails(t *testing.T) {
 	r.e.SessionChanged(ctx, res.SessionID, "exited", &code)
 	got := r.task(t, p.ID, "research")
 	wantStatus(t, got, "failed")
-	if got.Note != "sesi berakhir tanpa laporan" || got.EndedAt == nil {
+	if got.Note != "session ended without a report" || got.EndedAt == nil {
 		t.Fatalf("%+v", got)
 	}
 
@@ -554,14 +554,14 @@ func TestExitWithoutReportFails(t *testing.T) {
 	r.e.SessionChanged(ctx, res2.SessionID, "exited", &code)
 	got = r.task(t, p2.ID, "research")
 	wantStatus(t, got, "needs_you")
-	if got.SessionID != res2.SessionID || got.Note != "butuh akses; sesi berakhir" {
+	if got.SessionID != res2.SessionID || got.Note != "butuh akses; session ended" {
 		t.Fatalf("%+v", got)
 	}
 	// a repeated exit changes nothing
 	evBefore, _ := r.st.ListTaskEvents(ctx, res2.ID)
 	r.e.SessionChanged(ctx, res2.SessionID, "exited", &code)
 	evAfter, _ := r.st.ListTaskEvents(ctx, res2.ID)
-	if got := r.task(t, p2.ID, "research"); got.Note != "butuh akses; sesi berakhir" || len(evAfter) != len(evBefore) {
+	if got := r.task(t, p2.ID, "research"); got.Note != "butuh akses; session ended" || len(evAfter) != len(evBefore) {
 		t.Fatalf("second exit: %+v, events %d -> %d", got, len(evBefore), len(evAfter))
 	}
 	// the dead session takes no answer
@@ -673,13 +673,13 @@ func TestRetryTaskOfRetiredTeam(t *testing.T) {
 	}
 	before := len(r.fake.starts)
 	if err := r.e.Retry(ctx, res.ID, ""); err != nil {
-		t.Fatalf("retry setelah team dihapus: %v", err)
+		t.Fatalf("retry after the team was deleted: %v", err)
 	}
 	if len(r.fake.starts) <= before {
-		t.Fatal("tugas tidak dimulai ulang")
+		t.Fatal("task was not restarted")
 	}
 	if last := r.fake.starts[len(r.fake.starts)-1]; !strings.Contains(last.prompt, "research/research.md") {
-		t.Errorf("prompt tanpa output peran: %q", last.prompt)
+		t.Errorf("prompt without the role output: %q", last.prompt)
 	}
 }
 
@@ -756,7 +756,7 @@ func TestRecoverAfterRestart(t *testing.T) {
 	for _, pid := range []string{pa.ID, pc.ID} {
 		got := r.task(t, pid, "research")
 		wantStatus(t, got, "needs_you")
-		if got.Note != "sesi hilang saat server mati" || got.SessionID == "" {
+		if got.Note != "session lost when the server stopped" || got.SessionID == "" {
 			t.Fatalf("%+v", got)
 		}
 	}
@@ -889,7 +889,7 @@ func TestTurnDoneWithoutHooks(t *testing.T) {
 	r.e.Tick(ctx)
 	got := r.task(t, p.ID, "research")
 	wantStatus(t, got, "needs_you")
-	if got.Note != "giliran selesai tanpa laporan" || r.fake.stopped(res.SessionID) {
+	if got.Note != "turn ended without a report" || r.fake.stopped(res.SessionID) {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -931,7 +931,7 @@ func TestGlobOutputNeedsRegularFile(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "n")
 	wantStatus(t, got, "needs_you")
-	if got.Note != "artefak wajib belum ada: renders/*.mp4" {
+	if got.Note != "required artifact missing: renders/*.mp4" {
 		t.Fatalf("note %q", got.Note)
 	}
 	writeFile(t, p.Dir, "renders/adegan2.mp4")
@@ -1080,7 +1080,7 @@ func TestAnswerTooLong(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := r.e.Answer(ctx, res.ID, strings.Repeat("a", MaxAnswerBytes+1))
-	if !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "jawaban terlalu panjang") {
+	if !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "answer too long") {
 		t.Fatalf("long answer: %v", err)
 	}
 	if len(r.fake.injects) != 0 {
@@ -1134,7 +1134,7 @@ func TestRecoverLeavesEndedSessions(t *testing.T) {
 	}
 }
 
-func TestEventTextsIndonesian(t *testing.T) {
+func TestEventTexts(t *testing.T) {
 	r := newRig(t, 0)
 	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
@@ -1149,7 +1149,7 @@ func TestEventTextsIndonesian(t *testing.T) {
 	}
 	// events of one instant come back in any order
 	slices.Sort(texts)
-	want := "report=Terhambat: butuh akses|status=Antre|status=Butuh kamu: butuh akses; sesi berakhir|status=Dikerjakan"
+	want := "report=Blocked: butuh akses|status=In progress|status=Needs you: butuh akses; session ended|status=Queued"
 	if got := strings.Join(texts, "|"); got != want {
 		t.Fatalf("events\n got %s\nwant %s", got, want)
 	}
@@ -1184,7 +1184,7 @@ func TestRetryEventNamesChangedProfile(t *testing.T) {
 	if err := r.e.Retry(ctx, res.ID, res.ProfileID); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastRetry(); got != "percobaan ke-2" {
+	if got := lastRetry(); got != "attempt 2" {
 		t.Fatalf("retry same profile: %q", got)
 	}
 	cur := r.task(t, p.ID, "research")
@@ -1193,7 +1193,7 @@ func TestRetryEventNamesChangedProfile(t *testing.T) {
 	if err := r.e.Retry(ctx, res.ID, prof.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastRetry(); got != "percobaan ke-3, profil Codex cepat" {
+	if got := lastRetry(); got != "attempt 3, profile Codex cepat" {
 		t.Fatalf("retry new profile: %q", got)
 	}
 	if got := r.task(t, p.ID, "research"); got.ProfileID != prof.ID {
@@ -1226,7 +1226,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	p := r.newProd(t, "tim-uji")
 	prompt := r.lastPrompt(t)
 	for _, w := range []string{"research-sources", "Cara mencari dan mencatat sumber.",
-		`openace skill show <nama>`, `openace skill path <nama>`} {
+		`openace skill show <name>`, `openace skill path <name>`} {
 		if !strings.Contains(prompt, w) {
 			t.Errorf("prompt lacks %q:\n%s", w, prompt)
 		}
@@ -1240,7 +1240,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{`openace skill show <nama>`, `openace skill path <nama>`} {
+	for _, w := range []string{`openace skill show <name>`, `openace skill path <name>`} {
 		if !strings.Contains(string(instr), w) {
 			t.Errorf("CLAUDE.md lacks %q", w)
 		}
@@ -1438,12 +1438,12 @@ func TestStageOutputsOverrideRole(t *testing.T) {
 	wantStatus(t, compose, "running")
 	prompt := r.lastPrompt(t)
 	if !strings.Contains(prompt, "- slides/*.png") || strings.Contains(prompt, "- renders/*.mp4") {
-		t.Fatalf("prompt compose tidak memakai output tahap:\n%s", prompt)
+		t.Fatalf("compose prompt does not use the stage output:\n%s", prompt)
 	}
 	// The Designer's slide copy and images reach the Composer as inputs.
 	for _, in := range []string{"- design/style.md", "- design/carousel.md", "- design/*.png"} {
 		if !strings.Contains(prompt, in) {
-			t.Fatalf("prompt compose tanpa input %q:\n%s", in, prompt)
+			t.Fatalf("compose prompt without input %q:\n%s", in, prompt)
 		}
 	}
 	if err := r.e.Report(ctx, compose.SessionID, compose.ID, "done", ""); err != nil {
@@ -1475,7 +1475,7 @@ func TestStageOutputsFeedNextInputs(t *testing.T) {
 	wantStatus(t, r.task(t, p.ID, "b"), "running")
 	pr := r.lastPrompt(t)
 	if !strings.Contains(pr, "- research/ringkas.md") || strings.Contains(pr, "research/research.md") {
-		t.Fatalf("input b harus output tahap a:\n%s", pr)
+		t.Fatalf("input b must be the output of stage a:\n%s", pr)
 	}
 	// Stages without outputs keep the role's.
 	if !strings.Contains(pr, "- script/storyboard.json") {
@@ -1487,7 +1487,7 @@ func TestRetryWithNoteInPrompt(t *testing.T) {
 	r := newRig(t, 0)
 	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
-	if strings.Contains(r.lastPrompt(t), "## Catatan untuk percobaan ini") {
+	if strings.Contains(r.lastPrompt(t), "## Note for this attempt") {
 		t.Fatal("first prompt has a note")
 	}
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
@@ -1502,10 +1502,10 @@ func TestRetryWithNoteInPrompt(t *testing.T) {
 	if got.RetryNote != note || got.Attempt != 2 {
 		t.Fatalf("%+v", got)
 	}
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+note) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+note) {
 		t.Fatalf("prompt:\n%s", pr)
 	}
-	if ev := lastEvent(t, r, res.ID, "retry"); ev != "percobaan ke-2" {
+	if ev := lastEvent(t, r, res.ID, "retry"); ev != "attempt 2" {
 		t.Fatalf("retry event %q", ev)
 	}
 	// a plain Retry clears the note
@@ -1518,7 +1518,7 @@ func TestRetryWithNoteInPrompt(t *testing.T) {
 	if got := r.task(t, p.ID, "research"); got.RetryNote != "" || got.Attempt != 3 {
 		t.Fatalf("%+v", got)
 	}
-	if pr := r.lastPrompt(t); strings.Contains(pr, "## Catatan untuk percobaan ini") {
+	if pr := r.lastPrompt(t); strings.Contains(pr, "## Note for this attempt") {
 		t.Fatalf("prompt keeps the note:\n%s", pr)
 	}
 }
@@ -1572,18 +1572,18 @@ func TestNoticesEmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"Researcher (research) bertanya: Sumber mana?",
-		"Researcher (research) butuh perhatian: giliran selesai tanpa laporan",
-		"Researcher (research) melapor Selesai: ok",
-		"Scriptwriter (script) melapor Selesai",
-		"Designer (design) melapor Selesai",
-		"Reviewer (review) melapor Selesai: revisi",
-		"Review: revisi diminta untuk Designer, menunggu keputusan pemilik",
-		"Review: revisi ke-1 untuk Designer",
-		"Designer (design) melapor Selesai",
-		"Reviewer (review) melapor Selesai: bagus",
-		"Review: lolos, menunggu persetujuan akhir",
-		"Produksi selesai",
+		"Researcher (research) asked: Sumber mana?",
+		"Researcher (research) needs attention: turn ended without a report",
+		"Researcher (research) reported Done: ok",
+		"Scriptwriter (script) reported Done",
+		"Designer (design) reported Done",
+		"Reviewer (review) reported Done: revisi",
+		"Review: revision requested for Designer, waiting for the owner's decision",
+		"Review: revision 1 for Designer",
+		"Designer (design) reported Done",
+		"Reviewer (review) reported Done: bagus",
+		"Review: passed, waiting for final approval",
+		"Production done",
 	}
 	if got := r.noticeTexts(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("notices\n got %q\nwant %q", got, want)
@@ -1605,8 +1605,8 @@ func TestNoticesEmitted(t *testing.T) {
 	r.fake.failErr = errors.New("profil hilang")
 	r.newProd(t, "tim-uji")
 	want = []string{
-		"Researcher (research) butuh perhatian: sesi berakhir tanpa laporan",
-		"Researcher (research) butuh perhatian: gagal memulai sesi: profil hilang",
+		"Researcher (research) needs attention: session ended without a report",
+		"Researcher (research) needs attention: couldn't start the session: profil hilang",
 	}
 	if got := r.noticeTexts(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("notices\n got %q\nwant %q", got, want)
@@ -1664,7 +1664,7 @@ func TestNewProductionAnalysisKind(t *testing.T) {
 		t.Fatalf("analysis/: %v", err)
 	}
 	instr, _ := os.ReadFile(filepath.Join(p.Dir, "CLAUDE.md"))
-	if !strings.Contains(string(instr), "Hasil analisis ditulis di analysis/.") {
+	if !strings.Contains(string(instr), "Write analysis results in analysis/.") {
 		t.Errorf("instructions: %s", instr)
 	}
 
@@ -1699,7 +1699,7 @@ func TestCancel(t *testing.T) {
 	}
 	got := r.task(t, pb.ID, "research")
 	wantStatus(t, got, "failed")
-	if got.Note != "dihentikan pemilik" || got.EndedAt == nil {
+	if got.Note != "stopped by the owner" || got.EndedAt == nil {
 		t.Fatalf("%+v", got)
 	}
 
@@ -1717,5 +1717,16 @@ func TestCancel(t *testing.T) {
 	}
 	if err := r.e.Cancel(ctx, "tidak-ada"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown: %v", err)
+	}
+}
+
+func TestSessionEndNotedLegacy(t *testing.T) {
+	for _, n := range []string{"session ended", "x; session lost when the server stopped", "sesi berakhir", "x; sesi hilang saat server mati"} {
+		if !sessionEndNoted(n) {
+			t.Errorf("sessionEndNoted(%q) = false", n)
+		}
+	}
+	if sessionEndNoted("turn ended without a report") {
+		t.Error("an unrelated note counts as session ended")
 	}
 }

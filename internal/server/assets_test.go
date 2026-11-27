@@ -720,7 +720,7 @@ func TestCreateProductionChecksAssetsFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := post(a.ID, draft.ID)
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "belum aktif: "+draft.ID) {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "not active: "+draft.ID) {
 		t.Fatalf("draft asset: %d %s", code, body)
 	}
 	if ps, _ := e.st.ListProductions(ctx); len(ps) != 0 {

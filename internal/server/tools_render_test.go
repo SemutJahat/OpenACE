@@ -152,7 +152,7 @@ func (e *prodEnv) roleTask(t *testing.T, role string) imageTask {
 	code, body := e.do(t, "PUT", "/api/teams/"+team, map[string]any{"name": "Render " + role, "contentType": "video",
 		"stages": []map[string]any{{"id": "s", "role": role}}, "roles": map[string]string{role: p}})
 	wantCode(t, "put team", code, body, 200)
-	code, body = e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b", "teamId": team, "platforms": []string{"tiktok"}})
+	code, body = e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b", "teamId": team, "platforms": []string{"tiktok"}, "language": "id"})
 	wantCode(t, "create production", code, body, 201)
 	r := decode[prodResp](t, body)
 	tk := r.Tasks[0]
@@ -273,7 +273,7 @@ func TestRenderRequiresSkill(t *testing.T) {
 		{"render-frames", map[string]any{"in": "renders/v.mp4"}},
 	} {
 		code, body := e.agentCall(t, c.action, it.body(c.body))
-		if code != http.StatusForbidden || !strings.Contains(body, "peran ini tidak boleh memakai render") {
+		if code != http.StatusForbidden || !strings.Contains(body, "this role may not use render") {
 			t.Fatalf("%s: %d %s", c.action, code, body)
 		}
 	}
@@ -398,7 +398,7 @@ func TestRenderRejectsBadOut(t *testing.T) {
 }
 
 func TestRenderNotReady(t *testing.T) {
-	want := `Remotion belum disiapkan; tekan "Siapkan Remotion" di halaman Agent`
+	want := `Remotion is not set up; press "Set up Remotion" on the Agents page`
 	check := func(e *prodEnv) {
 		t.Helper()
 		it := e.roleTask(t, "composer")
@@ -510,7 +510,7 @@ func TestProductionCreatedWithoutTemplate(t *testing.T) {
 	e := renderEnv(t, missing)
 	it := e.roleTask(t, "composer")
 	code, body := e.agentCall(t, "render-video", it.body(nil))
-	if code != http.StatusBadRequest || !strings.Contains(body, "Remotion belum disiapkan") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Remotion is not set up") {
 		t.Fatalf("render without template: %d %s", code, body)
 	}
 }
@@ -546,7 +546,7 @@ mkdir -p node_modules
 	noNode := renderEnv(t, &fakeRender{m: &render.Manager{Home: t.TempDir(), NodeBin: filepath.Join(t.TempDir(), "node")}})
 	code, body = noNode.do(t, "POST", "/api/remotion/setup", nil)
 	wantCode(t, "no node", code, body, 400)
-	if !strings.Contains(string(body), "Node.js 18 atau lebih baru dibutuhkan") {
+	if !strings.Contains(string(body), "Node.js 18 or newer is required") {
 		t.Fatalf("no node: %s", body)
 	}
 	// No Render at all.
@@ -565,7 +565,7 @@ func TestRenderTimeout504(t *testing.T) {
 	f.touch(t, "hold")
 	t.Cleanup(func() { os.Remove(filepath.Join(f.dir, "hold")) })
 	code, body := e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
-	if code != http.StatusGatewayTimeout || !strings.Contains(body, "alat kehabisan waktu") {
+	if code != http.StatusGatewayTimeout || !strings.Contains(body, "the tool timed out") {
 		t.Fatalf("timeout: %d %s", code, body)
 	}
 	if _, err := os.Stat(filepath.Join(it.dir, "renders", "a.png")); err == nil {
@@ -601,7 +601,7 @@ func TestSetupRefusedWhileRenderBusy(t *testing.T) {
 	})
 	code, body := e.do(t, "POST", "/api/remotion/setup", nil)
 	wantCode(t, "setup during render", code, body, 409)
-	if !strings.Contains(string(body), "render sedang berjalan") {
+	if !strings.Contains(string(body), "a render is running") {
 		t.Fatalf("setup during render: %s", body)
 	}
 	os.Remove(filepath.Join(f.dir, "hold"))
@@ -631,7 +631,7 @@ mkdir -p node_modules
 	wantCode(t, "setup", code, body, 202)
 	waitFor(t, "npm started", func() bool { return f.exists("npm-started") })
 	code2, body2 := e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
-	if code2 != http.StatusBadRequest || !strings.Contains(body2, "setup Remotion sedang berjalan") {
+	if code2 != http.StatusBadRequest || !strings.Contains(body2, "Remotion setup is running") {
 		t.Fatalf("render during setup: %d %s", code2, body2)
 	}
 	if f.exists("log") {
@@ -721,7 +721,7 @@ func TestRenderProbeForbiddenForNarrator(t *testing.T) {
 	it := e.roleTask(t, "scriptwriter")
 	writeProdFile(t, it.dir, "renders/v.mp4", "x")
 	code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/v.mp4"}))
-	if code != http.StatusForbidden || !strings.Contains(body, "peran ini tidak boleh memakai render") {
+	if code != http.StatusForbidden || !strings.Contains(body, "this role may not use render") {
 		t.Fatalf("probe: %d %s", code, body)
 	}
 }
@@ -743,7 +743,7 @@ func TestRenderProbeNeedsRemotion(t *testing.T) {
 		it := e.roleTask(t, "reviewer")
 		writeProdFile(t, it.dir, "renders/v.mp4", "x")
 		code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/v.mp4"}))
-		if code != http.StatusConflict || !strings.Contains(body, "Remotion belum disiapkan") {
+		if code != http.StatusConflict || !strings.Contains(body, "Remotion is not set up") {
 			t.Fatalf("not ready: %d %s", code, body)
 		}
 	}
@@ -760,7 +760,7 @@ func TestRenderProbeUnreadableMedia(t *testing.T) {
 	code, body := e.agentCall(t, "render-probe", it.body(map[string]any{"in": "renders/bad.mp4"}))
 	var r struct{ Error string }
 	_ = json.Unmarshal([]byte(body), &r)
-	if code != http.StatusBadRequest || r.Error != "file media tidak bisa dibaca" {
+	if code != http.StatusBadRequest || r.Error != "the media file could not be read" {
 		t.Fatalf("unreadable: %d %s", code, body)
 	}
 }

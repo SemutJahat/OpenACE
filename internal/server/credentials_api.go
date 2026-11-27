@@ -13,7 +13,7 @@ import (
 )
 
 // ErrNoCredential is wrapped by Credential when a provider's key is not set.
-var ErrNoCredential = errors.New("kunci belum diisi")
+var ErrNoCredential = errors.New("key is not set")
 
 // credentialProviders are the providers a key can be stored for.
 var credentialProviders = []string{"gemini", "elevenlabs", "openai"}
@@ -24,7 +24,7 @@ var settingKeys = map[string]bool{"tts.voice": true, "tts.model": true, "tts.gem
 type noCredentialError struct{ provider string }
 
 func (e noCredentialError) Error() string {
-	return fmt.Sprintf("kunci %s belum diisi di halaman Agent", e.provider)
+	return fmt.Sprintf("the %s key is not set on the Agents page", e.provider)
 }
 func (e noCredentialError) Is(target error) bool { return target == ErrNoCredential }
 
@@ -32,7 +32,7 @@ func (e noCredentialError) Is(target error) bool { return target == ErrNoCredent
 // logs or publishes the key.
 func (s *Server) Credential(ctx context.Context, provider string) (string, error) {
 	if s.cfg.Secrets == nil {
-		return "", errors.New("penyimpanan kunci tidak aktif")
+		return "", errors.New("key storage is not enabled")
 	}
 	sealed, _, err := s.cfg.Store.GetCredential(ctx, provider)
 	if errors.Is(err, store.ErrNotFound) {
@@ -43,14 +43,14 @@ func (s *Server) Credential(ctx context.Context, provider string) (string, error
 	}
 	plain, err := s.cfg.Secrets.Open(sealed)
 	if err != nil {
-		return "", fmt.Errorf("kunci %s tidak bisa dibuka: %w", provider, err)
+		return "", fmt.Errorf("the %s key cannot be opened: %w", provider, err)
 	}
 	return string(plain), nil
 }
 
 func (s *Server) needSecrets(w http.ResponseWriter) bool {
 	if s.cfg.Secrets == nil {
-		writeError(w, http.StatusServiceUnavailable, "penyimpanan kunci tidak aktif")
+		writeError(w, http.StatusServiceUnavailable, "key storage is not enabled")
 		return false
 	}
 	return true
@@ -71,8 +71,8 @@ func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.cfg.Store.ListCredentials(r.Context())
 	if err != nil {
-		log.Printf("openace: daftar kunci: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca kunci")
+		log.Printf("openace: list keys: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the keys")
 		return
 	}
 	at := map[string]time.Time{}
@@ -101,7 +101,7 @@ func (s *Server) putCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	p := r.PathValue("provider")
 	if !knownProvider(p) {
-		writeError(w, http.StatusBadRequest, "provider tidak dikenal: "+p)
+		writeError(w, http.StatusBadRequest, "unknown provider: "+p)
 		return
 	}
 	var body struct {
@@ -112,7 +112,7 @@ func (s *Server) putCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	v := strings.TrimSpace(body.Value)
 	if v == "" {
-		writeError(w, http.StatusBadRequest, "kunci tidak boleh kosong")
+		writeError(w, http.StatusBadRequest, "key must not be empty")
 		return
 	}
 	sealed, err := s.cfg.Secrets.Seal([]byte(v))
@@ -120,8 +120,8 @@ func (s *Server) putCredential(w http.ResponseWriter, r *http.Request) {
 		err = s.cfg.Store.PutCredential(r.Context(), p, sealed)
 	}
 	if err != nil {
-		log.Printf("openace: simpan kunci %s: %v", p, err)
-		writeError(w, http.StatusInternalServerError, "gagal menyimpan kunci")
+		log.Printf("openace: save key %s: %v", p, err)
+		writeError(w, http.StatusInternalServerError, "could not save the key")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -133,11 +133,11 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	p := r.PathValue("provider")
 	if !knownProvider(p) {
-		writeError(w, http.StatusBadRequest, "provider tidak dikenal: "+p)
+		writeError(w, http.StatusBadRequest, "unknown provider: "+p)
 		return
 	}
 	if err := s.cfg.Store.DeleteCredential(r.Context(), p); err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal menghapus kunci")
+		writeError(w, http.StatusInternalServerError, "could not delete the key")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -146,7 +146,7 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	m, err := s.cfg.Store.AllSettings(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal membaca pengaturan")
+		writeError(w, http.StatusInternalServerError, "could not read the settings")
 		return
 	}
 	writeJSON(w, http.StatusOK, m)
@@ -159,13 +159,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	for k := range body {
 		if !settingKeys[k] {
-			writeError(w, http.StatusBadRequest, "pengaturan tidak dikenal: "+k)
+			writeError(w, http.StatusBadRequest, "unknown setting: "+k)
 			return
 		}
 	}
 	for k, v := range body {
 		if err := s.cfg.Store.PutSetting(r.Context(), k, strings.TrimSpace(v)); err != nil {
-			writeError(w, http.StatusInternalServerError, "gagal menyimpan pengaturan")
+			writeError(w, http.StatusInternalServerError, "could not save the settings")
 			return
 		}
 	}

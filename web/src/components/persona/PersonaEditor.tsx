@@ -12,6 +12,7 @@ import {
 } from "../../api"
 import { applySectionExample, normalizeHex, normalizeIdentity, PERSONA_SECTIONS, validatePersona, type PersonaField } from "../../persona"
 import { isInsideTerminal } from "../../sheetGuards"
+import { plural } from "@/lib/plural"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -80,13 +81,13 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
     if (!f) return
     const ext = f.name.split(".").pop()?.toLowerCase() ?? ""
     if (!LOGO_EXT.includes(ext)) {
-      setLogoError("Format logo harus PNG, JPG, SVG, atau WebP")
-      toast.error("Format logo harus PNG, JPG, SVG, atau WebP")
+      setLogoError("Logo format must be PNG, JPG, SVG, or WebP")
+      toast.error("Logo format must be PNG, JPG, SVG, or WebP")
       return
     }
     if (f.size > MAX_LOGO) {
-      setLogoError("Ukuran logo maksimal 5 MB")
-      toast.error("Ukuran logo maksimal 5 MB")
+      setLogoError("Logo size must be 5 MB or less")
+      toast.error("Logo size must be 5 MB or less")
       return
     }
     setLogoError("")
@@ -96,7 +97,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
   async function save() {
     setTried(true)
     if (hasErrors) {
-      toast.error("Periksa isian yang masih salah")
+      toast.error("Check the fields that still have errors")
       return
     }
     setSaving(true)
@@ -114,14 +115,14 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
       try {
         await uploadPersonaLogo(saved.id, logo)
       } catch (e) {
-        toast.error(`Persona tersimpan, tetapi logo gagal diunggah: ${(e as Error).message}`)
+        toast.error(`Persona saved, but the logo couldn't be uploaded: ${(e as Error).message}`)
         setSaving(false)
         onSaved()
         onClose()
         return
       }
     }
-    toast.success("Persona tersimpan")
+    toast.success("Persona saved")
     setSaving(false)
     onSaved()
     onClose()
@@ -162,8 +163,8 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
   function renderVoice() {
     return (
       <div key="voice" className="grid gap-1.5">
-        <Label htmlFor="pf-voice">Suara</Label>
-        <p className="text-xs text-muted-foreground">Suara narasi untuk video persona ini.</p>
+        <Label htmlFor="pf-voice">Voice</Label>
+        <p className="text-xs text-muted-foreground">The narration voice for this persona's videos.</p>
         <VoicePicker id="pf-voice" value={identity.voice} onChange={(v) => setText("voice", v)} allowDefault />
       </div>
     )
@@ -186,10 +187,10 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
                     style={hex ? { backgroundColor: hex } : undefined}
                     aria-hidden
                   />
-                  <Input aria-label={`Nama warna ${idx + 1}`} placeholder="Cokelat Espresso" value={c.name} onChange={(e) => setColor(idx, { name: e.target.value })} className="min-w-0 flex-1" />
-                  <Input aria-label={`Hex warna ${idx + 1}`} placeholder="#4B2E1E" value={c.hex} onChange={(e) => setColor(idx, { hex: e.target.value })} className="w-28 font-mono" aria-invalid={!!err} />
-                  <Input aria-label={`Peran warna ${idx + 1}`} placeholder="utama" value={c.role} onChange={(e) => setColor(idx, { role: e.target.value })} className="w-28" />
-                  <Button type="button" variant="ghost" size="icon" aria-label={`Hapus warna ${idx + 1}`} onClick={() => setIdentity((i) => ({ ...i, colors: i.colors.filter((_, j) => j !== idx) }))}>
+                  <Input aria-label={`Color ${idx + 1} name`} placeholder="Espresso Brown" value={c.name} onChange={(e) => setColor(idx, { name: e.target.value })} className="min-w-0 flex-1" />
+                  <Input aria-label={`Color ${idx + 1} hex`} placeholder="#4B2E1E" value={c.hex} onChange={(e) => setColor(idx, { hex: e.target.value })} className="w-28 font-mono" aria-invalid={!!err} />
+                  <Input aria-label={`Color ${idx + 1} role`} placeholder="primary" value={c.role} onChange={(e) => setColor(idx, { role: e.target.value })} className="w-28" />
+                  <Button type="button" variant="ghost" size="icon" aria-label={`Delete color ${idx + 1}`} onClick={() => setIdentity((i) => ({ ...i, colors: i.colors.filter((_, j) => j !== idx) }))}>
                     <TrashIcon />
                   </Button>
                 </div>
@@ -201,9 +202,9 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
         <div>
           <Button type="button" variant="outline" size="sm" disabled={identity.colors.length >= MAX_COLORS} onClick={() => setIdentity((i) => ({ ...i, colors: [...i.colors, { name: "", hex: "", role: "" }] }))}>
             <PlusIcon />
-            Tambah warna
+            Add color
           </Button>
-          {identity.colors.length >= MAX_COLORS && <span className="ml-2 text-xs text-muted-foreground">Maksimal {MAX_COLORS} warna</span>}
+          {identity.colors.length >= MAX_COLORS && <span className="ml-2 text-xs text-muted-foreground">Up to {plural(MAX_COLORS, "color")}</span>}
         </div>
       </div>
     )
@@ -215,8 +216,8 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
         <Label>{f.label}</Label>
         <p className="text-xs text-muted-foreground">{f.hint}</p>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Input aria-label="Font judul" placeholder="Poppins Bold" value={identity.fonts.heading} onChange={(e) => setIdentity((i) => ({ ...i, fonts: { ...i.fonts, heading: e.target.value } }))} />
-          <Input aria-label="Font isi" placeholder="Inter Regular" value={identity.fonts.body} onChange={(e) => setIdentity((i) => ({ ...i, fonts: { ...i.fonts, body: e.target.value } }))} />
+          <Input aria-label="Heading font" placeholder="Poppins Bold" value={identity.fonts.heading} onChange={(e) => setIdentity((i) => ({ ...i, fonts: { ...i.fonts, heading: e.target.value } }))} />
+          <Input aria-label="Body font" placeholder="Inter Regular" value={identity.fonts.body} onChange={(e) => setIdentity((i) => ({ ...i, fonts: { ...i.fonts, body: e.target.value } }))} />
         </div>
       </div>
     )
@@ -225,8 +226,8 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
   return (
     <>
       <SheetHeader className="gap-1 border-b p-4 pr-12">
-        <SheetTitle className="truncate text-lg">{persona ? persona.name : "Persona baru"}</SheetTitle>
-        <SheetDescription>Identitas brand yang dibaca agent saat membuat konten.</SheetDescription>
+        <SheetTitle className="truncate text-lg">{persona ? persona.name : "New persona"}</SheetTitle>
+        <SheetDescription>The brand identity agents read when they make content.</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="grid gap-3">
@@ -247,7 +248,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
                   </button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => fillExample(sec.id)}>
                     <MagicWandIcon />
-                    Pakai contoh
+                    Use example
                   </Button>
                 </div>
                 {isOpen && (
@@ -255,10 +256,10 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
                     {sec.id === "dasar" && (
                       <div className="grid gap-1.5">
                         <Label htmlFor="pf-logo">Logo</Label>
-                        <p className="text-xs text-muted-foreground">PNG, JPG, SVG, atau WebP, maksimal 5 MB.</p>
+                        <p className="text-xs text-muted-foreground">PNG, JPG, SVG, or WebP, up to 5 MB.</p>
                         <div className="flex items-center gap-3">
                           <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/40">
-                            {logoSrc ? <img src={logoSrc} alt="Pratinjau logo" className="size-full object-contain" /> : <span className="text-xs text-muted-foreground">Logo</span>}
+                            {logoSrc ? <img src={logoSrc} alt="Logo preview" className="size-full object-contain" /> : <span className="text-xs text-muted-foreground">Logo</span>}
                           </div>
                           <Input id="pf-logo" type="file" accept=".png,.jpg,.jpeg,.svg,.webp" onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = "" }} />
                         </div>
@@ -277,22 +278,22 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
       <div className="flex justify-between gap-2 border-t p-4">
         {persona ? (
           <Button type="button" variant="destructive" onClick={() => setConfirm(true)} disabled={saving}>
-            Hapus
+            Delete
           </Button>
         ) : (
           <span />
         )}
         <Button type="button" onClick={save} disabled={saving || (tried && hasErrors)}>
-          {saving ? "Menyimpan..." : "Simpan"}
+          {saving ? "Saving..." : "Save"}
         </Button>
       </div>
       {persona && (
         <ConfirmDialog
           open={confirm}
           onOpenChange={setConfirm}
-          title="Hapus persona ini?"
-          description={`"${persona.name}" akan dihapus permanen.`}
-          confirmLabel="Hapus"
+          title="Delete this persona?"
+          description={`"${persona.name}" will be permanently deleted.`}
+          confirmLabel="Delete"
           destructive
           onConfirm={async () => {
             try {
@@ -301,7 +302,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
               toast.error((e as Error).message)
               throw e
             }
-            toast.success("Persona dihapus")
+            toast.success("Persona deleted")
             onSaved()
             onClose()
           }}

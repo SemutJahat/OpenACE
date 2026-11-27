@@ -45,10 +45,10 @@ var reviewScores = []string{"isi", "visual", "teknis"}
 
 // ParseReview validates a review.json. roles holds the roles that have a task
 // in the production, reviewer excluded. Error messages read after
-// "review.json tidak sah: ".
+// "review.json is invalid: ".
 func ParseReview(data []byte, roles map[string]bool) (Review, error) {
 	if len(data) > MaxReviewBytes {
-		return Review{}, errors.New("file lebih dari 256 KiB")
+		return Review{}, errors.New("file is larger than 256 KiB")
 	}
 	var raw struct {
 		Decision string                     `json:"decision"`
@@ -59,30 +59,30 @@ func ParseReview(data []byte, roles map[string]bool) (Review, error) {
 		var te *json.UnmarshalTypeError
 		if errors.As(err, &te) {
 			if te.Field == "" {
-				return Review{}, errors.New("isi file salah: harus objek JSON")
+				return Review{}, errors.New("the file must contain a JSON object")
 			}
-			return Review{}, fmt.Errorf("field %s salah jenis", te.Field)
+			return Review{}, fmt.Errorf("field %s has the wrong type", te.Field)
 		}
-		return Review{}, errors.New("JSON rusak")
+		return Review{}, errors.New("invalid JSON")
 	}
 	if raw.Decision != "lolos" && raw.Decision != "revisi" {
-		return Review{}, errors.New(`decision harus "lolos" atau "revisi"`)
+		return Review{}, errors.New(`decision must be "lolos" or "revisi"`)
 	}
 	rv := Review{Decision: raw.Decision, Scores: map[string]int{}, Issues: raw.Issues}
 	for _, k := range reviewScores {
 		n, err := strconv.Atoi(strings.TrimSpace(string(raw.Scores[k])))
 		if err != nil || n < 1 || n > 5 {
-			return Review{}, fmt.Errorf("skor %s harus bilangan bulat 1–5", k)
+			return Review{}, fmt.Errorf("score %s must be an integer from 1 to 5", k)
 		}
 		rv.Scores[k] = n
 	}
 	for i, is := range rv.Issues {
 		if strings.TrimSpace(is.Role) == "" || strings.TrimSpace(is.Problem) == "" || strings.TrimSpace(is.Fix) == "" {
-			return Review{}, fmt.Errorf("issue ke-%d: role, problem, dan fix wajib diisi", i+1)
+			return Review{}, fmt.Errorf("issue %d: role, problem, and fix are required", i+1)
 		}
 	}
 	if rv.Decision == "revisi" && len(revisionRoles(rv, roles)) == 0 {
-		return Review{}, errors.New("revisi tanpa issue untuk peran yang punya tugas di produksi ini")
+		return Review{}, errors.New("revision has no issue for any role with a task in this production")
 	}
 	return rv, nil
 }
@@ -102,13 +102,13 @@ func revisionRoles(rv Review, roles map[string]bool) []string {
 	return out
 }
 
-// Reasons for a review the engine cannot use, read after "review.json tidak sah: ".
+// Reasons for a review the engine cannot use, read after "review.json is invalid: ".
 var (
-	errReviewMissing   = errors.New("file tidak ada")
-	errReviewUnread    = errors.New("file tidak bisa dibaca")
-	errReviewIrregular = errors.New("bukan file biasa")
-	errReviewStale     = errors.New("review.json belum diperbarui untuk review ini")
-	errReviewCopy      = errors.New("salinan review tidak bisa disimpan")
+	errReviewMissing   = errors.New("file is missing")
+	errReviewUnread    = errors.New("file cannot be read")
+	errReviewIrregular = errors.New("not a regular file")
+	errReviewStale     = errors.New("review.json has not been updated for this review")
+	errReviewCopy      = errors.New("the review copy cannot be saved")
 )
 
 // reviewError is Report's error for an unusable review.json: it wraps
@@ -116,7 +116,7 @@ var (
 type reviewError struct{ reason string }
 
 func (r *reviewError) Error() string {
-	return noteReviewInvalid + r.reason + "; perbaiki lalu laporkan lagi"
+	return noteReviewInvalid + r.reason + "; fix it and report again"
 }
 func (r *reviewError) Unwrap() error { return ErrBadInput }
 
@@ -226,7 +226,7 @@ func writeReviewCopy(dir, name string, data []byte) error {
 // revisionNote is the retry note of a task whose role the review names.
 func revisionNote(k int, round string, rv Review, role string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Revisi dari Reviewer (revisi ke-%d). Review lengkap: %s", k, round)
+	fmt.Fprintf(&b, "Revision from Reviewer (revision %d). Full review: %s", k, round)
 	for _, is := range rv.Issues {
 		if is.Role != role {
 			continue
@@ -242,15 +242,15 @@ func revisionNote(k int, round string, rv Review, role string) string {
 
 // reReviewNote is the review task's retry note after revision k.
 func reReviewNote(k int, round string) string {
-	return fmt.Sprintf("Review ulang setelah revisi ke-%d. Review sebelumnya: %s. Periksa dulu apakah masalah di sana sudah diperbaiki.",
+	return fmt.Sprintf("Re-review after revision %d. Previous review: %s. First check whether the problems listed there are fixed.",
 		k, round)
 }
 
 // copyError is the error for a pending review copy that cannot be used any
-// more: it wraps ErrBadInput and reads "review tidak bisa dibaca: <reason>".
+// more: it wraps ErrBadInput and reads "review can't be read: <reason>".
 type copyError struct{ reason string }
 
-func (c *copyError) Error() string { return "review tidak bisa dibaca: " + c.reason }
+func (c *copyError) Error() string { return "review can't be read: " + c.reason }
 func (c *copyError) Unwrap() error { return ErrBadInput }
 
 // readRevision reads the review copy at rel (e.g. reviews/round-1.json) in the
@@ -263,7 +263,7 @@ func readRevision(dir, rel string, roles map[string]bool) (Review, error) {
 		rv, err = ParseReview(data, roles)
 	}
 	if err == nil && rv.Decision != "revisi" {
-		err = errors.New(`keputusan di salinan bukan "revisi"`)
+		err = errors.New(`the decision in the copy is not "revisi"`)
 	}
 	if err != nil {
 		return Review{}, &copyError{err.Error()}

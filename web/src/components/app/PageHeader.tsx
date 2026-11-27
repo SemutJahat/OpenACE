@@ -2,11 +2,11 @@ import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
 export interface PageHeaderProps {
-  /** Page title, e.g. "Produksi". */
+  /** Page title, e.g. "Productions". */
   title: ReactNode
   /** One short line under the title. */
   description?: ReactNode
-  /** Buttons on the right (e.g. a "Produksi baru" Button). */
+  /** Buttons on the right (e.g. a "New production" Button). */
   actions?: ReactNode
   className?: string
 }

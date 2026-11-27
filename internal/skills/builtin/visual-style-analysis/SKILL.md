@@ -1,51 +1,51 @@
 ---
 name: visual-style-analysis
-description: "Pakai saat membedah tampilan beberapa video referensi (tautan atau unggahan pemilik) menjadi gaya visual yang bisa dipakai ulang, lalu menyimpannya ke Master Data tanpa duplikat."
+description: "Use when breaking down the look of several reference videos (links or owner uploads) into a reusable visual style, then saving it to Master Data without duplicates."
 ---
-# Analisis gaya visual
+# Visual style analysis
 
-Pelajari semua video bersama-sama, lalu simpan satu gaya. Perlu minimal dua video baru.
+Study all the videos together, then save one style. At least two new videos are needed.
 
-## Langkah kerja
-1. **Ambil videonya.** Untuk tiap tautan, jalankan `openace fetch <url> --video --transcript` (transkrip membantu membaca gaya teks dan keterangan). Baris pertama keluaran `fetch` adalah folder sumber. Untuk tiap video unggahan, pakai berkasnya langsung (`source/lokal-*/video.*`); folder sumbernya adalah `source/lokal-*`, folder yang berisi `meta.json`.
-2. **Cek tiap video.** Jalankan `openace visual check <folder sumber>`. Kalau hasilnya bukan `baru`, catat `dilewati: sudah dianalisis` dan jangan dipakai. Kalau setelah dicek tersisa kurang dari dua video `baru`, jangan simpan apa pun: langsung tulis laporan (langkah 9) dengan satu baris per video dan satu baris `tidak disimpan: butuh minimal 2 video baru`.
-3. **Ambil frame.** Jalankan `openace frames <video> [--count N]`. Frame ditulis ke `analysis/frames/<folder>/` (maksimal 24 per video).
-4. **Pelajari tampilannya.** Lihat frame dan keterangan dari semua video, lalu cari yang konsisten: warna, teks layar, komposisi, gerak kamera, tempo editing, tekstur. Semua video harus berbagi satu tampilan. Untuk mengelompokkan, klasifikasikan dulu tiap video menurut langkah 6 (keluarga dan gaya seni per video). Kalau tidak semuanya cocok, simpan hanya kelompok terbesar yang tampilannya sama (keluarga dan gaya seni sama); kalau dua kelompok sama besar, pilih satu dan kelompok lainnya dicatat tidak disimpan; kalau kelompok terpilih kurang dari 2 video, jangan simpan apa pun. Video yang tersisih dicatat `tidak disimpan: tampilannya beda dari video lain`. Satu job menyimpan paling banyak SATU gaya: jangan pernah memanggil `visual save` lebih dari sekali.
-5. **Tulis gayanya** di `analysis/style.md`, hanya dari video kelompok yang akan disimpan (bukan video yang tersisih), dengan bagian berikut, berurutan:
-   - Ringkasan
-   - Palet warna (hex)
-   - Tipografi dan teks layar
-   - Komposisi dan framing
-   - Gerak kamera dan transisi
-   - Tempo editing
-   - Grading dan tekstur
-   - Elemen berulang
-   - Do dan don't
-   - Prompt gambar dasar
-6. **Klasifikasikan.** Pilih satu keluarga dan satu gaya seni dari daftar bawaan ini, persis seperti tertulis:
+## Steps
+1. **Fetch the videos.** For each link, run `openace fetch <url> --video --transcript` (the transcript helps to read the text style and captions). The first line of the `fetch` output is the source folder. For each uploaded video, use its file directly (`source/lokal-*/video.*`); its source folder is `source/lokal-*`, the folder that holds `meta.json`.
+2. **Check each video.** Run `openace visual check <source folder>`. If the result is not `new`, note `skipped: already analyzed` and do not use it. If after checking fewer than two `new` videos remain, do not save anything: write the report straight away (step 9) with one line per video and one line `not saved: needs at least 2 new videos`.
+3. **Take frames.** Run `openace frames <video> [--count N]`. Frames are written to `analysis/frames/<folder>/` (at most 24 per video).
+4. **Study the look.** Look at the frames and captions of all the videos, then find what is consistent: colors, on-screen text, composition, camera movement, editing tempo, texture. All the videos must share one look. To group them, first classify each video following step 6 (family and art style per video). If they do not all match, save only the largest group that has the same look (same family and art style); if two groups are the same size, pick one and note the other as not saved; if the chosen group has fewer than 2 videos, do not save anything. Videos left out are noted `not saved: look differs from the other videos`. One job saves at most ONE style: never call `visual save` more than once.
+5. **Write the style** in `analysis/style.md`, only from the videos of the group that will be saved (not the videos left out), with these sections, in order:
+   - Summary
+   - Color palette (hex)
+   - Typography and on-screen text
+   - Composition and framing
+   - Camera movement and transitions
+   - Editing tempo
+   - Grading and texture
+   - Recurring elements
+   - Do and don't
+   - Base image prompt
+6. **Classify.** Pick one family and one art style from this built-in list, exactly as written:
    - 2D & Anime: Cel-shaded 2D, 90s anime, Classical hand-drawn, Rotoscoping, Comic book, Kinetic typography
    - 3D & CGI: Pixar-style 3D, Low-poly 3D, Isometric 3D, Raytraced CGI, Miniature diorama
    - Tactile & Stop-Motion: Claymation, Paper cutout, Paper stop-motion, Wooden figurine, Sand, Mixed media
    - Painterly & Graphic: Watercolor, Gouache storybook, Ink wash, Woodcut, Risograph, Neon punk, Graphic noir, Pixel art
    - Motion Graphics: Frame-by-Frame, Isometric 2.5D, Flat Vector, Line Art, 3D Render, Shape Morph, Sticker Explainer, Cyberpunk HUD, Collage, Aurora & Glassmorphism, Geometric Bauhaus, 80s Synthwave, Pixel Art, Liquid Motion, Variety Captions
-   - Live Action & Lainnya: teks bebas (mis. "Live action vlog", "Screen recording")
+   - Live Action & Lainnya (the family name is fixed, keep it as written; it means "Live Action & Others"): free text (e.g. "Live action vlog", "Screen recording")
 
-   Untuk animasi penjelas (explainer), motion design, UI atau infografik, dan animasi kinetik, utamakan keluarga `Motion Graphics`; kalau tampilannya cocok dengan salah satu nama bawaan Motion Graphics, pakai nama persis itu.
+   For explainer animation, motion design, UI or infographics, and kinetic animation, prefer the `Motion Graphics` family; if the look matches one of the built-in Motion Graphics names, use exactly that name.
 
-   Teks bebas hanya boleh dipakai di bawah `Live Action & Lainnya`. Tulis `analysis/signature.json` berisi `palette` (daftar hex `#RRGGBB`, 1 sampai 12), `typography`, `pacing` (`slow`, `medium`, atau `fast`), dan `camera`.
-7. **Bandingkan dengan koleksi.** Jalankan `openace visual list --signatures`. Sama berarti keluarga sama dan gaya seni sama (abaikan beda huruf besar-kecil dan spasi). Kecocokan dekat di keluarga lain juga dianggap sama (mis. `Pixel art` dengan `Pixel Art`, `Isometric 3D` dengan `Isometric 2.5D`).
-8. **Lewati atau simpan.**
-   - Kalau sama: `openace visual skip --source a,b --same-as <id>` (folder sumber dipisah koma). `--source` hanya berisi video kelompok itu; video yang tersisih tidak ikut dan dicatat `tidak disimpan: tampilannya beda dari video lain`. Teks gaya dan frame hanya berasal dari video kelompok itu.
-   - Kalau beda: pilih paling banyak 12 frame terbaik dari video kelompok itu, lalu jalankan `openace visual save --name "<nama gaya>" --summary "<ringkasan satu kalimat>" --family "<keluarga>" --art-style "<gaya seni>" --signature analysis/signature.json --style analysis/style.md --sources a,b --frames f1,f2`. `--sources` hanya berisi video kelompok itu (minimal 2).
-   - Beri nama sesuai tampilannya (mis. "Claymation hangat pastel"). Kalau brief menyebut nama gaya, pakai nama itu.
-9. **Tulis laporan.** `analysis/report.md` memuat satu baris per video: `tersimpan: <nama>`, `dilewati: sudah dianalisis`, `dilewati: sama dengan <nama>`, `tidak disimpan: tampilannya beda dari video lain`, `tidak disimpan: butuh minimal 2 video baru`, atau `gagal: <alasan>`.
+   Free text may only be used under `Live Action & Lainnya`. Write `analysis/signature.json` containing `palette` (a list of `#RRGGBB` hex, 1 to 12), `typography`, `pacing` (`slow`, `medium`, or `fast`), and `camera`.
+7. **Compare with the collection.** Run `openace visual list --signatures`. Same means same family and same art style (ignore differences in letter case and spaces). A close match in another family also counts as the same (e.g. `Pixel art` with `Pixel Art`, `Isometric 3D` with `Isometric 2.5D`).
+8. **Skip or save.**
+   - If same: `openace visual skip --source a,b --same-as <id>` (source folders separated by commas). `--source` holds only the videos of that group; videos left out are not included and are noted `not saved: look differs from the other videos`. The style text and frames come only from the videos of that group.
+   - If different: pick at most 12 of the best frames from the videos of that group, then run `openace visual save --name "<style name>" --summary "<one-sentence summary>" --family "<family>" --art-style "<art style>" --signature analysis/signature.json --style analysis/style.md --sources a,b --frames f1,f2`. `--sources` holds only the videos of that group (at least 2).
+   - Name it after the look (e.g. "Warm pastel claymation"). If the brief names a style, use that name.
+9. **Write the report.** `analysis/report.md` holds one line per video: `saved: <name>`, `skipped: already analyzed`, `skipped: same as <name>`, `not saved: look differs from the other videos`, `not saved: needs at least 2 new videos`, or `failed: <reason>`.
 
-## Aturan
-- Tulis temuan dengan bukti (nomor frame atau detik), bukan opini.
-- Video yang gagal diambil jangan menghentikan yang lain: catat `gagal: <alasan>` dan lanjut.
-- Kalau `fetch` gagal karena yt-dlp belum dipasang, report blocked dengan pesan agar pemilik memasangnya di halaman Agent.
-- `fetch` bisa makan waktu sampai 15 menit dan `transcribe` sampai 7 menit. Pakai batas waktu perintah yang panjang.
+## Rules
+- Write findings with evidence (frame number or second), not opinion.
+- A video that fails to fetch must not stop the others: note `failed: <reason>` and continue.
+- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Agents page.
+- `fetch` can take up to 15 minutes and `transcribe` up to 7 minutes. Use a long command timeout.
 
-## Selesai
+## Finish
 `openace artifact put analysis/report.md`
-`openace report --outcome done --note "analisis visual selesai"`
+`openace report --outcome done --note "visual analysis done"`

@@ -9,7 +9,7 @@ import (
 )
 
 // ErrDefaultImageEngine is deleting the default image engine.
-var ErrDefaultImageEngine = errors.New("mesin gambar default tidak bisa dihapus")
+var ErrDefaultImageEngine = errors.New("the default image engine cannot be deleted")
 
 // ImageEngine is one way to make images: an API provider (Kind "api",
 // Provider "gemini" or "openai", BaseURL for openai) or a CLI command
@@ -118,6 +118,13 @@ func (s *Store) SeedImageEngines(ctx context.Context, engines []ImageEngine) err
 // still exactly from; a missing engine or an edited command is left alone.
 func (s *Store) ReplaceImageEngineCommand(ctx context.Context, id, from, to string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE image_engines SET command=? WHERE id=? AND command=?`, to, id, from)
+	return err
+}
+
+// ReplaceImageEngineName sets engine id's name to to, only while it is still
+// exactly from; a missing engine or an edited name is left alone.
+func (s *Store) ReplaceImageEngineName(ctx context.Context, id, from, to string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE image_engines SET name=? WHERE id=? AND name=?`, to, id, from)
 	return err
 }
 

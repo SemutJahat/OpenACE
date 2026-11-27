@@ -29,7 +29,7 @@ const (
 	mdMaxArtStyle      = 80
 	mdMaxSummary       = 1000
 
-	errNoMasterData = "pustaka master data belum tersedia"
+	errNoMasterData = "the master data library is not available yet"
 )
 
 const (
@@ -74,7 +74,7 @@ func mdRead(p store.Production, rel string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > max {
-		return nil, badInput{fmt.Sprintf("file %s lebih dari %d KiB", rel, max>>10)}
+		return nil, badInput{fmt.Sprintf("file %s is larger than %d KiB", rel, max>>10)}
 	}
 	return b, nil
 }
@@ -82,7 +82,7 @@ func mdRead(p store.Production, rel string, max int64) ([]byte, error) {
 // mdSource reads <folder>/meta.json of production p into a source.
 func mdSource(p store.Production, folder string) (store.SourceInfo, error) {
 	if strings.TrimSpace(folder) == "" {
-		return store.SourceInfo{}, badInput{"source wajib diisi"}
+		return store.SourceInfo{}, badInput{"source is required"}
 	}
 	b, err := mdRead(p, filepath.ToSlash(filepath.Join(folder, "meta.json")), 64<<10)
 	if err != nil {
@@ -90,7 +90,7 @@ func mdSource(p store.Production, folder string) (store.SourceInfo, error) {
 	}
 	key, src, err := masterdata.SourceKeyFromMeta(b)
 	if err != nil {
-		return store.SourceInfo{}, badInput{"meta.json di " + folder + " tidak dikenali: " + err.Error()}
+		return store.SourceInfo{}, badInput{"meta.json in " + folder + " is not recognized: " + err.Error()}
 	}
 	return store.SourceInfo{Key: key, URL: src.URL, Platform: src.Platform, Creator: src.Creator, Title: src.Title}, nil
 }
@@ -98,7 +98,7 @@ func mdSource(p store.Production, folder string) (store.SourceInfo, error) {
 // mdSources resolves 1..10 source folders, dropping repeats of a key.
 func mdSources(p store.Production, folders []string) ([]store.SourceInfo, error) {
 	if len(folders) < 1 || len(folders) > mdMaxSources {
-		return nil, badInput{fmt.Sprintf("sources harus 1 sampai %d folder", mdMaxSources)}
+		return nil, badInput{fmt.Sprintf("sources must be 1 to %d folders", mdMaxSources)}
 	}
 	var out []store.SourceInfo
 	seen := map[string]bool{}
@@ -127,7 +127,7 @@ func mdKeys(srcs []store.SourceInfo) []string {
 func mdName(name string, max int) (string, error) {
 	name = strings.TrimSpace(name)
 	if n := utf8.RuneCountInString(name); n < 1 || n > max {
-		return "", badInput{fmt.Sprintf("name harus 1 sampai %d karakter", max)}
+		return "", badInput{fmt.Sprintf("name must be 1 to %d characters", max)}
 	}
 	return name, nil
 }
@@ -140,7 +140,7 @@ func mdSignature(p store.Production, rel string, v any) (json.RawMessage, error)
 		return nil, err
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		return nil, badInput{"signature bukan JSON yang valid: " + err.Error()}
+		return nil, badInput{"signature is not valid JSON: " + err.Error()}
 	}
 	// The stored form is the validated struct re-marshalled, never the
 	// file's bytes.
@@ -166,7 +166,7 @@ type mdCheckResult struct {
 func (s *Server) mdCheck(w http.ResponseWriter, r *http.Request, b agentBody, tool, skill, kind string) {
 	var in mdCheckRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, tool, skill)
@@ -200,7 +200,7 @@ func (s *Server) mdSkip(w http.ResponseWriter, r *http.Request, b agentBody, too
 	name func(id string) (string, error)) {
 	var in mdSkipRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, tool, skill)
@@ -215,7 +215,7 @@ func (s *Server) mdSkip(w http.ResponseWriter, r *http.Request, b agentBody, too
 	}
 	entry, err := name(in.SameAs)
 	if errors.Is(err, store.ErrNotFound) {
-		s.agentDone(w, badInput{"entri " + in.SameAs + " tidak ada"}, nil)
+		s.agentDone(w, badInput{"entry " + in.SameAs + " does not exist"}, nil)
 		return
 	}
 	if err != nil {
@@ -313,7 +313,7 @@ type copywritingSaveRequest struct {
 func (s *Server) agentCopywritingSave(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in copywritingSaveRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, "copywriting-save", skillCopywriting)
@@ -332,7 +332,7 @@ func (s *Server) saveCopywriting(r *http.Request, p store.Production, in copywri
 	}
 	lang := strings.TrimSpace(in.Language)
 	if !langRe.MatchString(lang) {
-		return nil, badInput{"language bukan kode bahasa yang valid"}
+		return nil, badInput{"language is not a valid language code"}
 	}
 	src, err := mdSource(p, in.Source)
 	if err != nil {
@@ -386,7 +386,7 @@ type visualSaveRequest struct {
 func (s *Server) agentVisualSave(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in visualSaveRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, "visual-save", skillVisual)
@@ -406,7 +406,7 @@ func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRe
 	if has, err := s.cfg.Store.HasVisualStyleForProduction(r.Context(), p.ID); err != nil {
 		return nil, err
 	} else if has {
-		return nil, badInput{"job ini sudah menyimpan satu gaya visual"}
+		return nil, badInput{"this job has already saved a visual style"}
 	}
 	name, err := mdName(in.Name, mdMaxName)
 	if err != nil {
@@ -414,25 +414,25 @@ func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRe
 	}
 	family, ok := masterdata.CanonicalFamily(in.Family)
 	if !ok {
-		return nil, badInput{"family tidak dikenal"}
+		return nil, badInput{"unknown family"}
 	}
 	art := strings.TrimSpace(in.ArtStyle)
 	if n := utf8.RuneCountInString(art); n < 1 || n > mdMaxArtStyle {
-		return nil, badInput{fmt.Sprintf("artStyle harus 1 sampai %d karakter", mdMaxArtStyle)}
+		return nil, badInput{fmt.Sprintf("artStyle must be 1 to %d characters", mdMaxArtStyle)}
 	}
 	summary := strings.TrimSpace(in.Summary)
 	if utf8.RuneCountInString(summary) > mdMaxSummary {
-		return nil, badInput{fmt.Sprintf("summary paling banyak %d karakter", mdMaxSummary)}
+		return nil, badInput{fmt.Sprintf("summary must be at most %d characters", mdMaxSummary)}
 	}
 	srcs, err := mdSources(p, in.Sources)
 	if err != nil {
 		return nil, err
 	}
 	if len(srcs) < mdMinVisualSources {
-		return nil, badInput{"gaya visual butuh minimal 2 video sumber dengan tampilan yang sama"}
+		return nil, badInput{"a visual style needs at least 2 source videos with the same look"}
 	}
 	if len(in.Frames) < 1 || len(in.Frames) > mdMaxFrames {
-		return nil, badInput{fmt.Sprintf("frames harus 1 sampai %d file", mdMaxFrames)}
+		return nil, badInput{fmt.Sprintf("frames must be 1 to %d files", mdMaxFrames)}
 	}
 	var sig masterdata.VisualSignature
 	raw, err := mdSignature(p, in.Signature, &sig)
@@ -450,14 +450,14 @@ func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRe
 	frames := make([]string, len(in.Frames))
 	for i, rel := range in.Frames {
 		if ext := strings.ToLower(filepath.Ext(rel)); ext != ".jpg" && ext != ".jpeg" {
-			return nil, badInput{"frame harus berekstensi jpg atau jpeg: " + rel}
+			return nil, badInput{"frame must have the extension jpg or jpeg: " + rel}
 		}
 		abs, err := inputFile(p, rel)
 		if err != nil {
 			return nil, err
 		}
 		if fi, err := os.Stat(abs); err != nil || fi.Size() > mdMaxFrame {
-			return nil, badInput{fmt.Sprintf("frame %s lebih dari %d MiB", rel, mdMaxFrame>>20)}
+			return nil, badInput{fmt.Sprintf("frame %s is larger than %d MiB", rel, mdMaxFrame>>20)}
 		}
 		frames[i] = fmt.Sprintf("%02d.jpg", i+1)
 	}

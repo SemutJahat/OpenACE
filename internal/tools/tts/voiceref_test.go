@@ -12,7 +12,7 @@ func TestParseVoiceRef(t *testing.T) {
 	}
 	_, err = ParseVoiceRef("gemini:Nope")
 	var ie InputError
-	if !errors.As(err, &ie) || err.Error() != "suara Gemini tidak dikenal: Nope" {
+	if !errors.As(err, &ie) || err.Error() != "unknown Gemini voice: Nope" {
 		t.Fatalf("unknown: %v", err)
 	}
 	for _, s := range []string{"abc123", "elevenlabs:abc123"} {
@@ -22,7 +22,7 @@ func TestParseVoiceRef(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"elevenlabs:", "elevenlabs:  "} {
-		if _, err := ParseVoiceRef(s); !errors.As(err, &ie) || err.Error() != "suara kosong; pilih suara di halaman Agent atau persona" {
+		if _, err := ParseVoiceRef(s); !errors.As(err, &ie) || err.Error() != "no voice set; choose a voice on the Agents or Personas page" {
 			t.Fatalf("%q: %v", s, err)
 		}
 	}

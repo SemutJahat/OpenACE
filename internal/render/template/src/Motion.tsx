@@ -37,7 +37,7 @@ export const Motion: React.FC<MotionProps> = ({motion, pages}) => {
       })}
       {motion.sources.length > 0 ? (
         <Sequence from={sceneEnd} durationInFrames={Math.max(1, tl.total - sceneEnd)}>
-          <SourcesCard sources={motion.sources} logo={motion.logo} theme={theme} />
+          <SourcesCard sources={motion.sources} title={motion.sourcesTitle} logo={motion.logo} theme={theme} />
         </Sequence>
       ) : null}
       {motion.audio ? <Audio src={staticFile(motion.audio)} /> : null}

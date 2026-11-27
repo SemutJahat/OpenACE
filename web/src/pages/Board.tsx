@@ -27,10 +27,11 @@ import DirectorPanel from "../components/DirectorPanel"
 import ExportPanel from "../components/ExportPanel"
 import TaskPanel from "../components/TaskPanel"
 import { useEvents } from "../useEvents"
+import { plural } from "@/lib/plural"
 
 function BoardSkeleton() {
   return (
-    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden" aria-busy="true" aria-label="Memuat papan">
+    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden" aria-busy="true" aria-label="Loading board">
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="flex w-[280px] shrink-0 flex-col gap-2 rounded-xl border bg-card/40 p-2.5">
           <Skeleton className="h-5 w-28" />
@@ -89,10 +90,10 @@ export default function Board({
   }, [])
 
   useEffect(() => {
-    load() // muat awal, supaya halaman tidak kosong kalau WS gagal tersambung
+    load() // initial load, so the page is not empty if the WebSocket fails to connect
   }, [load])
 
-  // nama team hanya hiasan di kepala papan: galat diabaikan, id template jadi cadangan
+  // the team name is only decoration in the board header: errors are ignored, the template id is the fallback
   const templateId = production?.templateId ?? ""
   useEffect(() => {
     if (!templateId) return
@@ -116,7 +117,7 @@ export default function Board({
         next[i] = t
         return next
       })
-      // artefak tidak punya event sendiri: muat ulang ringan (debounce)
+      // artifacts have no event of their own: light reload (debounced)
       clearTimeout(timer.current)
       timer.current = setTimeout(load, 600)
     } else if (m.type === "taskProgress") {
@@ -138,7 +139,7 @@ export default function Board({
   const sel = tasks.find((t) => t.id === selected)
   const setCollapsed = (c: Column, v: boolean) => setCollapse((cur) => ({ ...cur, [c]: v }))
 
-  // satu Sheet sekaligus: membuka satu menutup yang lain
+  // one Sheet at a time: opening one closes the others
   const openTask = (id: string) => {
     director.hide()
     exporter.hide()
@@ -162,15 +163,15 @@ export default function Board({
         <div className="flex min-w-0 items-center gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Kembali" onClick={onBack}>
+              <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack}>
                 <ArrowLeftIcon />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Kembali</TooltipContent>
+            <TooltipContent>Back</TooltipContent>
           </Tooltip>
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-2">
-              <h1 className="truncate text-xl font-semibold tracking-tight">{production?.title ?? "Produksi"}</h1>
+              <h1 className="truncate text-xl font-semibold tracking-tight">{production?.title ?? "Production"}</h1>
               {production && <StatusBadge kind="production" status={production.status} />}
             </div>
             {production && (
@@ -188,12 +189,12 @@ export default function Board({
           <div className="ml-auto flex flex-wrap items-center gap-4">
             <div className="flex w-48 flex-col gap-1.5">
               <div className="flex items-baseline justify-between text-xs">
-                <span className="text-muted-foreground">Progres</span>
+                <span className="text-muted-foreground">Progress</span>
                 <span className="font-medium tabular-nums">
-                  {done.done}/{done.total} selesai
+                  {done.done}/{done.total} done
                 </span>
               </div>
-              <Progress value={done.percent} aria-label={`${done.done} dari ${done.total} kartu selesai`} className="h-1.5" />
+              <Progress value={done.percent} aria-label={`${done.done} of ${plural(done.total, "card")} done`} className="h-1.5" />
             </div>
             <div className="flex items-center gap-2">
               <Button variant={director.open ? "secondary" : "outline"} size="sm" onClick={openDirector}>
@@ -202,7 +203,7 @@ export default function Board({
               </Button>
               <Button variant={exporter.open ? "secondary" : "outline"} size="sm" onClick={openExport}>
                 <UploadIcon />
-                Ekspor
+                Export
               </Button>
             </div>
           </div>
@@ -212,12 +213,12 @@ export default function Board({
       {error && (
         <Alert variant="destructive">
           <ExclamationTriangleIcon />
-          <AlertTitle>Gagal memuat produksi</AlertTitle>
+          <AlertTitle>Couldn't load the production</AlertTitle>
           <AlertDescription>
             <p>{error}</p>
             <Button variant="outline" size="xs" className="mt-1" onClick={() => load()}>
               <ReloadIcon />
-              Coba lagi
+              Try again
             </Button>
           </AlertDescription>
         </Alert>
@@ -232,7 +233,7 @@ export default function Board({
         >
           <span className="inline-flex items-center gap-2 font-medium">
             <ExclamationTriangleIcon className="size-4 text-amber-400" aria-hidden />
-            {attention.length} kartu butuh kamu
+            {plural(attention.length, "card")} {attention.length === 1 ? "needs" : "need"} you
           </span>
           <div className="flex flex-wrap gap-1.5">
             {attention.map((t) => (

@@ -15,3 +15,16 @@ func TestPersonaVoiceNotInMD(t *testing.T) {
 		t.Fatal(md)
 	}
 }
+
+// persona.md always has a Language section, since prompts send a persona
+// production to it; an empty field says how to choose.
+func TestPersonaMDLanguage(t *testing.T) {
+	bare := personaMD(store.Persona{Name: "Bare", Identity: []byte(`{}`)})
+	if !strings.Contains(bare, "## Language\n\nNot set.") {
+		t.Fatalf("bare persona.md: %s", bare)
+	}
+	set := personaMD(store.Persona{Name: "Set", Identity: []byte(`{"language":"Casual Indonesian"}`)})
+	if !strings.Contains(set, "## Language\n\nCasual Indonesian\n") {
+		t.Fatalf("persona.md: %s", set)
+	}
+}

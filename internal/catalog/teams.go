@@ -40,7 +40,7 @@ var Teams = []Team{
 		{ID: "review", Role: "reviewer", After: []string{"compose"}},
 		{ID: "publish", Role: "publisher", After: []string{"review"}},
 	}},
-	{ID: TitleVideoTeam, Name: "Judul ke Video", ContentType: "video", Builtin: true, Stages: []Stage{
+	{ID: TitleVideoTeam, Name: "Title to Video", ContentType: "video", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "narration-script", Role: "narration-writer", After: []string{"research"}},
 		{ID: "voice", Role: "narrator", After: []string{"narration-script"}},
@@ -49,10 +49,10 @@ var Teams = []Team{
 		{ID: "review", Role: "reviewer", After: []string{"animate"}},
 		{ID: "publish", Role: "publisher", After: []string{"review"}},
 	}},
-	{ID: "analisis-copywriting", Name: "Analisis Copywriting", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
+	{ID: "analisis-copywriting", Name: "Copywriting Analysis", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
 		{ID: "analyze", Role: "copy-analyst"},
 	}},
-	{ID: "analisis-visual", Name: "Analisis Visual", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
+	{ID: "analisis-visual", Name: "Visual Analysis", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
 		{ID: "analyze", Role: "visual-analyst"},
 	}},
 	{ID: PlannerTeam, Name: "Content Planner", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
@@ -87,10 +87,27 @@ var (
 // stage was added: the four as of c09480c/1e60bad, then three as first
 // shipped in 45d3d53/f0340a4 (no design outputs), stored before any team
 // upgrade existed. Only teams that still ship are listed; the retired ones
-// are removed by RetireBuiltins.
+// are removed by RetireBuiltins. The Indonesian-named teams from before the
+// English translation are listed too.
 // UpgradeBuiltinTeams replaces a stored team equal to one of them with the
 // current version.
 var oldBuiltinTeams = []Team{
+	// Before the English translation.
+	{ID: "judul-ke-video", Name: "Judul ke Video", ContentType: "video", Builtin: true, Stages: []Stage{
+		{ID: "research", Role: "researcher"},
+		{ID: "narration-script", Role: "narration-writer", After: []string{"research"}},
+		{ID: "voice", Role: "narrator", After: []string{"narration-script"}},
+		{ID: "storyboard", Role: "storyboarder", After: []string{"voice", "narration-script"}},
+		{ID: "animate", Role: "animator", After: []string{"storyboard", "voice", "narration-script"}},
+		{ID: "review", Role: "reviewer", After: []string{"animate"}},
+		{ID: "publish", Role: "publisher", After: []string{"review"}},
+	}},
+	{ID: "analisis-copywriting", Name: "Analisis Copywriting", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
+		{ID: "analyze", Role: "copy-analyst"},
+	}},
+	{ID: "analisis-visual", Name: "Analisis Visual", ContentType: AnalysisContentType, Builtin: true, Stages: []Stage{
+		{ID: "analyze", Role: "visual-analyst"},
+	}},
 	{ID: "carousel", Name: "Carousel", ContentType: "carousel", Builtin: true, Stages: []Stage{
 		{ID: "research", Role: "researcher"},
 		{ID: "script", Role: "scriptwriter", After: []string{"research"}},
@@ -136,18 +153,18 @@ func (t Team) Validate(roleExists func(string) bool) error {
 	seen := map[string]bool{}
 	for _, s := range t.Stages {
 		if s.ID == "" {
-			return fmt.Errorf("tahap tanpa ID")
+			return fmt.Errorf("stage without an ID")
 		}
 		if seen[s.ID] {
-			return fmt.Errorf("ID tahap ganda: %s", s.ID)
+			return fmt.Errorf("duplicate stage ID: %s", s.ID)
 		}
 		seen[s.ID] = true
 		if roleExists != nil && !roleExists(s.Role) {
-			return fmt.Errorf("tahap %s memakai peran tidak dikenal: %s", s.ID, s.Role)
+			return fmt.Errorf("stage %s uses an unknown role: %s", s.ID, s.Role)
 		}
 		for _, o := range s.Outputs {
 			if !validOutput(o) {
-				return fmt.Errorf("tahap %s punya pola output tidak sah: %q (harus pola glob yang sah, relatif ke folder produksi, tanpa spasi di tepi dan tanpa ..)", s.ID, o)
+				return fmt.Errorf("stage %s has an invalid output pattern: %q (it must be a valid glob, relative to the production folder, with no leading or trailing spaces and no ..)", s.ID, o)
 			}
 		}
 	}
@@ -155,7 +172,7 @@ func (t Team) Validate(roleExists func(string) bool) error {
 	for _, s := range t.Stages {
 		for _, a := range s.After {
 			if !seen[a] {
-				return fmt.Errorf("tahap %s menunjuk tahap yang tidak ada: %s", s.ID, a)
+				return fmt.Errorf("stage %s points to a stage that does not exist: %s", s.ID, a)
 			}
 		}
 		after[s.ID] = s.After
@@ -169,7 +186,7 @@ func (t Team) Validate(roleExists func(string) bool) error {
 	visit = func(id string) error {
 		switch state[id] {
 		case visiting:
-			return fmt.Errorf("siklus pada tahap %s", id)
+			return fmt.Errorf("cycle at stage %s", id)
 		case done:
 			return nil
 		}

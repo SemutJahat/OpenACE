@@ -45,15 +45,15 @@ var (
 const (
 	// maxSourceVideos is how many uploaded videos a production may have.
 	maxSourceVideos = 3
-	// sourceVideoNameMax is the longest <nama> of source/lokal-<nama>/.
+	// sourceVideoNameMax is the longest <name> of source/lokal-<name>/.
 	sourceVideoNameMax = 40
 
-	errNotVideo     = "file harus video MP4, MOV, atau WebM"
-	errVideoTooBig  = "video lebih dari 500 MiB"
-	errUploadGone   = "video unggahan tidak ditemukan; unggah ulang"
-	errNoUploads    = "unggahan video belum tersedia di server ini"
-	errNoFileField  = "field file wajib diisi"
-	errVideoDouble  = "video referensi ganda"
+	errNotVideo     = "the file must be an MP4, MOV, or WebM video"
+	errVideoTooBig  = "the video is larger than 500 MiB"
+	errUploadGone   = "the uploaded video was not found; upload it again"
+	errNoUploads    = "video uploads are not available on this server yet"
+	errNoFileField  = "the file field is required"
+	errVideoDouble  = "duplicate reference video"
 	uploadMetaName  = "upload.json"
 	uploadPartName  = "video.part"
 	uploadVideoName = "video."
@@ -98,7 +98,7 @@ func (s *Server) uploadSourceVideo(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, uploadMaxBytes+1<<20)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "body harus multipart dengan field file")
+		writeError(w, http.StatusBadRequest, "the body must be multipart with a file field")
 		return
 	}
 	for {
@@ -146,7 +146,7 @@ func readErr(err error) error {
 	if errors.As(err, &mbe) {
 		return tooLarge{errVideoTooBig}
 	}
-	return badInput{"unggahan tidak terbaca: " + err.Error()}
+	return badInput{"the upload could not be read: " + err.Error()}
 }
 
 // partFileName is the file name of part as sent, unchanged (Part.FileName
@@ -208,7 +208,7 @@ func saveUpload(root string, part *multipart.Part) (uploadJSON, error) {
 		if errors.As(err, &mbe) {
 			return uploadJSON{}, tooLarge{errVideoTooBig}
 		}
-		return uploadJSON{}, badInput{"unggahan tidak terbaca: " + err.Error()}
+		return uploadJSON{}, badInput{"the upload could not be read: " + err.Error()}
 	}
 	if n > uploadMaxBytes {
 		return uploadJSON{}, tooLarge{errVideoTooBig}
@@ -251,7 +251,7 @@ func magicMatches(p, ext string) bool {
 	return false
 }
 
-// sourceVideoName is <nama> of source/lokal-<nama>/ from an uploaded
+// sourceVideoName is <name> of source/lokal-<name>/ from an uploaded
 // file's name: its last element without the extension, lowercase, every run
 // of characters outside [a-z0-9] one "-", no "-" at either end, at most
 // sourceVideoNameMax characters; "video" when nothing is left.
@@ -296,7 +296,7 @@ func cleanSourceVideoTokens(in []string, max int) ([]string, error) {
 		out = append(out, tok)
 	}
 	if len(out) > max {
-		return nil, badInput{fmt.Sprintf("paling banyak %d video referensi", max)}
+		return nil, badInput{fmt.Sprintf("at most %d reference videos", max)}
 	}
 	return out, nil
 }
@@ -352,7 +352,7 @@ func (s *Server) loadUpload(token string, now time.Time) (pendingVideo, error) {
 	return pendingVideo{token: token, dir: dir, file: file, meta: m}, nil
 }
 
-// planSourceVideos names each video's folder (source/lokal-<nama>/, with
+// planSourceVideos names each video's folder (source/lokal-<name>/, with
 // -2, -3… for repeated names) and reads its duration with ffprobe when
 // there is one.
 func (s *Server) planSourceVideos(ctx context.Context, vids []pendingVideo) []string {
@@ -376,7 +376,7 @@ func (s *Server) planSourceVideos(ctx context.Context, vids []pendingVideo) []st
 			d, err := fetch.Probe(pctx, ffDir, vids[i].file)
 			cancel()
 			if err != nil {
-				log.Printf("openace: durasi video unggahan %s: %v", vids[i].token, err)
+				log.Printf("openace: duration of uploaded video %s: %v", vids[i].token, err)
 			} else {
 				vids[i].duration = d
 			}
@@ -405,7 +405,7 @@ func (s *Server) placeSourceVideos(ctx context.Context, p store.Production, vids
 	undo = func() {
 		for i := len(moved) - 1; i >= 0; i-- {
 			if err := renameFile(moved[i].to, moved[i].from); err != nil {
-				log.Printf("openace: kembalikan video unggahan %s: %v", moved[i].from, err)
+				log.Printf("openace: restore uploaded video %s: %v", moved[i].from, err)
 			}
 		}
 		moved = nil
@@ -428,7 +428,7 @@ func (s *Server) placeSourceVideos(ctx context.Context, p store.Production, vids
 			return fail(err)
 		}
 		if _, err := root.Lstat(v.rel); err == nil {
-			return fail(fmt.Errorf("%s sudah ada", v.rel))
+			return fail(fmt.Errorf("%s already exists", v.rel))
 		}
 		switch err := renameFile(v.file, dst); {
 		case err == nil:
@@ -490,7 +490,7 @@ func copyIntoRoot(root *os.Root, from, rel string) error {
 func dropUploads(vids []pendingVideo) {
 	for _, v := range vids {
 		if err := os.RemoveAll(v.dir); err != nil {
-			log.Printf("openace: hapus unggahan %s: %v", v.token, err)
+			log.Printf("openace: delete upload %s: %v", v.token, err)
 		}
 	}
 }
@@ -512,7 +512,7 @@ func (s *Server) cleanUploads(now time.Time) {
 		dir := filepath.Join(root, e.Name())
 		if uploadExpired(dir, now) {
 			if err := os.RemoveAll(dir); err != nil {
-				log.Printf("openace: hapus unggahan kedaluwarsa %s: %v", e.Name(), err)
+				log.Printf("openace: delete expired upload %s: %v", e.Name(), err)
 			}
 		}
 	}

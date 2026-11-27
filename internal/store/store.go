@@ -16,7 +16,7 @@ import (
 var ErrNotFound = errors.New("store: not found")
 
 // ErrConflict is the root of errors for rows that clash with existing ones.
-var ErrConflict = errors.New("konflik")
+var ErrConflict = errors.New("conflict")
 
 // migrations are applied in order; the applied count is kept in PRAGMA user_version.
 var migrations = []string{

@@ -63,7 +63,7 @@ func TestPresetOrder(t *testing.T) {
 
 func TestDetectMissing(t *testing.T) {
 	_, _, err := Detect(Preset{Command: "openace-no-such-cli"})
-	if err == nil || !strings.Contains(err.Error(), "tidak ditemukan di PATH") {
+	if err == nil || !strings.Contains(err.Error(), "not found in PATH") {
 		t.Fatalf("got %v", err)
 	}
 }

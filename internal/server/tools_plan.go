@@ -21,10 +21,10 @@ const (
 // titleGoalError checks a trimmed title and goal; "" means both are fine.
 func titleGoalError(title, goal string) string {
 	if c := utf8.RuneCountInString(title); c < 1 || c > planMaxTitle {
-		return fmt.Sprintf("judul wajib 1 sampai %d karakter", planMaxTitle)
+		return fmt.Sprintf("title must be 1 to %d characters", planMaxTitle)
 	}
 	if c := utf8.RuneCountInString(goal); c < 1 || c > planMaxGoal {
-		return fmt.Sprintf("goal wajib 1 sampai %d karakter", planMaxGoal)
+		return fmt.Sprintf("goal must be 1 to %d characters", planMaxGoal)
 	}
 	return ""
 }
@@ -40,7 +40,7 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 		File string `json:"file"`
 	}
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, "plan-save", skillPlanning)
@@ -68,7 +68,7 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 		Goal  string `json:"goal"`
 	}
 	if err := json.Unmarshal(raw, &file); err != nil {
-		s.agentDone(w, badInput{"file plan.json tidak valid: " + err.Error()}, nil)
+		s.agentDone(w, badInput{"invalid plan.json file: " + err.Error()}, nil)
 		return
 	}
 	inRange := map[string]bool{}
@@ -82,11 +82,11 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 	for i, f := range file {
 		n := i + 1
 		if !validDate(f.Date) {
-			s.agentDone(w, badInput{fmt.Sprintf("item %d: tanggal %q harus berformat YYYY-MM-DD", n, f.Date)}, nil)
+			s.agentDone(w, badInput{fmt.Sprintf("item %d: date %q must be in YYYY-MM-DD format", n, f.Date)}, nil)
 			return
 		}
 		if !inRange[f.Date] {
-			s.agentDone(w, badInput{fmt.Sprintf("item %d: tanggal %s di luar rentang rencana", n, f.Date)}, nil)
+			s.agentDone(w, badInput{fmt.Sprintf("item %d: date %s is outside the plan's range", n, f.Date)}, nil)
 			return
 		}
 		title, goal := strings.TrimSpace(f.Title), strings.TrimSpace(f.Goal)
@@ -100,7 +100,7 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 	}
 	for _, d := range dates {
 		if perDate[d] != plan.PerDay {
-			s.agentDone(w, badInput{fmt.Sprintf("tanggal %s harus berisi %d konten, ada %d", d, plan.PerDay, perDate[d])}, nil)
+			s.agentDone(w, badInput{fmt.Sprintf("date %s must have %d content items, found %d", d, plan.PerDay, perDate[d])}, nil)
 			return
 		}
 	}
@@ -108,7 +108,7 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 	for _, it := range items {
 		k := normTitle(it.Title)
 		if seen[k] {
-			s.agentDone(w, badInput{fmt.Sprintf("judul ganda dalam rencana: %q", it.Title)}, nil)
+			s.agentDone(w, badInput{fmt.Sprintf("duplicate title in the plan: %q", it.Title)}, nil)
 			return
 		}
 		seen[k] = true
@@ -124,7 +124,7 @@ func (s *Server) agentPlanSave(w http.ResponseWriter, r *http.Request, b agentBo
 	}
 	for _, it := range items {
 		if used[normTitle(it.Title)] {
-			s.agentDone(w, badInput{fmt.Sprintf("judul sudah pernah direncanakan untuk persona ini: %q", it.Title)}, nil)
+			s.agentDone(w, badInput{fmt.Sprintf("the title was already planned for this persona: %q", it.Title)}, nil)
 			return
 		}
 	}

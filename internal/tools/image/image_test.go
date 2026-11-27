@@ -101,7 +101,7 @@ func TestGeminiRequestShape(t *testing.T) {
 	dir := t.TempDir()
 	g := Gemini{BaseURL: ts.URL, Key: "kunci-rahasia"}
 	// The bytes are used, never the path.
-	res, err := g.Generate(context.Background(), Request{Prompt: "kucing oranye", Refs: []string{"/nonexistent/ref.png"},
+	res, err := g.Generate(context.Background(), Request{Prompt: "orange cat", Refs: []string{"/nonexistent/ref.png"},
 		RefData: [][]byte{img}, Size: "1080x1920", Out: filepath.Join(dir, "out.png"), Dir: dir, Model: "gemini-x"})
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestGeminiRequestShape(t *testing.T) {
 		t.Fatalf("path %q key %q", c.path, c.key)
 	}
 	parts := c.body["contents"].([]any)[0].(map[string]any)["parts"].([]any)
-	if len(parts) != 2 || parts[0].(map[string]any)["text"] != "kucing oranye" {
+	if len(parts) != 2 || parts[0].(map[string]any)["text"] != "orange cat" {
 		t.Fatalf("parts %v", parts)
 	}
 	inline := parts[1].(map[string]any)["inline_data"].(map[string]any)
@@ -168,12 +168,12 @@ func TestGeminiRejectsNonImageRef(t *testing.T) {
 
 func TestGeminiNoImage(t *testing.T) {
 	long := strings.Repeat("x", 500)
-	ts, _ := geminiServer(t, 200, `{"candidates":[{"content":{"parts":[{"text":"maaf tidak bisa `+long+`"}]}}]}`)
+	ts, _ := geminiServer(t, 200, `{"candidates":[{"content":{"parts":[{"text":"sorry, cannot `+long+`"}]}}]}`)
 	out := filepath.Join(t.TempDir(), "o.png")
 	_, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out})
 	var pe ProviderError
-	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "Gemini tidak mengembalikan gambar") ||
-		!strings.Contains(err.Error(), "maaf tidak bisa") || len(err.Error()) > 300 {
+	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "Gemini did not return an image") ||
+		!strings.Contains(err.Error(), "sorry, cannot") || len(err.Error()) > 300 {
 		t.Fatalf("err %v", err)
 	}
 	if _, err := os.Stat(out); err == nil {
@@ -186,7 +186,7 @@ func TestGeminiErrorsHideKey(t *testing.T) {
 	ts, _ := geminiServer(t, 403, `{"error":{"code":403,"message":"forbidden `+key+`"}}`)
 	_, err := Gemini{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
 	var pe ProviderError
-	if !errors.As(err, &pe) || err.Error() != "kunci Gemini ditolak" {
+	if !errors.As(err, &pe) || err.Error() != "the Gemini key was rejected" {
 		t.Fatalf("err %v", err)
 	}
 	ts, _ = geminiServer(t, 400, `{"error":{"code":400,"message":"API key `+key+` not valid `+strings.Repeat("y", 400)+`"}}`)
@@ -313,7 +313,7 @@ func TestOpenAIErrorStatus(t *testing.T) {
 	}))
 	defer ts.Close()
 	_, err := OpenAI{BaseURL: ts.URL, Key: "sk-abc"}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024", Out: filepath.Join(t.TempDir(), "o.png")})
-	if err == nil || err.Error() != "kunci OpenAI ditolak" {
+	if err == nil || err.Error() != "the OpenAI key was rejected" {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -328,7 +328,7 @@ func TestOpenAIEngineRejectsRefs(t *testing.T) {
 	} {
 		_, err := OpenAI{BaseURL: ts.URL}.Generate(context.Background(), req)
 		var ie InputError
-		if !errors.As(err, &ie) || err.Error() != "mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli" || called {
+		if !errors.As(err, &ie) || err.Error() != "this engine does not support reference images; use the gemini or codex-cli engine" || called {
 			t.Fatalf("err %v called %v", err, called)
 		}
 	}
@@ -359,14 +359,14 @@ func TestTokenize(t *testing.T) {
 }
 
 func TestCLITemplateExpandsRefs(t *testing.T) {
-	req := Request{Prompt: `kucing "lucu"; $(rm -rf /)`, Refs: []string{"/p/a b.png", "/p/c.png"}, Size: "1080x1920", Out: "/p/visual/o.png", Dir: "/p"}
+	req := Request{Prompt: `cute "cat"; $(rm -rf /)`, Refs: []string{"/p/a b.png", "/p/c.png"}, Size: "1080x1920", Out: "/p/visual/o.png", Dir: "/p"}
 	got, err := Expand(CodexTemplate, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "workspace-write", "-C", "/p",
 		"-i", "/p/a b.png", "-i", "/p/c.png", "--",
-		`Buat gambar dengan alat pembuat gambarmu: kucing "lucu"; $(rm -rf /). Ukuran/rasio 1080x1920. Simpan hasilnya sebagai file PNG di /p/visual/o.png. Jawab hanya dengan path file.`}
+		`Create an image with your image-generation tool: cute "cat"; $(rm -rf /). Size/aspect ratio 1080x1920. Save the result as a PNG file at /p/visual/o.png. Reply with only the file path.`}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -386,7 +386,7 @@ func TestCLITemplateExpandsRefs(t *testing.T) {
 	}
 	// A value that would start an argument with "-" is refused.
 	var ie InputError
-	if _, err := Expand(`gen {prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); !errors.As(err, &ie) || err.Error() != `prompt tidak boleh diawali "-"` {
+	if _, err := Expand(`gen {prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); !errors.As(err, &ie) || err.Error() != `prompt cannot start with "-"` {
 		t.Fatalf("dash prompt: %v", err)
 	}
 	if _, err := Expand(`gen --p={prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); err != nil {
@@ -422,7 +422,7 @@ while [ $# -gt 0 ]; do if [ "$1" = "--out" ]; then out="$2"; fi; shift; done
 	case "png":
 		body += `cp "` + dir + `/fixture.png" "$out"` + "\n"
 	case "text":
-		body += `echo "bukan gambar" > "$out"` + "\n"
+		body += `echo "not an image" > "$out"` + "\n"
 	case "fail":
 		body += "echo 'kuota habis' >&2\nexit 3\n"
 	case "symlink":
@@ -498,7 +498,7 @@ func TestCLIOutputMissing(t *testing.T) {
 	script, _ := fakeTool(t, "none")
 	work := t.TempDir()
 	_, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
-	if !errors.Is(err, ErrNoOutput) || err.Error() != "mesin gambar tidak menghasilkan file" {
+	if !errors.Is(err, ErrNoOutput) || err.Error() != "the image engine produced no file" {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -595,9 +595,45 @@ func TestBuiltins(t *testing.T) {
 	}
 }
 
-// TestUpgradeBuiltinsAddsDashDash: a codex-cli command still equal to the
-// old seed gains "--"; an owner's own command is kept.
+// TestUpgradeBuiltinsAddsDashDash: a codex-cli command still equal to either
+// old seed (without "--", or with the Indonesian prompt) is upgraded; an
+// owner's own command is kept.
 func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
+	ctx := context.Background()
+	for _, oldCmd := range []string{oldCodexTemplate, oldCodexTemplateID} {
+		st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := Builtins()
+		old[1].Command = oldCmd
+		if err := st.SeedImageEngines(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != CodexTemplate {
+			t.Fatalf("not upgraded: %q", e.Command)
+		}
+		e, _ := st.GetImageEngine(ctx, "codex-cli")
+		e.Command = "mytool {prompt} {out}"
+		if err := st.PutImageEngine(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != "mytool {prompt} {out}" {
+			t.Fatalf("owner's command replaced: %q", e.Command)
+		}
+		st.Close()
+	}
+}
+
+// TestUpgradeBuiltinsRenamesBridge: a gemini-bridge row still named
+// "Gemini Bridge (lokal)" is renamed; an owner's own name is kept.
+func TestUpgradeBuiltinsRenamesBridge(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
 	if err != nil {
@@ -605,25 +641,25 @@ func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
 	}
 	defer st.Close()
 	old := Builtins()
-	old[1].Command = oldCodexTemplate
+	old[2].Name = "Gemini Bridge (lokal)"
 	if err := st.SeedImageEngines(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := UpgradeBuiltins(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != CodexTemplate {
-		t.Fatalf("not upgraded: %q", e.Command)
+	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "Gemini Bridge (local)" {
+		t.Fatalf("not renamed: %q", e.Name)
 	}
-	e, _ := st.GetImageEngine(ctx, "codex-cli")
-	e.Command = "mytool {prompt} {out}"
+	e, _ := st.GetImageEngine(ctx, "gemini-bridge")
+	e.Name = "My bridge"
 	if err := st.PutImageEngine(ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	if err := UpgradeBuiltins(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != "mytool {prompt} {out}" {
-		t.Fatalf("owner's command replaced: %q", e.Command)
+	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
+		t.Fatalf("owner's name replaced: %q", e.Name)
 	}
 }

@@ -28,7 +28,7 @@ function status(steps: Partial<Record<(typeof STEPS)[number], StepState>>): Setu
   }
 }
 
-test("firstOpenStep lompat ke langkah pertama yang belum siap", () => {
+test("firstOpenStep jumps to the first step that is not ready", () => {
   expect(firstOpenStep(status({}))).toBe(0)
   expect(firstOpenStep(status({ data: "ready" }))).toBe(1)
   expect(firstOpenStep(status({ data: "ready", agent: "ready", profile: "ready", keys: "skipped" }))).toBe(3)
@@ -37,7 +37,7 @@ test("firstOpenStep lompat ke langkah pertama yang belum siap", () => {
   ).toBe(5)
 })
 
-test("canContinue mewajibkan data, agent, profil", () => {
+test("canContinue requires data, agent and profile", () => {
   const s = status({ data: "ready", agent: "ready" })
   expect(canContinue("data", s)).toBe(true)
   expect(canContinue("agent", s)).toBe(true)
@@ -47,20 +47,20 @@ test("canContinue mewajibkan data, agent, profil", () => {
   expect(canContinue("render", s)).toBe(true)
 })
 
-test("reminderText punya teks untuk setiap langkah", () => {
+test("reminderText has text for every step", () => {
   expect(STEPS.every((s) => reminderText(s).length > 0)).toBe(true)
-  expect(reminderText("keys")).toBe("Kunci Gemini belum diisi: suara Gemini dan mesin gambar Gemini belum bisa dipakai.")
+  expect(reminderText("keys")).toBe("The Gemini key is not set: Gemini voices and the Gemini image engine can't be used yet.")
 })
 
-test("needsNode mengenali perintah pasang lewat npm", () => {
+test("needsNode recognizes an install command that uses npm", () => {
   expect(needsNode("npm install -g @openai/codex")).toBe(true)
   expect(needsNode("npm i -g opencode-ai")).toBe(true)
   expect(needsNode("curl -fsSL https://claude.ai/install.sh | bash")).toBe(false)
   expect(needsNode("")).toBe(false)
 })
 
-test("commandLinkText menyebut galatnya", () => {
-  expect(commandLinkText("x bukan symlink")).toContain("x bukan symlink")
+test("commandLinkText names the error", () => {
+  expect(commandLinkText("x is not a symlink")).toContain("x is not a symlink")
 })
 
 /** A fake GET /api/setup that answers from answers in turn; null means the server is down. */
@@ -76,32 +76,32 @@ function server(answers: ({ home: string; switching: boolean } | null)[]) {
 const noSleep = async () => {}
 const OLD = "/old"
 
-test("waitForSwitch selesai saat server menjawab dari folder baru", async () => {
+test("waitForSwitch finishes when the server answers from the new folder", async () => {
   const s = server([{ home: OLD, switching: true }, null, { home: "/new", switching: false }])
   expect(await waitForSwitch(OLD, s.get, noSleep)).toBe("switched")
 })
 
-test("waitForSwitch gagal saat folder lama kembali setelah server mati", async () => {
+test("waitForSwitch fails when the old folder comes back after the server went down", async () => {
   const s = server([{ home: OLD, switching: true }, null, { home: OLD, switching: false }])
   expect(await waitForSwitch(OLD, s.get, noSleep)).toBe("failed")
   expect(s.polls()).toBe(3)
 })
 
-test("waitForSwitch gagal saat folder lama terus menjawab tanpa penggantian tertunda", async () => {
+test("waitForSwitch fails when the old folder keeps answering with no switch pending", async () => {
   // The old server came back between two polls: never seen down.
   const s = server([{ home: OLD, switching: false }])
   expect(await waitForSwitch(OLD, s.get, noSleep, { failAfter: 5 })).toBe("failed")
   expect(s.polls()).toBe(5)
 })
 
-test("waitForSwitch menunggu selama penggantian masih tertunda", async () => {
+test("waitForSwitch waits while the switch is still pending", async () => {
   const s = server([{ home: OLD, switching: true }])
   expect(await waitForSwitch(OLD, s.get, noSleep, { tries: 20 })).toBe("timeout")
   expect(s.polls()).toBe(20)
 })
 
-test("peringatan Git for Windows menyebut Git Bash dan tautan unduhan", () => {
+test("the Git for Windows warning names Git Bash and the download link", () => {
   expect(GIT_BASH_TEXT).toContain("Git for Windows (Git Bash)")
   expect(GIT_BASH_TEXT).toContain("https://git-scm.com/downloads/win")
-  expect(GIT_BASH_TEXT).toContain("Cek lagi")
+  expect(GIT_BASH_TEXT).toContain("Check again")
 })

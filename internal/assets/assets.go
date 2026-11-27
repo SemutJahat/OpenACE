@@ -36,24 +36,24 @@ type Store struct {
 func CheckName(name string) error {
 	switch {
 	case name == "" || strings.TrimSpace(name) == "":
-		return errors.New("nama file kosong")
+		return errors.New("empty file name")
 	case strings.ContainsAny(name, "/\\\x00"):
-		return errors.New("nama file tidak boleh berisi pemisah path: " + name)
+		return errors.New("file name cannot contain a path separator: " + name)
 	case strings.HasPrefix(name, "."):
-		return errors.New("nama file tidak boleh diawali titik: " + name)
+		return errors.New("file name cannot start with a dot: " + name)
 	case strings.Contains(name, ".."):
-		return errors.New("nama file tidak valid: " + name)
+		return errors.New("invalid file name: " + name)
 	case strings.EqualFold(name, MetaFile):
-		return errors.New("nama file dicadangkan: " + name)
+		return errors.New("reserved file name: " + name)
 	case len(name) > 200:
-		return errors.New("nama file terlalu panjang")
+		return errors.New("file name is too long")
 	}
 	return nil
 }
 
 func checkID(id string) error {
 	if !idPattern.MatchString(id) {
-		return errors.New("id aset tidak valid")
+		return errors.New("invalid asset id")
 	}
 	return nil
 }
@@ -71,7 +71,7 @@ func (s *Store) WriteVersion(id string, version int, files map[string]io.Reader)
 		return nil, err
 	}
 	if version < 1 {
-		return nil, errors.New("versi tidak valid")
+		return nil, errors.New("invalid version")
 	}
 	names := make([]string, 0, len(files))
 	for n := range files {
@@ -140,7 +140,7 @@ func writeNew(path string, r io.Reader) error {
 		err = cerr
 	}
 	if err == nil && n > MaxFileSize {
-		err = errors.New("file terlalu besar")
+		err = errors.New("file is too large")
 	}
 	if err != nil {
 		os.Remove(path)

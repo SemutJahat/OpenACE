@@ -16,11 +16,11 @@ export interface ConfirmDialogProps {
   description?: ReactNode
   /** Extra content between the description and the buttons. */
   children?: ReactNode
-  /** Confirm button text. Default "Ya". */
+  /** Confirm button text. Default "Yes". */
   confirmLabel?: string
-  /** Cancel button text. Default "Batal". */
+  /** Cancel button text. Default "Cancel". */
   cancelLabel?: string
-  /** Red confirm button, for Hapus and the like. Default false. */
+  /** Red confirm button, for Delete and the like. Default false. */
   destructive?: boolean
   /**
    * Runs on confirm. If it returns a Promise, the buttons are disabled until it
@@ -37,8 +37,8 @@ export function ConfirmDialog({
   title,
   description,
   children,
-  confirmLabel = "Ya",
-  cancelLabel = "Batal",
+  confirmLabel = "Yes",
+  cancelLabel = "Cancel",
   destructive = false,
   onConfirm,
 }: ConfirmDialogProps) {

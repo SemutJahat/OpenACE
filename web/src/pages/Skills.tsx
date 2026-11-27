@@ -18,18 +18,18 @@ import { Textarea } from "@/components/ui/textarea"
 import { LibraryField } from "@/components/libraryFields"
 
 const NEW_TEMPLATE = `---
-name: nama-skill
-description: Satu kalimat tentang kapan skill ini dipakai.
+name: skill-name
+description: One sentence about when this skill is used.
 ---
 
-# Judul skill
+# Skill title
 
-Tulis langkah-langkah praktisnya di sini.
+Write the practical steps here.
 `
 
 const NAME_RE = /^name:\s*(.+)$/m
 
-const originLabel = (s: SkillSummary) => (s.builtin && !s.edited ? "bawaan" : s.builtin ? "diubah" : "buatan sendiri")
+const originLabel = (s: SkillSummary) => (s.builtin && !s.edited ? "built-in" : s.builtin ? "edited" : "custom")
 
 export default function Skills() {
   const [skills, setSkills] = useState<SkillSummary[]>([])
@@ -68,11 +68,11 @@ export default function Skills() {
       setIsNew(false)
       setSheetOpen(true)
     } catch (e) {
-      toast.error(`Gagal membuka skill: ${(e as Error).message}`)
+      toast.error(`Couldn't open skill: ${(e as Error).message}`)
     }
   }
 
-  /** Menjalankan aksi, memberi toast, dan memuat ulang daftar; melempar ulang kalau gagal. */
+  /** Runs the action, shows a toast and reloads the list; rethrows on failure. */
   async function act(fn: () => Promise<void>, ok: string) {
     setBusy(true)
     try {
@@ -90,7 +90,7 @@ export default function Skills() {
   const save = () =>
     act(async () => {
       const name = isNew ? content.match(NAME_RE)?.[1]?.trim() : current?.name
-      if (!name) throw new Error("Frontmatter harus berisi name.")
+      if (!name) throw new Error("The frontmatter must include a name.")
       if (isNew) {
         const n = newId(name, skills.map((x) => x.name), false)
         if (n.error) throw new Error(n.error)
@@ -102,7 +102,7 @@ export default function Skills() {
       } else if (current) {
         setCurrent(await getSkill(current.name))
       }
-    }, "Skill disimpan.").catch(() => {})
+    }, "Skill saved.").catch(() => {})
 
   const startNew = () => {
     setCurrent(null)
@@ -115,15 +115,15 @@ export default function Skills() {
   return (
     <div data-ui>
       <PageHeader
-        title="Skill"
-        description="Panduan SKILL.md yang bisa dipasang ke peran."
+        title="Skills"
+        description="SKILL.md guides you can attach to roles."
         actions={
           <>
             <Button variant="outline" onClick={() => setImporting(true)}>
-              <DownloadIcon /> Impor
+              <DownloadIcon /> Import
             </Button>
             <Button onClick={startNew}>
-              <PlusIcon /> Skill baru
+              <PlusIcon /> New skill
             </Button>
           </>
         }
@@ -142,11 +142,11 @@ export default function Skills() {
       ) : skills.length === 0 ? (
         <EmptyState
           icon={LightningBoltIcon}
-          title="Belum ada skill"
-          description="Buat skill baru atau impor dari folder."
+          title="No skills yet"
+          description="Create a new skill or import one from a folder."
           action={
             <Button onClick={startNew}>
-              <PlusIcon /> Skill baru
+              <PlusIcon /> New skill
             </Button>
           }
         />
@@ -157,7 +157,7 @@ export default function Skills() {
               key={s.name}
               role="button"
               tabIndex={0}
-              aria-label={`Ubah skill ${s.name}`}
+              aria-label={`Edit skill ${s.name}`}
               className="cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => open(s.name)}
               onKeyDown={(e) => {
@@ -182,12 +182,12 @@ export default function Skills() {
       <Sheet open={sheetOpen} onOpenChange={(o) => !o && close()}>
         <SheetContent data-ui className="w-[720px] gap-0 sm:max-w-[720px]">
           <SheetHeader>
-            <SheetTitle>{isNew ? "Skill baru" : current?.name}</SheetTitle>
-            <SheetDescription>{isNew ? "Tulis SKILL.md dengan frontmatter name dan description." : "Ubah isi SKILL.md."}</SheetDescription>
+            <SheetTitle>{isNew ? "New skill" : current?.name}</SheetTitle>
+            <SheetDescription>{isNew ? "Write a SKILL.md with name and description frontmatter." : "Edit the SKILL.md contents."}</SheetDescription>
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-4 pb-4">
             <Textarea
-              aria-label="Isi SKILL.md"
+              aria-label="SKILL.md contents"
               className="h-full min-h-[420px] font-mono text-xs"
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -196,19 +196,19 @@ export default function Skills() {
           </div>
           <SheetFooter className="flex-row border-t">
             <Button onClick={save} disabled={busy}>
-              Simpan
+              Save
             </Button>
             <Button variant="outline" onClick={close}>
-              Tutup
+              Close
             </Button>
             {!isNew && current?.builtin && (
               <Button variant="outline" className="ml-auto" onClick={() => setConfirmReset(true)} disabled={busy}>
-                Kembalikan ke bawaan
+                Restore built-in version
               </Button>
             )}
             {!isNew && current && !current.builtin && (
               <Button variant="destructive" className="ml-auto" onClick={() => setConfirmDelete(true)} disabled={busy}>
-                Hapus
+                Delete
               </Button>
             )}
           </SheetFooter>
@@ -218,30 +218,30 @@ export default function Skills() {
       <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
-        title={`Kembalikan ${current?.name ?? "skill"} ke bawaan?`}
-        description="Perubahanmu pada skill ini akan hilang."
-        confirmLabel="Kembalikan"
+        title={`Restore the built-in version of ${current?.name ?? "this skill"}?`}
+        description="Your changes to this skill will be lost."
+        confirmLabel="Restore"
         onConfirm={() =>
           act(async () => {
             if (!current) return
             await resetSkill(current.name)
             await open(current.name)
-          }, "Dikembalikan ke bawaan.")
+          }, "Restored the built-in version.")
         }
       />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title={`Hapus skill ${current?.name ?? ""}?`}
-        description="Skill yang dihapus tidak bisa dikembalikan."
-        confirmLabel="Hapus"
+        title={`Delete skill ${current?.name ?? ""}?`}
+        description="A deleted skill can't be restored."
+        confirmLabel="Delete"
         destructive
         onConfirm={() =>
           act(async () => {
             if (!current) return
             await deleteSkill(current.name)
             close()
-          }, "Skill dihapus.")
+          }, "Skill deleted.")
         }
       />
 
@@ -255,22 +255,22 @@ export default function Skills() {
                 await importSkill(dir)
                 setDir("")
                 setImporting(false)
-              }, "Skill diimpor.").catch(() => {})
+              }, "Skill imported.").catch(() => {})
             }}
           >
             <DialogHeader>
-              <DialogTitle>Impor skill</DialogTitle>
-              <DialogDescription>Impor dari folder yang berisi SKILL.md.</DialogDescription>
+              <DialogTitle>Import skill</DialogTitle>
+              <DialogDescription>Import from a folder that contains a SKILL.md.</DialogDescription>
             </DialogHeader>
-            <LibraryField label="Impor dari folder (path absolut)" htmlFor="skill-dir">
-              <Input id="skill-dir" value={dir} onChange={(e) => setDir(e.target.value)} placeholder="/Users/saya/skills/nama-skill" required />
+            <LibraryField label="Import from folder (absolute path)" htmlFor="skill-dir">
+              <Input id="skill-dir" value={dir} onChange={(e) => setDir(e.target.value)} placeholder="/Users/me/skills/skill-name" required />
             </LibraryField>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setImporting(false)}>
-                Batal
+                Cancel
               </Button>
               <Button type="submit" disabled={busy}>
-                Impor
+                Import
               </Button>
             </DialogFooter>
           </form>

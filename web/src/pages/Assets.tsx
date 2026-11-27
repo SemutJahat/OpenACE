@@ -44,7 +44,7 @@ function AssetStatusBadge({ status }: { status: string }) {
   )
 }
 
-/** Thumbnail aset: dicoba sebagai gambar dari berkas pertama; tersembunyi kalau tidak ada. `className="small"` memberi ukuran 36px. */
+/** Asset thumbnail: tried as an image from the first file; hidden if there is none. `className="small"` sets a 36px size. */
 export function AssetThumb({ asset, file, className }: { asset: AssetInfo; file?: string; className?: string }) {
   const small = (className ?? "").split(/\s+/).includes("small")
   const size = small ? "size-9 shrink-0" : "h-28 w-full"
@@ -79,11 +79,11 @@ function AssetForm({
       const fd = buildAssetForm({ kind, name, description, tags, files })
       if (asset) await updateAsset(asset.id, fd)
       else await createAsset(fd)
-      toast.success(asset ? "Versi baru aset disimpan." : "Aset diunggah.")
+      toast.success(asset ? "New asset version saved." : "Asset uploaded.")
       onDone()
     } catch (err) {
       setError((err as Error).message)
-      toast.error(`Gagal menyimpan aset: ${(err as Error).message}`)
+      toast.error(`Couldn't save the asset: ${(err as Error).message}`)
     } finally {
       setBusy(false)
     }
@@ -96,27 +96,27 @@ function AssetForm({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <LibraryField label="Jenis">
-        <LibrarySelect value={kind} onChange={setKind} options={ASSET_KINDS.map((k) => ({ value: k, label: kindLabel(k) }))} ariaLabel="Jenis" />
+      <LibraryField label="Type">
+        <LibrarySelect value={kind} onChange={setKind} options={ASSET_KINDS.map((k) => ({ value: k, label: kindLabel(k) }))} ariaLabel="Type" />
       </LibraryField>
-      <LibraryField label="Nama" htmlFor="asset-name">
+      <LibraryField label="Name" htmlFor="asset-name">
         <Input id="asset-name" value={name} onChange={(e) => setName(e.target.value)} required />
       </LibraryField>
-      <LibraryField label="Deskripsi" htmlFor="asset-desc">
+      <LibraryField label="Description" htmlFor="asset-desc">
         <Textarea id="asset-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
       </LibraryField>
-      <LibraryField label="Tag (pisahkan dengan koma)" htmlFor="asset-tags">
+      <LibraryField label="Tags (separate with commas)" htmlFor="asset-tags">
         <Input id="asset-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
       </LibraryField>
-      <LibraryField label={asset ? "File baru (opsional, membuat versi baru)" : "File (gambar atau audio, maks 25 MiB)"} htmlFor="asset-files">
+      <LibraryField label={asset ? "New file (optional, creates a new version)" : "File (image or audio, max 25 MiB)"} htmlFor="asset-files">
         <Input id="asset-files" type="file" multiple accept="image/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} required={!asset} />
       </LibraryField>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onCancel}>
-          Batal
+          Cancel
         </Button>
         <Button type="submit" disabled={busy}>
-          Simpan
+          Save
         </Button>
       </div>
     </form>
@@ -127,8 +127,8 @@ function AssetForm({
 function AssetSheetHeader({ name }: { name?: string }) {
   return (
     <SheetHeader>
-      <SheetTitle>{name || "Aset"}</SheetTitle>
-      <SheetDescription>Detail, versi, dan produksi pemakai.</SheetDescription>
+      <SheetTitle>{name || "Asset"}</SheetTitle>
+      <SheetDescription>Details, versions, and the productions that use it.</SheetDescription>
     </SheetHeader>
   )
 }
@@ -198,7 +198,7 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
         )}
         {a.origin === "external" && a.sourceUrl && (
           <p className="text-sm text-muted-foreground">
-            Sumber:{" "}
+            Source:{" "}
             {safeHref(a.sourceUrl) ? (
               <a href={safeHref(a.sourceUrl)!} target="_blank" rel="noopener noreferrer" className="underline">
                 {a.sourceUrl}
@@ -212,13 +212,13 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
         {(a.tags ?? []).length > 0 && <div className="text-sm text-muted-foreground">{(a.tags ?? []).map((t) => `#${t}`).join(" ")}</div>}
         <div className="flex flex-wrap gap-2">
           {a.status !== "active" && (
-            <Button size="sm" onClick={() => act(() => activateAsset(a.id), "Aset diaktifkan.")}>
-              Aktifkan
+            <Button size="sm" onClick={() => act(() => activateAsset(a.id), "Asset activated.")}>
+              Activate
             </Button>
           )}
           {a.status !== "archived" && (
-            <Button size="sm" variant="outline" onClick={() => act(() => archiveAsset(a.id), "Aset diarsipkan.")}>
-              Arsipkan
+            <Button size="sm" variant="outline" onClick={() => act(() => archiveAsset(a.id), "Asset archived.")}>
+              Archive
             </Button>
           )}
           <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
@@ -227,7 +227,7 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
         </div>
         {editing && (
           <div className="space-y-3 rounded-lg border p-3">
-            <h3 className="text-sm font-medium">Edit aset (versi baru): {a.name}</h3>
+            <h3 className="text-sm font-medium">Edit asset (new version): {a.name}</h3>
             <AssetForm
               asset={a}
               onCancel={() => setEditing(false)}
@@ -240,11 +240,11 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
           </div>
         )}
         <Separator />
-        <h3 className="text-sm font-medium">Versi</h3>
+        <h3 className="text-sm font-medium">Versions</h3>
         {versions.map((v) => (
           <div key={v.version} className="space-y-2 rounded-lg border p-3">
             <div className="text-sm">
-              <b>v{v.version}</b> <span className="text-muted-foreground">{v.createdAt && new Date(v.createdAt).toLocaleString("id-ID")}</span>
+              <b>v{v.version}</b> <span className="text-muted-foreground">{v.createdAt && new Date(v.createdAt).toLocaleString("en-US")}</span>
             </div>
             <ul className="space-y-2">
               {(v.files ?? []).map((f) => {
@@ -263,14 +263,14 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
           </div>
         ))}
         <Separator />
-        <h3 className="text-sm font-medium">Dipakai oleh produksi</h3>
+        <h3 className="text-sm font-medium">Used by productions</h3>
         <ul className="space-y-1 text-sm">
           {(d.productions ?? []).map((p) => (
             <li key={p.id}>
               {p.title} <span className="text-muted-foreground">· v{p.version}</span>
             </li>
           ))}
-          {(d.productions ?? []).length === 0 && <li className="text-muted-foreground">Belum dipakai.</li>}
+          {(d.productions ?? []).length === 0 && <li className="text-muted-foreground">Not used yet.</li>}
         </ul>
       </div>
     </>
@@ -313,11 +313,11 @@ export default function Assets() {
   return (
     <div data-ui>
       <PageHeader
-        title="Aset"
-        description="Karakter, lokasi, suara, dan bahan lain yang dipakai produksi."
+        title="Assets"
+        description="Characters, locations, voices, and other material productions use."
         actions={
           <Button onClick={() => setUploading(true)}>
-            <UploadIcon /> Unggah aset
+            <UploadIcon /> Upload asset
           </Button>
         }
       />
@@ -328,8 +328,8 @@ export default function Assets() {
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Tabs value={kind === "" ? "all" : kind} onValueChange={(v) => setKind(v === "all" ? "" : v)}>
-          <TabsList aria-label="Filter jenis" className="h-auto flex-wrap justify-start">
-            <TabsTrigger value="all">Semua jenis</TabsTrigger>
+          <TabsList aria-label="Filter by type" className="h-auto flex-wrap justify-start">
+            <TabsTrigger value="all">All types</TabsTrigger>
             {ASSET_KINDS.map((k) => (
               <TabsTrigger key={k} value={k}>
                 {kindLabel(k)}
@@ -340,14 +340,14 @@ export default function Assets() {
         <LibrarySelect
           value={status}
           onChange={setStatus}
-          emptyLabel="Status (tanpa diarsipkan)"
+          emptyLabel="Status (excluding archived)"
           options={ASSET_STATUSES.map((s) => ({ value: s, label: statusLabel(s) }))}
-          ariaLabel="Filter status"
+          ariaLabel="Filter by status"
           className="w-52"
         />
         <div className="relative ml-auto w-64">
           <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, deskripsi, tag" aria-label="Cari" className="pl-8" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, description, tags" aria-label="Search" className="pl-8" />
         </div>
       </div>
       {!loaded ? (
@@ -359,12 +359,12 @@ export default function Assets() {
       ) : assets.length === 0 ? (
         <EmptyState
           icon={ArchiveIcon}
-          title={filtered ? "Tidak ada aset yang cocok" : "Belum ada aset"}
-          description={filtered ? "Ubah filter atau kata pencarian." : "Unggah gambar atau audio untuk dipakai di produksi."}
+          title={filtered ? "No matching assets" : "No assets yet"}
+          description={filtered ? "Change the filters or search words." : "Upload images or audio for productions to use."}
           action={
             !filtered && (
               <Button onClick={() => setUploading(true)}>
-                <UploadIcon /> Unggah aset
+                <UploadIcon /> Upload asset
               </Button>
             )
           }
@@ -375,7 +375,7 @@ export default function Assets() {
             <button
               type="button"
               key={a.id}
-              aria-label={`Buka aset ${a.name}`}
+              aria-label={`Open asset ${a.name}`}
               className={cn(
                 "flex flex-col gap-2 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 sheetOpen && openId === a.id && "border-primary/60",
@@ -400,8 +400,8 @@ export default function Assets() {
       <Dialog open={uploading} onOpenChange={setUploading}>
         <DialogContent data-ui>
           <DialogHeader>
-            <DialogTitle>Unggah aset</DialogTitle>
-            <DialogDescription>Pilih jenis, beri nama, lalu unggah gambar atau audio.</DialogDescription>
+            <DialogTitle>Upload asset</DialogTitle>
+            <DialogDescription>Choose a type, give it a name, then upload an image or audio.</DialogDescription>
           </DialogHeader>
           <AssetForm
             onCancel={() => setUploading(false)}

@@ -41,7 +41,7 @@ func readScript(abs string) (tts.Script, error) {
 	}
 	sc := tts.ScriptFromText(string(data))
 	if len(sc.Lines) == 0 {
-		return tts.Script{}, badInput{"teks narasi kosong"}
+		return tts.Script{}, badInput{"the narration text is empty"}
 	}
 	return sc, nil
 }
@@ -85,7 +85,7 @@ func checkSiblingText(inAbs string, sc tts.Script) error {
 		}
 	}
 	if n, ok := tts.MatchesText(spoken, string(txt)); !ok {
-		return badInput{"narration.json tidak sama dengan narration.txt (baris " + strconv.Itoa(n) + ")"}
+		return badInput{"narration.json does not match narration.txt (line " + strconv.Itoa(n) + ")"}
 	}
 	return nil
 }
@@ -139,10 +139,7 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 	if sttModel = strings.TrimSpace(sttModel); sttModel == "" {
 		sttModel = sttDefaultModel
 	}
-	lang := strings.TrimSpace(p.Language)
-	if lang == "" {
-		lang = "id"
-	}
+	lang := contentLang(p)
 
 	// Gemini and Scribe each get the whole limit.
 	gctx, gcancel := context.WithTimeout(ctx, ttsTimeout)
@@ -154,7 +151,7 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 	}
 	seconds, err := tts.WAVDuration(wav)
 	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
-		return nil, toolFailed{"Gemini mengembalikan audio yang tidak valid"}
+		return nil, toolFailed{"Gemini returned invalid audio"}
 	}
 
 	var scribed, words []tts.Word
@@ -226,7 +223,7 @@ func (s *Server) scribeWAV(ctx context.Context, key, model, lang string, wav []b
 	}
 	for _, w := range res.Words {
 		if math.IsNaN(w.Start) || math.IsInf(w.Start, 0) || math.IsNaN(w.End) || math.IsInf(w.End, 0) {
-			return nil, toolFailed{"transkripsi gagal: waktu kata tidak valid"}
+			return nil, toolFailed{"transcription failed: invalid word timing"}
 		}
 	}
 	return res.Words, nil
@@ -249,10 +246,24 @@ func geminiError(ctx context.Context, err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		msg = ue.Err.Error()
-		return toolFailed{"Gemini tidak bisa dihubungi: " + msg}
+		return toolFailed{"Gemini could not be reached: " + msg}
 	}
 	if !strings.HasPrefix(msg, "Gemini") {
 		msg = "Gemini: " + msg
 	}
 	return toolFailed{msg}
+}
+
+// contentLang is the language code for the alignment (STT) of a production's
+// narration. A persona production returns "" so Scribe detects the language;
+// any other production uses its language code, "id" when empty (productions
+// from before the default changed).
+func contentLang(p store.Production) string {
+	if p.PersonaID != "" {
+		return ""
+	}
+	if lang := strings.TrimSpace(p.Language); lang != "" {
+		return lang
+	}
+	return "id"
 }

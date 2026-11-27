@@ -139,7 +139,7 @@ func TestVisualStyleRoutes(t *testing.T) {
 	}
 	long := strings.Repeat("é", mdMaxSummary+1)
 	if code, body = e.do(t, "PUT", "/api/visual-styles/"+v.ID, map[string]any{"name": "Clay2", "summary": long}); code != 400 ||
-		!strings.Contains(string(body), "summary paling banyak 1000 karakter") {
+		!strings.Contains(string(body), "summary must be at most 1000 characters") {
 		t.Fatalf("put long summary: %d %s", code, body)
 	}
 	if code, _ = e.do(t, "PUT", "/api/visual-styles/"+v.ID, map[string]any{"name": "Clay2", "summary": long[:2*mdMaxSummary], "style": "# Baru"}); code != 200 {

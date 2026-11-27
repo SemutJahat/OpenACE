@@ -18,7 +18,7 @@ func TestAllTeamsValid(t *testing.T) {
 		}
 	}
 	if _, ok := findTeam(TitleVideoTeam); !ok {
-		t.Fatal("judul-ke-video tidak ada")
+		t.Fatal("title-to-video is missing")
 	}
 }
 
@@ -28,30 +28,30 @@ func TestValidateRejectsCycle(t *testing.T) {
 		{ID: "b", Role: "scriptwriter", After: []string{"a"}},
 	}}
 	if err := tpl.Validate(roleOK); err == nil {
-		t.Fatal("siklus harus ditolak")
+		t.Fatal("a cycle must be rejected")
 	}
 }
 
 func TestValidateRejectsSelfLoop(t *testing.T) {
 	tpl := Team{ID: "x", Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"a"}}}}
 	if err := tpl.Validate(roleOK); err == nil {
-		t.Fatal("self-loop harus ditolak")
+		t.Fatal("a self-loop must be rejected")
 	}
 }
 
 func TestValidateRejectsUnknownRole(t *testing.T) {
 	tpl := Team{ID: "x", Stages: []Stage{{ID: "a", Role: "tukang-sulap"}}}
 	if err := tpl.Validate(roleOK); err == nil {
-		t.Fatal("role tidak dikenal harus ditolak")
+		t.Fatal("an unknown role must be rejected")
 	}
 }
 
 func TestValidateRejectsMissingAfterAndDuplicate(t *testing.T) {
 	if err := (Team{Stages: []Stage{{ID: "a", Role: "researcher", After: []string{"z"}}}}).Validate(roleOK); err == nil {
-		t.Error("After tak ada harus ditolak")
+		t.Error("a missing After must be rejected")
 	}
 	if err := (Team{Stages: []Stage{{ID: "a", Role: "researcher"}, {ID: "a", Role: "researcher"}}}).Validate(roleOK); err == nil {
-		t.Error("ID ganda harus ditolak")
+		t.Error("a duplicate ID must be rejected")
 	}
 }
 
@@ -61,67 +61,67 @@ func TestRolesHaveOutputs(t *testing.T) {
 	}
 	for _, r := range Roles {
 		if r.ID != "director" && len(r.Outputs) == 0 {
-			t.Errorf("role %s tanpa output", r.ID)
+			t.Errorf("role %s has no outputs", r.ID)
 		}
 		if r.Instructions == "" || r.Goal == "" || r.Name == "" {
-			t.Errorf("role %s belum lengkap", r.ID)
+			t.Errorf("role %s is incomplete", r.ID)
 		}
 	}
 	if r, ok := FindRole("director"); !ok || len(r.Outputs) != 0 {
-		t.Error("director harus ada tanpa output")
+		t.Error("director must exist without outputs")
 	}
 }
 
 func TestTaskPromptMentionsReportAndOutputs(t *testing.T) {
 	role, _ := FindRole("scriptwriter")
 	p := store.Production{Title: "Judul X", Brief: "Brief Y", Language: "id"}
-	out := TaskPrompt(PromptInput{Role: role, Production: p, Inputs: []string{"research/research.md"}, Note: "perbaiki hook"})
+	out := TaskPrompt(PromptInput{Role: role, Production: p, Inputs: []string{"research/research.md"}, Note: "fix the hook"})
 	wants := []string{
 		`openace report --outcome done`, `openace artifact put`, `openace ask`,
 		"script/script.md", "script/storyboard.json", "research/research.md",
-		"Judul X", "Brief Y", "perbaiki hook", "partly", "refused",
+		"Judul X", "Brief Y", "fix the hook", "partly", "refused",
 	}
 	for _, w := range wants {
 		if !strings.Contains(out, w) {
-			t.Errorf("prompt kurang %q", w)
+			t.Errorf("prompt missing %q", w)
 		}
 	}
 	en := TaskPrompt(PromptInput{Role: role, Production: store.Production{Language: "en"}})
-	if !strings.Contains(en, `bahasa dengan kode "en"`) || !strings.Contains(en, "brief.md") {
-		t.Error("bahasa lain / brief.md")
+	if !strings.Contains(en, `in the language with code "en"`) || !strings.Contains(en, "brief.md") {
+		t.Error("language line / brief.md")
 	}
-	for _, w := range []string{"<brief>", "</brief>", "ask", "tunggu", "blocked", "nothing", "artifact put", "file nyata"} {
+	for _, w := range []string{"<brief>", "</brief>", "ask", "wait", "blocked", "nothing", "artifact put", "real matching file"} {
 		if !strings.Contains(out, w) {
-			t.Errorf("prompt kurang %q", w)
+			t.Errorf("prompt missing %q", w)
 		}
 	}
 }
 
 func TestProductionInstructionsMentionsTaskShow(t *testing.T) {
 	s := ProductionInstructions(store.Production{Title: "T"})
-	for _, w := range []string{"tunggu", "blocked", "file nyata"} {
+	for _, w := range []string{"wait", "blocked", "real matching file"} {
 		if !strings.Contains(s, w) {
-			t.Errorf("instruksi kurang %q", w)
+			t.Errorf("instructions missing %q", w)
 		}
 	}
 	if !strings.Contains(s, `openace task show`) || !strings.Contains(s, "report") {
-		t.Error("instruksi kurang")
+		t.Error("instructions missing")
 	}
 }
 
 func TestPromptsWarnAboutLongTools(t *testing.T) {
 	for name, s := range map[string]string{
-		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
-		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
+		"instructions": ProductionInstructions(store.Production{Title: "T"}),
+		"prompt":       TaskPrompt(PromptInput{Role: Role{Name: "Designer", Skills: []string{"visual-style"}}}),
 	} {
-		for _, w := range []string{"10 menit", "2 menit", "1020000", `openace artifact list`} {
+		for _, w := range []string{"10 minutes", "2 minutes", "1020000", `openace artifact list`} {
 			if !strings.Contains(s, w) {
-				t.Errorf("%s kurang %q", name, w)
+				t.Errorf("%s missing %q", name, w)
 			}
 		}
 	}
-	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "Penulis", Skills: []string{"script-short-story"}}}), "10 menit") {
-		t.Error("peran tanpa alat panjang tidak perlu peringatan")
+	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "Penulis", Skills: []string{"script-short-story"}}}), "10 minutes") {
+		t.Error("a role without long tools needs no warning")
 	}
 }
 
@@ -130,9 +130,9 @@ func TestBuiltinTeamsValid(t *testing.T) {
 		name, content string
 		stages        []Stage
 	}{
-		TitleVideoTeam:         {"Judul ke Video", "video", nil},
-		"analisis-copywriting": {"Analisis Copywriting", "analisis", []Stage{{ID: "analyze", Role: "copy-analyst"}}},
-		"analisis-visual":      {"Analisis Visual", "analisis", []Stage{{ID: "analyze", Role: "visual-analyst"}}},
+		TitleVideoTeam:         {"Title to Video", "video", nil},
+		"analisis-copywriting": {"Copywriting Analysis", "analisis", []Stage{{ID: "analyze", Role: "copy-analyst"}}},
+		"analisis-visual":      {"Visual Analysis", "analisis", []Stage{{ID: "analyze", Role: "visual-analyst"}}},
 		"content-planner":      {"Content Planner", "analisis", []Stage{{ID: "plan", Role: "content-planner"}}},
 		"carousel": {"Carousel", "carousel", []Stage{
 			{ID: "research", Role: "researcher"},
@@ -149,7 +149,7 @@ func TestBuiltinTeamsValid(t *testing.T) {
 	for _, tm := range Teams {
 		w, ok := want[tm.ID]
 		if !ok {
-			t.Errorf("team tak terduga %s", tm.ID)
+			t.Errorf("unexpected team %s", tm.ID)
 			continue
 		}
 		if err := tm.Validate(roleOK); err != nil {
@@ -168,7 +168,7 @@ func TestValidateRejectsBadStageOutputs(t *testing.T) {
 	for _, outs := range [][]string{{""}, {"  "}, {"/etc/passwd"}, {"../luar.png"}, {"slides/../../x.png"}, {"slides/.."}, {"slides/*.png", ""}, {"slides/[.png"}, {" slides/*.png"}, {"slides/*.png "}} {
 		tm := Team{Stages: []Stage{{ID: "a", Role: "composer", Outputs: outs}}}
 		if err := tm.Validate(roleOK); err == nil {
-			t.Errorf("outputs %q harus ditolak", outs)
+			t.Errorf("outputs %q must be rejected", outs)
 		}
 	}
 	ok := Team{Stages: []Stage{{ID: "a", Role: "composer", Outputs: []string{"slides/*.png", "renders/a..b.mp4"}}}}
@@ -180,14 +180,14 @@ func TestValidateRejectsBadStageOutputs(t *testing.T) {
 func TestComposerUsesRemotion(t *testing.T) {
 	r, ok := FindRole("composer")
 	if !ok {
-		t.Fatal("composer tidak ada")
+		t.Fatal("composer is missing")
 	}
 	if !reflect.DeepEqual(r.Skills, []string{"remotion-composition", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"renders/*.mp4"}) {
 		t.Fatalf("%+v", r)
 	}
 	for _, w := range []string{"remotion/src/data/video.json", `openace render video`, `openace render frames`, "renders/video.mp4"} {
 		if !strings.Contains(r.Instructions, w) {
-			t.Errorf("instruksi kurang %q", w)
+			t.Errorf("instructions missing %q", w)
 		}
 	}
 }
@@ -196,22 +196,22 @@ func TestTaskPromptUsesStageOutputs(t *testing.T) {
 	role, _ := FindRole("composer")
 	out := TaskPrompt(PromptInput{Role: role, Outputs: []string{"slides/*.png"}})
 	if !strings.Contains(out, "- slides/*.png") || strings.Contains(out, "- renders/*.mp4") {
-		t.Fatalf("output tahap tidak dipakai:\n%s", out)
+		t.Fatalf("the stage outputs were not used:\n%s", out)
 	}
 	if !strings.Contains(TaskPrompt(PromptInput{Role: role}), "- renders/*.mp4") {
-		t.Fatal("tanpa output tahap harus memakai output peran")
+		t.Fatal("without stage outputs the role outputs must be used")
 	}
 }
 
 func TestPromptsWarnAboutLongRender(t *testing.T) {
 	role, _ := FindRole("composer")
 	for name, s := range map[string]string{
-		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
-		"prompt":    TaskPrompt(PromptInput{Role: role}),
+		"instructions": ProductionInstructions(store.Production{Title: "T"}),
+		"prompt":       TaskPrompt(PromptInput{Role: role}),
 	} {
-		for _, w := range []string{`openace render`, "beberapa menit", "1020000", `openace artifact list`} {
+		for _, w := range []string{`openace render`, "several minutes", "1020000", `openace artifact list`} {
 			if !strings.Contains(s, w) {
-				t.Errorf("%s kurang %q", name, w)
+				t.Errorf("%s missing %q", name, w)
 			}
 		}
 	}
@@ -223,15 +223,15 @@ func TestPromptsWarnAboutLongRender(t *testing.T) {
 func TestDesignerAndComposerHandoff(t *testing.T) {
 	designer, _ := FindRole("designer")
 	p := TaskPrompt(PromptInput{Role: designer, Outputs: []string{"design/style.md", "design/*.png"}})
-	for _, w := range []string{"- design/*.png", `openace image`, "1080x1920", "tanpa teks", "design/s1.png", "design/s2.png", "urutan adegan", "design/carousel.md"} {
+	for _, w := range []string{"- design/*.png", `openace image`, "1080x1920", "no text inside the image", "design/s1.png", "design/s2.png", "in the order of the storyboard scenes", "design/carousel.md"} {
 		if !strings.Contains(p, w) {
-			t.Errorf("prompt Designer kurang %q", w)
+			t.Errorf("prompt Designer missing %q", w)
 		}
 	}
 	composer, _ := FindRole("composer")
 	for _, w := range []string{"design/carousel.md", "SlideSquare", "1:1", "design/style.md"} {
 		if !strings.Contains(composer.Instructions, w) {
-			t.Errorf("instruksi Composer kurang %q", w)
+			t.Errorf("Composer instructions missing %q", w)
 		}
 	}
 }
@@ -241,43 +241,43 @@ func TestPromptShowsSourceURLs(t *testing.T) {
 		SourceURLs:   []string{"https://youtu.be/abc", "https://www.tiktok.com/@a/video/1"},
 		SourceVideos: []string{"source/lokal-iklan/video.mp4"}}
 	for name, s := range map[string]string{
-		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "Cloner"}, Production: p}),
-		"instruksi": ProductionInstructions(p),
+		"prompt":       TaskPrompt(PromptInput{Role: Role{Name: "Cloner"}, Production: p}),
+		"instructions": ProductionInstructions(p),
 	} {
-		for _, w := range []string{"Tautan referensi:", "- https://youtu.be/abc", "- https://www.tiktok.com/@a/video/1",
-			"Video referensi (unggahan pemilik):", "- source/lokal-iklan/video.mp4"} {
+		for _, w := range []string{"Reference links:", "- https://youtu.be/abc", "- https://www.tiktok.com/@a/video/1",
+			"Reference videos (uploaded by the owner):", "- source/lokal-iklan/video.mp4"} {
 			if !strings.Contains(s, w) {
-				t.Errorf("%s kurang %q", name, w)
+				t.Errorf("%s missing %q", name, w)
 			}
 		}
 	}
 	for name, s := range map[string]string{
-		"prompt":    TaskPrompt(PromptInput{Role: Role{Name: "X"}, Production: store.Production{Title: "T"}}),
-		"instruksi": ProductionInstructions(store.Production{Title: "T"}),
+		"prompt":       TaskPrompt(PromptInput{Role: Role{Name: "X"}, Production: store.Production{Title: "T"}}),
+		"instructions": ProductionInstructions(store.Production{Title: "T"}),
 	} {
-		if strings.Contains(s, "Tautan referensi:") || strings.Contains(s, "Video referensi") {
-			t.Errorf("%s: tanpa sumber tidak boleh ada bagian referensi", name)
+		if strings.Contains(s, "Reference links:") || strings.Contains(s, "Reference videos") {
+			t.Errorf("%s: without sources there must be no references section", name)
 		}
 	}
 }
 
 func TestBlueprintPromptMentionsLongFetch(t *testing.T) {
 	s := TaskPrompt(PromptInput{Role: Role{Name: "X", Skills: []string{"content-blueprint"}}})
-	for _, w := range []string{"fetch", "15 menit", "transcribe", "7 menit", "1020000"} {
+	for _, w := range []string{"fetch", "15 minutes", "transcribe", "7 minutes", "1020000"} {
 		if !strings.Contains(s, w) {
-			t.Errorf("prompt kurang %q", w)
+			t.Errorf("prompt missing %q", w)
 		}
 	}
-	for _, w := range []string{"fetch", "15 menit", "7 menit"} {
+	for _, w := range []string{"fetch", "15 minutes", "7 minutes"} {
 		if !strings.Contains(ProductionInstructions(store.Production{}), w) {
-			t.Errorf("instruksi kurang %q", w)
+			t.Errorf("instructions missing %q", w)
 		}
 	}
 }
 
 func TestUsesLongToolsMotion(t *testing.T) {
 	if !usesLongTools([]string{"motion-animation"}) {
-		t.Fatal("motion-animation harus memakai alat panjang")
+		t.Fatal("motion-animation must use the long tools")
 	}
 }
 
@@ -298,14 +298,14 @@ func TestBuiltinTeamsReviewThenPublish(t *testing.T) {
 				prev = "animate"
 			}
 			if rev == nil || rev.ID != "review" || !reflect.DeepEqual(rev.After, []string{prev}) {
-				t.Errorf("%s: tahap review %+v", tm.ID, rev)
+				t.Errorf("%s: review stage %+v", tm.ID, rev)
 			}
 			if last := tm.Stages[len(tm.Stages)-1]; last.ID != "publish" || last.Role != "publisher" || !reflect.DeepEqual(last.After, []string{"review"}) {
-				t.Errorf("%s: tahap terakhir %+v", tm.ID, last)
+				t.Errorf("%s: last stage %+v", tm.ID, last)
 			}
 		default:
 			if rev != nil {
-				t.Errorf("%s tidak boleh punya reviewer", tm.ID)
+				t.Errorf("%s must not have a reviewer", tm.ID)
 			}
 		}
 		if err := tm.Validate(roleOK); err != nil {
@@ -313,12 +313,18 @@ func TestBuiltinTeamsReviewThenPublish(t *testing.T) {
 		}
 	}
 	if n != 2 {
-		t.Fatalf("%d team dengan review", n)
+		t.Fatalf("%d teams with a review", n)
 	}
+	// An old version with a publish stage is only the Indonesian name of a
+	// current team: same stages, other name.
 	for _, o := range oldBuiltinTeams {
 		for _, s := range o.Stages {
-			if s.Role == "publisher" {
-				t.Errorf("%s lama punya publisher", o.ID)
+			if s.Role != "publisher" {
+				continue
+			}
+			cur, ok := findTeam(o.ID)
+			if !ok || cur.Name == o.Name || !reflect.DeepEqual(cur.Stages, o.Stages) {
+				t.Errorf("old %s has a publisher but is not a renamed current team", o.ID)
 			}
 		}
 	}
@@ -327,26 +333,26 @@ func TestBuiltinTeamsReviewThenPublish(t *testing.T) {
 func TestPublisherRole(t *testing.T) {
 	r, ok := FindRole("publisher")
 	if !ok {
-		t.Fatal("peran publisher tidak ada")
+		t.Fatal("the publisher role is missing")
 	}
 	if !reflect.DeepEqual(r.Skills, []string{"export-package", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"export/*/files.json"}) {
 		t.Errorf("publisher %+v", r)
 	}
-	for _, w := range []string{"export-package", "post.json", `openace export pack --platform`, "mengunggah", "youtube-shorts, instagram, facebook, dan tiktok untuk video", "instagram, facebook, dan tiktok untuk carousel"} {
+	for _, w := range []string{"export-package", "post.json", `openace export pack --platform`, "upload", "youtube-shorts, instagram, facebook, and tiktok for a video", "instagram, facebook, and tiktok for a carousel"} {
 		if !strings.Contains(r.Instructions, w) {
-			t.Errorf("instruksi publisher kurang %q", w)
+			t.Errorf("publisher instructions missing %q", w)
 		}
 	}
 	if !usesLongTools(r.Skills) {
-		t.Error("publisher harus memakai alat panjang")
+		t.Error("publisher must use the long tools")
 	}
 	b, err := os.ReadFile("../skills/builtin/export-package/SKILL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{"youtube-shorts", "instagram", "facebook", "tiktok", `"title"`, `"hashtags"`, "2200", "5000", "post.json tidak sah", "export pack --platform", "--video", "--slides", "--alignment", "paket youtube-shorts butuh video", "slide-01.png", "subtitles.srt", "Platform tujuan:", "paket: youtube-shorts, instagram"} {
+	for _, w := range []string{"youtube-shorts", "instagram", "facebook", "tiktok", `"title"`, `"hashtags"`, "2200", "5000", "post.json is invalid", "export pack --platform", "--video", "--slides", "--alignment", "the youtube-shorts package needs a video", "slide-01.png", "subtitles.srt", "Target platforms:", "package: youtube-shorts, instagram"} {
 		if !strings.Contains(string(b), w) {
-			t.Errorf("skill export-package kurang %q", w)
+			t.Errorf("skill export-package missing %q", w)
 		}
 	}
 }
@@ -358,35 +364,35 @@ func TestReviewRubricMentionsFormat(t *testing.T) {
 	}
 	for _, w := range []string{`"decision"`, "lolos", "revisi", "isi", "visual", "teknis", "render probe", "render frames", "review.json"} {
 		if !strings.Contains(string(b), w) {
-			t.Errorf("skill kurang %q", w)
+			t.Errorf("skill missing %q", w)
 		}
 	}
 }
 
 func TestPromptRetryNoteHeading(t *testing.T) {
-	out := TaskPrompt(PromptInput{Role: Role{Name: "X"}, Note: "Catatan dari Director:\nubah hook"})
-	if !strings.Contains(out, "## Catatan untuk percobaan ini\nCatatan dari Director:\nubah hook") {
-		t.Errorf("judul catatan: %s", out)
+	out := TaskPrompt(PromptInput{Role: Role{Name: "X"}, Note: "Note from the Director:\nchange the hook"})
+	if !strings.Contains(out, "## Note for this attempt\nNote from the Director:\nchange the hook") {
+		t.Errorf("note heading: %s", out)
 	}
-	if strings.Contains(out, "dari pemilik\n") || strings.Contains(out, "## Catatan ulang") {
-		t.Error("judul lama masih ada")
+	if strings.Contains(out, "from the owner\n") || strings.Contains(out, "## Retry note") {
+		t.Error("the old heading is still there")
 	}
-	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "X"}}), "Catatan untuk percobaan") {
-		t.Error("tanpa note tidak ada bagian catatan")
+	if strings.Contains(TaskPrompt(PromptInput{Role: Role{Name: "X"}}), "Note for this attempt") {
+		t.Error("without a note there is no note section")
 	}
 }
 
 func TestReviewerPromptHasLongTools(t *testing.T) {
 	r, _ := FindRole("reviewer")
 	out := TaskPrompt(PromptInput{Role: r})
-	for _, w := range []string{"10 menit", "1020000"} {
+	for _, w := range []string{"10 minutes", "1020000"} {
 		if !strings.Contains(out, w) {
-			t.Errorf("prompt reviewer kurang %q", w)
+			t.Errorf("prompt reviewer missing %q", w)
 		}
 	}
 	for _, w := range []string{"review-rubric", `openace render probe --in`, `openace render frames --in`, "review.json", "assets/", "design/"} {
 		if !strings.Contains(r.Instructions+out, w) {
-			t.Errorf("reviewer kurang %q", w)
+			t.Errorf("reviewer missing %q", w)
 		}
 	}
 	if !reflect.DeepEqual(r.Skills, []string{"review-rubric", "platform-specs"}) || !reflect.DeepEqual(r.Outputs, []string{"review.json"}) {
@@ -407,13 +413,13 @@ func TestDirectorPrompt(t *testing.T) {
 	})
 	for _, w := range []string{
 		"Director", r.Goal, r.Instructions, "Judul X", "<brief>\nBrief Y\n</brief>", "https://contoh.id/v",
-		"- research (Researcher)\n", "- script (Scriptwriter) setelah research\n", "- compose (Composer) setelah design, narration\n",
-		"[OpenACE]", "[Pemilik]",
-		`openace say`, `openace director status`, `openace director retry <tahap> --note`, `openace director answer <tahap>`,
-		"pemilik tidak membaca terminal", "jangan memanggil `report`",
+		"- research (Researcher)\n", "- script (Scriptwriter) after research\n", "- compose (Composer) after design, narration\n",
+		"[OpenACE] ", "[Owner] ",
+		`openace say`, `openace director status`, `openace director retry <stage> --note`, `openace director answer <stage>`,
+		"the owner does not read the terminal", "do not call `report`",
 	} {
 		if !strings.Contains(out, w) {
-			t.Errorf("prompt Director kurang %q", w)
+			t.Errorf("prompt Director missing %q", w)
 		}
 	}
 }
@@ -421,15 +427,15 @@ func TestDirectorPrompt(t *testing.T) {
 func TestPlatformsInPrompts(t *testing.T) {
 	role := Role{Name: "Publisher"}
 	p := store.Production{Title: "T", Platforms: []string{"youtube-shorts", "instagram"}}
-	if !strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Platform tujuan: youtube-shorts, instagram\n") {
-		t.Error("TaskPrompt tanpa platform")
+	if !strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Target platforms: youtube-shorts, instagram\n") {
+		t.Error("TaskPrompt lacks the platforms")
 	}
-	if !strings.Contains(ProductionInstructions(p), "Platform tujuan: youtube-shorts, instagram\n") {
-		t.Error("ProductionInstructions tanpa platform")
+	if !strings.Contains(ProductionInstructions(p), "Target platforms: youtube-shorts, instagram\n") {
+		t.Error("ProductionInstructions lacks the platforms")
 	}
 	p.Platforms = nil
-	if strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Platform tujuan") || strings.Contains(ProductionInstructions(p), "Platform tujuan") {
-		t.Error("platform kosong tidak boleh muncul")
+	if strings.Contains(TaskPrompt(PromptInput{Role: role, Production: p}), "Target platforms") || strings.Contains(ProductionInstructions(p), "Target platforms") {
+		t.Error("an empty platform list must not show")
 	}
 }
 
@@ -473,12 +479,12 @@ func TestPlannerCatalog(t *testing.T) {
 	}
 	for _, v := range MasterTeam {
 		if v == PlannerTeam {
-			t.Error("MasterTeam memuat planner")
+			t.Error("MasterTeam contains the planner")
 		}
 	}
 	for _, v := range MasterRole {
 		if v == PlannerRole {
-			t.Error("MasterRole memuat planner")
+			t.Error("MasterRole contains the planner")
 		}
 	}
 	if PlanKind != "plan" {
@@ -492,10 +498,10 @@ func TestNoOpenaceBinInBuiltinPrompts(t *testing.T) {
 	check := func(name, s string) {
 		t.Helper()
 		if strings.Contains(s, "$OPENACE_BIN") {
-			t.Errorf("%s memuat $OPENACE_BIN", name)
+			t.Errorf("%s contains $OPENACE_BIN", name)
 		}
 		if !strings.Contains(s, "openace ") {
-			t.Errorf("%s tidak memuat \"openace \"", name)
+			t.Errorf("%s does not contain \"openace \"", name)
 		}
 	}
 	check("skillCommands", skillCommands)
@@ -503,7 +509,7 @@ func TestNoOpenaceBinInBuiltinPrompts(t *testing.T) {
 	check("askRules", askRules)
 	for _, r := range Roles {
 		if strings.Contains(r.Instructions, "$OPENACE_BIN") {
-			t.Errorf("peran %s memuat $OPENACE_BIN", r.ID)
+			t.Errorf("role %s contains $OPENACE_BIN", r.ID)
 		}
 		p := store.Production{Title: "T", Brief: "B", Language: "id"}
 		check("TaskPrompt "+r.ID, TaskPrompt(PromptInput{Role: r, Production: p}))
@@ -522,7 +528,7 @@ func TestEditedRoleKeepsOpenaceBin(t *testing.T) {
 		n++
 		lib, _ := newLib(t, nil)
 		edited := old
-		edited.Instructions += " Tambahan pemilik."
+		edited.Instructions += " Owner addition."
 		if err := lib.putRole(ctx, edited); err != nil {
 			t.Fatal(err)
 		}
@@ -534,10 +540,38 @@ func TestEditedRoleKeepsOpenaceBin(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got.Instructions != edited.Instructions {
-			t.Errorf("%s: editan pemilik tertimpa", old.ID)
+			t.Errorf("%s: the owner edit was overwritten", old.ID)
 		}
 	}
 	if n < 5 {
-		t.Fatalf("hanya %d versi lama dengan $OPENACE_BIN", n)
+		t.Fatalf("only %d old versions with $OPENACE_BIN", n)
+	}
+}
+
+// TestLangLine: the content language follows the persona when there is one
+// (or for a plan), else the production's code, with "id" for an empty code
+// (productions from before the English default); owner-facing text is
+// always English.
+func TestLangLine(t *testing.T) {
+	const owner = "Write everything meant for the owner (say messages, ask questions, report notes) in English."
+	cases := []struct {
+		name string
+		p    store.Production
+		want string
+	}{
+		{"en", store.Production{Language: "en"}, `in the language with code "en"`},
+		{"id", store.Production{Language: "id"}, `in the language with code "id"`},
+		{"empty", store.Production{}, `in the language with code "id"`},
+		{"persona", store.Production{Language: "en", PersonaID: "p1"}, "the persona's Language field describes"},
+		{"plan", store.Production{Kind: PlanKind}, "`plan/persona.md`"},
+	}
+	for _, c := range cases {
+		got := langLine(c.p)
+		if !strings.Contains(got, c.want) || !strings.Contains(got, owner) {
+			t.Errorf("%s: %q", c.name, got)
+		}
+		if c.p.PersonaID != "" && strings.Contains(got, "with code") {
+			t.Errorf("%s: a persona production must not name a code: %q", c.name, got)
+		}
 	}
 }

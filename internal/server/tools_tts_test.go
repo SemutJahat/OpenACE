@@ -335,7 +335,7 @@ sleep 30`,
 
 	code, out := e.agentCall(t, "tts", ttsBody(st["id"].(string), sess.ID(), sess.Token(),
 		"in", "script/narasi.txt", "out", "suara/n.mp3", "alignment", "suara/n.json", "voice", "v1"))
-	if code != http.StatusForbidden || !strings.Contains(out, "peran ini tidak boleh memakai tts") {
+	if code != http.StatusForbidden || !strings.Contains(out, "this role may not use tts") {
 		t.Fatalf("tts as scriptwriter: %d %s", code, out)
 	}
 	if f.callCount() != 0 {
@@ -356,7 +356,7 @@ func TestTTSMissingKey(t *testing.T) {
 	tid, sid, token, dir := e.runningTask(t)
 	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
 	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "voice", "v1"))
-	if code != http.StatusBadRequest || !strings.Contains(out, "kunci elevenlabs belum diisi di halaman Agent") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "the elevenlabs key is not set on the Agents page") {
 		t.Fatalf("tts: %d %s", code, out)
 	}
 	code, out = e.agentCall(t, "tts-voices", ttsBody(tid, sid, token))
@@ -435,14 +435,14 @@ func TestTTSValidatesTextAndVoice(t *testing.T) {
 	call := func(in, voice string) (int, string) {
 		return e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", in, "out", "audio/n.mp3", "voice", voice))
 	}
-	if code, out := call("t/long.txt", "v1"); code != 400 || !strings.Contains(out, "5.000") {
+	if code, out := call("t/long.txt", "v1"); code != 400 || !strings.Contains(out, "5,000") {
 		t.Fatalf("long: %d %s", code, out)
 	}
 	if code, out := call("t/blank.txt", "v1"); code != 400 {
 		t.Fatalf("blank: %d %s", code, out)
 	}
 	code, out := call("t/ok.txt", "")
-	if code != 400 || !strings.Contains(out, "voice belum dipilih (isi --voice atau pilih suara default di halaman Agent)") {
+	if code != 400 || !strings.Contains(out, "no voice chosen (set --voice or choose a default voice on the Agents page)") {
 		t.Fatalf("no voice: %d %s", code, out)
 	}
 	if f.callCount() != 0 {
@@ -461,7 +461,7 @@ func TestTTSProviderErrors(t *testing.T) {
 	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
 	f.answer(http.StatusUnauthorized, `{"detail":{"message":"bad key `+elevenKey+`"}}`)
 	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "voice", "v1"))
-	if code != http.StatusBadGateway || !strings.Contains(out, "kunci ElevenLabs ditolak") || strings.Contains(out, elevenKey) {
+	if code != http.StatusBadGateway || !strings.Contains(out, "the ElevenLabs key was rejected") || strings.Contains(out, elevenKey) {
 		t.Fatalf("401: %d %s", code, out)
 	}
 	if code, out := e.agentCall(t, "tts-voices", ttsBody(tid, sid, token)); code != http.StatusOK || strings.Contains(out, elevenKey) || strings.Contains(out, `"provider":"elevenlabs"`) {
@@ -485,7 +485,7 @@ func TestTTSProviderErrors(t *testing.T) {
 	} {
 		f.answer(http.StatusOK, body)
 		code, out = e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "alignment", "suara/n.json", "voice", "v1"))
-		if code != http.StatusBadGateway || !strings.Contains(out, "ElevenLabs tidak mengembalikan alignment") {
+		if code != http.StatusBadGateway || !strings.Contains(out, "ElevenLabs did not return alignment") {
 			t.Fatalf("no alignment %s: %d %s", body, code, out)
 		}
 	}
@@ -504,7 +504,7 @@ func TestTTSTimeout(t *testing.T) {
 	tid, sid, token, dir := e.runningTask(t)
 	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
 	code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara/n.mp3", "alignment", "suara/n.json", "voice", "v1"))
-	if code != http.StatusGatewayTimeout || !strings.Contains(out, "alat kehabisan waktu") {
+	if code != http.StatusGatewayTimeout || !strings.Contains(out, "the tool timed out") {
 		t.Fatalf("timeout: %d %s", code, out)
 	}
 	e.assertNothingWritten(t, tid, dir, "suara")
@@ -532,7 +532,7 @@ func TestTTSOutputSwappedDuringCall(t *testing.T) {
 		}
 		f.mu.Unlock()
 		code, out := e.agentCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "suara-"+name+"/n.mp3", "voice", "v1"))
-		if code != http.StatusBadRequest || (name == "inside" && !strings.Contains(out, "path output berubah selama alat berjalan")) {
+		if code != http.StatusBadRequest || (name == "inside" && !strings.Contains(out, "the output path changed while the tool was running")) {
 			t.Fatalf("%s: %d %s, want 400", name, code, out)
 		}
 		if _, err := os.Stat(filepath.Join(target, "n.mp3")); !os.IsNotExist(err) {
@@ -730,7 +730,7 @@ func TestTTSElevenLabsReadsNarrationJSON(t *testing.T) {
 		t.Fatal("audio written for a malformed script")
 	}
 	// A tag that is not allowed is refused, as with a Gemini voice.
-	if code, out := call("script/tag.json"); code != 400 || !strings.Contains(out, "tag tidak dikenal") || !strings.Contains(out, "whisper") {
+	if code, out := call("script/tag.json"); code != 400 || !strings.Contains(out, "unknown tag") || !strings.Contains(out, "whisper") {
 		t.Fatalf("tag: %d %s", code, out)
 	}
 	if f.callCount() != before {

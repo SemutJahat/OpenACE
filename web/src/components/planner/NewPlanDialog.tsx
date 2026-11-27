@@ -47,7 +47,7 @@ export function Pick({
       <Label htmlFor={id}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={options.length === 0}>
         <SelectTrigger id={id} className="w-full" aria-label={label}>
-          <SelectValue placeholder={`Pilih ${label.toLowerCase()}`} />
+          <SelectValue placeholder={`Choose ${label.toLowerCase()}`} />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
@@ -62,7 +62,7 @@ export function Pick({
   )
 }
 
-/** Form "Rencana baru": the Content Planner agent drafts the calendar from a persona, a copywriting and a visual style. */
+/** "New plan" form: the Content Planner agent drafts the calendar from a persona, a copywriting and a visual style. */
 export default function NewPlanDialog({
   open,
   onOpenChange,
@@ -137,7 +137,7 @@ export default function NewPlanDialog({
         autoEnabled: auto,
         roles: Object.fromEntries(Object.entries(roles).filter(([, v]) => v)),
       })
-      toast.success("Content Planner mulai menyusun rencana")
+      toast.success("Content Planner started drafting the plan")
       onCreated()
       onOpenChange(false)
     } catch (e) {
@@ -152,8 +152,8 @@ export default function NewPlanDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Rencana baru</DialogTitle>
-          <DialogDescription>Agent menyusun judul dan tujuan konten per tanggal dari persona, copywriting, dan gaya visual yang dipilih.</DialogDescription>
+          <DialogTitle>New plan</DialogTitle>
+          <DialogDescription>An agent drafts content titles and goals for each date from the persona, copywriting, and visual style you pick.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Pick
@@ -162,7 +162,7 @@ export default function NewPlanDialog({
             value={personaId}
             onChange={setPersonaId}
             options={personas}
-            empty="Belum ada persona — buat di halaman Persona."
+            empty="No personas yet. Create one on the Personas page."
           />
           <Pick
             id="plan-copy"
@@ -170,35 +170,35 @@ export default function NewPlanDialog({
             value={copywritingId}
             onChange={setCopywritingId}
             options={copies}
-            empty="Belum ada copywriting — tambahkan di Master Data › Copywriting."
+            empty="No copywriting yet. Add one in Master Data › Copywriting."
           />
           <Pick
             id="plan-visual"
-            label="Gaya visual"
+            label="Visual style"
             value={visualStyleId}
             onChange={setVisualStyleId}
             options={styles}
-            empty="Belum ada gaya visual — tambahkan di Master Data › Visual."
+            empty="No visual styles yet. Add one in Master Data › Visual."
           />
           <div className="grid grid-cols-3 gap-3">
             <div className="grid gap-2">
-              <Label htmlFor="plan-start">Mulai tanggal</Label>
+              <Label htmlFor="plan-start">Start date</Label>
               <Input id="plan-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="plan-days">Jumlah hari</Label>
+              <Label htmlFor="plan-days">Number of days</Label>
               <Input id="plan-days" type="number" min={1} max={31} value={days} onChange={(e) => setDays(Math.min(31, num(e.target.value, 1)))} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="plan-per">Per hari</Label>
+              <Label htmlFor="plan-per">Per day</Label>
               <Input id="plan-per" type="number" min={1} max={5} value={perDay} onChange={(e) => setPerDay(Math.min(5, num(e.target.value, 1)))} />
             </div>
           </div>
           <div className="grid gap-2">
-            <Label id="plan-mode-label">Kapan konten dibuat</Label>
+            <Label id="plan-mode-label">When to make the content</Label>
             <div role="radiogroup" aria-labelledby="plan-mode-label" className="flex flex-wrap items-center gap-2">
               <Button type="button" role="radio" aria-checked={mode === "now"} variant={mode === "now" ? "default" : "outline"} onClick={() => setMode("now")}>
-                Saat itu juga
+                Right away
               </Button>
               <Button
                 type="button"
@@ -207,7 +207,7 @@ export default function NewPlanDialog({
                 variant={mode === "before" ? "default" : "outline"}
                 onClick={() => setMode("before")}
               >
-                <span>X hari sebelum tanggalnya</span>
+                <span>X days before its date</span>
               </Button>
               {mode === "before" && (
                 <Input
@@ -216,21 +216,21 @@ export default function NewPlanDialog({
                   max={30}
                   value={daysBefore}
                   onChange={(e) => setDaysBefore(Math.min(30, num(e.target.value, 1)))}
-                  aria-label="Jumlah hari sebelum tanggalnya"
+                  aria-label="Number of days before its date"
                   className="w-20"
                 />
               )}
             </div>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="plan-direction">Arahan (opsional)</Label>
+            <Label htmlFor="plan-direction">Direction (optional)</Label>
             <Textarea id="plan-direction" value={direction} onChange={(e) => setDirection(e.target.value)} rows={3} />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="plan-profile">Profil agent</Label>
+            <Label htmlFor="plan-profile">Agent profile</Label>
             <Select value={profileId} onValueChange={setProfileId}>
-              <SelectTrigger id="plan-profile" className="w-full" aria-label="Profil agent">
-                <SelectValue placeholder="Pilih profil" />
+              <SelectTrigger id="plan-profile" className="w-full" aria-label="Agent profile">
+                <SelectValue placeholder="Choose a profile" />
               </SelectTrigger>
               <SelectContent>
                 {profiles.map((p) => (
@@ -243,17 +243,17 @@ export default function NewPlanDialog({
           </div>
           <div className="flex items-center gap-2">
             <Checkbox id="plan-auto" checked={auto} onCheckedChange={(c) => setAuto(c === true)} />
-            <Label htmlFor="plan-auto">Jadwal otomatis</Label>
+            <Label htmlFor="plan-auto">Auto schedule</Label>
           </div>
-          <p className="-mt-2 text-sm text-muted-foreground">Konten yang sudah waktunya dibuat otomatis jadi video, lalu menunggu persetujuan akhirmu. Pilih profil agent untuk tiap peran:</p>
+          <p className="-mt-2 text-sm text-muted-foreground">Content that is due is turned into a video automatically, then waits for your final approval. Choose an agent profile for each role:</p>
           <RoleSelects roles={roles} roleInfos={roleInfos} profiles={roleProfiles} onChange={(r, v) => setRoles((cur) => ({ ...cur, [r]: v }))} />
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
-            Batal
+            Cancel
           </Button>
           <Button disabled={disabled} onClick={submit}>
-            {busy ? "Memulai..." : "Mulai menyusun"}
+            {busy ? "Starting..." : "Start drafting"}
           </Button>
         </DialogFooter>
       </DialogContent>

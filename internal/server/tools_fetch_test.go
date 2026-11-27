@@ -557,7 +557,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	e2 := fetchEnv(t, g, nil, nil)
 	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, map[string]any{"video": false})
-	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp failed: ERROR: [youtube] abc: Video unavailable") {
 		t.Fatalf("no key: %d %s", code, body)
 	}
 	if strings.Contains(g.read("args"), " -x ") {
@@ -575,7 +575,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	e3.putElevenKey(t)
 	it3 := e3.sourceTask(t)
 	code, body = e3.fetchCall(t, it3, map[string]any{"video": false})
-	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp failed: ERROR: [youtube] abc: Video unavailable") {
 		t.Fatalf("no ffmpeg: %d %s", code, body)
 	}
 	noFetchTemps(t, it3.dir)
@@ -588,7 +588,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	e4.putElevenKey(t)
 	it4 := e4.sourceTask(t)
 	code, body = e4.fetchCall(t, it4, map[string]any{"video": false})
-	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp gagal: ERROR: [youtube] abc: Video unavailable") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp failed: ERROR: [youtube] abc: Video unavailable") {
 		t.Fatalf("too long: %d %s", code, body)
 	}
 	noFetchTemps(t, it4.dir)
@@ -603,7 +603,7 @@ func TestFetchRejectsLive(t *testing.T) {
 		e := fetchEnv(t, f, nil, nil)
 		it := e.sourceTask(t)
 		code, body := e.fetchCall(t, it, nil)
-		if code != http.StatusBadRequest || !strings.Contains(body, "siaran langsung tidak bisa diambil; tunggu sampai selesai") {
+		if code != http.StatusBadRequest || !strings.Contains(body, "a live stream cannot be fetched; wait until it ends") {
 			t.Fatalf("%v: %d %s", over, code, body)
 		}
 		if f.runs() != 1 {
@@ -621,7 +621,7 @@ func TestFetchNoCaptionsNoKey(t *testing.T) {
 	it := e.sourceTask(t)
 
 	code, body := e.fetchCall(t, it, nil)
-	if code != http.StatusBadRequest || !strings.Contains(body, "video ini tidak punya subtitle dan kunci ElevenLabs belum diisi untuk transkripsi") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "this video has no subtitles and the ElevenLabs key is not set for transcription") {
 		t.Fatalf("no key: %d %s", code, body)
 	}
 	dir := filepath.Join(it.dir, "source", "youtube-abc")
@@ -646,7 +646,7 @@ func TestFetchNoCaptionsNoKey(t *testing.T) {
 	e2.putElevenKey(t)
 	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, map[string]any{"video": false})
-	if code != http.StatusBadRequest || !strings.Contains(body, "ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "ffmpeg is needed to transcribe audio; install ffmpeg or set up Remotion") {
 		t.Fatalf("no ffmpeg: %d %s", code, body)
 	}
 	if _, err := os.Stat(filepath.Join(it2.dir, "source", "youtube-abc", "meta.json")); err != nil {
@@ -660,7 +660,7 @@ func TestFetchRequiresSkill(t *testing.T) {
 	e := fetchEnv(t, f, nil, nil)
 	it := e.roleTask(t, "scriptwriter")
 	code, body := e.fetchCall(t, it, nil)
-	if code != http.StatusForbidden || !strings.Contains(body, "peran ini tidak boleh memakai fetch") {
+	if code != http.StatusForbidden || !strings.Contains(body, "this role may not use fetch") {
 		t.Fatalf("fetch: %d %s", code, body)
 	}
 	if f.runs() != 0 {
@@ -679,7 +679,7 @@ func TestFetchRejectsBadURL(t *testing.T) {
 		"ftp://youtube.com/x", "", "youtube.com/watch?v=abc",
 	} {
 		code, body := e.fetchCall(t, it, map[string]any{"url": u})
-		if code != http.StatusBadRequest || !strings.Contains(body, "tautan harus dari YouTube, TikTok, atau Instagram") {
+		if code != http.StatusBadRequest || !strings.Contains(body, "links must be from YouTube, TikTok, or Instagram") {
 			t.Fatalf("%q: %d %s", u, code, body)
 		}
 	}
@@ -689,7 +689,7 @@ func TestFetchRejectsBadURL(t *testing.T) {
 	// A playlist passes the host check, but its metadata is refused.
 	f.setMeta(t, map[string]any{"_type": "playlist"})
 	code, body := e.fetchCall(t, it, map[string]any{"url": "https://www.youtube.com/playlist?list=PL1"})
-	if code != http.StatusBadRequest || !strings.Contains(body, "bukan playlist") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "not a playlist") {
 		t.Fatalf("playlist: %d %s", code, body)
 	}
 	if f.runs() != 1 {
@@ -704,13 +704,13 @@ func TestFetchRejectsBadURL(t *testing.T) {
 	e2 := fetchEnv(t, none, nil, nil)
 	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, nil)
-	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp belum terpasang; pasang di halaman Agent") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp is not installed; install it on the Agents page") {
 		t.Fatalf("no yt-dlp: %d %s", code, body)
 	}
 	e3 := fetchEnv(t, nil, nil, nil)
 	it3 := e3.sourceTask(t)
 	code, body = e3.fetchCall(t, it3, nil)
-	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp belum terpasang") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp is not installed") {
 		t.Fatalf("nil tools: %d %s", code, body)
 	}
 }
@@ -722,7 +722,7 @@ func TestFetchRejectsLongVideo(t *testing.T) {
 	e.putElevenKey(t)
 	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, nil)
-	if code != http.StatusBadRequest || !strings.Contains(body, "video lebih dari 20 menit; ambil meta dan subtitle saja") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the video is longer than 20 minutes; fetch only meta and subtitles") {
 		t.Fatalf("long: %d %s", code, body)
 	}
 	if f.runs() != 1 || strings.Contains(f.read("args"), "--max-filesize") {
@@ -734,7 +734,7 @@ func TestFetchRejectsLongVideo(t *testing.T) {
 	// STT for a long video is refused too, before the audio download.
 	f.setMeta(t, map[string]any{"duration": 1500.0, "subtitles": map[string]any{}})
 	code, body = e.fetchCall(t, it, map[string]any{"video": false})
-	if code != http.StatusBadRequest || !strings.Contains(body, "video lebih dari 20 menit") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the video is longer than 20 minutes") {
 		t.Fatalf("long stt: %d %s", code, body)
 	}
 	if strings.Contains(f.read("args"), " -x ") {
@@ -805,7 +805,7 @@ func TestFetchCleansTempDir(t *testing.T) {
 	// A step past its limit: 504, process killed, nothing left.
 	f.touch(t, "hold-video")
 	code, body = e.fetchCall(t, it, nil)
-	if code != http.StatusGatewayTimeout || !strings.Contains(body, "alat kehabisan waktu") {
+	if code != http.StatusGatewayTimeout || !strings.Contains(body, "the tool timed out") {
 		t.Fatalf("timeout: %d %s", code, body)
 	}
 	noFetchTemps(t, it.dir)
@@ -861,7 +861,7 @@ func TestFetchQueueCountsTowardLimit(t *testing.T) {
 	e.srv.fetchSlots <- struct{}{}
 	t.Cleanup(func() { <-e.srv.fetchSlots; <-e.srv.fetchSlots })
 	code, body := e.fetchCall(t, it, nil)
-	if code != http.StatusGatewayTimeout || !strings.Contains(body, "alat kehabisan waktu") {
+	if code != http.StatusGatewayTimeout || !strings.Contains(body, "the tool timed out") {
 		t.Fatalf("queued: %d %s", code, body)
 	}
 	if f.runs() != 0 {
@@ -985,7 +985,7 @@ func TestPrereqsAPI(t *testing.T) {
 	// Unsupported system: 400 before anything starts.
 	code, body = e3.do(t, "POST", "/api/prereqs/yt-dlp/install", nil)
 	wantCode(t, "unsupported", code, body, 400)
-	if !strings.Contains(string(body), "pemasangan otomatis yt-dlp tidak didukung di sistem ini; pasang sendiri") {
+	if !strings.Contains(string(body), "automatic yt-dlp installation is not supported on this system; install it yourself") {
 		t.Fatalf("unsupported: %s", body)
 	}
 	if p := e3.prereqs(t); p.Ytdlp.State != "ready" {
@@ -1048,10 +1048,10 @@ func TestProductionSourceURLsValidated(t *testing.T) {
 		urls []string
 		msg  string
 	}{
-		{[]string{"https://youtube.com.evil.test/x"}, "tautan harus dari YouTube, TikTok, atau Instagram"},
-		{[]string{"http://127.0.0.1/x"}, "tautan harus dari YouTube, TikTok, atau Instagram"},
-		{six, "paling banyak 5 tautan referensi"},
-		{[]string{"https://youtu.be/a", " https://youtu.be/a "}, "tautan referensi ganda: https://youtu.be/a"},
+		{[]string{"https://youtube.com.evil.test/x"}, "links must be from YouTube, TikTok, or Instagram"},
+		{[]string{"http://127.0.0.1/x"}, "links must be from YouTube, TikTok, or Instagram"},
+		{six, "at most 5 reference links"},
+		{[]string{"https://youtu.be/a", " https://youtu.be/a "}, "duplicate reference link: https://youtu.be/a"},
 	} {
 		code, body := create(c.urls)
 		if code != http.StatusBadRequest || !strings.Contains(string(body), c.msg) {
@@ -1078,7 +1078,7 @@ func TestProductionSourceURLsValidated(t *testing.T) {
 		t.Fatal("no session")
 	}
 	code2, out := e.agentCall(t, "task", map[string]any{"session": sess.ID(), "token": sess.Token(), "task": tk["id"]})
-	if code2 != 200 || !strings.Contains(out, "Tautan referensi:") || !strings.Contains(out, "https://www.tiktok.com/@a/video/1") {
+	if code2 != 200 || !strings.Contains(out, "Reference links:") || !strings.Contains(out, "https://www.tiktok.com/@a/video/1") {
 		t.Fatalf("prompt: %d %s", code2, out)
 	}
 	// None given: an empty list, not null.
@@ -1201,7 +1201,7 @@ func TestFetchSTTErrorHidesKey(t *testing.T) {
 	e.putElevenKey(t)
 	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
-	if code != http.StatusBadGateway || strings.Contains(body, elevenKey) || !strings.Contains(body, "transkripsi gagal") {
+	if code != http.StatusBadGateway || strings.Contains(body, elevenKey) || !strings.Contains(body, "transcription failed") {
 		t.Fatalf("stt error: %d %s", code, body)
 	}
 	noFetchTemps(t, it.dir)

@@ -105,24 +105,24 @@ func TestParseReview(t *testing.T) {
 
 	bad := []struct{ name, data, want string }{
 		{"terlalu besar", `{"decision":"lolos",` + scores + `}` + strings.Repeat(" ", MaxReviewBytes), "256 KiB"},
-		{"json rusak", `{"decision":`, "JSON rusak"},
-		{"kosong", ``, "JSON rusak"},
-		{"bukan objek", `[1]`, "salah"},
+		{"json rusak", `{"decision":`, "invalid JSON"},
+		{"empty", ``, "invalid JSON"},
+		{"not an object", `[1]`, "JSON object"},
 		{"keputusan salah", `{"decision":"bagus",` + scores + `}`, "decision"},
-		{"tanpa keputusan", `{` + scores + `}`, "decision"},
+		{"no decision", `{` + scores + `}`, "decision"},
 		{"tanpa skor", `{"decision":"lolos"}`, "isi"},
 		{"skor kurang", `{"decision":"lolos","scores":{"isi":4,"visual":2}}`, "teknis"},
 		{"skor 0", `{"decision":"lolos","scores":{"isi":0,"visual":2,"teknis":5}}`, "isi"},
 		{"skor 6", `{"decision":"lolos","scores":{"isi":4,"visual":6,"teknis":5}}`, "visual"},
 		{"skor pecahan", `{"decision":"lolos","scores":{"isi":4,"visual":2,"teknis":4.5}}`, "teknis"},
 		{"skor teks", `{"decision":"lolos","scores":{"isi":"4","visual":2,"teknis":5}}`, "isi"},
-		{"issue tanpa fix", `{"decision":"lolos",` + scores + `,"issues":[{"role":"designer","problem":"p"}]}`, "issue ke-1"},
-		{"issue problem kosong", `{"decision":"revisi",` + scores + `,"issues":[{"role":"designer","problem":"p","fix":"f"},{"role":"designer","problem":"  ","fix":"f"}]}`, "issue ke-2"},
-		{"issue tanpa peran", `{"decision":"lolos",` + scores + `,"issues":[{"problem":"p","fix":"f"}]}`, "issue ke-1"},
-		{"issues bukan daftar", `{"decision":"lolos",` + scores + `,"issues":{"role":"designer"}}`, "salah"},
-		{"revisi tanpa issue", `{"decision":"revisi",` + scores + `}`, "peran"},
-		{"revisi hanya reviewer", `{"decision":"revisi",` + scores + `,"issues":[{"role":"reviewer","problem":"p","fix":"f"}]}`, "peran"},
-		{"revisi peran tak dikenal", `{"decision":"revisi",` + scores + `,"issues":[{"role":"editor","problem":"p","fix":"f"}]}`, "peran"},
+		{"issue tanpa fix", `{"decision":"lolos",` + scores + `,"issues":[{"role":"designer","problem":"p"}]}`, "issue 1"},
+		{"issue problem kosong", `{"decision":"revisi",` + scores + `,"issues":[{"role":"designer","problem":"p","fix":"f"},{"role":"designer","problem":"  ","fix":"f"}]}`, "issue 2"},
+		{"issue tanpa peran", `{"decision":"lolos",` + scores + `,"issues":[{"problem":"p","fix":"f"}]}`, "issue 1"},
+		{"issues bukan daftar", `{"decision":"lolos",` + scores + `,"issues":{"role":"designer"}}`, "wrong"},
+		{"revisi tanpa issue", `{"decision":"revisi",` + scores + `}`, "role"},
+		{"revisi hanya reviewer", `{"decision":"revisi",` + scores + `,"issues":[{"role":"reviewer","problem":"p","fix":"f"}]}`, "role"},
+		{"revisi peran tak dikenal", `{"decision":"revisi",` + scores + `,"issues":[{"role":"editor","problem":"p","fix":"f"}]}`, "role"},
 	}
 	for _, c := range bad {
 		t.Run(c.name, func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestReviewLolosAwaitsApproval(t *testing.T) {
 	rv := r.reportReview(t, p, content, "bagus")
 	got := r.task(t, p.ID, "review")
 	wantStatus(t, got, "needs_you")
-	if !got.AwaitingApproval || got.Note != "bagus; menunggu persetujuan akhir pemilik" || got.ReviewRounds != 0 || got.Outcome != "done" {
+	if !got.AwaitingApproval || got.Note != "bagus; waiting for the owner's final approval" || got.ReviewRounds != 0 || got.Outcome != "done" {
 		t.Fatalf("%+v", got)
 	}
 	if !r.fake.stopped(rv.SessionID) || r.fake.stoppedNow(rv.SessionID) {
@@ -189,7 +189,7 @@ func (r *rig) runRevision(t *testing.T, p store.Production) {
 	}
 }
 
-const awaitRevisionNote = "; Reviewer meminta revisi, menunggu keputusan pemilik"
+const awaitRevisionNote = "; Reviewer asked for a revision, waiting for the owner's decision"
 
 func TestReviewRevisiWaitsForOwner(t *testing.T) {
 	r := newRig(t, 0)
@@ -216,14 +216,14 @@ func TestReviewRevisiWaitsForOwner(t *testing.T) {
 	if !r.fake.stopped(rv.SessionID) || r.fake.stoppedNow(rv.SessionID) {
 		t.Fatal("review session must be stopped with grace")
 	}
-	text := "Review: revisi diminta untuk Designer, menunggu keputusan pemilik"
+	text := "Review: revision requested for Designer, waiting for the owner's decision"
 	if ev := r.events(t, rv.ID, "review"); len(ev) != 1 || ev[0] != text {
 		t.Fatalf("review events %q", ev)
 	}
-	if ev := r.events(t, rv.ID, "report"); len(ev) != 1 || ev[0] != "Selesai: perlu revisi" {
+	if ev := r.events(t, rv.ID, "report"); len(ev) != 1 || ev[0] != "Done: perlu revisi" {
 		t.Fatalf("report events %q", ev)
 	}
-	if n := r.noticeTexts(); len(n) < 2 || n[len(n)-2] != "Reviewer (review) melapor Selesai: perlu revisi" || n[len(n)-1] != text {
+	if n := r.noticeTexts(); len(n) < 2 || n[len(n)-2] != "Reviewer (review) reported Done: perlu revisi" || n[len(n)-1] != text {
 		t.Fatalf("notices %q", n)
 	}
 	if pr, _ := r.st.GetProduction(ctx, p.ID); pr.Status != "active" {
@@ -249,7 +249,7 @@ func TestRunRevisionRetriesNamedRole(t *testing.T) {
 
 	d := r.task(t, p.ID, "design")
 	wantStatus(t, d, "queued")
-	wantNote := "Revisi dari Reviewer (revisi ke-1). Review lengkap: reviews/round-1.json\n" +
+	wantNote := "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n" +
 		"- design/s3.png: karakter berbeda → buat ulang s3\n" +
 		"- warna pucat → naikkan kontras"
 	if d.Attempt != design.Attempt+1 || d.RetryNote != wantNote || d.Outcome != "" || d.Note != "" || d.EndedAt != nil {
@@ -257,20 +257,20 @@ func TestRunRevisionRetriesNamedRole(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "review")
 	wantStatus(t, got, "backlog")
-	wantReviewNote := "Review ulang setelah revisi ke-1. Review sebelumnya: reviews/round-1.json. Periksa dulu apakah masalah di sana sudah diperbaiki."
+	wantReviewNote := "Re-review after revision 1. Previous review: reviews/round-1.json. First check whether the problems listed there are fixed."
 	if got.RetryNote != wantReviewNote || got.ReviewRounds != 1 || got.Outcome != "" || got.Note != "" ||
 		got.AwaitingApproval || got.PendingReview != "" {
 		t.Fatalf("review %+v", got)
 	}
-	if ev := r.events(t, rv.ID, "review"); len(ev) != 2 || ev[1] != "revisi ke-1: Designer" {
+	if ev := r.events(t, rv.ID, "review"); len(ev) != 2 || ev[1] != "revision 1: Designer" {
 		t.Fatalf("review events %q", ev)
 	}
 	// the report was recorded when the review arrived, not again
-	if ev := r.events(t, rv.ID, "report"); len(ev) != 1 || ev[0] != "Selesai: perlu revisi" {
+	if ev := r.events(t, rv.ID, "report"); len(ev) != 1 || ev[0] != "Done: perlu revisi" {
 		t.Fatalf("report events %q", ev)
 	}
-	if n := r.noticeTexts(); n[len(n)-1] != "Review: revisi ke-1 untuk Designer" ||
-		n[len(n)-2] != "Review: revisi diminta untuk Designer, menunggu keputusan pemilik" {
+	if n := r.noticeTexts(); n[len(n)-1] != "Review: revision 1 for Designer" ||
+		n[len(n)-2] != "Review: revision requested for Designer, waiting for the owner's decision" {
 		t.Fatalf("notices %q", n)
 	}
 	// the review session ended when the review arrived; it is not stopped again
@@ -293,12 +293,12 @@ func TestRunRevisionRetriesNamedRole(t *testing.T) {
 	if err := r.e.Schedule(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+wantNote) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+wantNote) {
 		t.Fatalf("design prompt:\n%s", pr)
 	}
 	r.finish(t, p, "design")
 	wantStatus(t, r.task(t, p.ID, "review"), "running")
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+wantReviewNote) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+wantReviewNote) {
 		t.Fatalf("review prompt:\n%s", pr)
 	}
 }
@@ -367,7 +367,7 @@ func TestApprovePendingRevisionIsFinal(t *testing.T) {
 	got := r.task(t, p.ID, "review")
 	wantStatus(t, got, "done")
 	if got.AwaitingApproval || got.PendingReview != "" || got.EndedAt == nil ||
-		got.Note != "kurang"+awaitRevisionNote+"; disetujui pemilik" || got.ReviewRounds != 0 {
+		got.Note != "kurang"+awaitRevisionNote+"; approved by the owner" || got.ReviewRounds != 0 {
 		t.Fatalf("%+v", got)
 	}
 	r.wantAsset(t, mine.ID, "active")
@@ -385,17 +385,17 @@ func TestRunRevisionBrokenCopy(t *testing.T) {
 		name, reason string
 		breakCopy    func(t *testing.T, path string)
 	}{
-		{"hilang", "file tidak ada", func(t *testing.T, path string) {
+		{"hilang", "file is missing", func(t *testing.T, path string) {
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"rusak", "JSON rusak", func(t *testing.T, path string) {
+		{"rusak", "invalid JSON", func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte(`{"decision":`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"bukan revisi", `keputusan di salinan bukan "revisi"`, func(t *testing.T, path string) {
+		{"bukan revisi", `the decision in the copy is not "revisi"`, func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte(reviewJSON("lolos")), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -413,7 +413,7 @@ func TestRunRevisionBrokenCopy(t *testing.T) {
 			c.breakCopy(t, filepath.Join(p.Dir, "reviews", "round-1.json"))
 			rv := r.task(t, p.ID, "review")
 			err = r.e.RunRevision(ctx, rv.ID)
-			if !errors.Is(err, ErrBadInput) || err.Error() != "review tidak bisa dibaca: "+c.reason {
+			if !errors.Is(err, ErrBadInput) || err.Error() != "review can't be read: "+c.reason {
 				t.Fatalf("run: %v", err)
 			}
 			if _, _, err := r.e.PendingRevision(ctx, rv.ID); !errors.Is(err, ErrBadInput) {
@@ -528,7 +528,7 @@ func TestNoRoundCap(t *testing.T) {
 			t.Fatalf("round %d after run: %+v", k, rv)
 		}
 		if d := r.task(t, p.ID, "design"); d.Attempt != k+1 || !strings.HasPrefix(d.RetryNote,
-			fmt.Sprintf("Revisi dari Reviewer (revisi ke-%d). Review lengkap: reviews/round-%d.json", k, k)) {
+			fmt.Sprintf("Revision from Reviewer (revision %d). Full review: reviews/round-%d.json", k, k)) {
 			t.Fatalf("design %+v", d)
 		}
 		r.finish(t, p, "design")
@@ -554,7 +554,7 @@ func TestOldAwaitingApprovalStillApproves(t *testing.T) {
 	writeReview(t, p.Dir, reviewJSON("revisi", ReviewIssue{Role: "designer", Problem: "gelap", Fix: "terangkan"}))
 	rv := r.task(t, p.ID, "review")
 	rv.Status, rv.Outcome, rv.AwaitingApproval, rv.ReviewRounds = "needs_you", "done", true, 3
-	rv.Note = "masih gelap; batas 3 revisi tercapai, menunggu persetujuan akhir pemilik"
+	rv.Note = "masih gelap; batas 3 revisi tercapai, waiting for the owner's final approval"
 	if err := r.st.UpdateTask(ctx, rv); err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +612,7 @@ func TestReviseKeepsNotesForDownstreamNamed(t *testing.T) {
 
 	res := r.task(t, p.ID, "research")
 	wantStatus(t, res, "queued")
-	if res.Attempt != 2 || res.RetryNote != "Revisi dari Reviewer (revisi ke-1). Review lengkap: reviews/round-1.json\n- research/research.md: sumber lama → cari sumber 2026" {
+	if res.Attempt != 2 || res.RetryNote != "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n- research/research.md: sumber lama → cari sumber 2026" {
 		t.Fatalf("research %+v", res)
 	}
 	scr = r.task(t, p.ID, "script")
@@ -620,14 +620,14 @@ func TestReviseKeepsNotesForDownstreamNamed(t *testing.T) {
 	if scr.RetryNote != "" || scr.Attempt != 1 || scr.Outcome != "" {
 		t.Fatalf("script %+v", scr)
 	}
-	designNote := "Revisi dari Reviewer (revisi ke-1). Review lengkap: reviews/round-1.json\n- gelap → terangkan"
+	designNote := "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n- gelap → terangkan"
 	d := r.task(t, p.ID, "design")
 	wantStatus(t, d, "backlog")
 	if d.RetryNote != designNote || d.Attempt != 1 || d.Outcome != "" {
 		t.Fatalf("design %+v", d)
 	}
-	if ev := r.events(t, r.task(t, p.ID, "review").ID, "review"); len(ev) != 2 || ev[0] != "Review: revisi diminta untuk Designer, Researcher, menunggu keputusan pemilik" ||
-		ev[1] != "revisi ke-1: Designer, Researcher" {
+	if ev := r.events(t, r.task(t, p.ID, "review").ID, "review"); len(ev) != 2 || ev[0] != "Review: revision requested for Designer, Researcher, waiting for the owner's decision" ||
+		ev[1] != "revision 1: Designer, Researcher" {
 		t.Fatalf("review events %q", ev)
 	}
 
@@ -636,11 +636,11 @@ func TestReviseKeepsNotesForDownstreamNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.finish(t, p, "research")
-	if pr := r.lastPrompt(t); strings.Contains(pr, "## Catatan untuk percobaan ini") {
+	if pr := r.lastPrompt(t); strings.Contains(pr, "## Note for this attempt") {
 		t.Fatalf("script prompt has a note:\n%s", pr)
 	}
 	r.finish(t, p, "script")
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+designNote) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+designNote) {
 		t.Fatalf("design prompt:\n%s", pr)
 	}
 }
@@ -687,7 +687,7 @@ func TestOwnerRetryDoesNotCountRound(t *testing.T) {
 	if rv.ReviewRounds != 2 {
 		t.Fatalf("review %+v", rv)
 	}
-	if ev := r.events(t, rv.ID, "review"); ev[len(ev)-1] != "revisi ke-2: Designer" {
+	if ev := r.events(t, rv.ID, "review"); ev[len(ev)-1] != "revision 2: Designer" {
 		t.Fatalf("review events %q", ev)
 	}
 }
@@ -696,21 +696,21 @@ func TestOwnerRetryDoesNotCountRound(t *testing.T) {
 // review task left needing the owner with its session alive.
 func (r *rig) wantReviewRejected(t *testing.T, p store.Production, rv store.Task, err error, reason string) {
 	t.Helper()
-	if !errors.Is(err, ErrBadInput) || err.Error() != "review.json tidak sah: "+reason+"; perbaiki lalu laporkan lagi" {
+	if !errors.Is(err, ErrBadInput) || err.Error() != "review.json is invalid: "+reason+"; fix it and report again" {
 		t.Fatalf("report error: %v", err)
 	}
 	got := r.task(t, p.ID, "review")
 	wantStatus(t, got, "needs_you")
-	if got.Note != "review.json tidak sah: "+reason || got.AwaitingApproval || got.ReviewRounds != 0 || got.Outcome != "done" {
+	if got.Note != "review.json is invalid: "+reason || got.AwaitingApproval || got.ReviewRounds != 0 || got.Outcome != "done" {
 		t.Fatalf("%+v", got)
 	}
 	if r.fake.stopped(rv.SessionID) {
 		t.Fatal("session must stay alive")
 	}
-	if n := r.noticeTexts(); len(n) < 2 || n[len(n)-2] != "Reviewer (review) melapor Selesai: selesai" || n[len(n)-1] != "Review tidak sah: "+reason {
+	if n := r.noticeTexts(); len(n) < 2 || n[len(n)-2] != "Reviewer (review) reported Done: selesai" || n[len(n)-1] != "Review is invalid: "+reason {
 		t.Fatalf("notices %q", n)
 	}
-	if ev := r.events(t, rv.ID, "report"); len(ev) == 0 || ev[len(ev)-1] != "Selesai: selesai" {
+	if ev := r.events(t, rv.ID, "report"); len(ev) == 0 || ev[len(ev)-1] != "Done: selesai" {
 		t.Fatalf("report events %q", ev)
 	}
 	for _, s := range []string{"design", "script"} {
@@ -727,7 +727,7 @@ func (r *rig) fixReview(t *testing.T, p store.Production, rv store.Task) {
 	if err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "diperbaiki"); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.task(t, p.ID, "review"); !got.AwaitingApproval || got.Note != "diperbaiki; menunggu persetujuan akhir pemilik" {
+	if got := r.task(t, p.ID, "review"); !got.AwaitingApproval || got.Note != "diperbaiki; waiting for the owner's final approval" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -736,14 +736,14 @@ func TestReviewInvalidNeedsOwner(t *testing.T) {
 	cases := []struct {
 		name, content, reason string
 	}{
-		{"terlalu besar", reviewJSON("lolos") + strings.Repeat(" ", MaxReviewBytes), "file lebih dari 256 KiB"},
-		{"json rusak", `{"decision":`, "JSON rusak"},
-		{"field salah", `{"decision":"bagus","scores":{"isi":4,"visual":3,"teknis":5}}`, `decision harus "lolos" atau "revisi"`},
-		{"jenis salah", `{"decision":"lolos","scores":{"isi":4,"visual":3,"teknis":5},"issues":"x"}`, "field issues salah jenis"},
-		{"skor kurang", `{"decision":"lolos","scores":{"isi":4,"visual":3}}`, "skor teknis harus bilangan bulat 1–5"},
-		{"issue kosong", reviewJSON("lolos", ReviewIssue{Role: "designer", Problem: "p"}), "issue ke-1: role, problem, dan fix wajib diisi"},
+		{"terlalu besar", reviewJSON("lolos") + strings.Repeat(" ", MaxReviewBytes), "file is larger than 256 KiB"},
+		{"json rusak", `{"decision":`, "invalid JSON"},
+		{"field salah", `{"decision":"bagus","scores":{"isi":4,"visual":3,"teknis":5}}`, `decision must be "lolos" or "revisi"`},
+		{"jenis salah", `{"decision":"lolos","scores":{"isi":4,"visual":3,"teknis":5},"issues":"x"}`, "field issues has the wrong type"},
+		{"skor kurang", `{"decision":"lolos","scores":{"isi":4,"visual":3}}`, "score teknis must be an integer from 1 to 5"},
+		{"issue kosong", reviewJSON("lolos", ReviewIssue{Role: "designer", Problem: "p"}), "issue 1: role, problem, and fix are required"},
 		{"revisi tanpa peran sah", reviewJSON("revisi", ReviewIssue{Role: "editor", Problem: "p", Fix: "f"}),
-			"revisi tanpa issue untuk peran yang punya tugas di produksi ini"},
+			"revision has no issue for any role with a task in this production"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -760,7 +760,7 @@ func TestReviewInvalidNeedsOwner(t *testing.T) {
 		})
 	}
 	// A missing file is caught by the required outputs check first.
-	t.Run("tidak ada", func(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
 		r := newRig(t, 0)
 		p := r.reviewProd(t)
 		rv := r.task(t, p.ID, "review")
@@ -769,10 +769,10 @@ func TestReviewInvalidNeedsOwner(t *testing.T) {
 		}
 		got := r.task(t, p.ID, "review")
 		wantStatus(t, got, "needs_you")
-		if got.Note != "artefak wajib belum ada: review.json" || r.fake.stopped(rv.SessionID) {
+		if got.Note != "required artifact missing: review.json" || r.fake.stopped(rv.SessionID) {
 			t.Fatalf("%+v", got)
 		}
-		if n := r.noticeTexts(); n[len(n)-1] != "Reviewer (review) butuh perhatian: artefak wajib belum ada: review.json" {
+		if n := r.noticeTexts(); n[len(n)-1] != "Reviewer (review) needs attention: required artifact missing: review.json" {
 			t.Fatalf("notices %q", n)
 		}
 		r.fixReview(t, p, rv)
@@ -789,7 +789,7 @@ func TestReviewStaleFileRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai")
-	r.wantReviewRejected(t, p, rv, err, "review.json belum diperbarui untuk review ini")
+	r.wantReviewRejected(t, p, rv, err, "review.json has not been updated for this review")
 	r.fixReview(t, p, rv)
 }
 
@@ -804,7 +804,7 @@ func TestReviewCopyFollowsNoSymlink(t *testing.T) {
 		}
 		writeReview(t, p.Dir, reviewJSON("lolos"))
 		err := r.e.Report(ctx, rv.SessionID, rv.ID, "done", "selesai")
-		r.wantReviewRejected(t, p, rv, err, "salinan review tidak bisa disimpan")
+		r.wantReviewRejected(t, p, rv, err, "the review copy cannot be saved")
 		if _, err := os.Lstat(filepath.Join(p.Dir, "design", "round-1.json")); err == nil {
 			t.Fatal("copy written through the symlink")
 		}
@@ -864,7 +864,7 @@ func TestReviewRevisiStopsRunningNamedTask(t *testing.T) {
 	got := r.task(t, p.ID, "narration")
 	wantStatus(t, got, "running")
 	if got.SessionID == nar.SessionID || got.Attempt != 2 ||
-		got.RetryNote != "Revisi dari Reviewer (revisi ke-1). Review lengkap: reviews/round-1.json\n- terlalu cepat → pelankan" {
+		got.RetryNote != "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n- terlalu cepat → pelankan" {
 		t.Fatalf("%+v", got)
 	}
 	// the review task is not downstream of it, so it reviews again at once
@@ -888,7 +888,7 @@ func TestReviseRootWithUndoneDepsToBacklog(t *testing.T) {
 	r.finish(t, p, "research", "research/research.md")
 	r.reportReview(t, p, reviewJSON("revisi", ReviewIssue{Role: "scriptwriter", Problem: "kaku", Fix: "lebih santai"}), "")
 	r.runRevision(t, p)
-	note := "Revisi dari Reviewer (revisi ke-1). Review lengkap: reviews/round-1.json\n- kaku → lebih santai"
+	note := "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n- kaku → lebih santai"
 	scr := r.task(t, p.ID, "script")
 	wantStatus(t, scr, "backlog")
 	if scr.Attempt != 2 || scr.RetryNote != note || scr.SessionID != "" {
@@ -904,7 +904,7 @@ func TestReviseRootWithUndoneDepsToBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, r.task(t, p.ID, "script"), "running")
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+note) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+note) {
 		t.Fatalf("script prompt:\n%s", pr)
 	}
 }
@@ -944,12 +944,12 @@ func TestApproveNeedsOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = r.e.Approve(ctx, scr.ID)
-	if !errors.Is(err, ErrConflict) || err.Error() != "artefak wajib belum ada: script/script.md, script/storyboard.json" {
+	if !errors.Is(err, ErrConflict) || err.Error() != "required artifact missing: script/script.md, script/storyboard.json" {
 		t.Fatalf("approve without outputs: %v", err)
 	}
 	wantStatus(t, r.task(t, p.ID, "script"), "needs_you")
 	writeFile(t, p.Dir, "script/script.md")
-	if err := r.e.Approve(ctx, scr.ID); err == nil || err.Error() != "artefak wajib belum ada: script/storyboard.json" {
+	if err := r.e.Approve(ctx, scr.ID); err == nil || err.Error() != "required artifact missing: script/storyboard.json" {
 		t.Fatalf("approve with one output: %v", err)
 	}
 	writeFile(t, p.Dir, "script/storyboard.json")
@@ -958,7 +958,7 @@ func TestApproveNeedsOutputs(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "script")
 	wantStatus(t, got, "done")
-	if got.Note != "setengah; disetujui pemilik" || got.EndedAt == nil || got.AwaitingApproval {
+	if got.Note != "setengah; approved by the owner" || got.EndedAt == nil || got.AwaitingApproval {
 		t.Fatalf("%+v", got)
 	}
 	if ev := r.events(t, scr.ID, "approve"); len(ev) != 1 {
@@ -994,7 +994,7 @@ func TestApproveFinalActivatesDrafts(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "review")
 	wantStatus(t, got, "done")
-	if got.AwaitingApproval || got.Note != "bagus; menunggu persetujuan akhir pemilik; disetujui pemilik" || got.EndedAt == nil {
+	if got.AwaitingApproval || got.Note != "bagus; waiting for the owner's final approval; approved by the owner" || got.EndedAt == nil {
 		t.Fatalf("%+v", got)
 	}
 	if a, _ := r.st.GetAsset(ctx, mine.ID); a.Status != "active" {
@@ -1061,7 +1061,7 @@ func TestAwaitingApprovalNoLostNote(t *testing.T) {
 	}
 	got := r.task(t, p.ID, "review")
 	evAfter, _ := r.st.ListTaskEvents(ctx, rv.ID)
-	if got.Status != "needs_you" || !got.AwaitingApproval || got.Note != "bagus; menunggu persetujuan akhir pemilik" || len(evAfter) != len(evBefore) {
+	if got.Status != "needs_you" || !got.AwaitingApproval || got.Note != "bagus; waiting for the owner's final approval" || len(evAfter) != len(evBefore) {
 		t.Fatalf("%+v; events %d -> %d", got, len(evBefore), len(evAfter))
 	}
 	// Stop clears the mark

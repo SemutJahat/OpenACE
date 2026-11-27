@@ -21,7 +21,7 @@ import JobStrip from "../components/masterdata/JobStrip"
 
 const fmtDate = (iso: string) => {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })
 }
 
 function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
@@ -52,7 +52,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
     try {
       const c = await updateCopywriting(id, { name: name.trim(), format })
       setItem(c)
-      toast.success("Format tersimpan")
+      toast.success("Format saved")
       onChanged()
     } catch (e) {
       toast.error((e as Error).message)
@@ -66,7 +66,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
     <>
       <SheetHeader className="gap-1 border-b p-4 pr-12">
         <SheetTitle className="truncate text-lg">{item?.name ?? "Copywriting"}</SheetTitle>
-        <SheetDescription>{item ? `${item.source.platform} · ${item.signature.hookType}` : "Memuat..."}</SheetDescription>
+        <SheetDescription>{item ? `${item.source.platform} · ${item.signature.hookType}` : "Loading..."}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {error && (
@@ -79,12 +79,12 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
           <Tabs defaultValue="format">
             <TabsList>
               <TabsTrigger value="format">Format</TabsTrigger>
-              <TabsTrigger value="transkrip">Transkrip</TabsTrigger>
-              <TabsTrigger value="sumber">Sumber</TabsTrigger>
+              <TabsTrigger value="transkrip">Transcript</TabsTrigger>
+              <TabsTrigger value="sumber">Source</TabsTrigger>
             </TabsList>
             <TabsContent value="format" className="mt-4 grid gap-3">
               <div className="grid gap-2">
-                <Label htmlFor="cw-name">Nama</Label>
+                <Label htmlFor="cw-name">Name</Label>
                 <Input id="cw-name" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
               <div className="grid gap-2">
@@ -93,21 +93,21 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
               </div>
               <div className="flex justify-between gap-2">
                 <Button variant="destructive" onClick={() => setConfirm(true)}>
-                  Hapus
+                  Delete
                 </Button>
                 <Button disabled={saving || !name.trim()} onClick={save}>
-                  {saving ? "Menyimpan..." : "Simpan"}
+                  {saving ? "Saving..." : "Save"}
                 </Button>
               </div>
             </TabsContent>
             <TabsContent value="transkrip" className="mt-4">
               <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">
-                {item.transcript || "Tidak ada transkrip."}
+                {item.transcript || "No transcript."}
               </pre>
             </TabsContent>
             <TabsContent value="sumber" className="mt-4 grid gap-2 text-sm">
               <div>
-                <span className="text-muted-foreground">Tautan: </span>
+                <span className="text-muted-foreground">Link: </span>
                 {href ? (
                   <a href={href} target="_blank" rel="noopener noreferrer" className="break-all underline">
                     {item.source.url}
@@ -117,16 +117,16 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
                 )}
               </div>
               <div>
-                <span className="text-muted-foreground">Kreator: </span>
+                <span className="text-muted-foreground">Creator: </span>
                 {item.source.creator || "-"}
               </div>
               <div>
-                <span className="text-muted-foreground">Judul: </span>
+                <span className="text-muted-foreground">Title: </span>
                 {item.source.title || "-"}
               </div>
               <div>
                 <span className="text-muted-foreground">Job: </span>
-                {item.productionExists ? item.productionId : "job tidak tersedia"}
+                {item.productionExists ? item.productionId : "job not available"}
               </div>
             </TabsContent>
           </Tabs>
@@ -135,9 +135,9 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="Hapus copywriting ini?"
-        description={`"${item?.name ?? ""}" akan dihapus permanen.`}
-        confirmLabel="Hapus"
+        title="Delete this copywriting?"
+        description={`"${item?.name ?? ""}" will be permanently deleted.`}
+        confirmLabel="Delete"
         destructive
         onConfirm={async () => {
           try {
@@ -146,7 +146,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
             toast.error((e as Error).message)
             throw e
           }
-          toast.success("Copywriting dihapus")
+          toast.success("Copywriting deleted")
           onChanged()
           onClose()
         }}
@@ -214,7 +214,7 @@ export default function CopywritingPage() {
     <div data-ui className="mx-auto max-w-6xl">
       <PageHeader
         title="Copywriting"
-        description="Format copywriting dari video viral, siap dipakai ulang."
+        description="Copywriting formats from viral videos, ready to reuse."
         actions={
           <>
             <div className="relative">
@@ -222,8 +222,8 @@ export default function CopywritingPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari copywriting"
-                aria-label="Cari copywriting"
+                placeholder="Search copywriting"
+                aria-label="Search copywriting"
                 className="w-56 pl-8"
               />
             </div>
@@ -250,8 +250,8 @@ export default function CopywritingPage() {
       {!loading && items.length === 0 && !error && (
         <EmptyState
           icon={FileTextIcon}
-          title={q ? "Tidak ada yang cocok" : "Belum ada copywriting"}
-          description={q ? "Coba kata kunci lain." : "Tempel beberapa link video viral, agent akan menyimpulkan format copywriting-nya"}
+          title={q ? "No matches" : "No copywriting yet"}
+          description={q ? "Try a different keyword." : "Paste a few viral video links and an agent will work out their copywriting format."}
           action={
             !q && (
               <Button onClick={() => setGenerate(true)}>

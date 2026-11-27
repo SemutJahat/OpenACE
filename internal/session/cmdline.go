@@ -51,7 +51,7 @@ func isBatch(path string) bool {
 func checkBatchArgs(path string, argv []string) error {
 	for _, a := range argv[min(1, len(argv)):] {
 		if strings.ContainsAny(a, "\r\n\x00") {
-			return fmt.Errorf("argumen untuk %s berisi baris baru atau karakter NUL; program .cmd/.bat tidak bisa menerimanya dengan aman", path)
+			return fmt.Errorf("the argument for %s contains a newline or NUL character; a .cmd/.bat program cannot take it safely", path)
 		}
 	}
 	return nil

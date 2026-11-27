@@ -51,7 +51,7 @@ type masterRef struct {
 	Name string `json:"name"`
 }
 
-const masterGone = "(dihapus)"
+const masterGone = "(deleted)"
 
 // masterNames maps master-data IDs to names, read once per request.
 type masterNames struct{ personas, cws, vss map[string]string }
@@ -164,13 +164,13 @@ func cleanSourceURLs(in []string) ([]string, error) {
 			return nil, badInput{err.Error()}
 		}
 		if seen[u] {
-			return nil, badInput{"tautan referensi ganda: " + u}
+			return nil, badInput{"duplicate reference link: " + u}
 		}
 		seen[u] = true
 		out = append(out, u)
 	}
 	if len(out) > maxSourceURLs {
-		return nil, badInput{fmt.Sprintf("paling banyak %d tautan referensi", maxSourceURLs)}
+		return nil, badInput{fmt.Sprintf("at most %d reference links", maxSourceURLs)}
 	}
 	return out, nil
 }
@@ -260,7 +260,7 @@ func (s *Server) productionWithNames(p store.Production, tasks []store.Task, md 
 // pipelineOr503 returns the pipeline, or writes 503 when there is none.
 func (s *Server) pipelineOr503(w http.ResponseWriter) *pipeline.Engine {
 	if s.cfg.Pipeline == nil {
-		writeError(w, http.StatusServiceUnavailable, "produksi tidak tersedia")
+		writeError(w, http.StatusServiceUnavailable, "productions are not available")
 	}
 	return s.cfg.Pipeline
 }
@@ -273,7 +273,7 @@ func (s *Server) listProductions(w http.ResponseWriter, r *http.Request) {
 	switch kind {
 	case "content", "copywriting", "visual", catalog.PlanKind:
 	default:
-		writeError(w, http.StatusBadRequest, "jenis produksi tidak dikenal")
+		writeError(w, http.StatusBadRequest, "unknown production kind")
 		return
 	}
 	ps, err := s.cfg.Store.ListProductions(r.Context())
@@ -335,7 +335,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		writeError(w, http.StatusBadRequest, "judul wajib diisi")
+		writeError(w, http.StatusBadRequest, "title is required")
 		return
 	}
 	if strings.TrimSpace(req.TeamID) == catalog.TitleVideoTeam {
@@ -377,7 +377,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	tpl, err := lib.Team(r.Context(), req.TeamID)
 	if errors.Is(err, catalog.ErrNotFound) {
-		writeError(w, http.StatusBadRequest, "team tidak dikenal: "+req.TeamID)
+		writeError(w, http.StatusBadRequest, "unknown team: "+req.TeamID)
 		return
 	}
 	if err != nil {
@@ -385,11 +385,11 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tpl.ContentType == catalog.AnalysisContentType {
-		writeError(w, http.StatusBadRequest, "team analisis hanya untuk Master Data")
+		writeError(w, http.StatusBadRequest, "analysis teams are only for Master Data")
 		return
 	}
 	if len(tpl.Stages) == 0 {
-		writeError(w, http.StatusBadRequest, "team "+tpl.ID+" belum punya tahap")
+		writeError(w, http.StatusBadRequest, "team "+tpl.ID+" has no stages yet")
 		return
 	}
 	plats, err := cleanPlatforms(req.Platforms)
@@ -409,11 +409,11 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 			id = strings.TrimSpace(tpl.Roles[st.Role])
 		}
 		if id == "" {
-			writeError(w, http.StatusBadRequest, "peran "+st.Role+" belum punya profil")
+			writeError(w, http.StatusBadRequest, "role "+st.Role+" has no profile yet")
 			return
 		}
 		if _, err := s.cfg.Store.GetProfile(r.Context(), id); errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusBadRequest, "profil untuk peran "+st.Role+" tidak ditemukan")
+			writeError(w, http.StatusBadRequest, "profile for role "+st.Role+" not found")
 			return
 		} else if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -427,11 +427,11 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	lang := strings.TrimSpace(req.Language)
 	if lang == "" {
-		lang = "id"
+		lang = "en"
 	}
 	root, err := productionsRoot()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "folder produksi: "+err.Error())
+		writeError(w, http.StatusInternalServerError, "production folder: "+err.Error())
 		return
 	}
 	in := pipeline.NewProduction{
@@ -444,7 +444,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if remotion && s.cfg.Render == nil {
-		log.Printf("openace: team %s memakai Remotion, tetapi Remotion tidak tersedia; remotion/ dibiarkan kosong", tpl.ID)
+		log.Printf("openace: team %s uses Remotion, but Remotion is not available; remotion/ is left empty", tpl.ID)
 		remotion = false
 	}
 	ids := req.AssetIDs
@@ -471,7 +471,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 			// is wrong then.
 			if remotion {
 				if err := s.cfg.Render.PrepareProduction(p.Dir); err != nil {
-					log.Printf("openace: folder remotion produksi %s belum bisa disiapkan: %v", p.ID, err)
+					log.Printf("openace: remotion folder of production %s could not be prepared yet: %v", p.ID, err)
 				}
 			}
 			dropUploads(vids)
@@ -498,7 +498,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 // well.
 func (s *Server) checkAssetsAndEngine(ctx context.Context, assetIDs []string, imageEngine string) (int, string) {
 	if len(assetIDs) > 0 && lockAssets == nil {
-		return http.StatusBadRequest, "perpustakaan aset belum tersedia"
+		return http.StatusBadRequest, "asset library is not available"
 	}
 	for _, id := range assetIDs {
 		if _, err := s.activeAsset(ctx, id); err != nil {
@@ -511,7 +511,7 @@ func (s *Server) checkAssetsAndEngine(ctx context.Context, assetIDs []string, im
 	}
 	if eng := strings.TrimSpace(imageEngine); eng != "" {
 		if _, err := s.cfg.Store.GetImageEngine(ctx, eng); errors.Is(err, store.ErrNotFound) {
-			return http.StatusBadRequest, "mesin gambar tidak dikenal: " + eng
+			return http.StatusBadRequest, "unknown image engine: " + eng
 		} else if err != nil {
 			return http.StatusInternalServerError, err.Error()
 		}
@@ -525,7 +525,7 @@ func cleanPlatforms(in []string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, p := range in {
 		if !platforms[p] {
-			return nil, errors.New("platform tidak dikenal: " + p)
+			return nil, errors.New("unknown platform: " + p)
 		}
 		if !seen[p] {
 			seen[p] = true
@@ -543,9 +543,9 @@ func (s *Server) respondProductionCreated(w http.ResponseWriter, r *http.Request
 		if _, err := s.startDirector(r.Context(), p.ID, id); err != nil {
 			msg := err.Error()
 			if errors.Is(err, store.ErrNotFound) {
-				msg = "produksi tidak ditemukan"
+				msg = "production not found"
 			}
-			s.addChat(p.ID, "system", "Director gagal dimulai: "+msg)
+			s.addChat(p.ID, "system", "Director failed to start: "+msg)
 		}
 	}
 	// A scheduling error after the production exists is not the request's
@@ -571,7 +571,7 @@ func (s *Server) getProduction(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, err := s.cfg.Store.GetProduction(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		writeError(w, http.StatusNotFound, "production not found")
 		return
 	}
 	if err != nil {
@@ -608,7 +608,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	t, err := s.cfg.Store.GetTask(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
 	if err != nil {
@@ -631,7 +631,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 func writeTaskError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "tugas tidak ditemukan")
+		writeError(w, http.StatusNotFound, "task not found")
 	case errors.Is(err, pipeline.ErrConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, pipeline.ErrBadOutcome), errors.Is(err, pipeline.ErrBadInput):
@@ -647,9 +647,9 @@ func readOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			writeError(w, http.StatusRequestEntityTooLarge, "body terlalu besar")
+			writeError(w, http.StatusRequestEntityTooLarge, "body is too large")
 		} else {
-			writeError(w, http.StatusBadRequest, "body tidak terbaca")
+			writeError(w, http.StatusBadRequest, "could not read the body")
 		}
 		return false
 	}
@@ -657,7 +657,7 @@ func readOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return true
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		writeError(w, http.StatusBadRequest, "JSON tidak valid: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return false
 	}
 	return true
@@ -677,16 +677,16 @@ func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) {
 	}
 	note := strings.TrimSpace(req.Note)
 	if len(note) > pipeline.MaxAnswerBytes {
-		writeError(w, http.StatusBadRequest, "catatan terlalu panjang")
+		writeError(w, http.StatusBadRequest, "note is too long")
 		return
 	}
 	if note != "" {
-		note = "Catatan dari pemilik:\n" + note
+		note = "Note from the owner:\n" + note
 	}
 	profile := strings.TrimSpace(req.ProfileID)
 	if profile != "" {
 		if _, err := s.cfg.Store.GetProfile(r.Context(), profile); errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusBadRequest, "profil tidak ditemukan")
+			writeError(w, http.StatusBadRequest, "profile not found")
 			return
 		} else if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())

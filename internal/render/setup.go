@@ -18,9 +18,9 @@ import (
 )
 
 var (
-	ErrNotReady     = errors.New(`Remotion belum disiapkan; tekan "Siapkan Remotion" di halaman Agent`)
-	ErrSetupRunning = errors.New("setup Remotion sedang berjalan")
-	ErrNoNode       = errors.New("Node.js 18 atau lebih baru dibutuhkan")
+	ErrNotReady     = errors.New(`Remotion is not set up; press "Set up Remotion" on the Agents page`)
+	ErrSetupRunning = errors.New("Remotion setup is already running")
+	ErrNoNode       = errors.New("Node.js 18 or newer is required")
 )
 
 const maxLogLines = 200
@@ -244,18 +244,18 @@ func (m *Manager) doSetup(ctx context.Context) error {
 		return ErrNoNode
 	}
 	if err := m.Install(); err != nil {
-		m.appendLog("install template gagal: " + err.Error())
+		m.appendLog("installing the template failed: " + err.Error())
 		return err
 	}
 	dir := m.templateDir()
 	npm, err := m.tool("npm")
 	if err != nil {
-		m.appendLog("npm tidak ditemukan")
+		m.appendLog("npm not found")
 		return err
 	}
 	npx, err := m.tool("npx")
 	if err != nil {
-		m.appendLog("npx tidak ditemukan")
+		m.appendLog("npx not found")
 		return err
 	}
 	// A half-finished re-run must never look ready after a restart.
@@ -266,8 +266,8 @@ func (m *Manager) doSetup(ctx context.Context) error {
 		label string
 		args  []string
 	}{
-		{"npm ci gagal", []string{npm, "ci", "--no-audit", "--no-fund"}},
-		{"unduh Chrome gagal", []string{npx, "remotion", "browser", "ensure"}},
+		{"npm ci failed", []string{npm, "ci", "--no-audit", "--no-fund"}},
+		{"downloading Chrome failed", []string{npx, "remotion", "browser", "ensure"}},
 	}
 	for _, st := range steps {
 		m.appendLog("$ " + strings.Join(st.args[1:], " "))
@@ -277,7 +277,7 @@ func (m *Manager) doSetup(ctx context.Context) error {
 		err := cmd.Run()
 		w.Flush()
 		if err != nil {
-			m.appendLog("gagal: " + err.Error())
+			m.appendLog("failed: " + err.Error())
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

@@ -64,7 +64,7 @@ func TestRunVersionSurfacesTimeout(t *testing.T) {
 func TestFFmpegDirFallsBackToRemotion(t *testing.T) {
 	name, err := compositorName(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
-		t.Skip("Remotion tidak punya compositor untuk sistem ini")
+		t.Skip("Remotion has no compositor for this system")
 	}
 	home := t.TempDir()
 	comp := filepath.Join(home, "remotion-template", "node_modules", "@remotion", name)

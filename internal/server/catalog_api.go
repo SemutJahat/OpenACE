@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	errNoLibrary = "perpustakaan peran belum tersedia"
-	errNoSkills  = "perpustakaan skill belum tersedia"
+	errNoLibrary = "the role library is not available"
+	errNoSkills  = "the skill library is not available"
 	// maxSkillBytes caps a SKILL.md written through the API.
 	maxSkillBytes = 256 << 10
 )
@@ -100,7 +100,7 @@ func writeCatalogError(w http.ResponseWriter, err error) {
 	case errors.Is(err, catalog.ErrInUse):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, catalog.ErrNotFound):
-		writeError(w, http.StatusNotFound, "tidak ditemukan")
+		writeError(w, http.StatusNotFound, "not found")
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
@@ -288,7 +288,7 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Stages) == 0 {
-		writeError(w, http.StatusBadRequest, "team harus punya minimal satu tahap")
+		writeError(w, http.StatusBadRequest, "team must have at least one stage")
 		return
 	}
 	ctx := r.Context()
@@ -299,7 +299,7 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		}
 		engines[role] = id
 		if _, err := s.cfg.Store.GetImageEngine(ctx, id); errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusBadRequest, "mesin gambar untuk peran "+role+" tidak dikenal: "+id)
+			writeError(w, http.StatusBadRequest, "unknown image engine for role "+role+": "+id)
 			return
 		} else if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -343,7 +343,7 @@ func (s *Server) deleteTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.Builtin {
-		writeError(w, http.StatusConflict, "team bawaan tidak bisa dihapus")
+		writeError(w, http.StatusConflict, "built-in teams cannot be deleted")
 		return
 	}
 	if err := lib.DeleteTeam(ctx, t.ID); err != nil {
@@ -417,7 +417,7 @@ func (s *Server) putSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Content) > maxSkillBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "isi skill terlalu besar (maks. 256 KiB)")
+		writeError(w, http.StatusRequestEntityTooLarge, "skill content is too large (max 256 KiB)")
 		return
 	}
 	name := r.PathValue("name")
@@ -443,7 +443,7 @@ func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := strings.TrimSpace(req.Dir)
 	if dir == "" || !filepath.IsAbs(dir) {
-		writeError(w, http.StatusBadRequest, "folder skill harus path absolut")
+		writeError(w, http.StatusBadRequest, "the skill folder must be an absolute path")
 		return
 	}
 	sk, err := lib.Import(filepath.Clean(dir))
@@ -491,7 +491,7 @@ func (s *Server) agentSkill(ctx context.Context, b agentBody) (*skills.Library, 
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal(b.Raw, &req); err != nil {
-		return nil, "", badInput{"JSON tidak valid"}
+		return nil, "", badInput{"invalid JSON"}
 	}
 	have, err := s.roleSkills(ctx, t.RoleID)
 	if err != nil {

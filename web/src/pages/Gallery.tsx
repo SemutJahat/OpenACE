@@ -59,7 +59,7 @@ export default function Gallery() {
 
   return (
     <div data-ui className="mx-auto max-w-6xl">
-      <PageHeader title="Galeri" description="Hasil akhir dan paket ekspor per platform." />
+      <PageHeader title="Gallery" description="Finished videos and export packages, by platform." />
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -73,7 +73,7 @@ export default function Gallery() {
         </div>
       )}
       {!loading && items.length === 0 && !error && (
-        <EmptyState icon={ImageIcon} title="Galeri kosong" description="Belum ada produksi selesai atau berpaket." />
+        <EmptyState icon={ImageIcon} title="Gallery is empty" description="No finished or packaged productions yet." />
       )}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
         {items.map(({ production: p, packages }) => (
@@ -101,7 +101,7 @@ export default function Gallery() {
                 </div>
               )}
               <Button variant="secondary" size="sm" onClick={() => setOpen(p.id)}>
-                Buka papan
+                Open board
               </Button>
             </div>
           </Card>
@@ -111,7 +111,7 @@ export default function Gallery() {
   )
 }
 
-/** Video render kalau ada; kalau tidak, slide pertama. Daftar artefak dari getProduction. */
+/** The rendered video if there is one, otherwise the first slide. Artifact list comes from getProduction. */
 function GalleryMedia({ productionId }: { productionId: string }) {
   const [media, setMedia] = useState<{ kind: "video" | "slide"; path: string } | null>(null)
   useEffect(() => {

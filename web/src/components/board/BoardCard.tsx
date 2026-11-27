@@ -58,7 +58,7 @@ export function BoardCard({
               <div className="truncate text-muted-foreground">{profile.model || "default"}</div>
             </>
           ) : (
-            <div className="text-muted-foreground">tanpa profil</div>
+            <div className="text-muted-foreground">no profile</div>
           )}
         </div>
       </div>
@@ -78,21 +78,21 @@ export function BoardCard({
       {hasMeta && (
         <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
           {task.attempt > 1 && (
-            <span className="inline-flex items-center gap-1" title={`Percobaan ke-${task.attempt}`}>
+            <span className="inline-flex items-center gap-1" title={`Attempt ${task.attempt}`}>
               <ReloadIcon className="size-3" aria-hidden />
-              <span className="sr-only">Percobaan ke-</span>
+              <span className="sr-only">{"Attempt "}</span>
               {task.attempt}
             </span>
           )}
           {task.reviewRounds > 0 && (
-            <span className="inline-flex items-center gap-1" title={`Revisi ke-${task.reviewRounds}`}>
+            <span className="inline-flex items-center gap-1" title={`Revision ${task.reviewRounds}`}>
               <EyeOpenIcon className="size-3" aria-hidden />
-              <span className="sr-only">Revisi ke-</span>
+              <span className="sr-only">{"Revision "}</span>
               {task.reviewRounds}
             </span>
           )}
           {duration && (
-            <span className="ml-auto inline-flex items-center gap-1" title="Lama berjalan">
+            <span className="ml-auto inline-flex items-center gap-1" title="Run time">
               <ClockIcon className="size-3" aria-hidden />
               {duration}
             </span>

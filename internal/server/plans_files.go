@@ -26,26 +26,26 @@ func personaMD(p store.Persona) string {
 		_ = json.Unmarshal(p.Identity, &id)
 	}
 	for _, f := range []struct{ label, v string }{
-		{"Slogan", id.Slogan}, {"Cerita", id.Story}, {"Visi", id.Vision}, {"Misi", id.Mission},
-		{"Budaya", id.Culture}, {"Audiens", id.Audience}, {"Penawaran", id.Offerings},
-		{"Kepribadian", id.Personality}, {"Nada", id.Tone}, {"Bahasa", id.Language},
-		{"Komunikasi", id.Communication}, {"Perilaku", id.Behavior},
+		{"Slogan", id.Slogan}, {"Brand story", id.Story}, {"Vision", id.Vision}, {"Mission", id.Mission},
+		{"Values and culture", id.Culture}, {"Target audience", id.Audience}, {"Products and services", id.Offerings},
+		{"Personality", id.Personality}, {"Tone of voice", id.Tone}, {"Language", personaLanguage(id.Language)},
+		{"Communication style", id.Communication}, {"Behavior", id.Behavior},
 	} {
 		if v := strings.TrimSpace(f.v); v != "" {
 			fmt.Fprintf(&b, "## %s\n\n%s\n\n", f.label, v)
 		}
 	}
 	if len(id.Colors) > 0 {
-		b.WriteString("## Warna\n\n")
+		b.WriteString("## Colors\n\n")
 		for _, c := range id.Colors {
 			fmt.Fprintf(&b, "- %s %s %s\n", c.Name, c.Hex, c.Role)
 		}
 		b.WriteString("\n")
 	}
 	if id.Fonts.Heading != "" || id.Fonts.Body != "" {
-		fmt.Fprintf(&b, "## Font\n\n- Judul: %s\n- Isi: %s\n\n", id.Fonts.Heading, id.Fonts.Body)
+		fmt.Fprintf(&b, "## Font\n\n- Heading: %s\n- Body: %s\n\n", id.Fonts.Heading, id.Fonts.Body)
 	}
-	for _, f := range []struct{ label, v string }{{"Indra", id.Sensory}, {"Catatan desain", id.DesignNotes}} {
+	for _, f := range []struct{ label, v string }{{"Sensory elements", id.Sensory}, {"Other design notes", id.DesignNotes}} {
 		if v := strings.TrimSpace(f.v); v != "" {
 			fmt.Fprintf(&b, "## %s\n\n%s\n\n", f.label, v)
 		}
@@ -65,7 +65,7 @@ func copywritingMD(c store.Copywriting) string {
 }
 
 func visualMD(v store.VisualStyle) string {
-	return fmt.Sprintf("# %s\n\n- Keluarga: %s\n- Gaya seni: %s\n\n## Ringkasan\n\n%s\n\n## Gaya\n\n%s\n",
+	return fmt.Sprintf("# %s\n\n- Family: %s\n- Art style: %s\n\n## Summary\n\n%s\n\n## Style\n\n%s\n",
 		v.Name, v.Family, v.ArtStyle, v.Summary, v.Style)
 }
 
@@ -79,7 +79,7 @@ func slotsJSON(days []string, perDay int) ([]byte, error) {
 
 func previousMD(titles []string) string {
 	if len(titles) == 0 {
-		return "(belum ada)\n"
+		return "(none yet)\n"
 	}
 	var b strings.Builder
 	for _, t := range titles {
@@ -91,9 +91,19 @@ func previousMD(titles []string) string {
 func planBrief(persona store.Persona, cw store.Copywriting, vs store.VisualStyle, start, end string, perDay int, direction string) string {
 	dir := strings.TrimSpace(direction)
 	if dir == "" {
-		dir = "(tidak ada)"
+		dir = "(none)"
 	}
-	return fmt.Sprintf("Susun rencana konten.\n\n- Persona: %s\n- Copywriting: %s\n- Gaya visual: %s\n- Rentang: %s sampai %s\n- Konten per hari: %d\n- Arahan tambahan: %s\n\n"+
-		"Berkas ada di folder `plan/`: `persona.md`, `copywriting.md`, `visual.md`, `slots.json` (slot per hari) dan `previous.md` (judul yang sudah dipakai).\n",
+	return fmt.Sprintf("Build a content plan.\n\n- Persona: %s\n- Copywriting: %s\n- Visual style: %s\n- Range: %s to %s\n- Content per day: %d\n- Direction: %s\n\n"+
+		"The files are in the `plan/` folder: `persona.md`, `copywriting.md`, `visual.md`, `slots.json` (slots per day) and `previous.md` (titles already used).\n",
 		persona.Name, cw.Name, vs.Name, start, end, perDay, dir)
+}
+
+// personaLanguage is the Language section of persona.md. It is never empty:
+// prompts tell a persona production to write in the language this section
+// describes.
+func personaLanguage(v string) string {
+	if v = strings.TrimSpace(v); v != "" {
+		return v
+	}
+	return "Not set. Infer the language from the rest of this persona; if it is unclear, use English."
 }

@@ -61,7 +61,7 @@ func remotionDirOf(prodDir string) (string, error) {
 	}
 	dir := filepath.Join(realProd, "remotion")
 	if l, err := isSymlink(dir); err == nil && l {
-		return "", errors.New("folder remotion tidak boleh berupa symlink")
+		return "", errors.New("the remotion folder cannot be a symlink")
 	}
 	return dir, nil
 }
@@ -92,7 +92,7 @@ func (m *Manager) PrepareProduction(prodDir string) error {
 	}
 	pub := filepath.Join(rdir, "public")
 	if l, err := isSymlink(pub); err == nil && l {
-		return errors.New("folder remotion/public tidak boleh berupa symlink")
+		return errors.New("the remotion/public folder cannot be a symlink")
 	}
 	if err := os.MkdirAll(pub, 0o755); err != nil {
 		return err
@@ -160,7 +160,7 @@ func SyncPublic(prodDir string) error {
 	defer root.Close()
 	pubRel := filepath.Join("remotion", "public")
 	if fi, err := root.Lstat(pubRel); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		return errors.New("folder remotion/public tidak boleh berupa symlink")
+		return errors.New("the remotion/public folder cannot be a symlink")
 	}
 	if err := root.MkdirAll(pubRel, 0o755); err != nil {
 		return err

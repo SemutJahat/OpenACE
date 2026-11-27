@@ -50,7 +50,7 @@ type AssetUse struct {
 
 // ErrAssetStale is returned when an asset changed between reading it and
 // writing its next version.
-var ErrAssetStale = errors.New("store: aset berubah")
+var ErrAssetStale = errors.New("store: asset changed")
 
 // NewID returns a fresh random ID, for callers that need an ID before the
 // row exists (a folder written first).
@@ -296,7 +296,7 @@ func (s *Store) SetAssetStatus(ctx context.Context, id, status string) error {
 	switch status {
 	case "draft", "active", "archived":
 	default:
-		return errors.New("store: status aset tidak dikenal: " + status)
+		return errors.New("store: unknown asset status: " + status)
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE assets SET status=?, updated_at=? WHERE id=?`, status, formatTime(time.Now()), id)
 	if err != nil {

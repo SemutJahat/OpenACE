@@ -18,15 +18,15 @@ func TestQuitGuardAsksWhileBusy(t *testing.T) {
 	if d := g.Decide(2, false); d != QuitWait {
 		t.Fatalf("second Decide = %v, want QuitWait", d)
 	}
-	// Batal: the next quit asks again.
+	// Cancel: the next quit asks again.
 	g.Answered(false)
 	if d := g.Decide(2, false); d != QuitAsk {
-		t.Fatalf("Decide after Batal = %v, want QuitAsk", d)
+		t.Fatalf("Decide after Cancel = %v, want QuitAsk", d)
 	}
-	// Keluar: the quit that follows goes ahead, once.
+	// Quit: the quit that follows goes ahead, once.
 	g.Answered(true)
 	if d := g.Decide(2, false); d != QuitNow {
-		t.Fatalf("Decide after Keluar = %v, want QuitNow", d)
+		t.Fatalf("Decide after Quit = %v, want QuitNow", d)
 	}
 	if d := g.Decide(2, false); d != QuitAsk {
 		t.Fatalf("the confirmation must be used once, got %v", d)

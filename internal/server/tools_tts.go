@@ -33,9 +33,9 @@ const (
 	// ttsDefaultModel is used while the tts.model setting is empty.
 	ttsDefaultModel = "eleven_multilingual_v2"
 
-	errNoVoice   = "voice belum dipilih (isi --voice atau pilih suara default di halaman Agent)"
-	errTextLong  = "teks narasi lebih dari 5.000 karakter"
-	errTTSOutExt = "--out harus berakhiran .mp3 atau .wav"
+	errNoVoice   = "no voice chosen (set --voice or choose a default voice on the Agents page)"
+	errTextLong  = "the narration text is longer than 5,000 characters"
+	errTTSOutExt = "--out must end in .mp3 or .wav"
 )
 
 // ttsTimeout is how long one ElevenLabs call may take (a var for tests).
@@ -58,7 +58,7 @@ func (s *Server) agentTTS(w http.ResponseWriter, r *http.Request, b agentBody) {
 		Alignment string `json:"alignment"`
 	}
 	if err := json.Unmarshal(b.Raw, &req); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(ctx, b, "tts", "narration-tts")
@@ -80,7 +80,7 @@ type ttsResult struct {
 
 func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, in, out, voice, align string) (any, error) {
 	if strings.TrimSpace(in) == "" || strings.TrimSpace(out) == "" {
-		return nil, badInput{"--in dan --out wajib diisi"}
+		return nil, badInput{"--in and --out are required"}
 	}
 	if ext := strings.ToLower(filepath.Ext(out)); ext != ".mp3" && ext != ".wav" {
 		return nil, badInput{errTTSOutExt}
@@ -249,7 +249,7 @@ func ttsError(ctx context.Context, err error) error {
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) {
-		return toolFailed{"ElevenLabs tidak bisa dihubungi: " + ue.Err.Error()}
+		return toolFailed{"ElevenLabs could not be reached: " + ue.Err.Error()}
 	}
 	return toolFailed{err.Error()}
 }
@@ -282,7 +282,7 @@ func readNarration(abs string) (string, error) {
 		text = strings.TrimSpace(strings.Join(sc.Spoken(), "\n"))
 	}
 	if text == "" {
-		return "", badInput{"teks narasi kosong"}
+		return "", badInput{"the narration text is empty"}
 	}
 	if utf8.RuneCountInString(text) > ttsMaxChars {
 		return "", badInput{errTextLong}
@@ -298,7 +298,7 @@ func checkOutput(p store.Production, rel string) (string, error) {
 		return "", badInput{err.Error()}
 	}
 	if fi, err := os.Lstat(abs); err == nil && !fi.Mode().IsRegular() {
-		return "", badInput{"path output bukan file biasa: " + rel}
+		return "", badInput{"output path is not a regular file: " + rel}
 	}
 	return abs, nil
 }
@@ -312,7 +312,7 @@ func sameOutput(p store.Production, rel, want string) (string, error) {
 		return "", err
 	}
 	if abs != want {
-		return "", badInput{"path output berubah selama alat berjalan: " + rel}
+		return "", badInput{"the output path changed while the tool was running: " + rel}
 	}
 	return clean, nil
 }
@@ -409,14 +409,14 @@ func checkTTSOutputs(p store.Production, out, align, inAbs string) (outAbs, alig
 		return "", "", err
 	}
 	if outAbs == inAbs {
-		return "", "", badInput{"--out tidak boleh sama dengan --in"}
+		return "", "", badInput{"--out must not be the same as --in"}
 	}
 	if align != "" {
 		if alignAbs, err = checkOutput(p, align); err != nil {
 			return "", "", err
 		}
 		if alignAbs == outAbs || alignAbs == inAbs {
-			return "", "", badInput{"--alignment harus file lain dari --in dan --out"}
+			return "", "", badInput{"--alignment must be a different file from --in and --out"}
 		}
 	}
 	return outAbs, alignAbs, nil

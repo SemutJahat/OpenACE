@@ -90,19 +90,19 @@ func TestCreatePlanValidation(t *testing.T) {
 		over map[string]any
 		want string
 	}{
-		{"persona", map[string]any{"personaId": "nope"}, "persona tidak ditemukan"},
+		{"persona", map[string]any{"personaId": "nope"}, "persona not found"},
 		{"copy", map[string]any{"copywritingId": "nope"}, errNoCopywriting},
 		{"visual", map[string]any{"visualStyleId": "nope"}, errNoVisualStyle},
-		{"date format", map[string]any{"startDate": "2026-11-5"}, "tanggal mulai harus berformat YYYY-MM-DD"},
-		{"past", map[string]any{"startDate": "2026-11-23"}, "tanggal mulai tidak boleh sebelum hari ini"},
-		{"days0", map[string]any{"days": 0}, "jumlah hari harus 1 sampai 31"},
-		{"days32", map[string]any{"days": 32}, "jumlah hari harus 1 sampai 31"},
-		{"perday0", map[string]any{"perDay": 0}, "konten per hari harus 1 sampai 5"},
-		{"perday6", map[string]any{"perDay": 6}, "konten per hari harus 1 sampai 5"},
-		{"mode", map[string]any{"generateMode": "later"}, "waktu generate harus now atau before"},
-		{"before0", map[string]any{"generateMode": "before", "generateDaysBefore": 0}, "jumlah hari sebelum harus 1 sampai 30"},
-		{"before31", map[string]any{"generateMode": "before", "generateDaysBefore": 31}, "jumlah hari sebelum harus 1 sampai 30"},
-		{"direction", map[string]any{"direction": strings.Repeat("é", 2001)}, "arahan tambahan maksimal 2000 karakter"},
+		{"date format", map[string]any{"startDate": "2026-11-5"}, "start date must be formatted YYYY-MM-DD"},
+		{"past", map[string]any{"startDate": "2026-11-23"}, "start date must not be before today"},
+		{"days0", map[string]any{"days": 0}, "number of days must be 1 to 31"},
+		{"days32", map[string]any{"days": 32}, "number of days must be 1 to 31"},
+		{"perday0", map[string]any{"perDay": 0}, "per day must be 1 to 5"},
+		{"perday6", map[string]any{"perDay": 6}, "per day must be 1 to 5"},
+		{"mode", map[string]any{"generateMode": "later"}, "when to make the content must be now or before"},
+		{"before0", map[string]any{"generateMode": "before", "generateDaysBefore": 0}, "days before the date must be 1 to 30"},
+		{"before31", map[string]any{"generateMode": "before", "generateDaysBefore": 31}, "days before the date must be 1 to 30"},
+		{"direction", map[string]any{"direction": strings.Repeat("é", 2001)}, "direction must be at most 2000 characters"},
 	}
 	for _, c := range cases {
 		c.over["profileId"] = prof
@@ -133,6 +133,9 @@ func TestCreatePlanStartsJob(t *testing.T) {
 	}
 	if r.Plan.PersonaName != "Brand Satu" || r.Plan.CopywritingName != "Hook tanya" || r.Plan.VisualStyleName != "Flat" {
 		t.Fatalf("names: %s", body)
+	}
+	if lang, _ := r.Job["language"].(string); lang != "" {
+		t.Fatalf("plan production language %q, want empty (the persona decides)", lang)
 	}
 	jobID := r.Job["id"].(string)
 	if r.Plan.JobID != jobID {
@@ -240,9 +243,9 @@ func TestPlanItemsRange(t *testing.T) {
 		"63 days":  "?from=2026-11-01&to=2027-01-02",
 	} {
 		code, body := e.do(t, "GET", "/api/plan-items"+q, nil)
-		want := "from dan to harus berformat YYYY-MM-DD"
+		want := "from and to must be formatted YYYY-MM-DD"
 		if name == "reversed" || name == "63 days" {
-			want = "rentang tanggal maksimal 62 hari"
+			want = "date range must be at most 62 days"
 		}
 		if code != 400 || decode[itemResp](t, body).Error != want {
 			t.Errorf("%s: %d %s", name, code, body)
@@ -322,11 +325,11 @@ func TestPatchPlanItem(t *testing.T) {
 	}
 
 	code, body = e.do(t, "PATCH", path, map[string]any{"title": "   "})
-	if want := "judul wajib 1 sampai 150 karakter"; code != 400 || decode[itemResp](t, body).Error != want {
+	if want := "title must be 1 to 150 characters"; code != 400 || decode[itemResp](t, body).Error != want {
 		t.Fatalf("blank title: %d %s", code, body)
 	}
 	code, body = e.do(t, "PATCH", path, map[string]any{"goal": strings.Repeat("x", 501)})
-	if want := "goal wajib 1 sampai 500 karakter"; code != 400 || decode[itemResp](t, body).Error != want {
+	if want := "goal must be 1 to 500 characters"; code != 400 || decode[itemResp](t, body).Error != want {
 		t.Fatalf("long goal: %d %s", code, body)
 	}
 	code, body = e.do(t, "PATCH", path, map[string]any{"copywritingId": "nope"})
@@ -350,14 +353,14 @@ func TestPatchPlanItem(t *testing.T) {
 	wantCode(t, "empty patch", code, body, 200)
 
 	code, body = e.do(t, "PATCH", "/api/plan-items/nope", map[string]any{"title": "x"})
-	if code != 404 || decode[itemResp](t, body).Error != "konten tidak ditemukan" {
+	if code != 404 || decode[itemResp](t, body).Error != "content not found" {
 		t.Fatalf("unknown: %d %s", code, body)
 	}
 	if err := e.srv.cfg.Store.SetPlanItemStatus(context.Background(), it.ID, "diproduksi", "x"); err != nil {
 		t.Fatal(err)
 	}
 	code, body = e.do(t, "PATCH", path, map[string]any{"title": "Lagi"})
-	if code != 409 || decode[itemResp](t, body).Error != "konten ini sudah di-generate" {
+	if code != 409 || decode[itemResp](t, body).Error != "this content has already been generated" {
 		t.Fatalf("locked: %d %s", code, body)
 	}
 }
@@ -369,14 +372,14 @@ func TestDeletePlanItem(t *testing.T) {
 	code, body := e.do(t, "DELETE", "/api/plan-items/"+it.ID, nil)
 	wantCode(t, "delete", code, body, 204)
 	code, body = e.do(t, "DELETE", "/api/plan-items/"+it.ID, nil)
-	if code != 404 || decode[itemResp](t, body).Error != "konten tidak ditemukan" {
+	if code != 404 || decode[itemResp](t, body).Error != "content not found" {
 		t.Fatalf("again: %d %s", code, body)
 	}
 	if err := e.srv.cfg.Store.SetPlanItemStatus(context.Background(), locked.ID, "diproduksi", "x"); err != nil {
 		t.Fatal(err)
 	}
 	code, body = e.do(t, "DELETE", "/api/plan-items/"+locked.ID, nil)
-	if code != 409 || decode[itemResp](t, body).Error != "konten ini sudah di-generate" {
+	if code != 409 || decode[itemResp](t, body).Error != "this content has already been generated" {
 		t.Fatalf("locked: %d %s", code, body)
 	}
 }
@@ -417,7 +420,7 @@ func TestDeletePlanStopsJob(t *testing.T) {
 		}
 	}
 	code, body = e.do(t, "DELETE", "/api/plans/"+r.Plan.ID, nil)
-	if code != 404 || decode[itemResp](t, body).Error != "rencana tidak ditemukan" {
+	if code != 404 || decode[itemResp](t, body).Error != "plan not found" {
 		t.Fatalf("again: %d %s", code, body)
 	}
 }
@@ -440,7 +443,7 @@ func TestDeletePlanLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := e.do(t, "DELETE", "/api/plans/"+r.Plan.ID, nil)
-	if code != 409 || decode[itemResp](t, body).Error != "ada konten rencana ini yang sudah di-generate" {
+	if code != 409 || decode[itemResp](t, body).Error != "some content of this plan has already been generated" {
 		t.Fatalf("locked: %d %s", code, body)
 	}
 	if left, _ := st.ListPlanItems(ctx, r.Plan.ID); len(left) != 2 {

@@ -1,7 +1,7 @@
 import type { PlanItem } from "./api"
 
 export interface ItemSheetNotes {
-  /** Shown when the item cannot be edited; null when it can be edited or produced again. */
+  /** Shown when the item can't be edited; null when it can be edited or produced again. */
   lockedNote: string | null
   /** Shown when the item can be produced again. */
   failedNote: string | null
@@ -13,8 +13,8 @@ export function itemSheetNotes(it: Pick<PlanItem, "status" | "productionId" | "p
   const reproducible = it.status === "diproduksi" && it.canReproduce
   const missing = it.productionStatus === "missing"
   return {
-    lockedNote: it.status !== "direncanakan" && !reproducible ? "Konten ini sudah di-generate dan tidak bisa diubah." : null,
-    failedNote: reproducible ? (missing ? "Produksi sebelumnya sudah dihapus." : "Produksi sebelumnya gagal.") : null,
+    lockedNote: it.status !== "direncanakan" && !reproducible ? "This content was already generated and can't be changed." : null,
+    failedNote: reproducible ? (missing ? "The previous production was deleted." : "The previous production failed.") : null,
     showProductionLink: !!it.productionId && !missing,
   }
 }

@@ -1,24 +1,24 @@
 import type { PlanItem } from "./api"
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 function shortDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number)
   if (!y || !m || !d || m > 12) return iso
-  return `${d} ${MONTHS[m - 1]} ${y}`
+  return `${MONTHS[m - 1]} ${d}, ${y}`
 }
 
-/** The schedule line of a calendar item: its tone and Indonesian text, or null when it is not planned. */
+/** The schedule line of a calendar item: its tone and text, or null when it is not planned. */
 export function scheduleLine(item: PlanItem): { tone: "muted" | "warn" | "error"; text: string } | null {
   switch (item.scheduleState) {
     case "scheduled":
-      return { tone: "muted", text: item.dueDate ? `Dijadwalkan ${shortDate(item.dueDate)}` : "Dijadwalkan" }
+      return { tone: "muted", text: item.dueDate ? `Scheduled ${shortDate(item.dueDate)}` : "Scheduled" }
     case "waiting":
-      return { tone: "muted", text: "Menunggu giliran" }
+      return { tone: "muted", text: "Waiting for its turn" }
     case "off":
-      return { tone: "warn", text: "Jadwal otomatis mati" }
+      return { tone: "warn", text: "Auto schedule is off" }
     case "error":
-      return { tone: "error", text: `Gagal dijadwalkan: ${item.scheduleError}` }
+      return { tone: "error", text: `Couldn't schedule: ${item.scheduleError}` }
     default:
       return null
   }

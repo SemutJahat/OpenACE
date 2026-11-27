@@ -31,7 +31,7 @@ var apiRoutes []func(s *Server, mux *http.ServeMux)
 // toolForbidden is the caller's role lacking the skill a tool needs: 403.
 type toolForbidden struct{ tool string }
 
-func (e toolForbidden) Error() string { return "peran ini tidak boleh memakai " + e.tool }
+func (e toolForbidden) Error() string { return "this role may not use " + e.tool }
 
 // toolFailed is a tool or provider failing on its side: 502.
 type toolFailed struct{ msg string }
@@ -39,7 +39,7 @@ type toolFailed struct{ msg string }
 func (e toolFailed) Error() string { return e.msg }
 
 // errToolTimeout is a tool running past its time limit: 504.
-var errToolTimeout = errors.New("alat kehabisan waktu")
+var errToolTimeout = errors.New("the tool timed out")
 
 // detachedToolContext is r's context without the client's cancel. A long
 // tool call (tts, image) then finishes, writes its output and registers the
@@ -89,7 +89,7 @@ func (s *Server) agentToolTask(ctx context.Context, b agentBody, tool string, an
 		return store.Task{}, store.Production{}, err
 	}
 	if p.Dir == "" {
-		return store.Task{}, store.Production{}, badInput{"folder produksi belum ada"}
+		return store.Task{}, store.Production{}, badInput{"the production folder does not exist yet"}
 	}
 	return t, p, nil
 }
@@ -130,14 +130,14 @@ func outputFile(p store.Production, rel string) (abs, clean string, err error) {
 		return "", "", badInput{err.Error()}
 	}
 	if fi, err := os.Lstat(abs); err == nil && !fi.Mode().IsRegular() {
-		return "", "", badInput{"path output bukan file biasa: " + rel}
+		return "", "", badInput{"output path is not a regular file: " + rel}
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return "", "", err
 	}
 	// The folder may have been created through a symlink race; check again.
 	if again, err := store.SafeJoin(p.Dir, rel); err != nil || again != abs {
-		return "", "", badInput{"path keluar dari folder produksi"}
+		return "", "", badInput{"path leaves the production folder"}
 	}
 	return abs, filepath.ToSlash(filepath.Clean(rel)), nil
 }

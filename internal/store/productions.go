@@ -184,7 +184,7 @@ func (s *Store) SetProductionDir(ctx context.Context, id, dir string) error {
 // productions' dirs; a second call returns none.
 func (s *Store) DeleteProductionsByTemplate(ctx context.Context, templateID string) ([]string, error) {
 	if templateID == "" {
-		return nil, errors.New("store: template produksi kosong")
+		return nil, errors.New("store: empty production template")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -23,9 +23,9 @@ type ToolError struct {
 
 func (e *ToolError) Error() string {
 	if e.Stderr != "" {
-		return e.Name + " gagal: " + e.Stderr
+		return e.Name + " failed: " + e.Stderr
 	}
-	return e.Name + " gagal: " + e.Err.Error()
+	return e.Name + " failed: " + e.Err.Error()
 }
 
 func (e *ToolError) Unwrap() error { return e.Err }
@@ -49,7 +49,7 @@ func runFF(ctx context.Context, ffmpegDir, name string, stdout io.Writer, args .
 
 // ErrNoDuration is a media file whose duration ffprobe reports as N/A or
 // not at all, as a MediaRecorder WebM (no duration in its header) does.
-var ErrNoDuration = errors.New("durasi tidak tercatat di file")
+var ErrNoDuration = errors.New("the file has no recorded duration")
 
 // Probe returns the duration in seconds of the media file at path, read
 // with the ffprobe in ffmpegDir.
@@ -66,7 +66,7 @@ func Probe(ctx context.Context, ffmpegDir, path string) (float64, error) {
 	}
 	sec, err := strconv.ParseFloat(line, 64)
 	if err != nil || sec < 0 || math.IsNaN(sec) || math.IsInf(sec, 0) {
-		return 0, &ToolError{Name: "ffprobe", Err: errors.New("durasi tidak terbaca")}
+		return 0, &ToolError{Name: "ffprobe", Err: errors.New("could not read the duration")}
 	}
 	return sec, nil
 }

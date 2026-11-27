@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 const NONE = "__none__"
 
-/** Label di atas satu kontrol form. */
+/** A label above one form control. */
 export function LibraryField({ label, hint, htmlFor, children }: { label: ReactNode; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
   return (
     <div className="grid gap-1.5">
@@ -15,7 +15,7 @@ export function LibraryField({ label, hint, htmlFor, children }: { label: ReactN
   )
 }
 
-/** Select yang boleh bernilai kosong ("") lewat opsi `emptyLabel`; Radix melarang item bernilai kosong. */
+/** A Select that may hold an empty value ("") through the `emptyLabel` option; Radix forbids items with an empty value. */
 export function LibrarySelect({
   value,
   onChange,

@@ -18,29 +18,29 @@ import (
 func EnsureCommandLink(dir, exe string) (string, error) {
 	target, err := filepath.EvalSymlinks(exe)
 	if err != nil {
-		return "", fmt.Errorf("perintah openace: %w", err)
+		return "", fmt.Errorf("openace command: %w", err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("perintah openace: %w", err)
+		return "", fmt.Errorf("openace command: %w", err)
 	}
 	link := filepath.Join(dir, "openace")
 	fi, err := os.Lstat(link)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		return "", fmt.Errorf("perintah openace: %w", err)
+		return "", fmt.Errorf("openace command: %w", err)
 	case fi.Mode()&fs.ModeSymlink == 0:
-		return "", fmt.Errorf("perintah openace: %s sudah ada dan bukan symlink", link)
+		return "", fmt.Errorf("openace command: %s already exists and is not a symlink", link)
 	default:
 		if cur, err := os.Readlink(link); err == nil && cur == target {
 			return dir, nil
 		}
 		if err := os.Remove(link); err != nil {
-			return "", fmt.Errorf("perintah openace: %w", err)
+			return "", fmt.Errorf("openace command: %w", err)
 		}
 	}
 	if err := os.Symlink(target, link); err != nil {
-		return "", fmt.Errorf("perintah openace: %w", err)
+		return "", fmt.Errorf("openace command: %w", err)
 	}
 	return dir, nil
 }

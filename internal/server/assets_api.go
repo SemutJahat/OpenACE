@@ -68,7 +68,7 @@ func (s *Server) assetStore() *assets.Store {
 func (s *Server) assetsOr503(w http.ResponseWriter) *assets.Store {
 	st := s.assetStore()
 	if st == nil {
-		writeError(w, http.StatusServiceUnavailable, "perpustakaan aset belum aktif")
+		writeError(w, http.StatusServiceUnavailable, "asset library is not enabled")
 	}
 	return st
 }
@@ -83,7 +83,7 @@ func assetFail(w http.ResponseWriter, err error) {
 	case errors.As(err, &big):
 		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "aset tidak ditemukan")
+		writeError(w, http.StatusNotFound, "asset not found")
 	case errors.Is(err, store.ErrAssetStale):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
@@ -141,7 +141,7 @@ func (t *tagList) UnmarshalJSON(b []byte) error {
 	}
 	var one string
 	if err := json.Unmarshal(b, &one); err != nil {
-		return errors.New("tags harus berupa larik atau teks")
+		return errors.New("tags must be an array or text")
 	}
 	*t = parseTags(one)
 	return nil
@@ -165,7 +165,7 @@ func parseTags(in ...string) []string {
 
 func validKind(kind string) error {
 	if !slices.Contains(assetKinds, kind) {
-		return badInput{"jenis aset tidak dikenal: " + kind + " (pilih: " + strings.Join(assetKinds, ", ") + ")"}
+		return badInput{"unknown asset kind: " + kind + " (choose: " + strings.Join(assetKinds, ", ") + ")"}
 	}
 	return nil
 }
@@ -184,7 +184,7 @@ func openMedia(f io.ReadSeeker, name string) error {
 		return err
 	}
 	if !assets.IsMedia(head[:n]) {
-		return badInput{"bukan gambar atau audio yang didukung: " + name}
+		return badInput{"not a supported image or audio file: " + name}
 	}
 	_, err = f.Seek(0, io.SeekStart)
 	return err
@@ -208,11 +208,11 @@ func uploadFiles(fhs []*multipart.FileHeader) (map[string]io.Reader, func(), err
 		}
 		if _, dup := files[fh.Filename]; dup {
 			closeAll()
-			return nil, nil, badInput{"nama file kembar: " + fh.Filename}
+			return nil, nil, badInput{"duplicate file name: " + fh.Filename}
 		}
 		if fh.Size > assets.MaxFileSize {
 			closeAll()
-			return nil, nil, tooLarge{"file lebih dari 25 MiB: " + fh.Filename}
+			return nil, nil, tooLarge{"file larger than 25 MiB: " + fh.Filename}
 		}
 		f, err := fh.Open()
 		if err != nil {
@@ -235,9 +235,9 @@ func parseAssetForm(w http.ResponseWriter, r *http.Request) (*multipart.Form, bo
 	if err := r.ParseMultipartForm(assetFormMemory); err != nil {
 		var big *http.MaxBytesError
 		if errors.As(err, &big) {
-			writeError(w, http.StatusRequestEntityTooLarge, "unggahan terlalu besar")
+			writeError(w, http.StatusRequestEntityTooLarge, "upload is too large")
 		} else {
-			writeError(w, http.StatusBadRequest, "form multipart tidak valid")
+			writeError(w, http.StatusBadRequest, "invalid multipart form")
 		}
 		return nil, false
 	}
@@ -273,7 +273,7 @@ func (s *Server) createAssetFiles(ctx context.Context, st *assets.Store, a store
 	}
 	// The row is committed: its files stay, whatever asset.json does.
 	if err := st.WriteMeta(made.ID, assetMetaFile(made, names)); err != nil {
-		log.Printf("aset %s: asset.json tidak tertulis: %v", made.ID, err)
+		log.Printf("asset %s: asset.json not written: %v", made.ID, err)
 	}
 	return made, nil
 }
@@ -355,11 +355,11 @@ func (s *Server) createAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name == "" {
-		assetFail(w, badInput{"nama aset wajib diisi"})
+		assetFail(w, badInput{"asset name is required"})
 		return
 	}
 	if len(form.File["files"]) == 0 {
-		assetFail(w, badInput{"minimal satu file"})
+		assetFail(w, badInput{"at least one file is required"})
 		return
 	}
 	files, closeAll, err := uploadFiles(form.File["files"])
@@ -424,7 +424,7 @@ func (s *Server) updateAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := formValue(form, "name"); ok {
 		if v == "" {
-			assetFail(w, badInput{"nama aset wajib diisi"})
+			assetFail(w, badInput{"asset name is required"})
 			return
 		}
 		m.Name = v
@@ -460,7 +460,7 @@ func (s *Server) updateAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	// The row is committed: its files stay, whatever asset.json does.
 	if err := st.WriteMeta(id, assetMetaFile(updated, names)); err != nil {
-		log.Printf("aset %s: asset.json tidak tertulis: %v", id, err)
+		log.Printf("asset %s: asset.json not written: %v", id, err)
 	}
 	writeJSON(w, http.StatusOK, toAssetJSON(updated))
 }
@@ -491,7 +491,7 @@ func (s *Server) assetFile(w http.ResponseWriter, r *http.Request) {
 	if st == nil {
 		return
 	}
-	notFound := func() { writeError(w, http.StatusNotFound, "file tidak ditemukan") }
+	notFound := func() { writeError(w, http.StatusNotFound, "file not found") }
 	version, err := strconv.Atoi(r.PathValue("version"))
 	if err != nil || version < 1 {
 		notFound()
@@ -522,7 +522,7 @@ func (s *Server) deleteDraftAssets(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, err := s.cfg.Store.GetProduction(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		writeError(w, http.StatusNotFound, "production not found")
 		return
 	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -550,10 +550,10 @@ func (s *Server) assetFromProduction(ctx context.Context, st *assets.Store, p st
 		return store.Asset{}, err
 	}
 	if strings.TrimSpace(base.Name) == "" {
-		return store.Asset{}, badInput{"nama aset wajib diisi"}
+		return store.Asset{}, badInput{"asset name is required"}
 	}
 	if len(rels) == 0 {
-		return store.Asset{}, badInput{"minimal satu file"}
+		return store.Asset{}, badInput{"at least one file is required"}
 	}
 	files := map[string]io.Reader{}
 	var opened []*os.File
@@ -572,7 +572,7 @@ func (s *Server) assetFromProduction(ctx context.Context, st *assets.Store, p st
 			return store.Asset{}, badInput{err.Error()}
 		}
 		if _, dup := files[name]; dup {
-			return store.Asset{}, badInput{"nama file kembar: " + name}
+			return store.Asset{}, badInput{"duplicate file name: " + name}
 		}
 		f, err := os.Open(abs)
 		if err != nil {
@@ -584,7 +584,7 @@ func (s *Server) assetFromProduction(ctx context.Context, st *assets.Store, p st
 			return store.Asset{}, badInput{errFileAbsent + ": " + rel}
 		}
 		if fi.Size() > assets.MaxFileSize {
-			return store.Asset{}, badInput{"file lebih dari 25 MiB: " + rel}
+			return store.Asset{}, badInput{"file larger than 25 MiB: " + rel}
 		}
 		if err := openMedia(f, rel); err != nil {
 			return store.Asset{}, err
@@ -627,14 +627,14 @@ func (s *Server) saveArtifactAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.cfg.Store.GetProduction(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		writeError(w, http.StatusNotFound, "production not found")
 		return
 	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if p.Dir == "" {
-		assetFail(w, badInput{"folder produksi belum ada"})
+		assetFail(w, badInput{"the production folder does not exist yet"})
 		return
 	}
 	tags := []string(req.Tags)
@@ -657,10 +657,10 @@ func (s *Server) saveArtifactAsset(w http.ResponseWriter, r *http.Request) {
 func (s *Server) useAsset(ctx context.Context, p store.Production, id string, version int) (string, error) {
 	st := s.assetStore()
 	if st == nil {
-		return "", badInput{"perpustakaan aset belum aktif"}
+		return "", badInput{"asset library is not enabled"}
 	}
 	if p.Dir == "" {
-		return "", badInput{"folder produksi belum ada"}
+		return "", badInput{"the production folder does not exist yet"}
 	}
 	assetMu.Lock()
 	defer assetMu.Unlock()
@@ -683,7 +683,7 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 		}
 	}
 	if _, err := s.cfg.Store.GetAssetVersion(ctx, id, version); errors.Is(err, store.ErrNotFound) {
-		return "", badInput{"versi aset tidak ada: " + id + " v" + strconv.Itoa(version)}
+		return "", badInput{"asset version not found: " + id + " v" + strconv.Itoa(version)}
 	} else if err != nil {
 		return "", err
 	}
@@ -698,7 +698,7 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 		}
 		// The folder may have been made through a link planted meanwhile.
 		if again, err := store.SafeJoin(p.Dir, filepath.FromSlash(rel)); err != nil || again != abs {
-			return "", badInput{"path keluar dari folder produksi"}
+			return "", badInput{"path leaves the production folder"}
 		}
 		if err := st.CopyInto(id, version, abs); err != nil {
 			_ = os.RemoveAll(abs)
@@ -707,7 +707,7 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 	} else if err != nil {
 		return "", err
 	} else if !fi.IsDir() {
-		return "", badInput{"assets/" + id + " di folder produksi bukan folder"}
+		return "", badInput{"assets/" + id + " in the production folder is not a folder"}
 	}
 	if err := s.cfg.Store.LockProductionAsset(ctx, p.ID, id, version); err != nil {
 		return "", err
@@ -720,7 +720,7 @@ func (s *Server) useAsset(ctx context.Context, p store.Production, id string, ve
 func (s *Server) activeAsset(ctx context.Context, id string) (store.Asset, error) {
 	a, err := s.cfg.Store.GetAsset(ctx, id)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && a.Status != "active") {
-		return store.Asset{}, badInput{"aset tidak ditemukan atau belum aktif: " + id}
+		return store.Asset{}, badInput{"asset not found or not active: " + id}
 	}
 	return a, err
 }
@@ -739,7 +739,7 @@ func lockProductionAssets(s *Server, ctx context.Context, p store.Production, id
 		return nil
 	}
 	if s.assetStore() == nil {
-		return badInput{"perpustakaan aset belum aktif"}
+		return badInput{"asset library is not enabled"}
 	}
 	for _, id := range uniq {
 		if _, err := s.activeAsset(ctx, id); err != nil {
@@ -751,7 +751,7 @@ func lockProductionAssets(s *Server, ctx context.Context, p store.Production, id
 			// The production is not created after all: drop the locks
 			// already written for it (its folder goes with it).
 			if derr := s.cfg.Store.DeleteProductionAssets(context.WithoutCancel(ctx), p.ID); derr != nil {
-				log.Printf("openace: hapus kunci aset produksi %s: %v", p.ID, derr)
+				log.Printf("openace: delete asset locks of production %s: %v", p.ID, derr)
 			}
 			return err
 		}

@@ -40,7 +40,7 @@ func TestSourceKeyFromMeta(t *testing.T) {
 		t.Errorf("upload: %q %+v %v", key, src, err)
 	}
 	for _, in := range []string{`{"origin":"upload"}`, `{"origin":"upload","sha256":"zz"}`, `{}`, `not json`} {
-		if _, _, err := SourceKeyFromMeta([]byte(in)); err == nil || err.Error() != "meta.json tidak dikenali" {
+		if _, _, err := SourceKeyFromMeta([]byte(in)); err == nil || err.Error() != "unrecognized meta.json" {
 			t.Errorf("%s: err %v", in, err)
 		}
 	}
@@ -136,7 +136,7 @@ func TestPersonaIdentityClean(t *testing.T) {
 		t.Errorf("%+v %v", p, err)
 	}
 	p = PersonaIdentity{Colors: []PersonaColor{{Name: "Utama", Hex: "#12345"}}}
-	if err := p.Clean(); err == nil || !strings.Contains(err.Error(), "warna Utama") {
+	if err := p.Clean(); err == nil || !strings.Contains(err.Error(), "color Utama") {
 		t.Errorf("bad hex: %v", err)
 	}
 	p = PersonaIdentity{Colors: make([]PersonaColor, 13)}
@@ -147,7 +147,7 @@ func TestPersonaIdentityClean(t *testing.T) {
 		t.Error("13 colors valid")
 	}
 	p = PersonaIdentity{Story: strings.Repeat("é", 4001)}
-	if err := p.Clean(); err == nil || err.Error() != "story terlalu panjang" {
+	if err := p.Clean(); err == nil || err.Error() != "story is too long" {
 		t.Errorf("story: %v", err)
 	}
 }

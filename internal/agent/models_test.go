@@ -45,7 +45,7 @@ func TestListModelsCLIFails(t *testing.T) {
 	fakeAgy(t, "echo boom >&2\nexit 3")
 	p, _ := Find("antigravity")
 	ms, src, err := ListModels(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "daftar model") || !strings.Contains(err.Error(), "boom") || src != "cli" || len(ms) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "model list") || !strings.Contains(err.Error(), "boom") || src != "cli" || len(ms) != 0 {
 		t.Fatalf("ms=%v src=%s err=%v", ms, src, err)
 	}
 }
@@ -58,7 +58,7 @@ func TestListModelsTimeout(t *testing.T) {
 	p, _ := Find("antigravity")
 	start := time.Now()
 	ms, src, err := ListModels(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "tidak keluar dalam") || len(ms) != 0 || src != "cli" || time.Since(start) > 2*time.Second {
+	if err == nil || !strings.Contains(err.Error(), "did not appear within") || len(ms) != 0 || src != "cli" || time.Since(start) > 2*time.Second {
 		t.Fatalf("ms=%v src=%s err=%v after %v", ms, src, err, time.Since(start))
 	}
 }
@@ -67,7 +67,7 @@ func TestListModelsMissing(t *testing.T) {
 	t.Setenv("PATH", "")
 	p, _ := Find("antigravity")
 	_, _, err := ListModels(context.Background(), p)
-	if err == nil || !strings.Contains(err.Error(), "agy tidak ditemukan di PATH") {
+	if err == nil || !strings.Contains(err.Error(), "agy not found in PATH") {
 		t.Fatalf("err=%v", err)
 	}
 }

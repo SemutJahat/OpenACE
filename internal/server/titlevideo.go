@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	errTitleVideoKey    = "kunci ElevenLabs belum diisi; isi di halaman Agent"
-	errTitleVideoGemKey = "kunci Gemini belum diisi; isi di halaman Agent"
-	errTitleVideoVoice  = "pilih suara untuk persona ini, atau suara default di halaman Agent"
+	errTitleVideoKey    = "the ElevenLabs key is not set on the Agents page"
+	errTitleVideoGemKey = "the Gemini key is not set on the Agents page"
+	errTitleVideoVoice  = "choose a voice for this persona, or a default voice on the Agents page"
 	maxBriefFile        = 10 << 20
 )
 
@@ -41,9 +41,9 @@ type titleVideoInput struct {
 func titleVideoBrief(in titleVideoInput, persona store.Persona, cw store.Copywriting, vs store.VisualStyle) string {
 	goal := strings.TrimSpace(in.Goal)
 	if goal == "" {
-		goal = "(tidak diisi)"
+		goal = "(not set)"
 	}
-	return fmt.Sprintf("Buat video dari judul berikut.\n\nJudul: %s\nGoal: %s\nPersona: %s\nCopywriting: %s\nGaya visual: %s\n\nBahan lengkap ada di folder brief/.",
+	return fmt.Sprintf("Make a video from the title below.\n\nTitle: %s\nGoal: %s\nPersona: %s\nCopywriting: %s\nVisual style: %s\n\nThe full material is in the brief/ folder.",
 		in.Title, goal, persona.Name, cw.Name, vs.Name)
 }
 
@@ -58,14 +58,14 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	}
 	e, lib, st := s.cfg.Pipeline, s.cfg.Library, s.cfg.Store
 	if e == nil {
-		return fail(http.StatusServiceUnavailable, "pipeline belum tersedia")
+		return fail(http.StatusServiceUnavailable, "the pipeline is not available yet")
 	}
 	if lib == nil {
 		return fail(http.StatusServiceUnavailable, errNoLibrary)
 	}
 	tpl, err := lib.Team(ctx, catalog.TitleVideoTeam)
 	if errors.Is(err, catalog.ErrNotFound) {
-		return fail(http.StatusConflict, "team "+catalog.TitleVideoTeam+" tidak ada; jalankan ulang OpenACE untuk memulihkannya")
+		return fail(http.StatusConflict, "team "+catalog.TitleVideoTeam+" does not exist; restart OpenACE to restore it")
 	} else if err != nil {
 		return internal(err)
 	}
@@ -112,19 +112,15 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 		return internal(err)
 	}
 	if remotion && s.cfg.Render == nil {
-		log.Printf("openace: team %s memakai Remotion, tetapi Remotion tidak tersedia; remotion/ dibiarkan kosong", tpl.ID)
+		log.Printf("openace: team %s uses Remotion, but Remotion is not available; remotion/ is left empty", tpl.ID)
 		remotion = false
 	}
 	root, err := productionsRoot()
 	if err != nil {
-		return fail(http.StatusInternalServerError, "folder produksi: "+err.Error())
-	}
-	lang := strings.TrimSpace(in.Language)
-	if lang == "" {
-		lang = "id"
+		return fail(http.StatusInternalServerError, "production folder: "+err.Error())
 	}
 	np := pipeline.NewProduction{
-		Title: in.Title, Brief: titleVideoBrief(in, persona, cw, vs), TeamID: tpl.ID, Kind: "content", Language: lang,
+		Title: in.Title, Brief: titleVideoBrief(in, persona, cw, vs), TeamID: tpl.ID, Kind: "content", Language: "", // the persona decides the language
 		PersonaID: persona.ID, CopywritingID: cw.ID, VisualStyleID: vs.ID, ImageEngine: strings.TrimSpace(in.ImageEngine),
 		Platforms: in.Platforms, Roles: roles, Root: root,
 		Prepare: func(ctx context.Context, p store.Production) error {
@@ -138,7 +134,7 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 			}
 			if remotion {
 				if err := s.cfg.Render.PrepareProduction(p.Dir); err != nil {
-					log.Printf("openace: folder remotion produksi %s belum bisa disiapkan: %v", p.ID, err)
+					log.Printf("openace: remotion folder of production %s could not be prepared yet: %v", p.ID, err)
 				}
 			}
 			if in.Prepare != nil {
@@ -176,15 +172,15 @@ func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, pe
 	}
 	goal := strings.TrimSpace(in.Goal)
 	if goal == "" {
-		goal = "(tidak diisi)"
+		goal = "(not set)"
 	}
 	var item strings.Builder
 	fmt.Fprintf(&item, "# %s\n\nGoal: %s\n", in.Title, goal)
 	if in.Date != "" {
-		fmt.Fprintf(&item, "Tanggal tayang: %s\n", in.Date)
+		fmt.Fprintf(&item, "Publish date: %s\n", in.Date)
 	}
 	if d := strings.TrimSpace(in.Direction); d != "" {
-		fmt.Fprintf(&item, "Arahan: %s\n", d)
+		fmt.Fprintf(&item, "Direction: %s\n", d)
 	}
 	for name, content := range map[string]string{
 		"item.md": item.String(), "persona.md": personaMD(persona), "copywriting.md": copywritingMD(cw),
@@ -303,10 +299,10 @@ func (s *Server) resolveTitleVideoRoles(ctx context.Context, tpl catalog.Team, r
 			id = strings.TrimSpace(role.DefaultProfileID)
 		}
 		if id == "" {
-			return nil, "peran " + stg.Role + " belum punya profil", nil
+			return nil, "role " + stg.Role + " has no profile yet", nil
 		}
 		if _, err := st.GetProfile(ctx, id); errors.Is(err, store.ErrNotFound) {
-			return nil, "profil untuk peran " + stg.Role + " tidak ditemukan", nil
+			return nil, "profile for role " + stg.Role + " not found", nil
 		} else if err != nil {
 			return nil, "", err
 		}

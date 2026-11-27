@@ -19,7 +19,7 @@ const TONE: Record<JobTone, string> = {
   failed: "border-red-500/30 bg-red-500/10 text-red-300",
 }
 
-/** Job yang berjalan, butuh pemilik, atau selesai dalam 24 jam terakhir; terbaru dulu, paling banyak MAX_SHOWN. */
+/** Jobs that are running, need the owner, or finished in the last 24 hours; newest first, at most MAX_SHOWN. */
 function visibleJobs(list: ProductionInfo[], now: number): ProductionInfo[] {
   return list
     .filter((p) => {
@@ -38,10 +38,10 @@ function percent(p: ProductionInfo): number {
   return total === 0 ? 0 : ((c.selesai ?? 0) / total) * 100
 }
 
-/** Daftar job analisis satu jenis Master Data; klik membuka kartu tugasnya. */
+/** List of analysis jobs for one Master Data kind; clicking one opens its task card. */
 export default function JobStrip({
   kind,
-  label = "Job analisis",
+  label = "Analysis jobs",
   focusId,
   onFocusDone,
 }: {
@@ -59,7 +59,7 @@ export default function JobStrip({
   const load = useCallback(() => {
     listProductions(kind)
       .then((p) => setJobs(visibleJobs(p ?? [], Date.now())))
-      .catch(() => {}) // strip hanyalah petunjuk; halaman menampilkan galatnya sendiri
+      .catch(() => {}) // the strip is only a hint; the page shows its own errors
   }, [kind])
 
   const openJob = useCallback(async (id: string, quiet = false) => {
@@ -67,13 +67,13 @@ export default function JobStrip({
       const [r, profiles] = await Promise.all([getProduction(id), listProfiles()])
       const tasks = r.tasks ?? []
       if (tasks.length === 0) {
-        if (!quiet) toast.error("Job ini gagal dibuat dan tidak punya tugas")
+        if (!quiet) toast.error("This job failed to start and has no tasks")
         return
       }
       openId.current = id
       setOpen({ task: tasks[0], tasks, artifacts: r.artifacts ?? [], profiles: profiles ?? [] })
     } catch {
-      /* kartu tidak terbuka; strip tetap tampil */
+      /* the card does not open; the strip stays visible */
     }
   }, [])
 

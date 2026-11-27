@@ -2,33 +2,33 @@ export interface FlowStage {
   id: string
   role: string
   after: string[] | null
-  /** Pola output tahap; kalau diisi menggantikan output peran. */
+  /** Output patterns of the stage; when set, they replace the role's output. */
   outputs?: string[] | null
 }
 
-/** Merapikan id dan daftar tunggu tahap sebelum disimpan; kolom lain (mis. outputs) ikut terbawa. */
+/** Tidies stage ids and wait lists before saving; other fields (such as outputs) carry over. */
 export function cleanStages<T extends FlowStage>(stages: T[]): T[] {
   return stages.map((s) => ({ ...s, id: s.id.trim(), after: (s.after ?? []).map((a) => a.trim()) }))
 }
 
-/** Memvalidasi alur team di klien. Mengembalikan pesan kesalahan, atau null kalau sah. */
+/** Validates a team's flow on the client. Returns an error message, or null when valid. */
 export function validateFlow(raw: FlowStage[]): string | null {
   const stages = raw.map((s) => ({ ...s, id: s.id.trim(), after: (s.after ?? []).map((a) => a.trim()) }))
-  if (stages.length === 0) return "Alur harus punya minimal satu tahap."
+  if (stages.length === 0) return "A flow needs at least one stage."
   const ids = new Set<string>()
   for (const s of stages) {
     const id = s.id
-    if (!id) return "Setiap tahap harus punya id."
-    if (!s.role.trim()) return `Tahap "${id}" belum punya peran.`
-    if (ids.has(id)) return `Id tahap ganda: "${id}".`
+    if (!id) return "Every stage needs an id."
+    if (!s.role.trim()) return `Stage "${id}" has no role yet.`
+    if (ids.has(id)) return `Duplicate stage id: "${id}".`
     ids.add(id)
   }
   for (const s of stages) {
     for (const a of s.after) {
-      if (!ids.has(a)) return `Tahap "${s.id}" menunggu tahap yang tidak dikenal: "${a}".`
+      if (!ids.has(a)) return `Stage "${s.id}" waits for an unknown stage: "${a}".`
     }
   }
-  // deteksi siklus (Kahn)
+  // detect cycles (Kahn)
   const indeg = new Map<string, number>()
   for (const s of stages) indeg.set(s.id, new Set(s.after).size)
   const queue = stages.filter((s) => indeg.get(s.id) === 0).map((s) => s.id)
@@ -44,7 +44,7 @@ export function validateFlow(raw: FlowStage[]): string | null {
       }
     }
   }
-  if (seen !== stages.length) return "Alur mengandung siklus: tahap saling menunggu."
+  if (seen !== stages.length) return "The flow has a cycle: stages wait for each other."
   return null
 }
 

@@ -43,7 +43,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "openace dev")
 		return 0
 	case args[0] == "serve":
-		addr := fs.String("addr", defaultAddr, "alamat listen (hanya loopback)")
+		addr := fs.String("addr", defaultAddr, "listen address (loopback only)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -80,11 +80,11 @@ func usage(w io.Writer) {
 func checkLoopbackAddr(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("--addr %q tidak valid, pakai bentuk host:port (contoh 127.0.0.1:7878)", addr)
+		return fmt.Errorf("--addr %q is invalid, use host:port (for example 127.0.0.1:7878)", addr)
 	}
 	switch strings.ToLower(host) {
 	case "127.0.0.1", "::1", "localhost":
 		return nil
 	}
-	return fmt.Errorf("--addr %q ditolak: hanya alamat loopback (127.0.0.1, ::1, localhost) yang diizinkan", addr)
+	return fmt.Errorf("--addr %q rejected: only loopback addresses (127.0.0.1, ::1, localhost) are allowed", addr)
 }

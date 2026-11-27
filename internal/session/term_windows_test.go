@@ -70,7 +70,7 @@ func TestStartTermRefusesNewlineForBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := startTerm(bat, []string{"tool", "baris 1\nbaris 2"}, os.Environ(), t.TempDir(), 80, 24)
-	if err == nil || !strings.Contains(err.Error(), "berisi baris baru") {
+	if err == nil || !strings.Contains(err.Error(), "contains a newline") {
 		t.Fatalf("startTerm = %v, want a newline refusal", err)
 	}
 }

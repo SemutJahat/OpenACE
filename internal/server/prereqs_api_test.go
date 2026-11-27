@@ -81,7 +81,7 @@ func TestPrereqsReportsNode(t *testing.T) {
 	e.srv.setupMu.Unlock()
 	code, body := e.do(t, "POST", "/api/prereqs/node/install", nil)
 	wantCode(t, "install during render", code, body, 409)
-	if !strings.Contains(string(body), "Node tidak bisa dipasang selama setup Remotion atau render berjalan") {
+	if !strings.Contains(string(body), "Node cannot be installed while Remotion setup or a render is running") {
 		t.Fatalf("install during render: %s", body)
 	}
 	e.srv.setupMu.Lock()
@@ -95,7 +95,7 @@ func TestPrereqsReportsNode(t *testing.T) {
 	}
 	code, body = e.do(t, "POST", "/api/prereqs/node/install", nil)
 	wantCode(t, "install again", code, body, 409)
-	if !strings.Contains(string(body), "pemasangan Node sedang berjalan") {
+	if !strings.Contains(string(body), "Node installation is already running") {
 		t.Fatalf("install again: %s", body)
 	}
 	// Setup is refused while Node installs.
@@ -127,7 +127,7 @@ func TestRenderRefusedWhileNodeInstalls(t *testing.T) {
 	e.srv.nodeInstalling = true
 	e.srv.setupMu.Unlock()
 	code, body := e.agentCall(t, "render-still", it.body(map[string]any{"composition": "Main", "out": "renders/a.png"}))
-	if code != http.StatusBadRequest || !strings.Contains(body, "Node sedang dipasang") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "Node is being installed") {
 		t.Fatalf("render during node install: %d %s", code, body)
 	}
 	if f.exists("log") {

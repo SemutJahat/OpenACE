@@ -1,5 +1,5 @@
-// Package skills mengelola perpustakaan skill: folder berisi SKILL.md
-// (format Claude), dengan skill bawaan yang tertanam di binary.
+// Package skills manages the skill library: folders holding a SKILL.md
+// (Claude format), with built-in skills embedded in the binary.
 package skills
 
 import (
@@ -17,10 +17,10 @@ import (
 )
 
 var (
-	ErrInvalid  = errors.New("skill tidak valid")
-	ErrExists   = errors.New("skill sudah ada")
-	ErrBuiltin  = errors.New("skill bawaan")
-	ErrNotFound = errors.New("skill tidak ditemukan")
+	ErrInvalid  = errors.New("invalid skill")
+	ErrExists   = errors.New("skill already exists")
+	ErrBuiltin  = errors.New("built-in skill")
+	ErrNotFound = errors.New("skill not found")
 )
 
 const (
@@ -31,7 +31,7 @@ const (
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
-// ValidName memeriksa nama skill.
+// ValidName checks a skill name.
 func ValidName(name string) bool { return nameRe.MatchString(name) }
 
 type Skill struct {
@@ -44,9 +44,9 @@ type Skill struct {
 
 type Library struct{ root string }
 
-// Open membuat root lalu menyalin skill bawaan yang foldernya belum ada,
-// dan memperbarui SKILL.md bawaan yang masih sama persis dengan versi lama
-// (lihat oldBuiltinSkills); skill yang sudah diubah pemilik tidak disentuh.
+// Open creates root, then copies each built-in skill whose folder does not
+// exist yet, and updates a built-in SKILL.md that is still byte-equal to an
+// old version (see oldBuiltinSkills); a skill the owner changed is not touched.
 func Open(root string) (*Library, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func builtinSkillMD(name string) ([]byte, bool) {
 	return b, err == nil
 }
 
-// writeBuiltin menulis semua file versi tertanam, menimpa yang ada.
+// writeBuiltin writes every file of the embedded version, overwriting existing ones.
 func (l *Library) writeBuiltin(name string) error {
 	base := path.Join("builtin", name)
 	return fs.WalkDir(builtinFS, base, func(p string, d fs.DirEntry, err error) error {
@@ -141,11 +141,11 @@ func writeAtomic(dst string, data []byte) error {
 	return os.Rename(tmp.Name(), dst)
 }
 
-// parseFrontmatter membaca baris `key: value` di antara dua baris `---`.
+// parseFrontmatter reads the `key: value` lines between two `---` lines.
 func parseFrontmatter(content string) (map[string]string, error) {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return nil, fmt.Errorf("%w: frontmatter tidak ditemukan", ErrInvalid)
+		return nil, fmt.Errorf("%w: frontmatter not found", ErrInvalid)
 	}
 	fm := map[string]string{}
 	for _, ln := range lines[1:] {
@@ -162,10 +162,10 @@ func parseFrontmatter(content string) (map[string]string, error) {
 		}
 		fm[strings.TrimSpace(k)] = v
 	}
-	return nil, fmt.Errorf("%w: frontmatter tidak ditutup dengan ---", ErrInvalid)
+	return nil, fmt.Errorf("%w: frontmatter is not closed with ---", ErrInvalid)
 }
 
-// validate memeriksa isi SKILL.md dan mengembalikan nama dan deskripsinya.
+// validate checks the content of a SKILL.md and returns its name and description.
 func validate(content string) (name, desc string, err error) {
 	fm, err := parseFrontmatter(content)
 	if err != nil {
@@ -173,17 +173,17 @@ func validate(content string) (name, desc string, err error) {
 	}
 	name, desc = fm["name"], fm["description"]
 	if !ValidName(name) {
-		return "", "", fmt.Errorf("%w: nama %q tidak valid", ErrInvalid, name)
+		return "", "", fmt.Errorf("%w: bad name %q", ErrInvalid, name)
 	}
 	if desc == "" {
-		return "", "", fmt.Errorf("%w: deskripsi kosong", ErrInvalid)
+		return "", "", fmt.Errorf("%w: empty description", ErrInvalid)
 	}
 	return name, desc, nil
 }
 
 func (l *Library) load(name string) (Skill, string, error) {
 	if !ValidName(name) {
-		return Skill{}, "", fmt.Errorf("%w: nama %q tidak valid", ErrInvalid, name)
+		return Skill{}, "", fmt.Errorf("%w: bad name %q", ErrInvalid, name)
 	}
 	dir := filepath.Join(l.root, name)
 	b, err := os.ReadFile(filepath.Join(dir, skillFile))
@@ -205,7 +205,7 @@ func (l *Library) load(name string) (Skill, string, error) {
 	return s, string(b), nil
 }
 
-// List mengembalikan skill terurut nama; skill rusak dilewati.
+// List returns the skills sorted by name; broken skills are skipped.
 func (l *Library) List() ([]Skill, error) {
 	ents, err := os.ReadDir(l.root)
 	if err != nil {
@@ -228,26 +228,26 @@ func (l *Library) List() ([]Skill, error) {
 
 func (l *Library) Get(name string) (Skill, string, error) { return l.load(name) }
 
-// Put menulis SKILL.md setelah validasi. Folder dibuat kalau belum ada.
+// Put writes SKILL.md after validation. The folder is created if missing.
 func (l *Library) Put(name, content string) error {
 	if !ValidName(name) {
-		return fmt.Errorf("%w: nama %q tidak valid", ErrInvalid, name)
+		return fmt.Errorf("%w: bad name %q", ErrInvalid, name)
 	}
 	fmName, _, err := validate(content)
 	if err != nil {
 		return err
 	}
 	if fmName != name {
-		return fmt.Errorf("%w: name di frontmatter (%s) harus sama dengan nama folder (%s)", ErrInvalid, fmName, name)
+		return fmt.Errorf("%w: name in the frontmatter (%s) must match the folder name (%s)", ErrInvalid, fmName, name)
 	}
 	return writeAtomic(filepath.Join(l.root, name, skillFile), []byte(content))
 }
 
-// Import menyalin folder skill berformat Claude ke perpustakaan.
+// Import copies a Claude-format skill folder into the library.
 func (l *Library) Import(srcDir string) (Skill, error) {
 	md, err := os.ReadFile(filepath.Join(srcDir, skillFile))
 	if err != nil {
-		return Skill{}, fmt.Errorf("%w: SKILL.md tidak ditemukan di folder", ErrInvalid)
+		return Skill{}, fmt.Errorf("%w: SKILL.md not found in the folder", ErrInvalid)
 	}
 	name, _, err := validate(string(md))
 	if err != nil {
@@ -272,17 +272,17 @@ func (l *Library) Import(srcDir string) (Skill, error) {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%w: symlink tidak diizinkan (%s)", ErrInvalid, rel)
+			return fmt.Errorf("%w: symlinks are not allowed (%s)", ErrInvalid, rel)
 		}
 		if d.IsDir() {
 			return os.MkdirAll(filepath.Join(tmp, rel), 0o755)
 		}
 		if !d.Type().IsRegular() {
-			return fmt.Errorf("%w: bukan file biasa (%s)", ErrInvalid, rel)
+			return fmt.Errorf("%w: not a regular file (%s)", ErrInvalid, rel)
 		}
 		files++
 		if files > maxImportFiles {
-			return fmt.Errorf("%w: lebih dari %d file", ErrInvalid, maxImportFiles)
+			return fmt.Errorf("%w: more than %d files", ErrInvalid, maxImportFiles)
 		}
 		return copyFile(p, filepath.Join(tmp, rel), &total)
 	})
@@ -317,18 +317,18 @@ func copyFile(src, dst string, total *int64) error {
 		return err
 	}
 	if *total > maxImportBytes {
-		return fmt.Errorf("%w: lebih dari 20 MiB", ErrInvalid)
+		return fmt.Errorf("%w: larger than 20 MiB", ErrInvalid)
 	}
 	return nil
 }
 
-// Delete menghapus skill buatan pemilik. Skill bawaan hanya bisa di-reset.
+// Delete removes a skill made by the owner. A built-in skill can only be reset.
 func (l *Library) Delete(name string) error {
 	if !ValidName(name) {
-		return fmt.Errorf("%w: nama %q tidak valid", ErrInvalid, name)
+		return fmt.Errorf("%w: bad name %q", ErrInvalid, name)
 	}
 	if _, ok := builtinSkillMD(name); ok {
-		return fmt.Errorf("%w: %s tidak bisa dihapus, hanya dikembalikan ke bawaan", ErrBuiltin, name)
+		return fmt.Errorf("%w: %s cannot be deleted, only reset to the built-in version", ErrBuiltin, name)
 	}
 	dir := filepath.Join(l.root, name)
 	if _, err := os.Lstat(dir); err != nil {
@@ -337,15 +337,15 @@ func (l *Library) Delete(name string) error {
 	return os.RemoveAll(dir)
 }
 
-// Reset menimpa skill bawaan dengan versi yang tertanam.
+// Reset overwrites a built-in skill with the embedded version.
 func (l *Library) Reset(name string) error {
 	if _, ok := builtinSkillMD(name); !ok {
-		return fmt.Errorf("%w: %s tidak punya versi bawaan", ErrNotFound, name)
+		return fmt.Errorf("%w: %s has no built-in version", ErrNotFound, name)
 	}
 	return l.writeBuiltin(name)
 }
 
-// Path mengembalikan folder skill.
+// Path returns the skill folder.
 func (l *Library) Path(name string) (string, error) {
 	s, _, err := l.load(name)
 	if err != nil {

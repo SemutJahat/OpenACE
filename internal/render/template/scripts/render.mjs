@@ -28,8 +28,8 @@ async function main() {
   const encodeOptions = gpu ? {hardwareAcceleration: 'if-possible', videoBitrate: '10M'} : {};
   // ANGLE on Metal: Chrome draws frames on the GPU.
   const chromiumOptions = gpu ? {gl: 'angle'} : {};
-  if (!['video', 'still', 'stills'].includes(mode)) throw new Error(`mode tidak dikenal: ${mode}`);
-  if (!entry || !publicDir) throw new Error('entry dan publicDir wajib diisi');
+  if (!['video', 'still', 'stills'].includes(mode)) throw new Error(`unknown mode: ${mode}`);
+  if (!entry || !publicDir) throw new Error('entry and publicDir are required');
 
   emit({type: 'progress', stage: 'bundling', progress: 0});
   // The bundle goes in bundleDir, a folder of this run that OpenACE deletes
@@ -53,7 +53,7 @@ async function main() {
   const files = [];
 
   if (mode === 'video') {
-    if (!req.out) throw new Error('out wajib diisi');
+    if (!req.out) throw new Error('out is required');
     await renderMedia({
       composition: comp,
       serveUrl,
@@ -72,7 +72,7 @@ async function main() {
     });
     files.push(path.resolve(req.out));
   } else if (mode === 'still') {
-    if (!req.out) throw new Error('out wajib diisi');
+    if (!req.out) throw new Error('out is required');
     emit({type: 'progress', stage: 'rendering', progress: 0});
     await renderStill({
       composition: comp,
@@ -88,7 +88,7 @@ async function main() {
     files.push(path.resolve(req.out));
   } else {
     if (!req.outDir || !Array.isArray(req.frames) || req.frames.length === 0) {
-      throw new Error('outDir dan frames wajib diisi');
+      throw new Error('outDir and frames are required');
     }
     for (let i = 0; i < req.frames.length; i++) {
       emit({type: 'progress', stage: 'rendering', progress: i / req.frames.length});

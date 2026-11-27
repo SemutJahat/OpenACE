@@ -165,7 +165,7 @@ func TestChannelNone(t *testing.T) {
 	if _, _, err := c.Channel(context.Background(), "tok"); !errors.Is(err, ErrNoChannel) {
 		t.Fatalf("err = %v", err)
 	}
-	if ErrNoChannel.Error() != "akun Google ini belum punya kanal YouTube" {
+	if ErrNoChannel.Error() != "this Google account has no YouTube channel yet" {
 		t.Fatal(ErrNoChannel)
 	}
 }
@@ -356,7 +356,7 @@ func TestUploadFileShrinks(t *testing.T) {
 	}
 	c, _ := newClient(f.srv)
 	_, err := c.Upload(context.Background(), accessFn("tok"), file, Video{Title: "t"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "youtube: file video berubah saat diunggah") {
+	if err == nil || !strings.Contains(err.Error(), "youtube: the video file changed during upload") {
 		t.Fatalf("err %v", err)
 	}
 	if f.puts != 1 {

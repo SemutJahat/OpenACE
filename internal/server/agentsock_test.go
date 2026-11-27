@@ -131,7 +131,7 @@ func TestAgentSocketRejectsOtherTask(t *testing.T) {
 	if code, out := call("report", map[string]any{"outcome": "failed"}); code != http.StatusConflict {
 		t.Fatalf("second report: %d %s, want 409", code, out)
 	}
-	if code, out := call("ask", map[string]any{"question": "lagi?"}); code != http.StatusConflict {
+	if code, out := call("ask", map[string]any{"question": "again?"}); code != http.StatusConflict {
 		t.Fatalf("ask after done: %d %s, want 409", code, out)
 	}
 	if code, out := call("artifact-put", map[string]any{"path": "research/research.md"}); code != http.StatusConflict {

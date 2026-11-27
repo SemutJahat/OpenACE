@@ -7,23 +7,23 @@ import { canAnswer, COLUMNS, waitingInTerminal, type Column, type TaskInfo } fro
  * the card waits for, in the owner's words.
  */
 export function cardStatusText(t: TaskInfo): string {
-  if (t.pendingReview) return "Menunggu keputusan revisi"
-  if (t.awaitingApproval) return "Menunggu persetujuan akhir"
-  if (waitingInTerminal(t)) return "Menunggu di terminal"
-  if (t.status === "needs_you") return canAnswer(t) ? "Menunggu jawabanmu" : "Butuh tindakanmu"
+  if (t.pendingReview) return "Waiting for your revision decision"
+  if (t.awaitingApproval) return "Waiting for your final approval"
+  if (waitingInTerminal(t)) return "Waiting in the terminal"
+  if (t.status === "needs_you") return canAnswer(t) ? "Waiting for your answer" : "Needs your action"
   switch (t.column) {
     case "review":
-      return "Sedang mereview"
+      return "Reviewing"
     case "dikerjakan":
-      return "Sedang bekerja"
+      return "Working"
     case "antre":
-      return "Menunggu giliran"
+      return "Waiting for its turn"
     case "selesai":
-      return "Selesai"
+      return "Done"
     case "gagal":
-      return "Gagal"
+      return "Failed"
     case "backlog":
-      return "Belum dimulai"
+      return "Not started"
   }
   return t.status
 }
@@ -38,14 +38,14 @@ export interface BoardProgress {
   percent: number
 }
 
-/** Board progress: cards in Selesai out of all cards. */
+/** Board progress: cards in Done out of all cards. */
 export function boardProgress(tasks: TaskInfo[]): BoardProgress {
   const total = tasks.length
   const done = tasks.filter((t) => t.column === "selesai").length
   return { done, total, percent: total ? Math.round((done / total) * 100) : 0 }
 }
 
-/** Cards that need the owner (the Butuh kamu column), in board order. */
+/** Cards that need the owner (the Needs you column), in board order. */
 export const attentionTasks = (tasks: TaskInfo[]) => tasks.filter((t) => t.column === "butuh_kamu")
 
 /** Manual collapse choices; a column without an entry follows its default. */

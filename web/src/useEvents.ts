@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react"
 import { openEvents, type EventMessage } from "./api"
 
-// Menyambung /api/events dengan reconnect. onOpen dipanggil setiap kali WS terbuka
-// (termasuk yang pertama), supaya pemanggil memuat ulang daftar setelah terbuka dan
-// perubahan di antara fetch dan open tidak hilang.
+// Connects to /api/events and reconnects. onOpen is called every time the WS opens
+// (the first time too), so the caller reloads its list after it opens and changes
+// between the fetch and the open are not lost.
 export function useEvents(onMessage: (m: EventMessage) => void, onOpen: () => void) {
   const msgRef = useRef(onMessage)
   const openRef = useRef(onOpen)
