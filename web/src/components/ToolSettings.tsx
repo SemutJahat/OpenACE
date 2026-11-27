@@ -2,17 +2,14 @@ import { VoicePicker } from "@/components/VoicePicker"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { newId } from "../ids"
+import { Credentials } from "@/components/ServiceKeys"
 import {
-  deleteCredential,
   deleteImageEngine,
   getSettings,
-  listCredentials,
   listImageEngines,
-  saveCredential,
   saveImageEngine,
   saveSettings,
   setDefaultImageEngine,
-  type CredentialStatus,
   type ImageEngine,
 } from "../api"
 import { EmptyState } from "@/components/app/EmptyState"
@@ -26,12 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { ImageIcon, PlusIcon } from "@radix-ui/react-icons"
-import { readyBadge, TONE_BADGE } from "../statusMeta"
-
-const PROVIDERS = [
-  { id: "gemini", label: "Gemini" },
-  { id: "openai", label: "OpenAI" },
-]
+import { TONE_BADGE } from "../statusMeta"
 
 function ErrorAlert({ message }: { message: string }) {
   if (!message) return null
@@ -39,105 +31,6 @@ function ErrorAlert({ message }: { message: string }) {
     <Alert variant="destructive">
       <AlertDescription>{message}</AlertDescription>
     </Alert>
-  )
-}
-
-function fmtTime(s: string) {
-  const d = new Date(s)
-  return Number.isNaN(d.getTime()) ? s : d.toLocaleString("en-US")
-}
-
-export function Credentials() {
-  const [creds, setCreds] = useState<CredentialStatus[] | null>(null)
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [error, setError] = useState("")
-
-  const load = useCallback(async () => {
-    try {
-      setCreds(await listCredentials())
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }, [])
-  useEffect(() => {
-    load()
-  }, [load])
-
-  async function act(fn: () => Promise<void>, provider: string, okMsg: string) {
-    setError("")
-    try {
-      await fn()
-      setValues((v) => ({ ...v, [provider]: "" })) // the value is not kept in the UI after it is sent
-      toast.success(okMsg)
-      await load()
-    } catch (e) {
-      setError((e as Error).message)
-      toast.error((e as Error).message)
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Service keys</CardTitle>
-        <CardDescription>Keys are stored encrypted and never shown again.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <ErrorAlert message={error} />
-        {!creds && !error && <Skeleton className="h-24 w-full" />}
-        {creds && (
-          <ul className="divide-y rounded-md border">
-            {PROVIDERS.map((p) => {
-              const c = creds.find((x) => x.provider === p.id)
-              const val = values[p.id] ?? ""
-              return (
-                <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                  <div className="min-w-40 space-y-1">
-                    <div className="text-sm font-medium">{p.label}</div>
-                    {c?.set ? (
-                      <Badge variant="outline" className={readyBadge(true)}>
-                        set
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className={readyBadge(false)}>
-                        not set
-                      </Badge>
-                    )}
-                    {c?.set && c.updatedAt && (
-                      <div className="text-xs text-muted-foreground">Updated {fmtTime(c.updatedAt)}</div>
-                    )}
-                  </div>
-                  <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-                    <Input
-                      type="password"
-                      autoComplete="off"
-                      className="w-56"
-                      value={val}
-                      onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
-                      placeholder={c?.set ? "Replace key" : "Paste key"}
-                      aria-label={`${p.label} key`}
-                    />
-                    <Button
-                      disabled={!val.trim()}
-                      onClick={() => act(() => saveCredential(p.id, val.trim()), p.id, `${p.label} key saved.`)}
-                    >
-                      Save
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={!c?.set}
-                      onClick={() => act(() => deleteCredential(p.id), p.id, `${p.label} key deleted.`)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
   )
 }
 
@@ -419,6 +312,8 @@ export function Voice() {
     </Card>
   )
 }
+
+export { Credentials }
 
 export default function ToolSettings() {
   return (

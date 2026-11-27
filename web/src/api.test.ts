@@ -61,11 +61,61 @@ test("parseCredentials normalizes and never exposes values", () => {
     { not: "credentials" },
   ])
   expect(list).toEqual([
-    { provider: "gemini", set: true, updatedAt: "2026-01-01T00:00:00Z" },
-    { provider: "openai", set: false, updatedAt: "" },
+    { provider: "gemini", set: true, updatedAt: "2026-01-01T00:00:00Z", accounts: [] },
+    { provider: "openai", set: false, updatedAt: "", accounts: [] },
   ])
   expect(JSON.stringify(list)).not.toContain("rahasia")
   expect(parseCredentials(null)).toEqual([])
+})
+
+test("parseCredentials keeps accounts and rests, never a value", () => {
+  const list = parseCredentials([
+    {
+      provider: "gemini",
+      set: true,
+      updatedAt: "2026-01-02T00:00:00Z",
+      value: "k0",
+      accounts: [
+        {
+          id: "a1",
+          label: "Default",
+          position: 0,
+          updatedAt: "2026-01-01T00:00:00Z",
+          lastUsedAt: "2026-01-03T00:00:00Z",
+          value: "k1",
+          rests: [
+            { use: "image", kind: "rate", until: "2026-01-03T00:01:00Z", message: "slow down", value: "k2" },
+            { use: "stt", kind: "refused", message: "" },
+            { use: "tts", kind: "weird" },
+          ],
+        },
+        { id: "a2", label: "B", position: 1, updatedAt: "2026-01-02T00:00:00Z" },
+        { label: "no id" },
+      ],
+    },
+  ])
+  expect(list).toEqual([
+    {
+      provider: "gemini",
+      set: true,
+      updatedAt: "2026-01-02T00:00:00Z",
+      accounts: [
+        {
+          id: "a1",
+          label: "Default",
+          position: 0,
+          updatedAt: "2026-01-01T00:00:00Z",
+          lastUsedAt: "2026-01-03T00:00:00Z",
+          rests: [
+            { use: "image", kind: "rate", until: "2026-01-03T00:01:00Z", message: "slow down" },
+            { use: "stt", kind: "refused", until: "", message: "" },
+          ],
+        },
+        { id: "a2", label: "B", position: 1, updatedAt: "2026-01-02T00:00:00Z", lastUsedAt: "", rests: [] },
+      ],
+    },
+  ])
+  expect(JSON.stringify(list)).not.toMatch(/k0|k1|k2/)
 })
 
 test("buildAssetForm builds multipart with comma tags and files", () => {
