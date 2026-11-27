@@ -135,9 +135,17 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	if eng.Kind == "cli" && strings.ToLower(filepath.Ext(outRel)) != ".png" {
 		return nil, badInput{"the CLI engine can only write .png"}
 	}
-	gen, timeout, err := s.imageEngine(ctx, eng)
+	_, timeout, err := s.imageEngineWith(eng, "")
 	if err != nil {
 		return nil, err
+	}
+	// A Gemini engine needs a key; asked before any output work.
+	if imageKeyProvider(eng) == "gemini" {
+		if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
+			return nil, badInput{err.Error()}
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	// Checked now, created only once the image exists (writeImageOut).
 	outAbs, outClean, err := outputPath(p, outRel)
@@ -158,7 +166,7 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	}
 	gctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	res, err := gen.Generate(gctx, req)
+	res, err := s.generateImage(gctx, eng, req)
 	if err != nil {
 		return nil, imageError(err)
 	}
@@ -353,30 +361,29 @@ func (s *Server) pickImageEngine(ctx context.Context, named string, p store.Prod
 	return e, err
 }
 
-// imageEngine builds e's engine and its time limit. The key goes only into
-// the engine, which sends it only in the provider's request header.
-func (s *Server) imageEngine(ctx context.Context, e store.ImageEngine) (image.Engine, time.Duration, error) {
+// imageKeyProvider is the provider whose stored key e's calls use:
+// "gemini", "openai" when its key may be sent to e's base URL, else "" (a
+// CLI, or a keyless local bridge).
+func imageKeyProvider(e store.ImageEngine) string {
+	switch {
+	case e.Kind == "api" && e.Provider == "gemini":
+		return "gemini"
+	case e.Kind == "api" && e.Provider == "openai" && openAIKeyAllowed(e.BaseURL):
+		return "openai"
+	}
+	return ""
+}
+
+// imageEngineWith builds e's engine with key and its time limit. The key
+// goes only into the engine, which sends it only in the provider's request
+// header.
+func (s *Server) imageEngineWith(e store.ImageEngine, key string) (image.Engine, time.Duration, error) {
 	switch {
 	case e.Kind == "cli":
 		return image.CLI{Command: e.Command}, imageCLITimeout, nil
 	case e.Kind == "api" && e.Provider == "gemini":
-		key, err := s.Credential(ctx, "gemini")
-		if errors.Is(err, ErrNoCredential) {
-			return nil, 0, badInput{err.Error()}
-		}
-		if err != nil {
-			return nil, 0, err
-		}
 		return image.Gemini{BaseURL: s.cfg.GeminiBaseURL, Key: key}, imageAPITimeout, nil
 	case e.Kind == "api" && e.Provider == "openai":
-		// A local OpenAI-compatible bridge needs no key.
-		key, err := s.Credential(ctx, "openai")
-		if err != nil && !errors.Is(err, ErrNoCredential) && s.cfg.Secrets != nil {
-			return nil, 0, err
-		}
-		if err != nil {
-			key = ""
-		}
 		// The key goes only to api.openai.com: an engine's own base URL
 		// (a local bridge, or whoever listens there) gets none. The
 		// config base URL is a test hook, trusted like the default.
@@ -391,6 +398,34 @@ func (s *Server) imageEngine(ctx context.Context, e store.ImageEngine) (image.En
 		return image.OpenAI{BaseURL: base, Key: key}, imageAPITimeout, nil
 	}
 	return nil, 0, toolFailed{"image engine " + e.ID + " cannot run: unknown kind or provider"}
+}
+
+// generateImage runs req on e under ctx: through the provider's accounts in
+// order (WithAccount) when e uses a stored key, else once without one. An
+// OpenAI engine with no stored key is called without one, as a local
+// bridge may need none.
+func (s *Server) generateImage(ctx context.Context, e store.ImageEngine, req image.Request) (image.Result, error) {
+	var res image.Result
+	gen := func(key string) error {
+		g, _, err := s.imageEngineWith(e, key)
+		if err != nil {
+			return err
+		}
+		r, err := g.Generate(ctx, req)
+		if err == nil {
+			res = r
+		}
+		return err
+	}
+	prov := imageKeyProvider(e)
+	if prov == "" || (prov == "openai" && s.cfg.Secrets == nil) {
+		return res, gen("")
+	}
+	err := s.WithAccount(ctx, prov, useImage, gen)
+	if prov == "openai" && errors.Is(err, ErrNoCredential) {
+		err = gen("")
+	}
+	return res, err
 }
 
 // openAIKeyAllowed reports whether an OpenAI engine at base may get the

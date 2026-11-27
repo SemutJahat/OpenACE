@@ -92,11 +92,9 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 	if ffDir == "" {
 		return nil, badInput{fetch.ErrNoFFmpeg.Error()}
 	}
-	apiKey, err := s.Credential(ctx, "gemini")
-	if errors.Is(err, ErrNoCredential) {
+	if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
 		return nil, badInput{errTranscribeNoKey}
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
 	model, err := s.cfg.Store.GetSetting(ctx, "stt.model")
@@ -116,7 +114,7 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 		return nil, s.fetchErr(ctx, t, err)
 	}
 	defer release()
-	res, err := s.transcribeInto(ctx, lctx, t, p, transcribeJob{abs: abs, rel: clean, ext: ext, ffDir: ffDir, key: apiKey, model: model, lang: lang})
+	res, err := s.transcribeInto(ctx, lctx, t, p, transcribeJob{abs: abs, rel: clean, ext: ext, ffDir: ffDir, model: model, lang: lang})
 	if err != nil {
 		return nil, s.fetchErr(ctx, t, ffmpegErr(err))
 	}
@@ -125,10 +123,10 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 
 // transcribeJob is one checked transcribe call: the file (absolute and
 // relative to the production), its extension, the ffmpeg folder, and the
-// Gemini key, model and language ("" to detect it).
+// Gemini model and language ("" to detect it).
 type transcribeJob struct {
 	abs, rel, ext, ffDir string
-	key, model, lang     string
+	model, lang          string
 }
 
 // transcribeInto runs the steps under lctx (the action's limit) and places
@@ -182,7 +180,12 @@ func (s *Server) transcribeInto(ctx, lctx context.Context, t store.Task, p store
 		return nil, err
 	}
 	// The key goes only to Gemini; its errors never carry it.
-	res, err := s.sttClient().Transcribe(lctx, j.key, j.model, j.lang, send)
+	var res stt.Result
+	err = s.WithAccount(lctx, "gemini", useSTT, func(key string) error {
+		var err error
+		res, err = s.sttClient().Transcribe(lctx, key, j.model, j.lang, send)
+		return err
+	})
 	if err != nil {
 		if cerr := lctx.Err(); cerr != nil {
 			return nil, cerr

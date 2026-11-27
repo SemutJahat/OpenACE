@@ -249,11 +249,9 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 			if tooLong {
 				return refuse(badInput{errFetchTooLong})
 			}
-			apiKey, err := s.Credential(ctx, "gemini")
-			if errors.Is(err, ErrNoCredential) {
+			if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
 				return refuse(badInput{errNoSTTKey})
-			}
-			if err != nil {
+			} else if err != nil {
 				return nil, err
 			}
 			if run.FFmpegDir == "" {
@@ -268,7 +266,7 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 			}
 			prog.start("transcribe")
 			sctx, scancel := context.WithTimeout(lctx, fetchSTTTimeout)
-			segs, language, err = s.transcribeFetched(sctx, run, url, tmpAbs, apiKey, model, lang)
+			segs, language, err = s.transcribeFetched(sctx, run, url, tmpAbs, model, lang)
 			scancel()
 			if err != nil {
 				return nil, err
@@ -308,8 +306,9 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 // transcribeFetched downloads the audio and has Gemini Transcribe
 // transcribe it, returning the segments and the language it reports (lang
 // when it reports none). lang "" lets the model detect the language. The
-// key goes only to Gemini; its errors never carry it.
-func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, dir, key, model, lang string) ([]fetch.Segment, string, error) {
+// Gemini accounts are tried in order; a key goes only to Gemini and its
+// errors never carry it.
+func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, dir, model, lang string) ([]fetch.Segment, string, error) {
 	audio, err := run.Audio(ctx, url, dir)
 	if err != nil {
 		return nil, "", runnerErr(err)
@@ -318,7 +317,12 @@ func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, d
 	if err != nil {
 		return nil, "", runnerErr(err)
 	}
-	res, err := s.sttClient().Transcribe(ctx, key, model, lang, send)
+	var res stt.Result
+	err = s.WithAccount(ctx, "gemini", useSTT, func(key string) error {
+		var err error
+		res, err = s.sttClient().Transcribe(ctx, key, model, lang, send)
+		return err
+	})
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, "", cerr

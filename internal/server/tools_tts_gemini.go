@@ -114,11 +114,9 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		return nil, err
 	}
 	// Gemini speaks, and Gemini Transcribe times the words, with one key.
-	gemKey, err := s.Credential(ctx, "gemini")
-	if errors.Is(err, ErrNoCredential) {
+	if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
 		return nil, badInput{err.Error()}
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
 	model, err := s.cfg.Store.GetSetting(ctx, "tts.gemini.model")
@@ -140,7 +138,12 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 	// Speaking and transcribing each get the whole limit.
 	gctx, gcancel := context.WithTimeout(ctx, ttsTimeout)
 	gc := tts.GeminiClient{BaseURL: s.cfg.GeminiBaseURL}
-	wav, err := gc.Speak(gctx, gemKey, model, ref.Voice, sc)
+	var wav []byte
+	err = s.WithAccount(gctx, "gemini", useTTS, func(key string) error {
+		var err error
+		wav, err = gc.Speak(gctx, key, model, ref.Voice, sc)
+		return err
+	})
 	gcancel()
 	if err != nil {
 		return nil, geminiError(gctx, err)
@@ -157,7 +160,7 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 			return nil, err
 		}
 		sctx, scancel := context.WithTimeout(ctx, ttsTimeout)
-		heard, err := s.transcribeWAV(sctx, gemKey, sttModel, lang, wav)
+		heard, err := s.transcribeWAV(sctx, sttModel, lang, wav)
 		scancel()
 		if err != nil {
 			return nil, err
@@ -199,9 +202,9 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 
 // transcribeWAV has Gemini Transcribe time the words of wav (through a
 // temporary file outside the production, removed afterwards) and returns
-// the words heard. A WAV too large to send is sent at a lower sample rate.
+// the words heard, trying the Gemini accounts in order. A WAV too large to send is sent at a lower sample rate.
 // Words with a time that is not a finite number count as a failure.
-func (s *Server) transcribeWAV(ctx context.Context, key, model, lang string, wav []byte) ([]stt.Word, error) {
+func (s *Server) transcribeWAV(ctx context.Context, model, lang string, wav []byte) ([]stt.Word, error) {
 	for len(wav) > stt.MaxInlineAudio {
 		smaller, err := tts.HalveWAVRate(wav)
 		if err != nil {
@@ -218,7 +221,12 @@ func (s *Server) transcribeWAV(ctx context.Context, key, model, lang string, wav
 	if err := os.WriteFile(file, wav, 0o600); err != nil {
 		return nil, err
 	}
-	res, err := s.sttClient().Transcribe(ctx, key, model, lang, file)
+	var res stt.Result
+	err = s.WithAccount(ctx, "gemini", useSTT, func(key string) error {
+		var err error
+		res, err = s.sttClient().Transcribe(ctx, key, model, lang, file)
+		return err
+	})
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, errToolTimeout

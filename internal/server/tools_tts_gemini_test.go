@@ -339,6 +339,12 @@ func TestTTSGeminiFailuresWriteNothing(t *testing.T) {
 		t.Fatalf("gemini 403: %d %s", code, out)
 	}
 	check("403")
+	// The refused key rests until it is replaced; replacing it clears that.
+	code, out = call()
+	if code == 200 || !strings.Contains(out, "the gemini key was refused; replace it") {
+		t.Fatalf("refused key resting: %d %s", code, out)
+	}
+	g.putGeminiKey(t)
 
 	g.gem.mu.Lock()
 	g.gem.status, g.gem.body = 500, `{"error":{"message":"meledak"}}`
