@@ -12,7 +12,7 @@
 
 **Desktop app**
 
-- **macOS:** `make app` produces `OpenACE.app` and a `.dmg` in `build/darwin-universal/`. This build is not notarized, so on first launch right-click → **Open**.
+- **macOS (Apple Silicon and Intel):** the `.dmg` is on [GitHub Releases](https://github.com/SemutJahat/OpenACE/releases) for each version tag, or build it yourself with `make app` (output in `build/darwin-universal/`). The build is not notarized, so macOS blocks it on first launch: open **System Settings → Privacy & Security**, then click **Open Anyway**.
 - **Windows (amd64 and arm64):** installers are on [GitHub Releases](https://github.com/SemutJahat/OpenACE/releases) for each version tag, or build one yourself with `make app-windows` (requires NSIS). The installer does not need administrator rights. The build is not signed, so in SmartScreen click **More info** → **Run anyway**.
 
 On first launch the app walks you through six steps: data folder, agent detection, profile, Gemini key, install Node, and set up Remotion. Closing the window does not stop OpenACE; the app keeps running in the tray so productions continue. Quit from the tray menu.
