@@ -215,7 +215,7 @@ func TestScheduleTickGlobalBlock(t *testing.T) {
 			t.Fatalf("schedule_error set: %q", got.ScheduleError)
 		}
 	}
-	want := "Jadwal otomatis tertahan: kunci ElevenLabs belum diisi; isi di halaman Agent"
+	want := "Auto schedule blocked: the ElevenLabs key is not set on the Agents page"
 	if got := e.srv.scheduleBanner(); got != want {
 		t.Fatalf("banner %q", got)
 	}

@@ -17,7 +17,7 @@ const (
 
 // ErrPlanLocked is returned when a plan or item can no longer be changed
 // because content was already generated from it.
-var ErrPlanLocked = fmt.Errorf("%w: konten sudah di-generate", ErrConflict)
+var ErrPlanLocked = fmt.Errorf("%w: content has already been generated", ErrConflict)
 
 // ContentPlan is a calendar plan for one persona. Dates are YYYY-MM-DD text.
 type ContentPlan struct {
@@ -329,7 +329,7 @@ func (s *Store) LinkPlanItemProduction(ctx context.Context, itemID, productionID
 		if _, err := s.GetPlanItem(ctx, itemID); err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: item sudah diproduksi", ErrConflict)
+		return fmt.Errorf("%w: item has already been produced", ErrConflict)
 	}
 	return nil
 }
@@ -347,7 +347,7 @@ func (s *Store) RelinkPlanItemProduction(ctx context.Context, itemID, oldProduct
 		if _, err := s.GetPlanItem(ctx, itemID); err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: item sudah diproduksi", ErrConflict)
+		return fmt.Errorf("%w: item has already been produced", ErrConflict)
 	}
 	return nil
 }
@@ -445,7 +445,7 @@ func (s *Store) SetItemScheduleError(ctx context.Context, itemID, msg string) er
 		if _, err := s.GetPlanItem(ctx, itemID); err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: item sudah diproduksi", ErrConflict)
+		return fmt.Errorf("%w: item has already been produced", ErrConflict)
 	}
 	return nil
 }

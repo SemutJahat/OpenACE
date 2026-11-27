@@ -14,7 +14,7 @@ import (
 const DefaultOpenAIBaseURL = "https://api.openai.com"
 
 // ErrNoRefs is an OpenAI-compatible engine asked to use reference images.
-var ErrNoRefs error = InputError{"mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli"}
+var ErrNoRefs error = InputError{"this engine does not support reference images; use the gemini or codex-cli engine"}
 
 // OpenAI makes images through an OpenAI-compatible images endpoint (OpenAI
 // itself, or a local bridge). It takes no reference images.
@@ -34,7 +34,7 @@ func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
 	}
 	baseURL, err := url.Parse(base)
 	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") || baseURL.Host == "" {
-		return Result{}, ProviderError{"alamat mesin gambar tidak valid"}
+		return Result{}, ProviderError{"invalid image engine address"}
 	}
 	body := map[string]any{"prompt": req.Prompt, "size": req.Size, "response_format": "b64_json"}
 	if req.Model != "" {
@@ -58,21 +58,21 @@ func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(data, &ans); err != nil || len(ans.Data) == 0 {
-		return Result{}, ProviderError{"OpenAI tidak mengembalikan gambar"}
+		return Result{}, ProviderError{"OpenAI did not return an image"}
 	}
 	d := ans.Data[0]
 	var img []byte
 	switch {
 	case d.B64JSON != "":
 		if img, err = base64.StdEncoding.DecodeString(d.B64JSON); err != nil {
-			return Result{}, ProviderError{"gambar dari OpenAI rusak"}
+			return Result{}, ProviderError{"the image from OpenAI is corrupt"}
 		}
 	case d.URL != "":
 		if img, err = o.download(ctx, baseURL, d.URL); err != nil {
 			return Result{}, err
 		}
 	default:
-		return Result{}, ProviderError{"OpenAI tidak mengembalikan gambar"}
+		return Result{}, ProviderError{"OpenAI did not return an image"}
 	}
 	return imageResult("OpenAI", img, req.Model)
 }
@@ -82,14 +82,14 @@ func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
 func (o OpenAI) download(ctx context.Context, base *url.URL, raw string) ([]byte, error) {
 	u, err := base.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, ProviderError{"OpenAI memberi URL gambar yang tidak valid; ditolak"}
+		return nil, ProviderError{"OpenAI gave an invalid image URL; rejected"}
 	}
 	if !sameHostPort(base, u) {
-		return nil, ProviderError{"OpenAI memberi URL gambar di host lain (" + truncate(u.Host, 100) + "); ditolak"}
+		return nil, ProviderError{"OpenAI gave an image URL on a different host (" + truncate(u.Host, 100) + "); rejected"}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, ProviderError{"URL gambar tidak valid"}
+		return nil, ProviderError{"invalid image URL"}
 	}
 	res, err := apiClient(o.HTTP).Do(req)
 	if err != nil {
@@ -97,7 +97,7 @@ func (o OpenAI) download(ctx context.Context, base *url.URL, raw string) ([]byte
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, ProviderError{"gambar dari OpenAI tidak bisa diunduh (" + res.Status + ")"}
+		return nil, ProviderError{"could not download the image from OpenAI (" + res.Status + ")"}
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
 	if err != nil {

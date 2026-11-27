@@ -12,11 +12,11 @@ import (
 // may be a glob pattern. SafeJoin calls it first.
 func CleanRel(rel string) (string, error) {
 	if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) {
-		return "", errors.New("path tidak valid: harus relatif terhadap folder produksi")
+		return "", errors.New("invalid path: must be relative to the production folder")
 	}
 	clean := filepath.Clean(rel)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", errors.New("path keluar dari folder produksi")
+		return "", errors.New("path leaves the production folder")
 	}
 	return clean, nil
 }
@@ -50,18 +50,18 @@ func SafeJoin(root, rel string) (string, error) {
 		}
 		parent := filepath.Dir(existing)
 		if parent == existing {
-			return "", errors.New("path tidak valid")
+			return "", errors.New("invalid path")
 		}
 		tail = filepath.Join(filepath.Base(existing), tail)
 		existing = parent
 	}
 	resolved, err := filepath.EvalSymlinks(existing) // fails on dangling links: reject
 	if err != nil {
-		return "", errors.New("path tidak valid")
+		return "", errors.New("invalid path")
 	}
 	final := filepath.Join(resolved, tail)
 	if final == realRoot || !strings.HasPrefix(final, realRoot+string(filepath.Separator)) {
-		return "", errors.New("path keluar dari folder produksi")
+		return "", errors.New("path leaves the production folder")
 	}
 	return final, nil
 }

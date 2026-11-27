@@ -32,7 +32,7 @@ func FramesAt(ctx context.Context, ffmpegDir, in, outDir string, at []float64, s
 			return nil, err
 		}
 		if st, err := os.Stat(out); err != nil || st.Size() == 0 {
-			return nil, &ToolError{Name: "ffmpeg", Err: fmt.Errorf("tidak ada frame pada detik %s", strconv.FormatFloat(t, 'f', -1, 64))}
+			return nil, &ToolError{Name: "ffmpeg", Err: fmt.Errorf("no frame at second %s", strconv.FormatFloat(t, 'f', -1, 64))}
 		}
 		outs = append(outs, out)
 	}

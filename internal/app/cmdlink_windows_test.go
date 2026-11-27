@@ -20,7 +20,7 @@ func TestCommandPathWindows(t *testing.T) {
 	// matches the name, case ignored, but is no PE console image): reported,
 	// bin is exe.
 	bin, dir, err := CommandPath(filepath.Join(root, "run", "bin"), exe)
-	if err == nil || !strings.Contains(err.Error(), `bin\openace.exe tidak ada di samping`) {
+	if err == nil || !strings.Contains(err.Error(), `bin\openace.exe is missing next to`) {
 		t.Fatalf("err = %v", err)
 	}
 	if bin != exe || dir != "" {

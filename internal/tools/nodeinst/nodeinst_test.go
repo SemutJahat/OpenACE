@@ -194,7 +194,7 @@ func TestNodeInstallRejectsMissingChecksumLine(t *testing.T) {
 	in, _ := newInstaller(t, &site{archive: tarGz(t, goodEntries())})
 	in.GOARCH = "amd64" // sums only list the arm64 archive
 	err := in.Install(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "tidak ada") {
+	if err == nil || !strings.Contains(err.Error(), "no checksum") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -437,7 +437,7 @@ func TestNodeInstallTooLarge(t *testing.T) {
 	t.Cleanup(func() { maxDownload = old })
 	in, _ := newInstaller(t, &site{archive: tarGz(t, goodEntries())})
 	err := in.Install(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "lebih dari") {
+	if err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -467,7 +467,7 @@ func TestNodeInstallRealDownload(t *testing.T) {
 }
 
 // TestNodeInstallFailedHasReason polls Status while installs fail: a failed
-// state must always come with its "gagal:" log line.
+// state must always come with its "failed:" log line.
 func TestNodeInstallFailedHasReason(t *testing.T) {
 	in, _ := newInstaller(t, &site{archive: tarGz(t, goodEntries()), sum: strings.Repeat("a", 64)})
 	stop := make(chan struct{})
@@ -481,7 +481,7 @@ func TestNodeInstallFailedHasReason(t *testing.T) {
 			default:
 			}
 			st := in.Status()
-			if st.State == StateFailed && (len(st.Log) == 0 || !strings.HasPrefix(st.Log[len(st.Log)-1], "gagal:")) {
+			if st.State == StateFailed && (len(st.Log) == 0 || !strings.HasPrefix(st.Log[len(st.Log)-1], "failed:")) {
 				select {
 				case bad <- st:
 				default:

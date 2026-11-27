@@ -17,7 +17,7 @@ import (
 const DefaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
 
 // ErrNoAudio is a 2xx Gemini answer without any audio.
-var ErrNoAudio = errors.New("Gemini tidak mengembalikan audio")
+var ErrNoAudio = errors.New("Gemini did not return audio")
 
 // GeminiClient calls Gemini speech generation. The zero value works.
 type GeminiClient struct {
@@ -97,7 +97,7 @@ func (c *GeminiClient) Speak(ctx context.Context, key, model, voice string, sc S
 		} `json:"steps"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("Gemini: jawaban tidak valid: %w", err)
+		return nil, fmt.Errorf("Gemini: invalid response: %w", err)
 	}
 	var parts [][]byte
 	for _, st := range out.Steps {
@@ -107,7 +107,7 @@ func (c *GeminiClient) Speak(ctx context.Context, key, model, voice string, sc S
 			}
 			raw, err := base64.StdEncoding.DecodeString(it.Data)
 			if err != nil {
-				return nil, fmt.Errorf("Gemini: audio tidak valid: %w", err)
+				return nil, fmt.Errorf("Gemini: invalid audio: %w", err)
 			}
 			if len(raw) == 0 {
 				continue
@@ -152,7 +152,7 @@ func scrubErr(err error, key string) error {
 // anything else is "Gemini: <status> <detail>" with the key masked.
 func geminiStatusError(status int, body []byte, key string) error {
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return &APIError{Status: status, msg: "kunci Gemini ditolak"}
+		return &APIError{Status: status, msg: "the Gemini key was rejected"}
 	}
 	var v struct {
 		Error struct {
@@ -173,7 +173,7 @@ func geminiStatusError(status int, body []byte, key string) error {
 			bad = bad || d.Reason == "API_KEY_INVALID"
 		}
 		if bad {
-			return &APIError{Status: status, msg: "kunci Gemini ditolak"}
+			return &APIError{Status: status, msg: "the Gemini key was rejected"}
 		}
 	}
 	if key != "" {

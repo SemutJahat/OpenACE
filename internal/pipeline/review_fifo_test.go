@@ -28,7 +28,7 @@ func TestReadReviewRefusesFIFO(t *testing.T) {
 	}()
 	select {
 	case err := <-done:
-		if !errors.Is(err, errReviewIrregular) || err.Error() != "bukan file biasa" {
+		if !errors.Is(err, errReviewIrregular) || err.Error() != "not a regular file" {
 			t.Fatalf("readReview of a FIFO: %v", err)
 		}
 	case <-time.After(5 * time.Second):

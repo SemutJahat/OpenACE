@@ -175,7 +175,7 @@ func TestUploadRejectsFakeVideo(t *testing.T) {
 		{"clip.mp4", nil},
 	} {
 		code, body := e.uploadVideo(t, "file", c.name, c.content)
-		if code != http.StatusBadRequest || !strings.Contains(string(body), "file harus video MP4, MOV, atau WebM") {
+		if code != http.StatusBadRequest || !strings.Contains(string(body), "the file must be an MP4, MOV, or WebM video") {
 			t.Fatalf("%s: %d %s", c.name, code, body)
 		}
 		if d := uploadDirs(t, e.uploadsRoot()); len(d) != 0 {
@@ -239,7 +239,7 @@ func TestUploadTooLarge(t *testing.T) {
 	for _, n := range []int{200, 2 << 20} {
 		content := append(mp4Bytes(), bytes.Repeat([]byte{1}, n)...)
 		code, body := e.uploadVideo(t, "file", "big.mp4", content)
-		if code != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "video lebih dari 500 MiB") {
+		if code != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "the video is larger than 500 MiB") {
 			t.Fatalf("%d: %d %s", n, code, body)
 		}
 		if d := uploadDirs(t, e.uploadsRoot()); len(d) != 0 {
@@ -313,7 +313,7 @@ func TestUploadTokenSingleUse(t *testing.T) {
 	code, body := e.createWithVideos(t, research, script, []string{a.Token})
 	wantCode(t, "first", code, body, 201)
 
-	const gone = "video unggahan tidak ditemukan; unggah ulang"
+	const gone = "the uploaded video was not found; upload it again"
 	b := e.uploadOK(t, "b.mp4", mp4Bytes())
 	// An expired token is gone even while its folder is still there.
 	old := e.uploadOK(t, "c.mp4", mp4Bytes())
@@ -332,8 +332,8 @@ func TestUploadTokenSingleUse(t *testing.T) {
 		{[]string{"../" + b.Token}, gone},
 		{[]string{strings.ToUpper(b.Token)}, gone},
 		{[]string{old.Token}, gone},
-		{[]string{b.Token, b.Token}, "video referensi ganda"},
-		{[]string{b.Token, "1", "2", "3"}, "paling banyak 3 video referensi"},
+		{[]string{b.Token, b.Token}, "duplicate reference video"},
+		{[]string{b.Token, "1", "2", "3"}, "at most 3 reference videos"},
 	} {
 		code, body := e.createWithVideos(t, research, script, c.tokens)
 		if code != http.StatusBadRequest || !strings.Contains(string(body), c.msg) {

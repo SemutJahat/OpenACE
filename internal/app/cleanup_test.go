@@ -61,10 +61,10 @@ func TestRemoveProductionDirs(t *testing.T) {
 	got := removeProductionDirs(root, append([]string{inside, ""}, skipped...), survivors, &log)
 
 	if len(got) != 1 || filepath.Base(got[0]) != "p1" {
-		t.Fatalf("dihapus %v, log %q", got, log.String())
+		t.Fatalf("removed %v, log %q", got, log.String())
 	}
 	if exists(inside) {
-		t.Error("folder produksi masih ada")
+		t.Error("the production folder still exists")
 	}
 	for _, p := range []string{root, outside, target, link, inLink, keep, keepSub, viaLink, nested, shared, parent,
 		filepath.Join(keep, "f.txt"), filepath.Join(target, "f.txt"), filepath.Join(outside, "f.txt")} {
@@ -73,8 +73,8 @@ func TestRemoveProductionDirs(t *testing.T) {
 		}
 	}
 	// Every dir but the removed one and the empty one is logged as skipped.
-	if n := strings.Count(log.String(), "dilewati"); n != len(skipped) {
-		t.Errorf("%d dilewati, mau %d: %q", n, len(skipped), log.String())
+	if n := strings.Count(log.String(), "skipped"); n != len(skipped) {
+		t.Errorf("%d skipped, want %d: %q", n, len(skipped), log.String())
 	}
 }
 
@@ -91,7 +91,7 @@ func TestRemoveProductionDirsSymlinkedRoot(t *testing.T) {
 	var log bytes.Buffer
 	got := removeProductionDirs(root, []string{filepath.Join(root, "p1")}, nil, &log)
 	if len(got) != 1 || exists(p) {
-		t.Fatalf("dihapus %v, log %q", got, log.String())
+		t.Fatalf("removed %v, log %q", got, log.String())
 	}
 	if !exists(real) || !exists(root) {
 		t.Fatal("root terhapus")
@@ -103,7 +103,7 @@ func TestRemoveProductionDirsMissingRoot(t *testing.T) {
 	outside := mkdir(t, filepath.Join(base, "x"))
 	var log bytes.Buffer
 	if got := removeProductionDirs(filepath.Join(base, "productions"), []string{outside}, nil, &log); len(got) != 0 {
-		t.Fatalf("dihapus %v", got)
+		t.Fatalf("removed %v", got)
 	}
 	if !exists(outside) || log.Len() == 0 {
 		t.Fatalf("log %q", log.String())
@@ -133,27 +133,27 @@ func TestCleanupCloneProductions(t *testing.T) {
 	cleanupCloneProductions(ctx, st, root, &log)
 	for _, id := range []string{clone.ID, stray.ID} {
 		if _, err := st.GetProduction(ctx, id); err == nil {
-			t.Errorf("produksi %s masih ada", id)
+			t.Errorf("production %s still exists", id)
 		}
 	}
 	if exists(cloneDir) {
-		t.Error("folder clone masih ada")
+		t.Error("the clone folder still exists")
 	}
 	if !exists(outside) || !exists(keepDir) {
 		t.Error("folder lain terhapus")
 	}
 	if _, err := st.GetProduction(ctx, keep.ID); err != nil {
-		t.Errorf("produksi lain terhapus: %v", err)
+		t.Errorf("another production was removed: %v", err)
 	}
 	if tasks, _ := st.ListTasks(ctx, keep.ID); len(tasks) != 1 {
-		t.Errorf("tugas produksi lain: %v", tasks)
+		t.Errorf("tasks of another production: %v", tasks)
 	}
 	if !strings.Contains(log.String(), "Clone & Reproduce") {
 		t.Errorf("log %q", log.String())
 	}
 
 	if v, _ := st.GetSetting(ctx, cleanupKey); v == "" {
-		t.Fatal("kunci pembersihan belum diisi")
+		t.Fatal("the cleanup key is not set")
 	}
 
 	// The cleanup ran once: a later clone-reproduce production (a custom
@@ -166,7 +166,7 @@ func TestCleanupCloneProductions(t *testing.T) {
 		t.Errorf("kedua kali: %q", log.String())
 	}
 	if _, err := st.GetProduction(ctx, later.ID); err != nil {
-		t.Errorf("produksi baru terhapus: %v", err)
+		t.Errorf("a new production was removed: %v", err)
 	}
 	if !exists(laterDir) || !exists(keepDir) {
 		t.Error("folder lain terhapus")
@@ -203,17 +203,17 @@ func TestCleanupCloneProductionsRetriesAfterFailure(t *testing.T) {
 		t.Errorf("log %q", log.String())
 	}
 	if v, _ := st.GetSetting(ctx, cleanupKey); v != "" {
-		t.Fatalf("kunci terisi setelah gagal: %q", v)
+		t.Fatalf("the key is set after a failure: %q", v)
 	}
 	if _, err := st.GetProduction(ctx, p.ID); err != nil || !exists(dir) {
-		t.Fatalf("produksi atau folder hilang: %v", err)
+		t.Fatalf("production or folder is gone: %v", err)
 	}
 	cleanupCloneProductions(ctx, st, root, &log)
 	if _, err := st.GetProduction(ctx, p.ID); err == nil || exists(dir) {
-		t.Fatal("percobaan ulang tidak menghapus")
+		t.Fatal("the retry did not remove anything")
 	}
 	if v, _ := st.GetSetting(ctx, cleanupKey); v == "" {
-		t.Fatal("kunci belum diisi setelah berhasil")
+		t.Fatal("the key is not set after success")
 	}
 }
 
@@ -230,14 +230,14 @@ func TestCleanupCloneProductionsCustomTeamBlocks(t *testing.T) {
 	}
 	var log bytes.Buffer
 	cleanupCloneProductions(ctx, st, root, &log)
-	if !strings.Contains(log.String(), "team buatanmu") {
+	if !strings.Contains(log.String(), "you have a team") {
 		t.Errorf("log %q", log.String())
 	}
 	if _, err := st.GetProduction(ctx, p.ID); err != nil || !exists(dir) {
-		t.Fatalf("produksi team kustom terhapus: %v", err)
+		t.Fatalf("a custom-team production was removed: %v", err)
 	}
 	if v, _ := st.GetSetting(ctx, cleanupKey); v != "" {
-		t.Fatalf("kunci terisi: %q", v)
+		t.Fatalf("the key is set: %q", v)
 	}
 
 	if err := st.PutTeam(ctx, store.Doc{ID: "clone-reproduce", Data: json.RawMessage(`{"id":"clone-reproduce","name":"Clone & Reproduce","builtin":true}`)}); err != nil {
@@ -245,7 +245,7 @@ func TestCleanupCloneProductionsCustomTeamBlocks(t *testing.T) {
 	}
 	cleanupCloneProductions(ctx, st, root, &log)
 	if _, err := st.GetProduction(ctx, p.ID); err == nil || exists(dir) {
-		t.Fatal("team bawaan tidak boleh menghalangi")
+		t.Fatal("a built-in team must not block")
 	}
 }
 
@@ -260,6 +260,6 @@ func TestCleanupCloneProductionsStoreError(t *testing.T) {
 	var log bytes.Buffer
 	cleanupCloneProductions(context.Background(), st, filepath.Join(base, "productions"), &log)
 	if log.Len() == 0 {
-		t.Fatal("galat store tidak dicatat")
+		t.Fatal("the store error was not logged")
 	}
 }

@@ -88,7 +88,7 @@ type Config struct {
 	// no remotion/ project.
 	Render *render.Manager
 	// Fetch finds yt-dlp and ffmpeg for the fetch action; nil answers 400
-	// "yt-dlp belum terpasang" and reports nothing installed.
+	// "yt-dlp is not installed" and reports nothing installed.
 	Fetch *fetch.Tools
 	// Installer installs the managed yt-dlp; nil refuses the install route.
 	Installer *fetch.Installer
@@ -102,7 +102,7 @@ type Config struct {
 	// productions refuse upload tokens.
 	UploadsRoot string
 	// YouTube talks to Google for the owner's channel connection and
-	// uploads; nil makes the YouTube routes answer 503 "YouTube tidak aktif".
+	// uploads; nil makes the YouTube routes answer 503 "YouTube is not enabled".
 	YouTube *youtube.Client
 	// Desktop is set by the desktop app; nil (serve mode) turns the
 	// onboarding off and answers the home routes 404.
@@ -237,7 +237,7 @@ func (s *Server) waitProcs() {
 	select {
 	case <-done:
 	case <-time.After(procWaitLimit):
-		log.Printf("openace: render, setup Remotion atau unggahan YouTube belum berhenti setelah %s", procWaitLimit)
+		log.Printf("openace: a render, Remotion setup, or YouTube upload has not stopped after %s", procWaitLimit)
 	}
 }
 
@@ -325,7 +325,7 @@ func (s *Server) Handler() http.Handler {
 		add(s, mux)
 	}
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, "tidak ditemukan")
+		writeError(w, http.StatusNotFound, "not found")
 	})
 	mux.HandleFunc("GET /", s.static)
 	return localOnly(http.NewCrossOriginProtection().Handler(mux))
@@ -337,7 +337,7 @@ func (s *Server) Handler() http.Handler {
 func localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isLoopbackHost(r.Host) {
-			writeError(w, http.StatusForbidden, "host tidak diizinkan")
+			writeError(w, http.StatusForbidden, "host not allowed")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -407,7 +407,7 @@ func (s *Server) persistLocked(rec store.SessionRecord, sess *session.Session) s
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.cfg.Store.PutSession(ctx, rec); err != nil {
-		log.Printf("openace: simpan sesi %s: %v", rec.ID, err)
+		log.Printf("openace: save session log %s: %v", rec.ID, err)
 	}
 	s.events.publish("session", info(rec))
 	return rec
@@ -424,7 +424,7 @@ func info(r store.SessionRecord) SessionInfo {
 // one, so the UI can route on the client.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Web == nil {
-		http.Error(w, "UI belum di-build", http.StatusNotFound)
+		http.Error(w, "UI not built", http.StatusNotFound)
 		return
 	}
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
@@ -436,7 +436,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := s.cfg.Web.Open("index.html")
 	if err != nil {
-		http.Error(w, "UI belum di-build", http.StatusNotFound)
+		http.Error(w, "UI not built", http.StatusNotFound)
 		return
 	}
 	defer f.Close()
@@ -463,9 +463,9 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := dec.Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			writeError(w, http.StatusRequestEntityTooLarge, "body terlalu besar")
+			writeError(w, http.StatusRequestEntityTooLarge, "body is too large")
 		} else {
-			writeError(w, http.StatusBadRequest, "JSON tidak valid: "+err.Error())
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		}
 		return false
 	}

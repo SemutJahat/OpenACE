@@ -196,8 +196,8 @@ func TestExportZip(t *testing.T) {
 		msg  string
 	}{
 		{"/export/myspace/zip", 400, ""},
-		{"/export/facebook/zip", 404, "paket belum ada"}, // empty folder
-		{"/export/tiktok/zip", 404, "paket belum ada"},   // symlinked folder
+		{"/export/facebook/zip", 404, "package does not exist yet"}, // empty folder
+		{"/export/tiktok/zip", 404, "package does not exist yet"},   // symlinked folder
 	} {
 		code, body := e.do(t, "GET", "/api/productions/"+id+c.path, nil)
 		if code != c.code || !strings.Contains(string(body), c.msg) {
@@ -205,7 +205,7 @@ func TestExportZip(t *testing.T) {
 		}
 	}
 	id2, _ := exportProduction(t, e, "", nil)
-	if code, body := e.do(t, "GET", "/api/productions/"+id2+"/export/instagram/zip", nil); code != 404 || !strings.Contains(string(body), "paket belum ada") {
+	if code, body := e.do(t, "GET", "/api/productions/"+id2+"/export/instagram/zip", nil); code != 404 || !strings.Contains(string(body), "package does not exist yet") {
 		t.Fatalf("missing folder: %d %s", code, body)
 	}
 }
@@ -225,8 +225,8 @@ func TestSafePackageName(t *testing.T) {
 
 func TestTitleSlug(t *testing.T) {
 	for in, want := range map[string]string{
-		"":                             "produksi",
-		"!!!":                          "produksi",
+		"":                             "production",
+		"!!!":                          "production",
 		"Judul Uji: Halo Dunia!":       "judul-uji-halo-dunia",
 		"Ünïcode  Test--2":             "n-code-test-2",
 		strings.Repeat("ab", 40):       strings.Repeat("ab", 30),

@@ -10,7 +10,7 @@ import (
 	"openace/internal/tools/nodeinst"
 )
 
-const errNoInstaller = "pemasangan yt-dlp tidak tersedia di server ini"
+const errNoInstaller = "yt-dlp installation is not available on this server"
 
 func init() {
 	apiRoutes = append(apiRoutes, func(s *Server, mux *http.ServeMux) {
@@ -120,9 +120,9 @@ func (s *Server) nodeStatus(r *http.Request) nodeJSON {
 }
 
 const (
-	errNoNodeInstaller = "pemasangan Node tidak tersedia di server ini"
-	errNodeBusy        = "Node tidak bisa dipasang selama setup Remotion atau render berjalan"
-	errSetupDuringNode = "Remotion tidak bisa disiapkan selama Node dipasang; tunggu sampai selesai"
+	errNoNodeInstaller = "Node installation is not available on this server"
+	errNodeBusy        = "Node cannot be installed while Remotion setup or a render is running"
+	errSetupDuringNode = "Remotion cannot be set up while Node is being installed; wait until it finishes"
 )
 
 // installNode installs or updates the managed Node in the background, under
@@ -165,7 +165,7 @@ func (s *Server) installNode(w http.ResponseWriter, r *http.Request) {
 			s.setupMu.Unlock()
 		}()
 		if err := in.Install(s.ctx); err != nil && !errors.Is(err, nodeinst.ErrRunning) {
-			log.Printf("openace: pasang Node: %v", err)
+			log.Printf("openace: install Node: %v", err)
 		}
 	}()
 	w.WriteHeader(http.StatusAccepted)
@@ -206,7 +206,7 @@ func (s *Server) installYtDlp(w http.ResponseWriter, r *http.Request) {
 			s.setupMu.Unlock()
 		}()
 		if err := in.Install(s.ctx); err != nil && !errors.Is(err, fetch.ErrInstallRunning) {
-			log.Printf("openace: pasang yt-dlp: %v", err)
+			log.Printf("openace: install yt-dlp: %v", err)
 		}
 	}()
 	w.WriteHeader(http.StatusAccepted)

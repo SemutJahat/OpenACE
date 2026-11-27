@@ -271,7 +271,7 @@ func TestStartReportsCommandLinkError(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got.CommandLinkError, "bukan symlink") {
+	if !strings.Contains(got.CommandLinkError, "is not a symlink") {
 		t.Fatalf("commandLinkError = %q", got.CommandLinkError)
 	}
 }

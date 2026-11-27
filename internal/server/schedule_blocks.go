@@ -16,7 +16,7 @@ import (
 func (s *Server) scheduleGlobalBlock(ctx context.Context) (string, error) {
 	if lib := s.cfg.Library; lib != nil {
 		if _, err := lib.Team(ctx, catalog.TitleVideoTeam); errors.Is(err, catalog.ErrNotFound) {
-			return "team " + catalog.TitleVideoTeam + " tidak ada; jalankan ulang OpenACE untuk memulihkannya", nil
+			return "team " + catalog.TitleVideoTeam + " does not exist; restart OpenACE to restore it", nil
 		} else if err != nil {
 			return "", err
 		}

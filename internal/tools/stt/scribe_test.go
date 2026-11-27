@@ -125,12 +125,12 @@ func TestErrorNeverContainsKey(t *testing.T) {
 	defer srv.Close()
 	c := &Client{BaseURL: srv.URL}
 	_, err := c.Transcribe(context.Background(), key, "m", "", audioFile(t))
-	if err == nil || err.Error() != "kunci ElevenLabs ditolak" {
+	if err == nil || err.Error() != "the ElevenLabs key was rejected" {
 		t.Errorf("401 err = %v", err)
 	}
 	status = 422
 	_, err = c.Transcribe(context.Background(), key, "m", "", audioFile(t))
-	if err == nil || strings.Contains(err.Error(), key) || !strings.HasPrefix(err.Error(), "transkripsi gagal: 422 ") {
+	if err == nil || strings.Contains(err.Error(), key) || !strings.HasPrefix(err.Error(), "transcription failed: 422 ") {
 		t.Errorf("422 err = %v", err)
 	}
 }

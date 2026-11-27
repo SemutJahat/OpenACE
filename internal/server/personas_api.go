@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	errNoPersona      = "persona tidak ditemukan"
-	errPersonaName    = "nama wajib diisi"
-	errPersonaDescBig = "deskripsi maksimal 4000 karakter"
-	errLogoKind       = "logo harus PNG, JPEG, SVG, atau WebP"
-	errLogoBig        = "logo lebih dari 5 MB"
-	errNoPersonaRoot  = "unggahan logo belum tersedia di server ini"
+	errNoPersona      = "persona not found"
+	errPersonaName    = "name is required"
+	errPersonaDescBig = "description must be at most 4000 characters"
+	errLogoKind       = "the logo must be a PNG, JPEG, SVG, or WebP"
+	errLogoBig        = "the logo is larger than 5 MB"
+	errNoPersonaRoot  = "logo upload is not available on this server"
 	personaDescMax    = 4000
 	logoMaxBytes      = 5 << 20
 )
@@ -87,7 +87,7 @@ func personaBody(w http.ResponseWriter, r *http.Request) (store.Persona, bool) {
 	var ident masterdata.PersonaIdentity
 	if len(bytes.TrimSpace(req.Identity)) > 0 && !bytes.Equal(bytes.TrimSpace(req.Identity), []byte("null")) {
 		if err := json.Unmarshal(req.Identity, &ident); err != nil {
-			writeError(w, http.StatusBadRequest, "identitas tidak valid: "+err.Error())
+			writeError(w, http.StatusBadRequest, "invalid identity: "+err.Error())
 			return store.Persona{}, false
 		}
 	}
@@ -213,7 +213,7 @@ func (s *Server) putPersonaLogo(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, logoMaxBytes+1<<20)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "body harus multipart dengan field file")
+		writeError(w, http.StatusBadRequest, "the body must be multipart with a file field")
 		return
 	}
 	for {
@@ -270,7 +270,7 @@ func logoReadErr(err error) error {
 	if errors.As(err, &mbe) {
 		return tooLarge{errLogoBig}
 	}
-	return badInput{"unggahan tidak terbaca: " + err.Error()}
+	return badInput{"could not read the upload: " + err.Error()}
 }
 
 // writeLogo stores data as dir/name through a temp file and removes any
@@ -321,18 +321,18 @@ func (s *Server) getPersonaLogo(w http.ResponseWriter, r *http.Request) {
 	ct := logoTypes[ext]
 	dir := s.personaDir(p.ID)
 	if p.Logo == "" || ct == "" || dir == "" || p.Logo != filepath.Base(p.Logo) {
-		writeError(w, http.StatusNotFound, "logo tidak ditemukan")
+		writeError(w, http.StatusNotFound, "logo not found")
 		return
 	}
 	f, err := os.Open(filepath.Join(dir, p.Logo))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "logo tidak ditemukan")
+		writeError(w, http.StatusNotFound, "logo not found")
 		return
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		writeError(w, http.StatusNotFound, "logo tidak ditemukan")
+		writeError(w, http.StatusNotFound, "logo not found")
 		return
 	}
 	w.Header().Set("Content-Type", ct)

@@ -59,7 +59,7 @@ type Segment struct {
 func (c *Client) Transcribe(ctx context.Context, key, model, lang, file string) (Result, error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return Result{}, fmt.Errorf("transkripsi gagal: %w", err)
+		return Result{}, fmt.Errorf("transcription failed: %w", err)
 	}
 	defer f.Close()
 
@@ -79,7 +79,7 @@ func (c *Client) Transcribe(ctx context.Context, key, model, lang, file string) 
 		return Result{}, err
 	}
 	if _, err := io.Copy(part, f); err != nil {
-		return Result{}, fmt.Errorf("transkripsi gagal: %w", err)
+		return Result{}, fmt.Errorf("transcription failed: %w", err)
 	}
 	if err := mw.Close(); err != nil {
 		return Result{}, err
@@ -102,12 +102,12 @@ func (c *Client) Transcribe(ctx context.Context, key, model, lang, file string) 
 	}
 	res, err := hc.Do(req)
 	if err != nil {
-		return Result{}, fmt.Errorf("transkripsi gagal: %s", scrub(err.Error(), key))
+		return Result{}, fmt.Errorf("transcription failed: %s", scrub(err.Error(), key))
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
 	if err != nil {
-		return Result{}, fmt.Errorf("transkripsi gagal: %s", scrub(err.Error(), key))
+		return Result{}, fmt.Errorf("transcription failed: %s", scrub(err.Error(), key))
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return Result{}, statusError(res.StatusCode, data, key)
@@ -122,7 +122,7 @@ func (c *Client) Transcribe(ctx context.Context, key, model, lang, file string) 
 		} `json:"words"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return Result{}, fmt.Errorf("transkripsi gagal: jawaban tidak valid")
+		return Result{}, fmt.Errorf("transcription failed: invalid response")
 	}
 	r := Result{Language: out.Language}
 	for _, w := range out.Words {
@@ -167,10 +167,10 @@ func scrub(s, key string) string {
 }
 
 // statusError maps a non-2xx answer: 401 is the key refused; anything
-// else is "transkripsi gagal: <status> <message>" with the key masked.
+// else is "transcription failed: <status> <message>" with the key masked.
 func statusError(status int, body []byte, key string) error {
 	if status == http.StatusUnauthorized {
-		return fmt.Errorf("kunci ElevenLabs ditolak")
+		return fmt.Errorf("the ElevenLabs key was rejected")
 	}
 	var v struct {
 		Detail json.RawMessage `json:"detail"`
@@ -200,5 +200,5 @@ func statusError(status int, body []byte, key string) error {
 	if utf8.RuneCountInString(detail) > 200 {
 		detail = string([]rune(detail)[:200])
 	}
-	return fmt.Errorf("%s", strings.TrimSpace(fmt.Sprintf("transkripsi gagal: %d %s", status, detail)))
+	return fmt.Errorf("%s", strings.TrimSpace(fmt.Sprintf("transcription failed: %d %s", status, detail)))
 }

@@ -78,7 +78,7 @@ func TestAskSendsQuestion(t *testing.T) {
 	if c != 0 || f.path != "POST /agent/ask" || f.body["question"] != "mau pakai gaya apa?" {
 		t.Fatalf("exit %d path %q body %v", c, f.path, f.body)
 	}
-	if !strings.Contains(o, "pertanyaan terkirim; jawabannya akan diketik ke sesi ini") {
+	if !strings.Contains(o, "question sent; the answer will be typed into this session") {
 		t.Fatalf("stdout %q", o)
 	}
 }
@@ -111,16 +111,16 @@ func TestArtifactListAndGet(t *testing.T) {
 }
 
 func TestServerErrorExit1(t *testing.T) {
-	f := newFake(t, 409, `{"error":"tugas sudah selesai"}`)
+	f := newFake(t, 409, `{"error":"task already done"}`)
 	c, _, e := run("report", []string{"--outcome", "done"}, envFor(f.sock))
-	if c != 1 || !strings.Contains(e, "tugas sudah selesai") {
+	if c != 1 || !strings.Contains(e, "task already done") {
 		t.Fatalf("exit %d stderr %q", c, e)
 	}
 }
 
 func TestMissingEnvExit1(t *testing.T) {
 	c, _, e := run("report", []string{"--outcome", "done"}, func(string) string { return "" })
-	if c != 1 || !strings.Contains(e, "openace: bukan sesi tugas OpenACE (OPENACE_TASK kosong)") {
+	if c != 1 || !strings.Contains(e, "openace: not an OpenACE task session (OPENACE_TASK is empty)") {
 		t.Fatalf("exit %d stderr %q", c, e)
 	}
 }
@@ -176,7 +176,7 @@ func TestSkillShowAndPath(t *testing.T) {
 func TestTTSBodyAndOutput(t *testing.T) {
 	f := newFake(t, 200, `{"out":"audio/n.mp3","alignment":"audio/n.json","seconds":12.34}`)
 	c, o, e := run("tts", []string{"--in", "script/n.txt", "--out", "audio/n.mp3", "--voice", "v1", "--alignment", "audio/n.json"}, envFor(f.sock))
-	if c != 0 || strings.TrimSpace(o) != "audio/n.mp3 (12.3 dtk)" || f.path != "POST /agent/tts" {
+	if c != 0 || strings.TrimSpace(o) != "audio/n.mp3 (12.3 s)" || f.path != "POST /agent/tts" {
 		t.Fatalf("exit %d %q %q %s", c, o, f.path, e)
 	}
 	for k, v := range map[string]string{"in": "script/n.txt", "out": "audio/n.mp3", "voice": "v1", "alignment": "audio/n.json"} {
@@ -256,7 +256,7 @@ func TestAssetShowUseSave(t *testing.T) {
 	}
 	f3 := newFake(t, 200, `{"id":"a9","version":1}`)
 	c, o, e := run("asset", []string{"save", "--kind", "character", "--name", "Rina", "--description", "tokoh", "--tags", "a, b,,c", "visual/a.png", "visual/b.png"}, envFor(f3.sock))
-	if c != 0 || strings.TrimSpace(o) != "a9 v1 (draf)" || f3.path != "POST /agent/asset-save" {
+	if c != 0 || strings.TrimSpace(o) != "a9 v1 (draft)" || f3.path != "POST /agent/asset-save" {
 		t.Fatalf("exit %d %q %q %s", c, o, f3.path, e)
 	}
 	if f3.body["kind"] != "character" || f3.body["name"] != "Rina" || f3.body["description"] != "tokoh" {
@@ -504,7 +504,7 @@ func TestSaySendsProduction(t *testing.T) {
 	if _, has := f.body["task"]; has {
 		t.Fatalf("task must not be sent: %v", f.body)
 	}
-	if code, _, e := run("say", []string{"  "}, directorEnv(f.sock)); code != 2 || !strings.Contains(e, "pesan kosong") {
+	if code, _, e := run("say", []string{"  "}, directorEnv(f.sock)); code != 2 || !strings.Contains(e, "empty message") {
 		t.Fatalf("exit %d %q", code, e)
 	}
 }
@@ -527,7 +527,7 @@ func TestDirectorStatusPrintsLines(t *testing.T) {
 func TestDirectorRetryNeedsNote(t *testing.T) {
 	f := newFake(t, 204, "")
 	code, _, e := run("director", []string{"retry", "write"}, directorEnv(f.sock))
-	if code != 2 || !strings.Contains(e, "--note wajib diisi") {
+	if code != 2 || !strings.Contains(e, "--note is required") {
 		t.Fatalf("exit %d %q", code, e)
 	}
 	code, _, e = run("director", []string{"retry", "write", "--note", "perpendek"}, directorEnv(f.sock))
@@ -557,16 +557,16 @@ func TestDirectorCommandsNeedEnv(t *testing.T) {
 	f := newFake(t, 204, "")
 	for _, c := range [][]string{{"say", "halo"}, {"director", "status"}} {
 		code, _, e := run(c[0], c[1:], envFor(f.sock))
-		if code != 2 || !strings.Contains(e, "perintah ini hanya untuk Director") {
+		if code != 2 || !strings.Contains(e, "this command is only for the Director") {
 			t.Errorf("%v: exit %d %q", c, code, e)
 		}
 	}
 }
 
 func TestDirectorServerErrorExit1(t *testing.T) {
-	f := newFake(t, 403, `{"error":"sesi ini tidak berhak atas tugas tersebut"}`)
+	f := newFake(t, 403, `{"error":"this session has no rights to that task"}`)
 	code, _, e := run("director", []string{"status"}, directorEnv(f.sock))
-	if code != 1 || !strings.Contains(e, "tidak berhak") {
+	if code != 1 || !strings.Contains(e, "no rights") {
 		t.Fatalf("exit %d %q", code, e)
 	}
 }
@@ -589,7 +589,7 @@ func TestRenderProbePrintsJSON(t *testing.T) {
 }
 
 func TestExportPackRequest(t *testing.T) {
-	resp := `{"platform":"youtube-shorts","files":[{"name":"video.mp4","bytes":3}],"seconds":12.5,"srt":false,"packedAt":"2026-11-22T10:00:00Z","warnings":["alignment tidak ada, subtitles.srt tidak dibuat"]}`
+	resp := `{"platform":"youtube-shorts","files":[{"name":"video.mp4","bytes":3}],"seconds":12.5,"srt":false,"packedAt":"2026-11-22T10:00:00Z","warnings":["alignment is missing, subtitles.srt was not created"]}`
 	f := newFake(t, 200, resp)
 	code, out, e := run("export", []string{"pack", "--platform", "youtube-shorts"}, envFor(f.sock))
 	if code != 0 || f.path != "POST /agent/export-pack" {
@@ -603,7 +603,7 @@ func TestExportPackRequest(t *testing.T) {
 			t.Errorf("%s sent without its flag: %v", k, f.body)
 		}
 	}
-	if !strings.Contains(out, "\n  \"platform\": \"youtube-shorts\"") || !strings.Contains(out, "alignment tidak ada") || !strings.HasSuffix(out, "}\n") {
+	if !strings.Contains(out, "\n  \"platform\": \"youtube-shorts\"") || !strings.Contains(out, "alignment is missing") || !strings.HasSuffix(out, "}\n") {
 		t.Fatalf("not indented: %q", out)
 	}
 
@@ -626,7 +626,7 @@ func TestExportPackUsage(t *testing.T) {
 		if code != 2 {
 			t.Errorf("%v: exit %d", a, code)
 		}
-		if len(a) < 2 && !strings.Contains(e, "pemakaian: openace export pack --platform <id> [--video <file>] [--slides <glob>] [--alignment <file>]") {
+		if len(a) < 2 && !strings.Contains(e, "usage: openace export pack --platform <id> [--video <file>] [--slides <glob>] [--alignment <file>]") {
 			t.Errorf("%v: usage %q", a, e)
 		}
 	}
@@ -741,8 +741,8 @@ func TestParseVisual(t *testing.T) {
 
 func TestPrintCheck(t *testing.T) {
 	cases := map[string]string{
-		`{"status":"sudah","result":"same","entryName":"X"}`:  "sudah dianalisis: sama dengan X\n",
-		`{"status":"sudah","result":"saved","entryName":"Y"}`: "sudah dianalisis: tersimpan sebagai Y\n",
+		`{"status":"sudah","result":"same","entryName":"X"}`:  "already analyzed: same as X\n",
+		`{"status":"sudah","result":"saved","entryName":"Y"}`: "already analyzed: saved as Y\n",
 		`{"status":"baru"}`: "baru\n",
 	}
 	for in, want := range cases {
@@ -752,7 +752,7 @@ func TestPrintCheck(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	if err := printSkip([]byte(`{"name":"Z"}`), &out); err != nil || out.String() != "dilewati: sama dengan Z\n" {
+	if err := printSkip([]byte(`{"name":"Z"}`), &out); err != nil || out.String() != "skipped: same as Z\n" {
 		t.Errorf("%q %v", out.String(), err)
 	}
 }
@@ -768,11 +768,11 @@ func TestParsePlan(t *testing.T) {
 			t.Errorf("%v accepted", args)
 		}
 	}
-	if !strings.Contains(e.String(), "pemakaian: openace plan save --file plan/plan.json") {
+	if !strings.Contains(e.String(), "usage: openace plan save --file plan/plan.json") {
 		t.Errorf("usage %q", e.String())
 	}
 	f := newFake(t, 200, `{"saved":4}`)
-	if c, o, _ := run("plan", []string{"save", "--file", "plan/plan.json"}, envFor(f.sock)); c != 0 || o != "tersimpan: 4 konten\n" {
+	if c, o, _ := run("plan", []string{"save", "--file", "plan/plan.json"}, envFor(f.sock)); c != 0 || o != "saved: 4 content items\n" {
 		t.Errorf("%d %q", c, o)
 	}
 }

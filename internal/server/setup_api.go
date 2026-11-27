@@ -20,7 +20,7 @@ import (
 
 const (
 	onboardingKey  = "onboarding"
-	errDesktopOnly = "hanya di aplikasi desktop"
+	errDesktopOnly = "desktop app only"
 )
 
 // setupSteps are the onboarding steps, in display order.
@@ -77,7 +77,7 @@ func (s *Server) loadOnboarding(ctx context.Context) (onboarding, error) {
 	}
 	if raw != "" {
 		if err := json.Unmarshal([]byte(raw), &o); err != nil {
-			log.Printf("openace: status awal rusak, diulang: %v", err)
+			log.Printf("openace: setup progress is corrupt, starting over: %v", err)
 			o = onboarding{}
 		}
 	}
@@ -103,8 +103,8 @@ func (s *Server) updateOnboarding(ctx context.Context, fn func(*onboarding)) err
 }
 
 func (s *Server) onboardingFail(w http.ResponseWriter, err error) {
-	log.Printf("openace: status awal: %v", err)
-	writeError(w, http.StatusInternalServerError, "gagal menyimpan status awal")
+	log.Printf("openace: setup progress: %v", err)
+	writeError(w, http.StatusInternalServerError, "could not save the setup progress")
 }
 
 // computeSteps works out each step's status: ready when its condition holds,
@@ -205,11 +205,11 @@ func (s *Server) setupStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains(setupSteps, req.Step) {
-		writeError(w, http.StatusBadRequest, "langkah tidak dikenal")
+		writeError(w, http.StatusBadRequest, "unknown step")
 		return
 	}
 	if req.Action != "confirm" && req.Action != "skip" {
-		writeError(w, http.StatusBadRequest, "aksi tidak dikenal")
+		writeError(w, http.StatusBadRequest, "unknown action")
 		return
 	}
 	err := s.updateOnboarding(r.Context(), func(o *onboarding) {
@@ -279,7 +279,7 @@ func (s *Server) setupDismiss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains(setupSteps, req.Step) {
-		writeError(w, http.StatusBadRequest, "langkah tidak dikenal")
+		writeError(w, http.StatusBadRequest, "unknown step")
 		return
 	}
 	err := s.updateOnboarding(r.Context(), func(o *onboarding) { o.Dismissed = addOnce(o.Dismissed, req.Step) })
@@ -298,8 +298,8 @@ func (s *Server) setupHomePick(w http.ResponseWriter, r *http.Request) {
 	}
 	path, err := d.PickFolder(r.Context())
 	if err != nil {
-		log.Printf("openace: pilih folder: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membuka pemilih folder")
+		log.Printf("openace: choose folder: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not open the folder picker")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"path": path})
@@ -327,21 +327,21 @@ func (s *Server) setupHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !filepath.IsAbs(req.Path) {
-		writeError(w, http.StatusBadRequest, "folder harus berupa path absolut")
+		writeError(w, http.StatusBadRequest, "the folder must be an absolute path")
 		return
 	}
 	if s.busy() {
-		writeError(w, http.StatusConflict, "masih ada tugas berjalan")
+		writeError(w, http.StatusConflict, "tasks are still running")
 		return
 	}
 	if err := os.MkdirAll(req.Path, 0o700); err != nil {
-		log.Printf("openace: buat folder data: %v", err)
-		writeError(w, http.StatusBadRequest, "folder tidak bisa dibuat")
+		log.Printf("openace: create data folder: %v", err)
+		writeError(w, http.StatusBadRequest, "the folder could not be created")
 		return
 	}
 	if err := d.UseHome(req.Path); err != nil {
-		log.Printf("openace: ganti folder data: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal mengganti folder data")
+		log.Printf("openace: switch data folder: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not switch the data folder")
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -365,11 +365,11 @@ func (s *Server) setupSignin(w http.ResponseWriter, r *http.Request) {
 	}
 	preset, ok := agent.Find(req.AgentID)
 	if !ok || len(preset.SignIn) == 0 {
-		writeError(w, http.StatusBadRequest, "agent tidak dikenal atau tanpa perintah masuk")
+		writeError(w, http.StatusBadRequest, "unknown agent, or it has no sign-in command")
 		return
 	}
 	if path, _, _ := agent.Detect(preset); path == "" {
-		writeError(w, http.StatusBadRequest, preset.Name+" belum terpasang")
+		writeError(w, http.StatusBadRequest, preset.Name+" is not installed")
 		return
 	}
 	launch := agent.Launch{Argv: preset.SignIn}
@@ -389,7 +389,7 @@ func (s *Server) setupSignin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setupDefaultProfile(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Library == nil {
-		writeError(w, http.StatusServiceUnavailable, "pustaka peran tidak aktif")
+		writeError(w, http.StatusServiceUnavailable, "the role library is not available")
 		return
 	}
 	var req struct {
@@ -399,17 +399,17 @@ func (s *Server) setupDefaultProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.cfg.Store.GetProfile(r.Context(), req.ProfileID); errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
+		writeError(w, http.StatusNotFound, "profile not found")
 		return
 	} else if err != nil {
-		log.Printf("openace: profil bawaan: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal mengisi profil bawaan")
+		log.Printf("openace: default profiles: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not set up the default profiles")
 		return
 	}
 	n, err := s.cfg.Library.SetMissingDefaultProfile(r.Context(), req.ProfileID)
 	if err != nil {
-		log.Printf("openace: profil bawaan: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal mengisi profil bawaan")
+		log.Printf("openace: default profiles: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not set up the default profiles")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"updated": n})

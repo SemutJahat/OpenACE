@@ -20,12 +20,12 @@ func TestAgentFramesLimits(t *testing.T) {
 		code, body := e.agentCall(t, "frames", it.body(map[string]any{"in": "source/x/video.mp4", "count": n}))
 		if n == 0 {
 			// 0 means the default (8): it passes the count check.
-			if code == 400 && strings.Contains(body, "count harus") {
+			if code == 400 && strings.Contains(body, "count must") {
 				t.Fatalf("count 0: %d %s", code, body)
 			}
 			continue
 		}
-		if code != 400 || !strings.Contains(body, "count harus 1 sampai 24") {
+		if code != 400 || !strings.Contains(body, "count must be 1 to 24") {
 			t.Fatalf("count %d: %d %s", n, code, body)
 		}
 	}
@@ -44,10 +44,10 @@ func TestAgentFramesLimits(t *testing.T) {
 func TestAgentFramesWrites(t *testing.T) {
 	p, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		t.Skip("ffmpeg tidak terpasang")
+		t.Skip("ffmpeg is not installed")
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(p), "ffprobe")); err != nil {
-		t.Skip("ffprobe tidak terpasang")
+		t.Skip("ffprobe is not installed")
 	}
 	e := newProdEnv(t, map[string]string{"": sleepScript}, func(c *Config) { c.Fetch = sysFF(t) })
 	it := e.roleTask(t, "visual-analyst")
@@ -101,7 +101,7 @@ func TestAgentFramesNeedsFFmpeg(t *testing.T) {
 	it := e.roleTask(t, "visual-analyst")
 	writeProdFileBytes(t, it.dir, "source/x/video.mp4", mp4Bytes())
 	code, body := e.agentCall(t, "frames", it.body(map[string]any{"in": "source/x/video.mp4", "count": 3}))
-	if code != 400 || !strings.Contains(body, "ffmpeg belum terpasang; pasang di halaman Agent") {
+	if code != 400 || !strings.Contains(body, "ffmpeg is not installed; install it on the Agents page") {
 		t.Fatalf("no ffmpeg: %d %s", code, body)
 	}
 }

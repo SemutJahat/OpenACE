@@ -27,7 +27,7 @@ const outputFormat = "mp3_44100_128"
 const maxResponse = 64 << 20
 
 // ErrNoAlignment is a 2xx answer whose alignment is missing or empty.
-var ErrNoAlignment = errors.New("ElevenLabs tidak mengembalikan alignment")
+var ErrNoAlignment = errors.New("ElevenLabs did not return alignment")
 
 // Client calls ElevenLabs. The zero value works.
 type Client struct {
@@ -85,10 +85,10 @@ func (c *Client) Speak(ctx context.Context, key, voice, model, text string) ([]b
 	}
 	audio, err := base64.StdEncoding.DecodeString(out.Audio)
 	if err != nil {
-		return nil, Alignment{}, fmt.Errorf("ElevenLabs: audio tidak valid: %w", err)
+		return nil, Alignment{}, fmt.Errorf("ElevenLabs: invalid audio: %w", err)
 	}
 	if len(audio) == 0 {
-		return nil, Alignment{}, fmt.Errorf("ElevenLabs: audio kosong")
+		return nil, Alignment{}, fmt.Errorf("ElevenLabs: empty audio")
 	}
 	if a := out.Alignment; len(a.Characters) == 0 || len(a.Start) == 0 || len(a.End) == 0 {
 		return nil, Alignment{}, ErrNoAlignment
@@ -155,7 +155,7 @@ func (c *Client) do(ctx context.Context, method, path, key string, body []byte, 
 		return statusError(res.StatusCode, data, key)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("ElevenLabs: jawaban tidak valid: %w", err)
+		return fmt.Errorf("ElevenLabs: invalid response: %w", err)
 	}
 	return nil
 }
@@ -167,7 +167,7 @@ func (c *Client) do(ctx context.Context, method, path, key string, body []byte, 
 // echoed it.
 func statusError(status int, body []byte, key string) error {
 	if status == http.StatusUnauthorized {
-		return &APIError{Status: status, msg: "kunci ElevenLabs ditolak"}
+		return &APIError{Status: status, msg: "the ElevenLabs key was rejected"}
 	}
 	var v struct {
 		Detail json.RawMessage `json:"detail"`

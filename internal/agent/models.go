@@ -55,7 +55,7 @@ func ListModels(ctx context.Context, p Preset) (models []Model, source string, e
 	}
 	path, lerr := exec.LookPath(p.ModelList[0])
 	if lerr != nil {
-		return nil, "cli", fmt.Errorf("%s tidak ditemukan di PATH", p.ModelList[0])
+		return nil, "cli", fmt.Errorf("%s not found in PATH", p.ModelList[0])
 	}
 	cctx, cancel := context.WithTimeout(ctx, modelListTimeout)
 	defer cancel()
@@ -65,7 +65,7 @@ func ListModels(ctx context.Context, p Preset) (models []Model, source string, e
 	out, rerr := cmd.Output()
 	if rerr != nil {
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
-			return nil, "cli", fmt.Errorf("daftar model tidak keluar dalam %d detik", int(modelListTimeout/time.Second))
+			return nil, "cli", fmt.Errorf("the model list did not appear within %d seconds", int(modelListTimeout/time.Second))
 		}
 		var exitErr *exec.ExitError
 		if errors.As(rerr, &exitErr) {
@@ -74,11 +74,11 @@ func ListModels(ctx context.Context, p Preset) (models []Model, source string, e
 					if r := []rune(line); len(r) > 200 {
 						line = string(r[:200])
 					}
-					return nil, "cli", fmt.Errorf("gagal mengambil daftar model: %w: %s", rerr, line)
+					return nil, "cli", fmt.Errorf("could not fetch the model list: %w: %s", rerr, line)
 				}
 			}
 		}
-		return nil, "cli", fmt.Errorf("gagal mengambil daftar model: %w", rerr)
+		return nil, "cli", fmt.Errorf("could not fetch the model list: %w", rerr)
 	}
 	return ParseModels(string(out)), "cli", nil
 }

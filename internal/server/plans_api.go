@@ -252,19 +252,19 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !validDate(req.StartDate) {
-		bad("tanggal mulai harus berformat YYYY-MM-DD")
+		bad("start date must be formatted YYYY-MM-DD")
 		return
 	}
 	if req.StartDate < planToday() {
-		bad("tanggal mulai tidak boleh sebelum hari ini")
+		bad("start date must not be before today")
 		return
 	}
 	switch {
 	case req.Days < 1 || req.Days > 31:
-		bad("jumlah hari harus 1 sampai 31")
+		bad("number of days must be 1 to 31")
 		return
 	case req.PerDay < 1 || req.PerDay > 5:
-		bad("konten per hari harus 1 sampai 5")
+		bad("per day must be 1 to 5")
 		return
 	}
 	switch req.GenerateMode {
@@ -272,21 +272,21 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		req.GenerateDaysBefore = 0
 	case planModeBefore:
 		if req.GenerateDaysBefore < 1 || req.GenerateDaysBefore > 30 {
-			bad("jumlah hari sebelum harus 1 sampai 30")
+			bad("days before the date must be 1 to 30")
 			return
 		}
 	default:
-		bad("waktu generate harus now atau before")
+		bad("when to make the content must be now or before")
 		return
 	}
 	if utf8.RuneCountInString(req.Direction) > 2000 {
-		bad("arahan tambahan maksimal 2000 karakter")
+		bad("direction must be at most 2000 characters")
 		return
 	}
 
 	tpl, err := lib.Team(ctx, catalog.PlannerTeam)
 	if errors.Is(err, catalog.ErrNotFound) {
-		writeError(w, http.StatusConflict, "team "+catalog.PlannerTeam+" tidak ada; jalankan ulang OpenACE untuk memulihkannya")
+		writeError(w, http.StatusConflict, "team "+catalog.PlannerTeam+" does not exist; restart OpenACE to restore it")
 		return
 	} else if err != nil {
 		fail(err)
@@ -305,7 +305,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	auto := req.AutoEnabled == nil || *req.AutoEnabled
 	root, err := productionsRoot()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "folder produksi: "+err.Error())
+		writeError(w, http.StatusInternalServerError, "production folder: "+err.Error())
 		return
 	}
 
@@ -318,7 +318,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	var plan store.ContentPlan
 	in := pipeline.NewProduction{
 		Kind: catalog.PlanKind, Language: "id", TeamID: tpl.ID, Roles: map[string]string{catalog.PlannerRole: profile}, Root: root,
-		Title: fmt.Sprintf("Rencana konten: %s, %s–%s", persona.Name, req.StartDate, end),
+		Title: fmt.Sprintf("Content plan: %s, %s–%s", persona.Name, req.StartDate, end),
 		Brief: planBrief(persona, cw, vs, req.StartDate, end, req.PerDay, direction),
 		Prepare: func(ctx context.Context, p store.Production) error {
 			titles, err := st.PersonaPlanTitles(ctx, persona.ID, "", 200)
@@ -374,11 +374,11 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 const (
-	errPlanItemGone   = "konten tidak ditemukan"
-	errPlanItemLocked = "konten ini sudah di-generate"
-	errPlanGone       = "rencana tidak ditemukan"
-	errPlanJobGone    = "rencana untuk job ini sudah dihapus"
-	errPlanLocked     = "ada konten rencana ini yang sudah di-generate"
+	errPlanItemGone   = "content not found"
+	errPlanItemLocked = "this content has already been generated"
+	errPlanGone       = "plan not found"
+	errPlanJobGone    = "the plan for this job has been deleted"
+	errPlanLocked     = "some content of this plan has already been generated"
 	planMaxSpanDays   = 62
 )
 
@@ -412,7 +412,7 @@ type planItemJSON struct {
 	ScheduleError string `json:"scheduleError"`
 	DueDate       string `json:"dueDate"`
 	// ScheduleErrorStored is true when the error is the stored one (the web
-	// offers Coba lagi only then), not a live blocker.
+	// offers Retry only then), not a live blocker.
 	ScheduleErrorStored bool `json:"scheduleErrorStored"`
 }
 
@@ -549,11 +549,11 @@ func (s *Server) listPlanItems(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, to := q.Get("from"), q.Get("to")
 	if !validDate(from) || !validDate(to) {
-		writeError(w, http.StatusBadRequest, "from dan to harus berformat YYYY-MM-DD")
+		writeError(w, http.StatusBadRequest, "from and to must be formatted YYYY-MM-DD")
 		return
 	}
 	if from > to || addDays(from, planMaxSpanDays-1) < to {
-		writeError(w, http.StatusBadRequest, "rentang tanggal maksimal 62 hari")
+		writeError(w, http.StatusBadRequest, "date range must be at most 62 days")
 		return
 	}
 	ctx := r.Context()
@@ -655,7 +655,7 @@ func (s *Server) patchPlanItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const errPlanItemProduced = "item ini sudah diproduksi"
+const errPlanItemProduced = "this item has already been produced"
 
 // startPlanItem turns an item into a Judul ke Video production: the body of
 // the manual button and of the scheduler. A lost race against another start
@@ -694,7 +694,7 @@ func (s *Server) startPlanItem(ctx context.Context, it store.PlanItem, plan stor
 					return gerr
 				}
 				if !pv.canReproduce(cur) {
-					err = fmt.Errorf("%w: item sudah diproduksi", store.ErrConflict)
+					err = fmt.Errorf("%w: item has already been produced", store.ErrConflict)
 				} else {
 					err = st.RelinkPlanItemProduction(ctx, it.ID, it.ProductionID, p.ID)
 				}
@@ -853,7 +853,7 @@ func (s *Server) validatePlanRoles(ctx context.Context, in map[string]string) (m
 	}
 	tpl, err := lib.Team(ctx, catalog.TitleVideoTeam)
 	if errors.Is(err, catalog.ErrNotFound) {
-		return nil, http.StatusConflict, "team " + catalog.TitleVideoTeam + " tidak ada; jalankan ulang OpenACE untuk memulihkannya"
+		return nil, http.StatusConflict, "team " + catalog.TitleVideoTeam + " does not exist; restart OpenACE to restore it"
 	} else if err != nil {
 		return nil, http.StatusInternalServerError, err.Error()
 	}
@@ -863,13 +863,13 @@ func (s *Server) validatePlanRoles(ctx context.Context, in map[string]string) (m
 	}
 	for role, id := range in {
 		if !known[role] {
-			return nil, http.StatusBadRequest, "peran " + role + " tidak ada di team " + catalog.TitleVideoTeam
+			return nil, http.StatusBadRequest, "role " + role + " is not in team " + catalog.TitleVideoTeam
 		}
 		if id = strings.TrimSpace(id); id == "" {
 			continue
 		}
 		if _, err := s.cfg.Store.GetProfile(ctx, id); errors.Is(err, store.ErrNotFound) {
-			return nil, http.StatusBadRequest, "profil untuk peran " + role + " tidak ditemukan"
+			return nil, http.StatusBadRequest, "profile for role " + role + " not found"
 		} else if err != nil {
 			return nil, http.StatusInternalServerError, err.Error()
 		}
@@ -892,7 +892,7 @@ func (s *Server) patchPlan(w http.ResponseWriter, r *http.Request) {
 	fail := func(err error) { writeError(w, http.StatusInternalServerError, err.Error()) }
 	plan, err := st.GetPlan(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "rencana tidak ditemukan")
+		writeError(w, http.StatusNotFound, "plan not found")
 		return
 	} else if err != nil {
 		fail(err)
@@ -912,7 +912,7 @@ func (s *Server) patchPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	plan, err = st.UpdatePlanSchedule(ctx, plan.ID, auto, roles)
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "rencana tidak ditemukan")
+		writeError(w, http.StatusNotFound, "plan not found")
 		return
 	} else if err != nil {
 		fail(err)
@@ -944,7 +944,7 @@ func (s *Server) retryItemSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, errPlanItemGone)
 		return
 	case errors.Is(err, store.ErrConflict):
-		writeError(w, http.StatusConflict, "konten ini sudah di-generate")
+		writeError(w, http.StatusConflict, "this content has already been generated")
 		return
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -981,7 +981,7 @@ func (s *Server) putScheduleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Parallel < 1 || req.Parallel > 5 {
-		writeError(w, http.StatusBadRequest, "produksi terjadwal bersamaan harus 1 sampai 5")
+		writeError(w, http.StatusBadRequest, "scheduled productions at the same time must be 1 to 5")
 		return
 	}
 	if err := s.cfg.Store.PutSetting(r.Context(), "schedule.parallel", strconv.Itoa(req.Parallel)); err != nil {

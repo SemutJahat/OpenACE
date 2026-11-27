@@ -23,10 +23,10 @@ const (
 	framesDefault = 8
 	framesMax     = 24
 
-	errFramesCount = "count harus 1 sampai 24"
-	errFramesExt   = "file harus berekstensi mp4, mov, atau webm"
-	errFramesDir   = "video harus berada di dalam sebuah folder"
-	errFramesNoFF  = "ffmpeg belum terpasang; pasang di halaman Agent"
+	errFramesCount = "count must be 1 to 24"
+	errFramesExt   = "the file must have the extension mp4, mov, or webm"
+	errFramesDir   = "the video must be inside a folder"
+	errFramesNoFF  = "ffmpeg is not installed; install it on the Agents page"
 )
 
 var framesExts = map[string]bool{"mp4": true, "mov": true, "webm": true}
@@ -50,7 +50,7 @@ type agentFramesResult struct {
 func (s *Server) agentFrames(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in framesRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(r.Context(), b, "frames", skillVisual)
@@ -162,14 +162,14 @@ func (s *Server) framesInto(ctx, lctx context.Context, t store.Task, p store.Pro
 	defer root.Close()
 	dst := filepath.Join(parent, name)
 	// The old frames move aside first, so a failed rename loses nothing.
-	old := dst + ".lama"
+	old := dst + ".lama" // swap folder; name kept from before the English pass
 	if err := root.RemoveAll(old); err != nil {
 		return nil, err
 	}
 	hadOld := true
 	if err := root.Rename(dst, old); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			return nil, badInput{"folder frame lama tidak bisa diganti: " + filepath.ToSlash(dst)}
+			return nil, badInput{"the old frames folder could not be replaced: " + filepath.ToSlash(dst)}
 		}
 		hadOld = false
 	}
@@ -198,7 +198,7 @@ func mkdirInProduction(p store.Production, dir string) error {
 	}
 	defer root.Close()
 	if err := root.MkdirAll(dir, 0o755); err != nil {
-		return badInput{"folder hasil tidak bisa dibuat: " + filepath.ToSlash(dir)}
+		return badInput{"the output folder could not be created: " + filepath.ToSlash(dir)}
 	}
 	return nil
 }

@@ -136,18 +136,18 @@ func (t Team) Validate(roleExists func(string) bool) error {
 	seen := map[string]bool{}
 	for _, s := range t.Stages {
 		if s.ID == "" {
-			return fmt.Errorf("tahap tanpa ID")
+			return fmt.Errorf("stage without an ID")
 		}
 		if seen[s.ID] {
-			return fmt.Errorf("ID tahap ganda: %s", s.ID)
+			return fmt.Errorf("duplicate stage ID: %s", s.ID)
 		}
 		seen[s.ID] = true
 		if roleExists != nil && !roleExists(s.Role) {
-			return fmt.Errorf("tahap %s memakai peran tidak dikenal: %s", s.ID, s.Role)
+			return fmt.Errorf("stage %s uses an unknown role: %s", s.ID, s.Role)
 		}
 		for _, o := range s.Outputs {
 			if !validOutput(o) {
-				return fmt.Errorf("tahap %s punya pola output tidak sah: %q (harus pola glob yang sah, relatif ke folder produksi, tanpa spasi di tepi dan tanpa ..)", s.ID, o)
+				return fmt.Errorf("stage %s has an invalid output pattern: %q (it must be a valid glob, relative to the production folder, with no leading or trailing spaces and no ..)", s.ID, o)
 			}
 		}
 	}
@@ -155,7 +155,7 @@ func (t Team) Validate(roleExists func(string) bool) error {
 	for _, s := range t.Stages {
 		for _, a := range s.After {
 			if !seen[a] {
-				return fmt.Errorf("tahap %s menunjuk tahap yang tidak ada: %s", s.ID, a)
+				return fmt.Errorf("stage %s points to a stage that does not exist: %s", s.ID, a)
 			}
 		}
 		after[s.ID] = s.After
@@ -169,7 +169,7 @@ func (t Team) Validate(roleExists func(string) bool) error {
 	visit = func(id string) error {
 		switch state[id] {
 		case visiting:
-			return fmt.Errorf("siklus pada tahap %s", id)
+			return fmt.Errorf("cycle at stage %s", id)
 		case done:
 			return nil
 		}

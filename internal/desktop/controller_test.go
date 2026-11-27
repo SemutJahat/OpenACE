@@ -190,7 +190,7 @@ func TestUseHomeRefusedWhileBusy(t *testing.T) {
 	if err := c.UseHome(t.TempDir()); !errors.Is(err, ErrBusy) {
 		t.Fatalf("UseHome err = %v, want ErrBusy", err)
 	}
-	if ErrBusy.Error() != "masih ada tugas berjalan" {
+	if ErrBusy.Error() != "tasks are still running" {
 		t.Fatalf("ErrBusy = %q", ErrBusy)
 	}
 	c.wait()

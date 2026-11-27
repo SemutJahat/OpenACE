@@ -21,7 +21,7 @@ var (
 	ttIDRe     = regexp.MustCompile(`^\d+$`)
 	igCodeRe   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	sha256Re   = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
-	errBadMeta = errors.New("meta.json tidak dikenali")
+	errBadMeta = errors.New("unrecognized meta.json")
 )
 
 // SourceKeyFromURL turns an accepted video link into its source key. Short

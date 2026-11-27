@@ -17,8 +17,8 @@ import (
 var scheduleEvery = time.Minute
 
 const (
-	scheduleBannerBlocked = "Jadwal otomatis tertahan: "
-	scheduleBannerFailed  = "Jadwal otomatis galat: "
+	scheduleBannerBlocked = "Auto schedule blocked: "
+	scheduleBannerFailed  = "Auto schedule error: "
 )
 
 // scheduleDue reports whether the item is due today. Mode now has no due
@@ -176,7 +176,7 @@ func (s *Server) scheduleTick(ctx context.Context) error {
 			}
 			s.publishPlan(it.PlanID, false)
 		case http.StatusServiceUnavailable:
-			log.Printf("openace: jadwal otomatis: mesin belum siap: %s", msg)
+			log.Printf("openace: auto schedule: engine not ready: %s", msg)
 			return nil
 		default:
 			// An item deleted between the pick and the start is a skip.
@@ -194,7 +194,7 @@ func (s *Server) scheduleTick(ctx context.Context) error {
 func (s *Server) runSchedule(ctx context.Context) {
 	tick := func() {
 		if err := s.scheduleTick(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("openace: jadwal otomatis: %v", err)
+			log.Printf("openace: auto schedule: %v", err)
 			s.setScheduleBanner(scheduleBannerFailed + err.Error())
 		}
 	}

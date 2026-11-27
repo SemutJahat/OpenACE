@@ -49,7 +49,7 @@ func TestCheckTags(t *testing.T) {
 	bad := Script{Lines: []ScriptLine{{Text: "Wah <excited> keren"}}}
 	err := CheckTags(bad)
 	var ie InputError
-	if !errors.As(err, &ie) || err.Error() != "tag tidak dikenal: <excited>" {
+	if !errors.As(err, &ie) || err.Error() != "unknown tag: <excited>" {
 		t.Fatalf("%v", err)
 	}
 }

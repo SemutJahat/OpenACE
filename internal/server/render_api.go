@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	errNoRender   = "Remotion tidak tersedia di server ini"
-	errRenderBusy = "render sedang berjalan atau mengantre; tunggu sampai selesai lalu siapkan ulang"
-	errClosing    = "server sedang berhenti"
+	errNoRender   = "Remotion is not available on this server"
+	errRenderBusy = "a render is running or queued; wait for it to finish, then set up again"
+	errClosing    = "the server is shutting down"
 	// errRenderDuringSetup answers a render asked for while setup runs.
-	errRenderDuringSetup = "setup Remotion sedang berjalan; tunggu sampai selesai lalu ulangi render"
+	errRenderDuringSetup = "Remotion setup is running; wait for it to finish, then render again"
 	// errRenderDuringNode answers a render asked for while Node installs.
-	errRenderDuringNode = "Node sedang dipasang; tunggu sampai selesai lalu ulangi render"
+	errRenderDuringNode = "Node is being installed; wait for it to finish, then render again"
 )
 
 func init() {

@@ -55,11 +55,11 @@ func TestCreatePlanScheduleFields(t *testing.T) {
 	}
 
 	code, body = create(map[string]any{"roles": map[string]string{"tukang": other}})
-	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "peran tukang tidak ada di team judul-ke-video" {
+	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "role tukang is not in team judul-ke-video" {
 		t.Fatalf("bad role: %d %s", code, body)
 	}
 	code, body = create(map[string]any{"roles": map[string]string{"animator": "nope"}})
-	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "profil untuk peran animator tidak ditemukan" {
+	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "profile for role animator not found" {
 		t.Fatalf("bad profile: %d %s", code, body)
 	}
 }
@@ -90,11 +90,11 @@ func TestPatchPlanSchedule(t *testing.T) {
 	}
 
 	code, body = e.do(t, "PATCH", url, map[string]any{"roles": map[string]string{"tukang": other}})
-	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "peran tukang tidak ada di team judul-ke-video" {
+	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "role tukang is not in team judul-ke-video" {
 		t.Fatalf("bad role: %d %s", code, body)
 	}
 	code, body = e.do(t, "PATCH", url, map[string]any{"roles": map[string]string{"animator": "nope"}})
-	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "profil untuk peran animator tidak ditemukan" {
+	if r := decode[schedPlanResp](t, body); code != 400 || r.Error != "profile for role animator not found" {
 		t.Fatalf("bad profile: %d %s", code, body)
 	}
 	if code, body := e.do(t, "PATCH", "/api/plans/nope", map[string]any{"autoEnabled": true}); code != 404 {
@@ -117,7 +117,7 @@ func TestRetrySchedule(t *testing.T) {
 	}
 	e.tick(t)
 	code, body = e.do(t, "POST", "/api/plan-items/"+items[0].ID+"/retry-schedule", nil)
-	if r := decode[schedItemResp](t, body); code != 409 || r.Error != "konten ini sudah di-generate" {
+	if r := decode[schedItemResp](t, body); code != 409 || r.Error != "this content has already been generated" {
 		t.Fatalf("produced: %d %s", code, body)
 	}
 	if code, body := e.do(t, "POST", "/api/plan-items/nope/retry-schedule", nil); code != 404 {
@@ -197,7 +197,7 @@ func TestPlanItemScheduleJSON(t *testing.T) {
 	if err := st.DeleteProfile(ctx, gone); err != nil {
 		t.Fatal(err)
 	}
-	want := "profil untuk peran animator tidak ditemukan"
+	want := "profile for role animator not found"
 	if r := get(bad.ID); r.ScheduleState != "error" || r.ScheduleError != want || r.ScheduleErrorStored {
 		t.Fatalf("bad: %+v", r)
 	}
@@ -244,13 +244,13 @@ func TestScheduleSettings(t *testing.T) {
 	}
 	for _, n := range []int{0, 6} {
 		code, body = e.do(t, "PUT", "/api/settings/schedule", map[string]any{"parallel": n})
-		if r := decode[resp](t, body); code != 400 || r.Error != "produksi terjadwal bersamaan harus 1 sampai 5" {
+		if r := decode[resp](t, body); code != 400 || r.Error != "scheduled productions at the same time must be 1 to 5" {
 			t.Fatalf("%d: %d %s", n, code, body)
 		}
 	}
-	e.srv.setScheduleBanner("Jadwal otomatis tertahan: x")
+	e.srv.setScheduleBanner("Auto schedule blocked: x")
 	_, body = e.do(t, "GET", "/api/settings/schedule", nil)
-	if r := decode[resp](t, body); r.Block != "Jadwal otomatis tertahan: x" {
+	if r := decode[resp](t, body); r.Block != "Auto schedule blocked: x" {
 		t.Fatalf("block: %s", body)
 	}
 }

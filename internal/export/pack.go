@@ -13,11 +13,11 @@ import (
 )
 
 var (
-	ErrTooLong       = errors.New("video melebihi batas durasi")
-	ErrNeedVideo     = errors.New("paket butuh video")
-	ErrNoMedia       = errors.New("tidak ada video atau slide untuk dipaketkan")
-	ErrTooManySlides = errors.New("terlalu banyak slide")
-	ErrNotRegular    = errors.New("folder paket berisi file yang bukan file biasa")
+	ErrTooLong       = errors.New("video exceeds the duration limit")
+	ErrNeedVideo     = errors.New("the package needs a video")
+	ErrNoMedia       = errors.New("no video or slides to pack")
+	ErrTooManySlides = errors.New("too many slides")
+	ErrNotRegular    = errors.New("the package folder contains a file that is not a regular file")
 )
 
 const (
@@ -63,7 +63,7 @@ func (e sentinel) Unwrap() error { return e.err }
 type notRegularError struct{ name string }
 
 func (e notRegularError) Error() string {
-	return "folder paket berisi " + e.name + " yang bukan file biasa"
+	return "the package folder contains " + e.name + ", which is not a regular file"
 }
 func (e notRegularError) Unwrap() error { return ErrNotRegular }
 
@@ -72,12 +72,12 @@ func (e notRegularError) Unwrap() error { return ErrNotRegular }
 // last so a failed pack never leaves a manifest claiming success.
 func Pack(dir *os.Root, platform string, post Post, m Media, now time.Time) (Manifest, error) {
 	if !KnownPlatform(platform) {
-		return Manifest{}, fmt.Errorf("platform %q tidak dikenal", platform)
+		return Manifest{}, fmt.Errorf("unknown platform %q", platform)
 	}
 	hasVideo := m.Video != ""
 	if platform == "youtube-shorts" {
 		if !hasVideo {
-			return Manifest{}, sentinel{"paket youtube-shorts butuh video", ErrNeedVideo}
+			return Manifest{}, sentinel{"the youtube-shorts package needs a video", ErrNeedVideo}
 		}
 		m.Slides = nil
 	}
@@ -85,10 +85,10 @@ func Pack(dir *os.Root, platform string, post Post, m Media, now time.Time) (Man
 		return Manifest{}, ErrNoMedia
 	}
 	if len(m.Slides) > maxSlides {
-		return Manifest{}, fmt.Errorf("%w: %d slide, maksimal %d", ErrTooManySlides, len(m.Slides), maxSlides)
+		return Manifest{}, fmt.Errorf("%w: %d slides, at most %d", ErrTooManySlides, len(m.Slides), maxSlides)
 	}
 	if hasVideo && m.VideoSeconds > MaxSeconds(platform) {
-		return Manifest{}, sentinel{fmt.Sprintf("video %s detik melebihi batas %s %s detik",
+		return Manifest{}, sentinel{fmt.Sprintf("video %s seconds exceeds the %s limit of %s seconds",
 			fmtSec(m.VideoSeconds), platform, fmtSec(MaxSeconds(platform))), ErrTooLong}
 	}
 	if err := Validate(platform, post); err != nil {
@@ -108,10 +108,10 @@ func Pack(dir *os.Root, platform string, post Post, m Media, now time.Time) (Man
 	for _, s := range sources {
 		st, err := os.Stat(s)
 		if err != nil {
-			return Manifest{}, fmt.Errorf("sumber media tidak bisa dibaca: %w", err)
+			return Manifest{}, fmt.Errorf("media source cannot be read: %w", err)
 		}
 		if !st.Mode().IsRegular() {
-			return Manifest{}, fmt.Errorf("sumber media %s bukan file biasa", s)
+			return Manifest{}, fmt.Errorf("media source %s is not a regular file", s)
 		}
 	}
 	stale, err := listPackage(dir)
@@ -125,7 +125,7 @@ func Pack(dir *os.Root, platform string, post Post, m Media, now time.Time) (Man
 			continue
 		}
 		if err := dir.Remove(name); err != nil {
-			return Manifest{}, fmt.Errorf("hapus %s: %w", name, err)
+			return Manifest{}, fmt.Errorf("delete %s: %w", name, err)
 		}
 	}
 	if hasVideo {
@@ -211,11 +211,11 @@ func listPackage(dir *os.Root) ([]string, error) {
 func writeFile(dir *os.Root, name string, data []byte) error {
 	f, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return fmt.Errorf("tulis %s: %w", name, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	if _, err := f.Write(data); err != nil {
 		f.Close()
-		return fmt.Errorf("tulis %s: %w", name, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return f.Close()
 }
@@ -223,16 +223,16 @@ func writeFile(dir *os.Root, name string, data []byte) error {
 func copyInto(dir *os.Root, name, src string) error {
 	in, err := os.Open(src)
 	if err != nil {
-		return fmt.Errorf("buka sumber media: %w", err)
+		return fmt.Errorf("open media source: %w", err)
 	}
 	defer in.Close()
 	out, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
-		return fmt.Errorf("tulis %s: %w", name, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	if _, err := io.Copy(out, in); err != nil {
 		out.Close()
-		return fmt.Errorf("salin %s: %w", name, err)
+		return fmt.Errorf("copy %s: %w", name, err)
 	}
 	return out.Close()
 }

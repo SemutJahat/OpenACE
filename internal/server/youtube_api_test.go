@@ -305,7 +305,7 @@ func TestYouTubeDisabled503(t *testing.T) {
 	e := ytEnv(t, nil)
 	for _, r := range [][2]string{{"GET", "/api/youtube"}, {"POST", "/api/youtube/connect"}, {"GET", "/api/youtube/callback"}} {
 		code, body := e.do(t, r[0], r[1], nil)
-		if code != 503 || !strings.Contains(string(body), "YouTube tidak aktif") {
+		if code != 503 || !strings.Contains(string(body), "YouTube is not enabled") {
 			t.Fatalf("%v: %d %s", r, code, body)
 		}
 	}
@@ -325,7 +325,7 @@ func TestYouTubeClientValidation(t *testing.T) {
 			t.Fatalf("%v: %d %s", body, code, b)
 		}
 	}
-	if code, b := e.do(t, "POST", "/api/youtube/connect", nil); code != 409 || !strings.Contains(string(b), "isi OAuth client YouTube dulu") {
+	if code, b := e.do(t, "POST", "/api/youtube/connect", nil); code != 409 || !strings.Contains(string(b), "set the YouTube OAuth client first") {
 		t.Fatalf("connect without client: %d %s", code, b)
 	}
 	e.seedYTToken(t)
@@ -421,7 +421,7 @@ func TestYouTubeConnectFlow(t *testing.T) {
 	cb := url.Values{"state": {q.Get("state")}, "code": {testCode}}
 	code, ct, page := e.callback(t, cb)
 	if code != 200 || ct != "text/html; charset=utf-8" ||
-		!strings.Contains(page, "YouTube tersambung ke kanal Kanal &lt;Uji&gt; &amp; Co. Tab ini boleh ditutup.") {
+		!strings.Contains(page, "YouTube connected to channel Kanal &lt;Uji&gt; &amp; Co. You can close this tab.") {
 		t.Fatalf("callback %d %q %s", code, ct, page)
 	}
 	if g.redirect != wantRedirect {
@@ -450,7 +450,7 @@ func TestYouTubeConnectFlow(t *testing.T) {
 
 	// The same callback again: refused, token untouched.
 	code, _, page = e.callback(t, cb)
-	if code != 400 || !strings.Contains(page, "state tidak dikenal atau kedaluwarsa") {
+	if code != 400 || !strings.Contains(page, "unknown or expired state") {
 		t.Fatalf("replay %d %s", code, page)
 	}
 	raw2, at2, err := e.st.GetCredential(ctx, "youtube-token")
@@ -496,7 +496,7 @@ func TestYouTubeCallbackExpiredState(t *testing.T) {
 	}
 	e.srv.oauth.mu.Unlock()
 	code, ct, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}})
-	if code != 400 || ct != "text/html; charset=utf-8" || !strings.Contains(page, "state tidak dikenal atau kedaluwarsa") {
+	if code != 400 || ct != "text/html; charset=utf-8" || !strings.Contains(page, "unknown or expired state") {
 		t.Fatalf("%d %q %s", code, ct, page)
 	}
 	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
@@ -507,7 +507,7 @@ func TestYouTubeCallbackExpiredState(t *testing.T) {
 	for range 8 {
 		e.connect(t, "")
 	}
-	if _, _, page := e.callback(t, url.Values{"state": {first}, "code": {"x"}}); !strings.Contains(page, "state tidak dikenal atau kedaluwarsa") {
+	if _, _, page := e.callback(t, url.Values{"state": {first}, "code": {"x"}}); !strings.Contains(page, "unknown or expired state") {
 		t.Fatalf("oldest state kept: %s", page)
 	}
 	e.srv.oauth.mu.Lock()
@@ -524,14 +524,14 @@ func TestYouTubeCallbackGoogleError(t *testing.T) {
 	e.setYTClient(t)
 	q := e.connect(t, "")
 	code, ct, page := e.callback(t, url.Values{"state": {q.Get("state")}, "error": {"access_denied"}})
-	if code != 400 || ct != "text/html; charset=utf-8" || !strings.Contains(page, "Google menolak: access_denied") {
+	if code != 400 || ct != "text/html; charset=utf-8" || !strings.Contains(page, "Google refused: access_denied") {
 		t.Fatalf("%d %q %s", code, ct, page)
 	}
 	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
 		t.Fatalf("token stored: %v", err)
 	}
 	// The state was spent.
-	if _, _, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}}); !strings.Contains(page, "state tidak dikenal atau kedaluwarsa") {
+	if _, _, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}}); !strings.Contains(page, "unknown or expired state") {
 		t.Fatalf("state reusable: %s", page)
 	}
 	// Dynamic text is escaped.
@@ -555,7 +555,7 @@ func TestYouTubeCallbackMissingUploadScope(t *testing.T) {
 	g.mu.Unlock()
 	code, ct, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}})
 	if code != 400 || ct != "text/html; charset=utf-8" ||
-		!strings.Contains(page, "Izin unggah YouTube tidak diberikan. Sambungkan ulang dan centang izin untuk mengelola video YouTube.") {
+		!strings.Contains(page, "YouTube upload permission was not granted. Reconnect and check the permission to manage YouTube videos.") {
 		t.Fatalf("%d %q %s", code, ct, page)
 	}
 	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
@@ -764,16 +764,16 @@ func TestUploadPackageChecks(t *testing.T) {
 		code    int
 		message string
 	}{
-		{"no title.txt", map[string]string{"title.txt": "-"}, 409, "paket youtube-shorts belum lengkap: title.txt"},
-		{"no description.txt", map[string]string{"description.txt": "-"}, 409, "paket youtube-shorts belum lengkap: description.txt"},
-		{"no tags.txt", map[string]string{"tags.txt": "-"}, 409, "paket youtube-shorts belum lengkap: tags.txt"},
-		{"no files.json", map[string]string{"files.json": "-"}, 409, "paket youtube-shorts belum ada"},
-		{"bad title", map[string]string{"title.txt": "a<b"}, 400, "paket youtube-shorts tidak sah: title tidak boleh berisi"},
-		{"empty title", map[string]string{"title.txt": ""}, 400, "title wajib diisi"},
-		{"long title", map[string]string{"title.txt": strings.Repeat("a", 101)}, 400, "title lebih dari 100 karakter"},
-		{"bad tag", map[string]string{"tags.txt": strings.Repeat("t", 101)}, 400, "tags[0] lebih dari 100 karakter"},
-		{"huge description", map[string]string{"description.txt": strings.Repeat("d", 64<<10+1)}, 400, "description.txt lebih dari 64 KiB"},
-		{"not utf-8", map[string]string{"description.txt": "\xff"}, 400, "description.txt bukan UTF-8"},
+		{"no title.txt", map[string]string{"title.txt": "-"}, 409, "the youtube-shorts package is incomplete: title.txt"},
+		{"no description.txt", map[string]string{"description.txt": "-"}, 409, "the youtube-shorts package is incomplete: description.txt"},
+		{"no tags.txt", map[string]string{"tags.txt": "-"}, 409, "the youtube-shorts package is incomplete: tags.txt"},
+		{"no files.json", map[string]string{"files.json": "-"}, 409, "the youtube-shorts package does not exist yet"},
+		{"bad title", map[string]string{"title.txt": "a<b"}, 400, "the youtube-shorts package is invalid: title must not contain"},
+		{"empty title", map[string]string{"title.txt": ""}, 400, "title is required"},
+		{"long title", map[string]string{"title.txt": strings.Repeat("a", 101)}, 400, "title is longer than 100 characters"},
+		{"bad tag", map[string]string{"tags.txt": strings.Repeat("t", 101)}, 400, "tags[0] is longer than 100 characters"},
+		{"huge description", map[string]string{"description.txt": strings.Repeat("d", 64<<10+1)}, 400, "description.txt is larger than 64 KiB"},
+		{"not utf-8", map[string]string{"description.txt": "\xff"}, 400, "description.txt is not UTF-8"},
 	} {
 		id, _ := pkg(c.name, c.change)
 		if code, _, b := e.startUpload(t, id, defaultUpload); code != c.code || !strings.Contains(b, c.message) {
@@ -787,7 +787,7 @@ func TestUploadPackageChecks(t *testing.T) {
 	if err := os.Symlink(elsewhere, filepath.Join(tdir, "export/youtube-shorts/title.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, b := e.startUpload(t, titled, defaultUpload); code != 409 || !strings.Contains(b, "belum lengkap: title.txt") {
+	if code, _, b := e.startUpload(t, titled, defaultUpload); code != 409 || !strings.Contains(b, "is incomplete: title.txt") {
 		t.Fatalf("symlinked title: %d %s", code, b)
 	}
 	linked, dir := pkg("Symlink", map[string]string{"video.mp4": "-"})
@@ -812,7 +812,7 @@ func TestUploadSecondIs409(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	code, _, b = e.startUpload(t, id, defaultUpload)
-	if code != 409 || !strings.Contains(b, "unggahan YouTube sedang berjalan") {
+	if code != 409 || !strings.Contains(b, "a YouTube upload is already running") {
 		t.Fatalf("second %d %s", code, b)
 	}
 	g.mu.Lock()
@@ -829,7 +829,7 @@ func TestUploadNotConnected409(t *testing.T) {
 	id, _ := ytProduction(t, e)
 	for range 2 { // without a client, then with a client but no token
 		code, _, b := e.startUpload(t, id, defaultUpload)
-		if code != 409 || !strings.Contains(b, "YouTube belum tersambung di halaman Agent") {
+		if code != 409 || !strings.Contains(b, "YouTube is not connected on the Agents page") {
 			t.Fatalf("%d %s", code, b)
 		}
 		e.setYTClient(t)
@@ -849,7 +849,7 @@ func TestUploadRevokedClearsToken(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	final := e.waitUpload(t, u.ID, ended)
-	if final.Status != "failed" || final.Error != "Sambungan YouTube kedaluwarsa atau dicabut; sambungkan ulang di halaman Agent" {
+	if final.Status != "failed" || final.Error != "The YouTube connection expired or was revoked; reconnect it on the Agents page" {
 		t.Fatalf("final %+v", final)
 	}
 	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
@@ -881,7 +881,7 @@ func TestInterruptedUploadsFailOnStart(t *testing.T) {
 	stop()
 	for _, id := range []string{a.ID, b.ID} {
 		u, err := e.st.GetYouTubeUpload(ctx, id)
-		if err != nil || u.Status != "failed" || u.Error != "server berhenti saat mengunggah" {
+		if err != nil || u.Status != "failed" || u.Error != "the server stopped during the upload" {
 			t.Fatalf("%+v %v", u, err)
 		}
 	}
@@ -904,7 +904,7 @@ func TestUploadCanceledOnClose(t *testing.T) {
 	}
 	e.srv.Close()
 	got, err := e.st.GetYouTubeUpload(context.Background(), u.ID)
-	if err != nil || got.Status != "failed" || got.Error != "server berhenti saat mengunggah" {
+	if err != nil || got.Status != "failed" || got.Error != "the server stopped during the upload" {
 		t.Fatalf("after close %+v %v", got, err)
 	}
 	if code, _, b := e.startUpload(t, id, defaultUpload); code != 503 {

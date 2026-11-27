@@ -38,18 +38,18 @@ func ParseScriptJSON(b []byte) (Script, error) {
 		} `json:"lines"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
-		return Script{}, InputError{"naskah JSON tidak valid: " + err.Error()}
+		return Script{}, InputError{"invalid script JSON: " + err.Error()}
 	}
 	if raw.Style == nil {
-		return Script{}, InputError{"naskah JSON tidak punya style"}
+		return Script{}, InputError{"the script JSON has no style"}
 	}
 	if len(raw.Lines) == 0 {
-		return Script{}, InputError{"naskah JSON tidak punya baris"}
+		return Script{}, InputError{"the script JSON has no lines"}
 	}
 	sc := Script{Style: *raw.Style}
 	for i, l := range raw.Lines {
 		if strings.TrimSpace(l.Text) == "" {
-			return Script{}, InputError{"baris naskah kosong: " + strconv.Itoa(i+1)}
+			return Script{}, InputError{"empty script line: " + strconv.Itoa(i+1)}
 		}
 		sc.Lines = append(sc.Lines, ScriptLine{Text: l.Text, Style: l.Style})
 	}
@@ -72,7 +72,7 @@ func CheckTags(sc Script) error {
 	for _, l := range sc.Lines {
 		for _, t := range tagRE.FindAllString(l.Text, -1) {
 			if !allowedTags[t] {
-				return InputError{"tag tidak dikenal: " + t}
+				return InputError{"unknown tag: " + t}
 			}
 		}
 	}

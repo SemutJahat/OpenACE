@@ -85,7 +85,7 @@ func (m *Manager) Start(spec Spec) (*Session, error) {
 	}
 	path, err := exec.LookPath(argv[0])
 	if err != nil {
-		return nil, fmt.Errorf("session: %s tidak ditemukan di PATH", argv[0])
+		return nil, fmt.Errorf("session: %s not found in PATH", argv[0])
 	}
 	id := spec.ID
 	if id == "" {
@@ -187,7 +187,7 @@ func (m *Manager) List() []*Session {
 func (m *Manager) Kill(id string) error {
 	s, ok := m.Get(id)
 	if !ok {
-		return fmt.Errorf("session: %s tidak ditemukan", id)
+		return fmt.Errorf("session: %s not found", id)
 	}
 	s.stop()
 	return nil
@@ -427,7 +427,7 @@ func (s *Session) wait() {
 	// this id finds either the session or its log.
 	if p, ok := s.m.LogPath(s.id); ok && !s.noLog {
 		if err := writeLog(p, backlog); err != nil {
-			log.Printf("openace: simpan log sesi %s: %v", s.id, err)
+			log.Printf("openace: save session log %s: %v", s.id, err)
 		}
 	}
 	s.m.remove(s)
@@ -519,7 +519,7 @@ func writeFiles(dir string, files map[string][]byte) error {
 			switch {
 			case err == nil:
 				if data, err = mergeJSON(old, data); err != nil {
-					return fmt.Errorf("session: %s sudah ada dan bukan JSON objek yang valid (tidak diubah): %w", p, err)
+					return fmt.Errorf("session: %s already exists and is not a valid JSON object (left unchanged): %w", p, err)
 				}
 			case !errors.Is(err, fs.ErrNotExist):
 				return fmt.Errorf("session: read %s: %w", p, err)
@@ -545,7 +545,7 @@ func mergeJSON(old, add []byte) ([]byte, error) {
 	var dst, src map[string]json.RawMessage
 	if err := json.Unmarshal(old, &dst); err != nil || dst == nil {
 		if err == nil {
-			err = errors.New("bukan objek")
+			err = errors.New("not an object")
 		}
 		return nil, err
 	}

@@ -8,7 +8,7 @@ import (
 )
 
 // ErrUploadActive is returned when a production already has a queued or uploading YouTube upload.
-var ErrUploadActive = errors.New("unggahan YouTube sedang berjalan")
+var ErrUploadActive = errors.New("a YouTube upload is already running")
 
 // YouTubeUpload is one attempt to upload a production's video to YouTube.
 // Status: queued, uploading, done or failed.

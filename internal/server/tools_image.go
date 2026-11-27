@@ -68,7 +68,7 @@ func (s *Server) agentImage(w http.ResponseWriter, r *http.Request, b agentBody)
 	ctx := r.Context()
 	var in imageRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(ctx, b, "image", "character-sheet", "visual-style", "carousel-design", "motion-animation")
@@ -89,20 +89,20 @@ func (s *Server) agentImage(w http.ResponseWriter, r *http.Request, b agentBody)
 func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production, in imageRequest) (map[string]string, error) {
 	prompt := strings.TrimSpace(in.Prompt)
 	if prompt == "" {
-		return nil, badInput{"prompt tidak boleh kosong"}
+		return nil, badInput{"the prompt must not be empty"}
 	}
 	if utf8.RuneCountInString(prompt) > maxImagePrompt {
-		return nil, badInput{"prompt terlalu panjang (maks. 4000 karakter)"}
+		return nil, badInput{"the prompt is too long (max 4000 characters)"}
 	}
 	size := strings.TrimSpace(in.Size)
 	if size == "" {
 		size = defaultImageSize
 	}
 	if _, _, ok := image.ParseSize(size); !imageSizeRe.MatchString(size) || !ok {
-		return nil, badInput{"ukuran harus berbentuk LEBARxTINGGI, mis. 1080x1920"}
+		return nil, badInput{"size must be WIDTHxHEIGHT, e.g. 1080x1920"}
 	}
 	if len(in.Refs) > maxImageRefs {
-		return nil, badInput{"gambar referensi paling banyak 8"}
+		return nil, badInput{"at most 8 reference images"}
 	}
 	refs := make([]string, 0, len(in.Refs))
 	refData := make([][]byte, 0, len(in.Refs))
@@ -122,10 +122,10 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	}
 	outRel := strings.TrimSpace(in.Out)
 	if outRel == "" {
-		return nil, badInput{"out wajib diisi"}
+		return nil, badInput{"out is required"}
 	}
 	if !imageExts[strings.ToLower(filepath.Ext(outRel))] {
-		return nil, badInput{"out harus berakhiran .png, .jpg, .jpeg, atau .webp"}
+		return nil, badInput{"out must end in .png, .jpg, .jpeg, or .webp"}
 	}
 	eng, err := s.pickImageEngine(ctx, strings.TrimSpace(in.Engine), p, t)
 	if err != nil {
@@ -133,7 +133,7 @@ func (s *Server) makeImage(ctx context.Context, t store.Task, p store.Production
 	}
 	// The CLI template asks for a PNG; nothing is converted.
 	if eng.Kind == "cli" && strings.ToLower(filepath.Ext(outRel)) != ".png" {
-		return nil, badInput{"mesin CLI hanya bisa menulis .png"}
+		return nil, badInput{"the CLI engine can only write .png"}
 	}
 	gen, timeout, err := s.imageEngine(ctx, eng)
 	if err != nil {
@@ -204,17 +204,17 @@ func readRef(abs, rel string) ([]byte, error) {
 		return nil, badInput{errFileAbsent + ": " + rel}
 	}
 	if fi.Size() > maxImageRefBytes {
-		return nil, badInput{"gambar referensi terlalu besar (maks. 10 MiB): " + rel}
+		return nil, badInput{"the reference image is too large (max 10 MiB): " + rel}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxImageRefBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(b) > maxImageRefBytes {
-		return nil, badInput{"gambar referensi terlalu besar (maks. 10 MiB): " + rel}
+		return nil, badInput{"the reference image is too large (max 10 MiB): " + rel}
 	}
 	if image.Sniff(b) == "" {
-		return nil, badInput{"gambar referensi harus PNG, JPEG, atau WebP: " + rel}
+		return nil, badInput{"the reference image must be PNG, JPEG, or WebP: " + rel}
 	}
 	return b, nil
 }
@@ -228,14 +228,14 @@ func outputPath(p store.Production, rel string) (abs, clean string, err error) {
 		return "", "", badInput{err.Error()}
 	}
 	if fi, err := os.Lstat(abs); err == nil && !fi.Mode().IsRegular() {
-		return "", "", badInput{"path output bukan file biasa: " + rel}
+		return "", "", badInput{"output path is not a regular file: " + rel}
 	}
 	return abs, filepath.ToSlash(filepath.Clean(rel)), nil
 }
 
 // errOutputMoved is the output path resolving elsewhere than when it was
 // checked: something swapped a folder or file while the tool ran.
-var errOutputMoved = badInput{"path output berubah selama alat berjalan"}
+var errOutputMoved = badInput{"the output path changed while the tool was running"}
 
 // writeImageOut puts data at rel in production p. Every step goes through
 // os.Root handles, so no symlink can lead outside p.Dir: it creates the
@@ -287,7 +287,7 @@ func writeImageOut(p store.Production, rel, outAbs string, data []byte) error {
 	if err == nil {
 		var fi os.FileInfo
 		if fi, err = f.Stat(); err == nil && (!fi.Mode().IsRegular() || fi.Size() != int64(len(data))) {
-			err = errors.New("file sementara gambar berubah")
+			err = errors.New("the temporary image file changed")
 		}
 	}
 	if cerr := f.Close(); err == nil {
@@ -319,7 +319,7 @@ func imageError(err error) error {
 	case errors.As(err, &failed):
 		return toolFailed{failed.Msg}
 	}
-	return toolFailed{"mesin gambar gagal: " + err.Error()}
+	return toolFailed{"image engine failed: " + err.Error()}
 }
 
 // pickImageEngine chooses the engine for an image: the one the agent named,
@@ -342,13 +342,13 @@ func (s *Server) pickImageEngine(ctx context.Context, named string, p store.Prod
 	if id == "" {
 		e, err := s.cfg.Store.DefaultImageEngine(ctx)
 		if errors.Is(err, store.ErrNotFound) {
-			return store.ImageEngine{}, badInput{"belum ada mesin gambar default"}
+			return store.ImageEngine{}, badInput{"no default image engine yet"}
 		}
 		return e, err
 	}
 	e, err := s.cfg.Store.GetImageEngine(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return store.ImageEngine{}, badInput{"mesin gambar tidak dikenal: " + id}
+		return store.ImageEngine{}, badInput{"unknown image engine: " + id}
 	}
 	return e, err
 }
@@ -390,7 +390,7 @@ func (s *Server) imageEngine(ctx context.Context, e store.ImageEngine) (image.En
 		}
 		return image.OpenAI{BaseURL: base, Key: key}, imageAPITimeout, nil
 	}
-	return nil, 0, toolFailed{"mesin gambar " + e.ID + " tidak bisa dijalankan: jenis atau provider tidak dikenal"}
+	return nil, 0, toolFailed{"image engine " + e.ID + " cannot run: unknown kind or provider"}
 }
 
 // openAIKeyAllowed reports whether an OpenAI engine at base may get the
@@ -446,7 +446,7 @@ type engineView struct {
 func (s *Server) listImageEngines(w http.ResponseWriter, r *http.Request) {
 	list, err := s.cfg.Store.ListImageEngines(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal membaca mesin gambar")
+		writeError(w, http.StatusInternalServerError, "could not read the image engines")
 		return
 	}
 	out := make([]engineView, 0, len(list))
@@ -461,7 +461,7 @@ func (s *Server) listImageEngines(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putImageEngine(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !engineIDRe.MatchString(id) {
-		writeError(w, http.StatusBadRequest, "ID mesin harus huruf kecil, angka, atau tanda hubung (maks. 32 karakter)")
+		writeError(w, http.StatusBadRequest, "engine ID must be lowercase letters, digits, or hyphens (max 32 characters)")
 		return
 	}
 	var body struct {
@@ -479,26 +479,26 @@ func (s *Server) putImageEngine(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) { writeError(w, http.StatusBadRequest, msg) }
 	switch {
 	case e.Name == "":
-		bad("nama mesin wajib diisi")
+		bad("engine name is required")
 		return
 	case utf8.RuneCountInString(e.Name) > 80:
-		bad("nama mesin terlalu panjang (maks. 80 karakter)")
+		bad("engine name is too long (max 80 characters)")
 		return
 	case utf8.RuneCountInString(e.Model) > 200:
-		bad("model terlalu panjang (maks. 200 karakter)")
+		bad("model is too long (max 200 characters)")
 		return
 	}
 	switch e.Kind {
 	case "api":
 		e.Provider = strings.TrimSpace(body.Provider)
 		if e.Provider != "gemini" && e.Provider != "openai" {
-			bad("provider mesin API harus gemini atau openai")
+			bad("the API engine provider must be gemini or openai")
 			return
 		}
 		if base := strings.TrimSpace(body.BaseURL); e.Provider == "openai" && base != "" {
 			u, err := url.Parse(base)
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				bad("baseUrl harus URL http atau https")
+				bad("baseUrl must be an http or https URL")
 				return
 			}
 			e.BaseURL = strings.TrimRight(base, "/")
@@ -507,26 +507,26 @@ func (s *Server) putImageEngine(w http.ResponseWriter, r *http.Request) {
 		cmd := strings.TrimSpace(body.Command)
 		switch {
 		case cmd == "":
-			bad("perintah wajib diisi untuk mesin CLI")
+			bad("a command is required for a CLI engine")
 			return
 		case utf8.RuneCountInString(cmd) > 4000:
-			bad("perintah terlalu panjang (maks. 4000 karakter)")
+			bad("the command is too long (max 4000 characters)")
 			return
 		case !strings.Contains(cmd, "{out}"):
-			bad("perintah harus memuat {out}")
+			bad("the command must contain {out}")
 			return
 		}
 		if err := image.CheckTemplate(cmd); err != nil {
-			bad("perintah tidak valid: " + err.Error())
+			bad("invalid command: " + err.Error())
 			return
 		}
 		e.Command = cmd
 	default:
-		bad("jenis mesin harus api atau cli")
+		bad("engine kind must be api or cli")
 		return
 	}
 	if err := s.cfg.Store.PutImageEngine(r.Context(), e); err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal menyimpan mesin gambar")
+		writeError(w, http.StatusInternalServerError, "could not save the image engine")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -540,9 +540,9 @@ func (s *Server) deleteImageEngine(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrDefaultImageEngine):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "mesin gambar tidak ditemukan")
+		writeError(w, http.StatusNotFound, "image engine not found")
 	default:
-		writeError(w, http.StatusInternalServerError, "gagal menghapus mesin gambar")
+		writeError(w, http.StatusInternalServerError, "could not delete the image engine")
 	}
 }
 
@@ -552,9 +552,9 @@ func (s *Server) setDefaultImageEngine(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "mesin gambar tidak ditemukan")
+		writeError(w, http.StatusNotFound, "image engine not found")
 	default:
-		writeError(w, http.StatusInternalServerError, "gagal mengubah mesin default")
+		writeError(w, http.StatusInternalServerError, "could not change the default engine")
 	}
 }
 
@@ -563,16 +563,16 @@ func (s *Server) listProductionImages(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, err := s.cfg.Store.GetProduction(ctx, r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		writeError(w, http.StatusNotFound, "production not found")
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal membaca produksi")
+		writeError(w, http.StatusInternalServerError, "could not read the production")
 		return
 	}
 	logs, err := s.cfg.Store.ListImageLog(ctx, p.ID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal membaca log gambar")
+		writeError(w, http.StatusInternalServerError, "could not read the image log")
 		return
 	}
 	type item struct {

@@ -52,7 +52,7 @@ func startTerm(path string, argv, env []string, dir string, cols, rows uint16) (
 		}
 	}
 	if err := procCreatePseudoConsole.Find(); err != nil {
-		return nil, errors.New("ConPTY butuh Windows 10 1809 atau lebih baru")
+		return nil, errors.New("ConPTY needs Windows 10 1809 or newer")
 	}
 	// The console reads what is typed from inR and writes its output to
 	// outW; this side writes to inW and reads outR.
@@ -134,7 +134,7 @@ func (t *conTerm) spawn(path string, argv, env []string, dir string) error {
 	flags := uint32(windows.CREATE_SUSPENDED | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_UNICODE_ENVIRONMENT)
 	if err := windows.CreateProcess(app, cmdline, nil, nil, false, flags, &block[0], wdir, &si.StartupInfo, &pi); err != nil {
 		_ = job.Close()
-		return fmt.Errorf("conpty: menjalankan %s: %w", path, err)
+		return fmt.Errorf("conpty: running %s: %w", path, err)
 	}
 	defer windows.CloseHandle(pi.Thread)
 	if err := job.AssignHandle(pi.Process); err != nil {
@@ -338,7 +338,7 @@ func environmentBlock(env []string) ([]uint16, error) {
 	for _, kv := range env {
 		if strings.IndexByte(kv, 0) >= 0 {
 			// Only the name: the value may be a secret.
-			return nil, fmt.Errorf("conpty: variabel lingkungan %s berisi karakter NUL", envName(kv))
+			return nil, fmt.Errorf("conpty: environment variable %s contains a NUL character", envName(kv))
 		}
 		b = append(b, utf16.Encode([]rune(kv))...)
 		b = append(b, 0)

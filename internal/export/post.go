@@ -25,7 +25,7 @@ var maxSeconds = map[string]float64{
 const maxPostBytes = 64 << 10
 
 // ErrInvalidPost marks a post.json that breaks a platform limit.
-var ErrInvalidPost = errors.New("post.json tidak sah")
+var ErrInvalidPost = errors.New("post.json is invalid")
 
 // KnownPlatform reports whether id is a supported platform.
 func KnownPlatform(id string) bool {
@@ -63,10 +63,10 @@ func invalid(format string, a ...any) error {
 // ParsePost decodes and validates post.json for the platform.
 func ParsePost(platform string, data []byte) (Post, error) {
 	if !KnownPlatform(platform) {
-		return Post{}, invalid("platform %q tidak dikenal", platform)
+		return Post{}, invalid("unknown platform %q", platform)
 	}
 	if len(data) > maxPostBytes {
-		return Post{}, invalid("ukuran lebih dari 64 KiB")
+		return Post{}, invalid("size is larger than 64 KiB")
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -95,7 +95,7 @@ func decodeStrict(dec *json.Decoder, v any) error {
 		return invalid("%v", err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return invalid("ada data setelah objek JSON")
+		return invalid("data after the JSON object")
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func Validate(platform string, p Post) error {
 		return validateYouTube(p)
 	}
 	if !KnownPlatform(platform) {
-		return invalid("platform %q tidak dikenal", platform)
+		return invalid("unknown platform %q", platform)
 	}
 	return validateCaption(platform, p)
 }
@@ -114,30 +114,30 @@ func Validate(platform string, p Post) error {
 func validateYouTube(p Post) error {
 	n := utf8.RuneCountInString(p.Title)
 	if strings.TrimSpace(p.Title) == "" {
-		return invalid("title wajib diisi")
+		return invalid("title is required")
 	}
 	if n > 100 {
-		return invalid("title lebih dari 100 karakter")
+		return invalid("title is longer than 100 characters")
 	}
 	if strings.ContainsAny(p.Title, "<>") {
-		return invalid("title tidak boleh berisi < atau >")
+		return invalid("title must not contain < or >")
 	}
 	if len(p.Description) > 5000 {
-		return invalid("description lebih dari 5000 byte")
+		return invalid("description is longer than 5000 bytes")
 	}
 	if strings.ContainsAny(p.Description, "<>") {
-		return invalid("description tidak boleh berisi < atau >")
+		return invalid("description must not contain < or >")
 	}
 	total := 0
 	for i, t := range p.Tags {
 		c := utf8.RuneCountInString(t)
 		switch {
 		case c == 0:
-			return invalid("tags[%d] kosong", i)
+			return invalid("tags[%d] is empty", i)
 		case c > 100:
-			return invalid("tags[%d] lebih dari 100 karakter", i)
+			return invalid("tags[%d] is longer than 100 characters", i)
 		case strings.Contains(t, ","):
-			return invalid("tags[%d] tidak boleh berisi koma", i)
+			return invalid("tags[%d] must not contain a comma", i)
 		}
 		total += c
 		if i > 0 {
@@ -145,31 +145,31 @@ func validateYouTube(p Post) error {
 		}
 	}
 	if total > 500 {
-		return invalid("tags lebih dari 500 karakter")
+		return invalid("tags are longer than 500 characters")
 	}
 	return nil
 }
 
 func validateCaption(platform string, p Post) error {
 	if strings.TrimSpace(p.Caption) == "" {
-		return invalid("caption wajib diisi")
+		return invalid("caption is required")
 	}
 	if platform == "instagram" && len(p.Hashtags) > 30 {
-		return invalid("hashtags lebih dari 30 untuk instagram")
+		return invalid("more than 30 hashtags for instagram")
 	}
 	for i, h := range p.Hashtags {
 		c := utf8.RuneCountInString(h)
 		switch {
 		case c == 0:
-			return invalid("hashtags[%d] kosong", i)
+			return invalid("hashtags[%d] is empty", i)
 		case c > 100:
-			return invalid("hashtags[%d] lebih dari 100 karakter", i)
+			return invalid("hashtags[%d] is longer than 100 characters", i)
 		case strings.ContainsAny(h, " ,#\t\r\n"):
-			return invalid("hashtags[%d] tidak boleh berisi spasi, koma, atau #", i)
+			return invalid("hashtags[%d] must not contain a space, comma, or #", i)
 		}
 	}
 	if utf8.RuneCountInString(CaptionText(p)) > 2200 {
-		return invalid("caption dan hashtags lebih dari 2200 karakter")
+		return invalid("caption and hashtags are longer than 2200 characters")
 	}
 	return nil
 }

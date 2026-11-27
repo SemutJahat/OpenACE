@@ -94,15 +94,15 @@ func TestPlanSaveRejects(t *testing.T) {
 		raw   string
 		msg   string
 	}{
-		{"count", []pi{{"2026-11-25", "A", "g"}, {"2026-11-25", "B", "g"}, {"2026-11-25", "C", "g"}, {"2026-11-26", "D", "g"}}, "", "tanggal 2026-11-25 harus berisi 2 konten, ada 3"},
-		{"zero day", []pi{{"2026-11-25", "A", "g"}, {"2026-11-25", "B", "g"}}, "", "tanggal 2026-11-26 harus berisi 2 konten, ada 0"},
-		{"outside", with(3, func(p *pi) { p.Date = "2026-11-27" }), "", "item 4: tanggal 2026-11-27 di luar rentang rencana"},
-		{"short date", with(0, func(p *pi) { p.Date = "2026-11-5" }), "", `item 1: tanggal \"2026-11-5\" harus berformat YYYY-MM-DD`},
-		{"datetime", with(0, func(p *pi) { p.Date = "2026-11-25T00:00:00Z" }), "", "harus berformat YYYY-MM-DD"},
-		{"dup", with(1, func(p *pi) { p.Title = "  kopi   PAGI " }), "", "judul ganda dalam rencana"},
-		{"long", with(2, func(p *pi) { p.Title = long }), "", "item 3: judul wajib 1 sampai 150 karakter"},
-		{"empty goal", with(1, func(p *pi) { p.Goal = "  " }), "", "item 2: goal wajib 1 sampai 500 karakter"},
-		{"not json", nil, "not json", "file plan.json tidak valid"},
+		{"count", []pi{{"2026-11-25", "A", "g"}, {"2026-11-25", "B", "g"}, {"2026-11-25", "C", "g"}, {"2026-11-26", "D", "g"}}, "", "date 2026-11-25 must have 2 content items, found 3"},
+		{"zero day", []pi{{"2026-11-25", "A", "g"}, {"2026-11-25", "B", "g"}}, "", "date 2026-11-26 must have 2 content items, found 0"},
+		{"outside", with(3, func(p *pi) { p.Date = "2026-11-27" }), "", "item 4: date 2026-11-27 is outside the plan's range"},
+		{"short date", with(0, func(p *pi) { p.Date = "2026-11-5" }), "", `item 1: date \"2026-11-5\" must be in YYYY-MM-DD format`},
+		{"datetime", with(0, func(p *pi) { p.Date = "2026-11-25T00:00:00Z" }), "", "must be in YYYY-MM-DD format"},
+		{"dup", with(1, func(p *pi) { p.Title = "  kopi   PAGI " }), "", "duplicate title in the plan"},
+		{"long", with(2, func(p *pi) { p.Title = long }), "", "item 3: title must be 1 to 150 characters"},
+		{"empty goal", with(1, func(p *pi) { p.Goal = "  " }), "", "item 2: goal must be 1 to 500 characters"},
+		{"not json", nil, "not json", "invalid plan.json file"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -143,7 +143,7 @@ func TestPlanSaveOtherPlanTitle(t *testing.T) {
 			t.Fatalf("%s: %d %s", tc.persona, code, body)
 		}
 		if tc.code == 400 {
-			if !strings.Contains(body, `judul sudah pernah direncanakan untuk persona ini: \"Kopi Pagi\"`) || len(itemsOf(t, e, plan.ID)) != 0 {
+			if !strings.Contains(body, `the title was already planned for this persona: \"Kopi Pagi\"`) || len(itemsOf(t, e, plan.ID)) != 0 {
 				t.Errorf("%s", body)
 			}
 		}
@@ -189,7 +189,7 @@ func TestPlanResaveLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := planSave(e, t, it)
-	if code != http.StatusConflict || !strings.Contains(body, "ada konten rencana ini yang sudah di-generate") {
+	if code != http.StatusConflict || !strings.Contains(body, "some content of this plan has already been generated") {
 		t.Fatalf("%d %s", code, body)
 	}
 }
@@ -210,7 +210,7 @@ func TestPlanSaveAfterDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := planSave(e, t, it)
-	if code != http.StatusConflict || !strings.Contains(body, "rencana untuk job ini sudah dihapus") {
+	if code != http.StatusConflict || !strings.Contains(body, "the plan for this job has been deleted") {
 		t.Fatalf("%d %s", code, body)
 	}
 }

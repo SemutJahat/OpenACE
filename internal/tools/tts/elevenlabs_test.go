@@ -87,11 +87,11 @@ func TestKeyRejected401Message(t *testing.T) {
 	c := &Client{BaseURL: srv.URL}
 	_, _, err := c.Speak(context.Background(), key, "v", "m", "halo")
 	var apiErr *APIError
-	if !errors.As(err, &apiErr) || err.Error() != "kunci ElevenLabs ditolak" || strings.Contains(err.Error(), key) {
+	if !errors.As(err, &apiErr) || err.Error() != "the ElevenLabs key was rejected" || strings.Contains(err.Error(), key) {
 		t.Fatalf("speak: %v", err)
 	}
 	_, err = c.Voices(context.Background(), key)
-	if err == nil || err.Error() != "kunci ElevenLabs ditolak" {
+	if err == nil || err.Error() != "the ElevenLabs key was rejected" {
 		t.Fatalf("voices: %v", err)
 	}
 }
@@ -150,7 +150,7 @@ func TestSpeakWithoutAlignmentFails(t *testing.T) {
 		}))
 		audio, _, err := (&Client{BaseURL: srv.URL}).Speak(context.Background(), "k", "v", "m", "a")
 		srv.Close()
-		if !errors.Is(err, ErrNoAlignment) || err.Error() != "ElevenLabs tidak mengembalikan alignment" || audio != nil {
+		if !errors.Is(err, ErrNoAlignment) || err.Error() != "ElevenLabs did not return alignment" || audio != nil {
 			t.Fatalf("body %s: %v", body, err)
 		}
 	}

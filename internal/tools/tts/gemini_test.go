@@ -127,10 +127,10 @@ func TestGeminiSpeakErrors(t *testing.T) {
 		want   string
 		not    string
 	}{
-		{401, `{}`, "kunci Gemini ditolak", ""},
-		{403, `{}`, "kunci Gemini ditolak", ""},
-		{400, `{"error":{"code":400,"message":"API key not valid. Please pass a valid API key. SECRETKEY","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}`, "kunci Gemini ditolak", "SECRETKEY"},
-		{400, `{"error":{"message":"API key not valid. Please pass a valid API key."}}`, "kunci Gemini ditolak", ""},
+		{401, `{}`, "the Gemini key was rejected", ""},
+		{403, `{}`, "the Gemini key was rejected", ""},
+		{400, `{"error":{"code":400,"message":"API key not valid. Please pass a valid API key. SECRETKEY","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}`, "the Gemini key was rejected", "SECRETKEY"},
+		{400, `{"error":{"message":"API key not valid. Please pass a valid API key."}}`, "the Gemini key was rejected", ""},
 		{400, `{"error":{"message":"bad request SECRETKEY","status":"INVALID_ARGUMENT"}}`, "Gemini: 400 bad request ***", "SECRETKEY"},
 		{500, `{"error":{"message":"bad key SECRETKEY here"}}`, "Gemini: 500 bad key *** here", "SECRETKEY"},
 		{429, `not json`, "Gemini: 429 Too Many Requests", ""},

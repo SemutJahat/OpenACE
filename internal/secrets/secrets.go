@@ -52,11 +52,11 @@ func Open(home string) (*Box, error) {
 			return nil, err
 		}
 		if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-			return nil, fmt.Errorf("%s terlalu longgar (mode %04o): jalankan chmod 600 atau hapus file itu", path, fi.Mode().Perm())
+			return nil, fmt.Errorf("%s is too permissive (mode %04o): run chmod 600 or delete the file", path, fi.Mode().Perm())
 		}
 	}
 	if len(key) != 32 {
-		return nil, fmt.Errorf("%s rusak: panjang kunci %d, seharusnya 32 byte", path, len(key))
+		return nil, fmt.Errorf("%s is corrupt: key length %d, expected 32 bytes", path, len(key))
 	}
 	blk, err := aes.NewCipher(key)
 	if err != nil {
@@ -82,11 +82,11 @@ func (b *Box) Seal(plain []byte) ([]byte, error) {
 func (b *Box) Open(sealed []byte) ([]byte, error) {
 	n := b.aead.NonceSize()
 	if len(sealed) < n+b.aead.Overhead() {
-		return nil, errors.New("secrets: data terlalu pendek")
+		return nil, errors.New("secrets: data too short")
 	}
 	p, err := b.aead.Open(nil, sealed[:n], sealed[n:], nil)
 	if err != nil {
-		return nil, errors.New("secrets: gagal membuka (kunci salah atau data berubah)")
+		return nil, errors.New("secrets: could not open (wrong key or data changed)")
 	}
 	return p, nil
 }

@@ -25,7 +25,7 @@ func CommandPath(runBin, exe string) (bin, dir string, err error) {
 	if strings.EqualFold(filepath.Base(exe), "openace.exe") && isConsoleExe(exe) {
 		return exe, filepath.Dir(exe), nil
 	}
-	return exe, "", fmt.Errorf("perintah openace: bin\\openace.exe tidak ada di samping %s", exe)
+	return exe, "", fmt.Errorf("openace command: bin\\openace.exe is missing next to %s", exe)
 }
 
 // isConsoleExe reports whether path is a PE image for the Windows console

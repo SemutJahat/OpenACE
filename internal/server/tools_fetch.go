@@ -40,10 +40,10 @@ const (
 	// sttDefaultModel is used while the stt.model setting is empty.
 	sttDefaultModel = "scribe_v2"
 
-	errNoYtDlp      = "yt-dlp belum terpasang; pasang di halaman Agent"
-	errFetchTooLong = "video lebih dari 20 menit; ambil meta dan subtitle saja"
-	errNoSTTKey     = "video ini tidak punya subtitle dan kunci ElevenLabs belum diisi untuk transkripsi"
-	errBadLang      = "kode bahasa tidak valid"
+	errNoYtDlp      = "yt-dlp is not installed; install it on the Agents page"
+	errFetchTooLong = "the video is longer than 20 minutes; fetch only meta and subtitles"
+	errNoSTTKey     = "this video has no subtitles and the ElevenLabs key is not set for transcription"
+	errBadLang      = "invalid language code"
 )
 
 // langRe is the shape of a language code (id, en, pt-BR, zh-Hans).
@@ -80,7 +80,7 @@ type fetchFile struct{ name, kind string }
 func (s *Server) agentFetch(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in fetchRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(r.Context(), b, "fetch", "content-blueprint", "copywriting-format", "visual-style-analysis")
@@ -230,7 +230,7 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 				prog.end()
 			default:
 				if segs, err = readVTT(vtt); err != nil {
-					return nil, toolFailed{"subtitle tidak terbaca: " + err.Error()}
+					return nil, toolFailed{"the subtitles are unreadable: " + err.Error()}
 				}
 				transcript, language = "captions", strings.TrimSuffix(key, "-orig")
 				if auto {
@@ -369,7 +369,7 @@ func fetchTemp(p store.Production) (rel, abs string, err error) {
 	}
 	defer root.Close()
 	if err := root.MkdirAll("source", 0o755); err != nil {
-		return "", "", badInput{"folder source tidak bisa dibuat: " + err.Error()}
+		return "", "", badInput{"the source folder could not be created: " + err.Error()}
 	}
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -402,13 +402,13 @@ func (s *Server) placeFetched(ctx context.Context, t store.Task, p store.Product
 	}
 	defer root.Close()
 	if err := root.MkdirAll(dst, 0o755); err != nil {
-		return nil, badInput{"folder hasil tidak bisa dibuat: " + filepath.ToSlash(dst)}
+		return nil, badInput{"the output folder could not be created: " + filepath.ToSlash(dst)}
 	}
 	rels := make([]string, 0, len(files))
 	for _, f := range files {
 		to := filepath.Join(dst, f.name)
 		if fi, err := root.Lstat(to); err == nil && !fi.Mode().IsRegular() {
-			return nil, badInput{"path output bukan file biasa: " + filepath.ToSlash(to)}
+			return nil, badInput{"output path is not a regular file: " + filepath.ToSlash(to)}
 		}
 		if err := root.Rename(filepath.Join(tmpRel, f.name), to); err != nil {
 			return nil, err

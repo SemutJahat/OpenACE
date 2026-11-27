@@ -17,7 +17,7 @@ func (s *Store) AddChatMessage(ctx context.Context, m ChatMessage) (ChatMessage,
 	switch m.Author {
 	case "owner", "director", "system":
 	default:
-		return ChatMessage{}, errors.New("store: penulis chat tidak dikenal: " + m.Author)
+		return ChatMessage{}, errors.New("store: unknown chat author: " + m.Author)
 	}
 	if m.ID == "" {
 		m.ID = newID()

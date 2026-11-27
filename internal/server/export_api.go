@@ -18,7 +18,7 @@ import (
 	"openace/internal/store"
 )
 
-const errNoPackage = "paket belum ada"
+const errNoPackage = "package does not exist yet"
 
 // maxManifestBytes bounds the files.json read for the package list.
 const maxManifestBytes = 1 << 20
@@ -147,12 +147,12 @@ func readManifest(pkg *os.Root) *export.Manifest {
 func (s *Server) productionForExport(w http.ResponseWriter, r *http.Request) (store.Production, bool) {
 	p, err := s.cfg.Store.GetProduction(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		writeError(w, http.StatusNotFound, "production not found")
 		return p, false
 	}
 	if err != nil {
-		log.Printf("openace: baca produksi: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca produksi")
+		log.Printf("openace: read production: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the production")
 		return p, false
 	}
 	return p, true
@@ -171,7 +171,7 @@ func (s *Server) listExport(w http.ResponseWriter, r *http.Request) {
 			pkg, files, err := openPackage(p.Dir, platform)
 			if err != nil {
 				if !errors.Is(err, os.ErrNotExist) {
-					log.Printf("openace: baca paket %s: %v", platform, err)
+					log.Printf("openace: read package %s: %v", platform, err)
 				}
 				continue
 			}
@@ -185,8 +185,8 @@ func (s *Server) listExport(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.cfg.Store.ListYouTubeUploads(r.Context(), p.ID)
 	if err != nil {
-		log.Printf("openace: daftar unggahan YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca unggahan YouTube")
+		log.Printf("openace: list YouTube uploads: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the YouTube uploads")
 		return
 	}
 	uploads := make([]ytUploadJSON, 0, len(list))
@@ -200,7 +200,7 @@ func (s *Server) listExport(w http.ResponseWriter, r *http.Request) {
 func (s *Server) exportZip(w http.ResponseWriter, r *http.Request) {
 	platform := r.PathValue("platform")
 	if !export.KnownPlatform(platform) {
-		writeError(w, http.StatusBadRequest, "platform tidak dikenal: "+platform)
+		writeError(w, http.StatusBadRequest, "unknown platform: "+platform)
 		return
 	}
 	p, ok := s.productionForExport(w, r)
@@ -214,7 +214,7 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request) {
 	pkg, files, err := openPackage(p.Dir, platform)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			log.Printf("openace: baca paket %s: %v", platform, err)
+			log.Printf("openace: read package %s: %v", platform, err)
 		}
 		writeError(w, http.StatusNotFound, errNoPackage)
 		return
@@ -233,12 +233,12 @@ func (s *Server) exportZip(w http.ResponseWriter, r *http.Request) {
 	for _, pf := range files {
 		if err := zipFile(zw, pkg, pf.name); err != nil {
 			// The headers are sent: all we can do is cut the archive short.
-			log.Printf("openace: zip paket %s: %v", platform, err)
+			log.Printf("openace: zip package %s: %v", platform, err)
 			return
 		}
 	}
 	if err := zw.Close(); err != nil {
-		log.Printf("openace: zip paket %s: %v", platform, err)
+		log.Printf("openace: zip package %s: %v", platform, err)
 	}
 }
 
@@ -265,7 +265,7 @@ func zipFile(zw *zip.Writer, pkg *os.Root, name string) error {
 }
 
 // titleSlug is title lowercased with every run of characters outside
-// [a-z0-9] turned into one "-", at most 60 characters, or "produksi".
+// [a-z0-9] turned into one "-", at most 60 characters, or "production".
 func titleSlug(title string) string {
 	var b strings.Builder
 	dash := false
@@ -285,7 +285,7 @@ func titleSlug(title string) string {
 		s = strings.TrimRight(s[:60], "-")
 	}
 	if s == "" {
-		return "produksi"
+		return "production"
 	}
 	return s
 }

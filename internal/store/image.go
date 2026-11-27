@@ -9,7 +9,7 @@ import (
 )
 
 // ErrDefaultImageEngine is deleting the default image engine.
-var ErrDefaultImageEngine = errors.New("mesin gambar default tidak bisa dihapus")
+var ErrDefaultImageEngine = errors.New("the default image engine cannot be deleted")
 
 // ImageEngine is one way to make images: an API provider (Kind "api",
 // Provider "gemini" or "openai", BaseURL for openai) or a CLI command

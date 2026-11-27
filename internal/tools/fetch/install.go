@@ -40,9 +40,9 @@ const maxInstallLog = 200
 
 var (
 	// ErrInstallRunning is an Install while another one runs.
-	ErrInstallRunning = errors.New("pemasangan yt-dlp sedang berjalan")
+	ErrInstallRunning = errors.New("yt-dlp installation is already running")
 	// ErrUnsupportedOS is an Install on a system without a yt-dlp build.
-	ErrUnsupportedOS = errors.New("pemasangan otomatis yt-dlp tidak didukung di sistem ini; pasang sendiri")
+	ErrUnsupportedOS = errors.New("automatic yt-dlp installation is not supported on this system; install it yourself")
 )
 
 // Install states.
@@ -165,7 +165,7 @@ func (in *Installer) Install(ctx context.Context) error {
 	ictx, cancel := context.WithTimeout(ctx, installTimeout)
 	version, err := in.install(ictx, name)
 	if err != nil && errors.Is(ictx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-		err = fmt.Errorf("pemasangan yt-dlp kehabisan waktu (%v): %w", installTimeout, context.DeadlineExceeded)
+		err = fmt.Errorf("yt-dlp installation timed out (%v): %w", installTimeout, context.DeadlineExceeded)
 	}
 	cancel()
 
@@ -174,10 +174,10 @@ func (in *Installer) Install(ctx context.Context) error {
 	in.failed = err != nil
 	in.mu.Unlock()
 	if err != nil {
-		in.logf("gagal: %v", err)
+		in.logf("failed: %v", err)
 		return err
 	}
-	in.logf("yt-dlp %s terpasang", version)
+	in.logf("yt-dlp %s installed", version)
 	return nil
 }
 
@@ -193,7 +193,7 @@ func (in *Installer) install(ctx context.Context, name string) (string, error) {
 		client = &http.Client{Transport: tr}
 	}
 
-	in.logf("unduh %s/SHA2-256SUMS", base)
+	in.logf("download %s/SHA2-256SUMS", base)
 	want, err := checksumFor(ctx, client, base+"/SHA2-256SUMS", name)
 	if err != nil {
 		return "", err
@@ -218,14 +218,14 @@ func (in *Installer) install(ctx context.Context, name string) (string, error) {
 		}
 	}()
 
-	in.logf("unduh %s/%s", base, name)
+	in.logf("download %s/%s", base, name)
 	got, n, err := download(ctx, client, base+"/"+name, tmp)
 	if err != nil {
 		return "", err
 	}
-	in.logf("%d byte, sha256 %s", n, got)
+	in.logf("%d bytes, sha256 %s", n, got)
 	if !strings.EqualFold(got, want) {
-		return "", fmt.Errorf("checksum yt-dlp tidak cocok (diharapkan %s, didapat %s)", want, got)
+		return "", fmt.Errorf("yt-dlp checksum mismatch (expected %s, got %s)", want, got)
 	}
 	if err := tmp.Close(); err != nil {
 		return "", err
@@ -237,7 +237,7 @@ func (in *Installer) install(ctx context.Context, name string) (string, error) {
 	// does not run never takes its place.
 	version, err := runVersion(ctx, tmpPath)
 	if err != nil {
-		return "", fmt.Errorf("yt-dlp baru gagal dijalankan (--version): %w", err)
+		return "", fmt.Errorf("the new yt-dlp failed to run (--version): %w", err)
 	}
 	if err := os.Rename(tmpPath, managedYtDlp(in.Home, goos)); err != nil {
 		return "", err
@@ -258,7 +258,7 @@ func get(ctx context.Context, client *http.Client, url string) (*http.Response, 
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("unduh %s: status %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("download %s: status %d", url, resp.StatusCode)
 	}
 	return resp, nil
 }
@@ -283,7 +283,7 @@ func checksumFor(ctx context.Context, client *http.Client, url, name string) (st
 	if err := sc.Err(); err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("checksum untuk %s tidak ada di SHA2-256SUMS", name)
+	return "", fmt.Errorf("no checksum for %s in SHA2-256SUMS", name)
 }
 
 // download writes url's body to w, up to maxDownload, and returns its
@@ -294,7 +294,7 @@ func download(ctx context.Context, client *http.Client, url string, w io.Writer)
 		return "", 0, err
 	}
 	defer resp.Body.Close()
-	tooLarge := fmt.Errorf("unduhan yt-dlp lebih dari %d MiB", maxDownload>>20)
+	tooLarge := fmt.Errorf("the yt-dlp download is larger than %d MiB", maxDownload>>20)
 	if resp.ContentLength > maxDownload {
 		return "", 0, tooLarge
 	}

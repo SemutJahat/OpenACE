@@ -88,7 +88,7 @@ func (s *Server) createProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	preset, ok := agent.Find(req.AgentID)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "agent tidak dikenal: "+req.AgentID)
+		writeError(w, http.StatusBadRequest, "unknown agent: "+req.AgentID)
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -113,7 +113,7 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := s.cfg.Store.GetProfile(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
+		writeError(w, http.StatusNotFound, "profile not found")
 		return
 	}
 	if err != nil {
@@ -134,7 +134,7 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
+		writeError(w, http.StatusNotFound, "profile not found")
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -148,7 +148,7 @@ func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) agentModels(w http.ResponseWriter, r *http.Request) {
 	preset, ok := agent.Find(r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "agent tidak dikenal")
+		writeError(w, http.StatusNotFound, "unknown agent")
 		return
 	}
 	ms, source, err := agent.ListModels(r.Context(), preset)
@@ -174,7 +174,7 @@ func (s *Server) deleteProfile(w http.ResponseWriter, r *http.Request) {
 	err := s.cfg.Store.DeleteProfile(r.Context(), r.PathValue("id"))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "profil tidak ditemukan")
+		writeError(w, http.StatusNotFound, "profile not found")
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -215,7 +215,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.cfg.Store.GetProfile(r.Context(), req.ProfileID)
 	if errors.Is(err, store.ErrNotFound) {
-		writeError(w, http.StatusBadRequest, "profil tidak ditemukan")
+		writeError(w, http.StatusBadRequest, "profile not found")
 		return
 	}
 	if err != nil {
@@ -229,7 +229,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	case ownDir:
 		dir = ownSessionDir(id)
 	case !filepath.IsAbs(dir):
-		writeError(w, http.StatusBadRequest, "folder harus berupa path absolut")
+		writeError(w, http.StatusBadRequest, "the folder must be an absolute path")
 		return
 	}
 	launch, err := s.launchFor(p, req.Prompt)
@@ -254,14 +254,14 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 func (s *Server) launchFor(p store.AgentProfile, prompt string) (agent.Launch, error) {
 	preset, ok := agent.Find(p.AgentID)
 	if !ok {
-		return agent.Launch{}, errors.New("agent tidak dikenal: " + p.AgentID)
+		return agent.Launch{}, errors.New("unknown agent: " + p.AgentID)
 	}
 	if s.cfg.LaunchOverride != nil {
 		return s.cfg.LaunchOverride(p, prompt), nil
 	}
 	launch := agent.BuildLaunch(preset, p.Model, p.Effort, prompt, p.ExtraArgs)
 	if _, err := exec.LookPath(launch.Argv[0]); err != nil {
-		return agent.Launch{}, errors.New(launch.Argv[0] + " tidak ditemukan di PATH")
+		return agent.Launch{}, errors.New(launch.Argv[0] + " not found in PATH")
 	}
 	if preset.ID == "codex" && agent.HooksFor(preset.ID, runtime.GOOS) {
 		// Codex runs the hooks in its -c flags only once trusted.
@@ -375,7 +375,7 @@ func (s *Server) trustOwnDir(agentID, dir string) {
 // once it ended, so one that is not found there is not running: 404.
 func (s *Server) killSession(w http.ResponseWriter, r *http.Request) {
 	if err := s.cfg.Sessions.Kill(r.PathValue("id")); err != nil {
-		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
+		writeError(w, http.StatusNotFound, "session is not running")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

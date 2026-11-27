@@ -99,7 +99,7 @@ func (t *Tools) ffmpegDir(goos, goarch string) (dir, source string) {
 	return "", ""
 }
 
-var errNoCompositor = errors.New("tidak ada compositor Remotion untuk sistem ini")
+var errNoCompositor = errors.New("no Remotion compositor for this system")
 
 // compositorName is Remotion's compositor package for goos/goarch. Remotion
 // ships no Windows arm64 compositor: there OpenACE's Node is the x64 build
@@ -155,7 +155,7 @@ func runVersion(ctx context.Context, bin string) (string, error) {
 	v, _, _ := strings.Cut(strings.TrimSpace(out.String()), "\n")
 	v = strings.TrimSpace(v)
 	if v == "" {
-		return "", errors.New("--version tidak mencetak apa pun")
+		return "", errors.New("--version printed nothing")
 	}
 	return v, nil
 }

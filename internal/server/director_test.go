@@ -177,7 +177,7 @@ func TestDirectorStartAndGet(t *testing.T) {
 		}
 	}
 	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director", map[string]any{"profileId": "nope"})
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "profil tidak ditemukan") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "profile not found") {
 		t.Fatalf("unknown profile: %d %s", code, body)
 	}
 
@@ -212,7 +212,7 @@ func TestDirectorSecondStart409(t *testing.T) {
 	dprof := e.namedProfile(t, "director", "claude")
 	d := e.startDirector(t, pid, dprof)
 	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director", map[string]any{"profileId": dprof})
-	if code != http.StatusConflict || !strings.Contains(string(body), "Director sudah berjalan") {
+	if code != http.StatusConflict || !strings.Contains(string(body), "Director is already running") {
 		t.Fatalf("second start: %d %s", code, body)
 	}
 	if g := e.director(t, pid); g.SessionID != d.SessionID {
@@ -242,7 +242,7 @@ func TestDirectorStop(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("director session still running")
 	}
-	e.waitMessage(t, pid, "system", "Director berhenti")
+	e.waitMessage(t, pid, "system", "Director stopped")
 	if st, err := e.st.GetDirector(context.Background(), pid); err != nil || !st.Ended {
 		t.Fatalf("stored %+v %v", st, err)
 	}
@@ -265,7 +265,7 @@ func TestDirectorExitEnds(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("start: %d %s", code, body)
 	}
-	e.waitMessage(t, pid, "system", "Director berhenti")
+	e.waitMessage(t, pid, "system", "Director stopped")
 	if g := e.director(t, pid); g.State != "ended" {
 		t.Fatalf("after exit %+v", g)
 	}
@@ -297,7 +297,7 @@ func TestOwnerMessageQueuedUntilIdle(t *testing.T) {
 
 	long := strings.Repeat("a", 8<<10+1)
 	if code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": long}); code != http.StatusBadRequest ||
-		!strings.Contains(string(body), "pesan terlalu panjang") {
+		!strings.Contains(string(body), "message is too long") {
 		t.Fatalf("long message: %d %s", code, body)
 	}
 	if code, _ := e.do(t, "POST", "/api/productions/nope/director/messages", map[string]any{"text": "x"}); code != http.StatusNotFound {
@@ -436,7 +436,7 @@ func TestMessageWithoutDirector409(t *testing.T) {
 	p := e.profile(t, "claude")
 	pid := e.createProduction(t, p, p).Production["id"].(string)
 	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"})
-	if code != http.StatusConflict || !strings.Contains(string(body), "Director tidak berjalan") {
+	if code != http.StatusConflict || !strings.Contains(string(body), "Director is not running") {
 		t.Fatalf("without director: %d %s", code, body)
 	}
 	e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
@@ -461,7 +461,7 @@ func TestSayStoresDirectorMessage(t *testing.T) {
 	}
 	e.waitMessage(t, pid, "director", "naskah sudah oke")
 	code, out := e.directorCall(t, "say", d.SessionID, pid, map[string]any{"text": strings.Repeat("a", 8<<10+1)})
-	if code != http.StatusBadRequest || !strings.Contains(out, "pesan terlalu panjang") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "message is too long") {
 		t.Fatalf("long say: %d %s", code, out)
 	}
 	if code, _ := e.directorCall(t, "say", d.SessionID, pid, map[string]any{"text": "  "}); code != http.StatusBadRequest {
@@ -509,18 +509,18 @@ func TestDirectorRetryAddsNote(t *testing.T) {
 		t.Fatal("stop")
 	}
 	code, out := e.directorCall(t, "director-retry", d.SessionID, pid, map[string]any{"stage": "nope", "note": "x"})
-	if code != http.StatusBadRequest || !strings.Contains(out, "tahap tidak dikenal: nope") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "unknown stage: nope") {
 		t.Fatalf("unknown stage: %d %s", code, out)
 	}
 	code, out = e.directorCall(t, "director-retry", d.SessionID, pid, map[string]any{"stage": "research", "note": strings.Repeat("a", 8<<10+1)})
-	if code != http.StatusBadRequest || !strings.Contains(out, "catatan terlalu panjang") {
+	if code != http.StatusBadRequest || !strings.Contains(out, "note is too long") {
 		t.Fatalf("long note: %d %s", code, out)
 	}
 	if code, out := e.directorCall(t, "director-retry", d.SessionID, pid, map[string]any{"stage": "research", "note": " pakai sumber primer "}); code != http.StatusNoContent {
 		t.Fatalf("retry: %d %s", code, out)
 	}
 	tk := e.task(t, tid)
-	if tk["retryNote"] != "Catatan dari Director:\npakai sumber primer" || tk["attempt"] != float64(2) || tk["status"] != "running" {
+	if tk["retryNote"] != "Note from the Director:\npakai sumber primer" || tk["attempt"] != float64(2) || tk["status"] != "running" {
 		t.Fatalf("retried %v", tk)
 	}
 }
@@ -539,7 +539,7 @@ read x; echo got:$x; sleep 30`, nil)
 		t.Fatalf("empty answer: %d", code)
 	}
 	if code, out := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "zz", "text": "biru"}); code != http.StatusBadRequest ||
-		!strings.Contains(out, "tahap tidak dikenal: zz") {
+		!strings.Contains(out, "unknown stage: zz") {
 		t.Fatalf("unknown stage: %d %s", code, out)
 	}
 	if code, _ := e.directorCall(t, "director-answer", d.SessionID, pid, map[string]any{"stage": "research", "text": "\x03\r\x1b"}); code != http.StatusBadRequest {
@@ -691,7 +691,7 @@ func TestCreateProductionWithDirector(t *testing.T) {
 	if d := e.director(t, pid2); d.State != "none" {
 		t.Fatalf("failed director %+v", d)
 	}
-	e.waitMessage(t, pid2, "system", "profil tidak ditemukan")
+	e.waitMessage(t, pid2, "system", "profile not found")
 	if r := e.production(t, pid2); r.Production["status"] != "active" || len(r.Tasks) != 2 {
 		t.Fatalf("production %+v", r)
 	}
@@ -761,7 +761,7 @@ sleep 30`}, nil)
 				t.Fatalf("chat event %s", b)
 			}
 			seen["chat:"+m.Data["author"].(string)] = true
-			if m.Data["text"] == "Director berhenti" {
+			if m.Data["text"] == "Director stopped" {
 				stoppedMsgs++
 			}
 		case "director":
@@ -775,10 +775,10 @@ sleep 30`}, nil)
 		}
 	}
 	if ended != 1 || stoppedMsgs != 1 {
-		t.Fatalf("a stop announced %d ended events and %d \"Director berhenti\" messages, want 1 each", ended, stoppedMsgs)
+		t.Fatalf("a stop announced %d ended events and %d \"Director stopped\" messages, want 1 each", ended, stoppedMsgs)
 	}
 	// The engine's question notice is a system message.
-	e.waitMessage(t, pid, "system", "Researcher (research) bertanya: judul?")
+	e.waitMessage(t, pid, "system", "Researcher (research) asked: judul?")
 }
 
 // A Director that has not worked yet is booting: neither starting nor the
