@@ -15,7 +15,7 @@ const ASPECTS = ["isi", "visual", "teknis"] as const
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "")
 
-/** Toleran: JSON rusak atau keputusan tak dikenal menghasilkan null; skor dan issue yang salah dilewati. */
+/** Tolerant: broken JSON or an unknown decision gives null; bad scores and issues are skipped. */
 export function parseReview(text: string): Review | null {
   let raw: unknown
   try {
@@ -58,7 +58,7 @@ export function issuesByRole(r: Review): { role: string; issues: ReviewIssue[] }
   return out
 }
 
-/** Baris sama dengan yang ditulis mesin; `<target>: ` dihilangkan kalau target kosong. */
+/** The same lines the engine writes; `<target>: ` is left out when the target is empty. */
 export function revisionNote(issues: ReviewIssue[]): string {
   return issues.map((i) => `- ${i.target ? `${i.target}: ` : ""}${i.problem} → ${i.fix}`).join("\n")
 }

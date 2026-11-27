@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils"
 import { LibraryField, LibrarySelect } from "./libraryFields"
 
-/** Editor daftar tahap: id, peran, dan tahap yang ditunggu. */
+/** Editor for the list of stages: id, role, and the stages each one waits for. */
 export default function FlowEditor({
   stages,
   roles,
@@ -35,8 +35,8 @@ export default function FlowEditor({
   }
   const add = () => {
     let n = stages.length + 1
-    while (stages.some((s) => s.id === `tahap-${n}`)) n++
-    onChange([...stages, { id: `tahap-${n}`, role: roles[0]?.id ?? "", after: [] }])
+    while (stages.some((s) => s.id === `stage-${n}`)) n++
+    onChange([...stages, { id: `stage-${n}`, role: roles[0]?.id ?? "", after: [] }])
   }
 
   return (
@@ -51,21 +51,21 @@ export default function FlowEditor({
             <div className="flex items-start gap-3">
               <span className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">{i + 1}</span>
               <div className="grid flex-1 gap-3 sm:grid-cols-2">
-                <LibraryField label="Id tahap">
-                  <Input value={s.id} onChange={(e) => rename(i, e.target.value)} aria-label="Id tahap" />
+                <LibraryField label="Stage id">
+                  <Input value={s.id} onChange={(e) => rename(i, e.target.value)} aria-label="Stage id" />
                 </LibraryField>
-                <LibraryField label="Peran">
+                <LibraryField label="Role">
                   <LibrarySelect
                     value={s.role}
                     onChange={(v) => update(i, { role: v })}
                     options={roles.map((r) => ({ value: r.id, label: r.name }))}
-                    emptyLabel="(pilih peran)"
-                    ariaLabel="Peran tahap"
+                    emptyLabel="(choose a role)"
+                    ariaLabel="Stage role"
                   />
                 </LibraryField>
                 <div className="sm:col-span-2">
-                  <LibraryField label="Setelah" hint={after.length === 0 ? "Tanpa tunggu: tahap ini bisa langsung jalan." : undefined}>
-                    <div role="group" aria-label="Menunggu tahap" className="flex flex-wrap gap-1.5">
+                  <LibraryField label="After" hint={after.length === 0 ? "No waiting: this stage can start right away." : undefined}>
+                    <div role="group" aria-label="Waits for stages" className="flex flex-wrap gap-1.5">
                       {others.map((o) => {
                         const on = after.includes(o.id)
                         return (
@@ -88,26 +88,26 @@ export default function FlowEditor({
                           type="button"
                           size="xs"
                           variant="destructive"
-                          aria-label={`Hapus tunggu tahap tidak dikenal: ${a || "(kosong)"}`}
-                          title="Tahap tidak dikenal; klik untuk menghapus"
+                          aria-label={`Remove wait on unknown stage: ${a || "(empty)"}`}
+                          title="Unknown stage; click to remove"
                           onClick={() => update(i, { after: after.filter((x) => x !== a) })}
                         >
-                          {a || "(kosong)"}
+                          {a || "(empty)"}
                           <Cross2Icon />
                         </Button>
                       ))}
-                      {others.length === 0 && unknown.length === 0 && <span className="text-xs text-muted-foreground">Belum ada tahap lain.</span>}
+                      {others.length === 0 && unknown.length === 0 && <span className="text-xs text-muted-foreground">No other stages yet.</span>}
                     </div>
                   </LibraryField>
                 </div>
               </div>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Hapus tahap" onClick={() => remove(i)}>
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Delete stage" onClick={() => remove(i)}>
                     <TrashIcon />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Hapus tahap</TooltipContent>
+                <TooltipContent>Delete stage</TooltipContent>
               </Tooltip>
             </div>
           </div>
@@ -115,7 +115,7 @@ export default function FlowEditor({
       })}
       <div>
         <Button type="button" variant="outline" size="sm" onClick={add}>
-          <PlusIcon /> Tambah tahap
+          <PlusIcon /> Add stage
         </Button>
       </div>
       {problem && (

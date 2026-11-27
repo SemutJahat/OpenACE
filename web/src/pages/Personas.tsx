@@ -92,19 +92,19 @@ export default function Personas() {
       <DropdownMenuTrigger asChild>
         <Button>
           <PlusIcon />
-          Persona baru
+          New persona
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => openNew(false)}>Kosong</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openNew(true)}>Mulai dari contoh</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openNew(false)}>Blank</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openNew(true)}>Start from an example</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 
   return (
     <div data-ui className="mx-auto max-w-6xl">
-      <PageHeader title="Persona" description="Identitas brand yang dipakai agent saat membuat konten." actions={newButton} />
+      <PageHeader title="Personas" description="The brand identity agents use when they make content." actions={newButton} />
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -118,7 +118,7 @@ export default function Personas() {
         </div>
       )}
       {!loading && items.length === 0 && !error && (
-        <EmptyState icon={PersonIcon} title="Belum ada persona" description="Buat persona brand supaya konten selalu terdengar dan terlihat konsisten." action={newButton} />
+        <EmptyState icon={PersonIcon} title="No personas yet" description="Create a brand persona so your content always sounds and looks consistent." action={newButton} />
       )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {items.map((p) => {
@@ -147,7 +147,7 @@ export default function Personas() {
                     ))}
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    {filled} dari {total} terisi
+                    {filled} of {total} filled
                   </span>
                 </div>
               </button>

@@ -1,8 +1,9 @@
 import type { Profile, RoleInfo, Team } from "./api"
 
 /**
- * Profil awal per peran di tim: profil tim, lalu default peran, dipakai hanya
- * bila profilnya masih ada; selain itu string kosong (pemilik harus memilih).
+ * The starting profile per role in a team: the team's profile, then the role's
+ * default, used only when that profile still exists; otherwise an empty string
+ * (the owner must choose).
  */
 export function rolePrefill(team: Team, roles: RoleInfo[], profiles: Pick<Profile, "id">[]): Record<string, string> {
   const out: Record<string, string> = {}

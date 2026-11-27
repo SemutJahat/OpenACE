@@ -3,13 +3,13 @@ import type { SetupStep } from "./setup"
 const EVENT = "openace:open-production"
 let pending: string | null = null
 
-/** Minta halaman Produksi membuka papan produksi id (dari halaman lain). */
+/** Ask the Productions page to open the board of production id (from another page). */
 export function openProduction(id: string): void {
   pending = id
   window.dispatchEvent(new Event(EVENT))
 }
 
-/** Ambil lalu hapus id produksi yang menunggu dibuka. */
+/** Take and clear the production id waiting to be opened. */
 export function takePendingProduction(): string | null {
   const id = pending
   pending = null
@@ -20,7 +20,7 @@ export const OPEN_PRODUCTION_EVENT = EVENT
 
 export const OPEN_AGENTS_EVENT = "openace:open-agents"
 
-/** Minta aplikasi membuka halaman Agent (dari halaman lain). */
+/** Ask the app to open the Agents page (from another page). */
 export function openAgents(): void {
   window.dispatchEvent(new Event(OPEN_AGENTS_EVENT))
 }
@@ -44,7 +44,7 @@ export function takePendingSetupStep(): SetupStep | undefined {
 export const OPEN_NEW_PRODUCTION_EVENT = "openace:open-new-production"
 let pendingNewProduction = false
 
-/** Ask the app to open the Produksi page with the "Produksi baru" form open. */
+/** Ask the app to open the Productions page with the "New production" form open. */
 export function openNewProduction(): void {
   pendingNewProduction = true
   window.dispatchEvent(new Event(OPEN_NEW_PRODUCTION_EVENT))

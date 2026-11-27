@@ -64,14 +64,14 @@ import ProgressBar from "./ProgressBar"
 import Terminal from "./Terminal"
 import { isInsideTerminal } from "../sheetGuards"
 
-// Batas jawaban di server adalah 8 KiB (byte); batas karakter ini hanya penahan awal.
+// The server limits an answer to 8 KiB (bytes); this character limit is only an early guard.
 const MAX_ANSWER = 8192
 
 const TAB_LABEL: Record<TaskTab, string> = {
-  ringkasan: "Ringkasan",
+  ringkasan: "Summary",
   terminal: "Terminal",
-  artefak: "Artefak",
-  riwayat: "Riwayat",
+  artefak: "Artifacts",
+  riwayat: "History",
   review: "Review",
 }
 
@@ -93,7 +93,7 @@ function SaveAssetForm({ productionId, a, onDone }: { productionId: string; a: A
     try {
       await saveArtifactAsAsset(productionId, { path: a.path, kind, name: name.trim(), description, tags: parseTags(tags) })
       setSaved(true)
-      toast.success("Tersimpan ke aset")
+      toast.success("Saved to assets")
     } catch (err) {
       setError((err as Error).message)
       toast.error((err as Error).message)
@@ -106,9 +106,9 @@ function SaveAssetForm({ productionId, a, onDone }: { productionId: string; a: A
     return (
       <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
         <CheckIcon />
-        Tersimpan ke aset.
+        Saved to assets.
         <Button variant="ghost" size="xs" className="ml-auto" onClick={onDone}>
-          Tutup
+          Close
         </Button>
       </div>
     )
@@ -121,7 +121,7 @@ function SaveAssetForm({ productionId, a, onDone }: { productionId: string; a: A
       )}
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-kind`}>Jenis</Label>
+          <Label htmlFor={`${id}-kind`}>Type</Label>
           <Select value={kind} onValueChange={setKind}>
             <SelectTrigger id={`${id}-kind`} size="sm" className="w-full">
               <SelectValue />
@@ -136,24 +136,24 @@ function SaveAssetForm({ productionId, a, onDone }: { productionId: string; a: A
           </Select>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-name`}>Nama</Label>
+          <Label htmlFor={`${id}-name`}>Name</Label>
           <Input id={`${id}-name`} className="h-8" value={name} onChange={(e) => setName(e.target.value)} required />
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-desc`}>Deskripsi</Label>
+        <Label htmlFor={`${id}-desc`}>Description</Label>
         <Input id={`${id}-desc`} className="h-8" value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-tags`}>Tag (pisahkan dengan koma)</Label>
+        <Label htmlFor={`${id}-tags`}>Tags (separated by commas)</Label>
         <Input id={`${id}-tags`} className="h-8" value={tags} onChange={(e) => setTags(e.target.value)} />
       </div>
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={busy}>
-          Simpan
+          Save
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-          Batal
+          Cancel
         </Button>
       </div>
     </form>
@@ -174,7 +174,7 @@ function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactIn
     fetch(url)
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((t) => live && setText(t))
-      .catch((e) => live && setText(`Gagal memuat: ${(e as Error).message}`))
+      .catch((e) => live && setText(`Couldn't load: ${(e as Error).message}`))
     return () => {
       live = false
     }
@@ -194,34 +194,34 @@ function ArtifactItem({ productionId, a }: { productionId: string; a: ArtifactIn
             (href ? (
               <Badge variant="outline" asChild>
                 <a href={href} target="_blank" rel="noopener noreferrer" title={a.source.creator}>
-                  dari luar
+                  External
                 </a>
               </Badge>
             ) : (
               <Badge variant="outline" title={a.source.url}>
-                dari luar
+                External
               </Badge>
             ))}
-          {a.origin === "upload" && <Badge variant="outline">unggahan</Badge>}
+          {a.origin === "upload" && <Badge variant="outline">Uploaded</Badge>}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {kind !== "none" && (
           <Button variant="ghost" size="xs" onClick={() => setOpen((o) => !o)}>
             {open ? <EyeClosedIcon /> : <EyeOpenIcon />}
-            {open ? "Tutup" : "Pratinjau"}
+            {open ? "Close" : "Preview"}
           </Button>
         )}
         {(kind === "image" || kind === "audio") && (
           <Button variant="ghost" size="xs" onClick={() => setSaving((v) => !v)}>
             <ArchiveIcon />
-            Simpan ke aset
+            Save to assets
           </Button>
         )}
         <Button variant="ghost" size="xs" asChild>
           <a href={url} target="_blank" rel="noreferrer">
             <ExternalLinkIcon />
-            Buka
+            Open
           </a>
         </Button>
       </div>
@@ -292,7 +292,7 @@ export default function TaskPanel({
       .catch((e) => setError((e as Error).message))
   }, [task.id])
 
-  // muat ulang riwayat saat tugas berubah (event task mengubah salah satu field ini)
+  // reload the history when the task changes (a task event changes one of these fields)
   useEffect(() => {
     loadEvents()
   }, [loadEvents, task.status, task.column, task.attempt, task.note, task.outcome, task.endedAt])
@@ -355,10 +355,10 @@ export default function TaskPanel({
             <div className="flex min-w-0 items-center gap-2">
               <AgentAvatar name={prof?.name ?? ""} size="sm" />
               <span className="truncate">
-                {prof ? `${prof.name} · ${prof.model || "default"}` : task.profileId || "tanpa profil"}
+                {prof ? `${prof.name} · ${prof.model || "default"}` : task.profileId || "no profile"}
               </span>
               <span aria-hidden>·</span>
-              <span className="shrink-0">percobaan {task.attempt}</span>
+              <span className="shrink-0">attempt {task.attempt}</span>
             </div>
           </SheetDescription>
         </SheetHeader>
@@ -383,13 +383,13 @@ export default function TaskPanel({
                 <>
                   <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-200">
                     <ExclamationTriangleIcon />
-                    <AlertTitle>Menunggu keputusan revisi</AlertTitle>
+                    <AlertTitle>Waiting for your revision decision</AlertTitle>
                     <AlertDescription className="text-amber-200/80">
-                      Reviewer meminta revisi. Jalankan revisi, Setujui apa adanya, atau Ulangi dengan catatan.
+                      The Reviewer asked for a revision. Run the revision, Approve as is, or Retry with a note.
                     </AlertDescription>
                   </Alert>
                   {issuesError && (
-                    <p className="text-sm text-muted-foreground">Daftar masalah gagal dimuat: {issuesError}</p>
+                    <p className="text-sm text-muted-foreground">Couldn't load the list of issues: {issuesError}</p>
                   )}
                   {issues.length > 0 && (
                     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
@@ -406,19 +406,19 @@ export default function TaskPanel({
               {task.awaitingApproval && !task.pendingReview && (
                 <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-200">
                   <ExclamationTriangleIcon />
-                  <AlertTitle>Menunggu persetujuan akhir</AlertTitle>
-                  <AlertDescription className="text-amber-200/80">Periksa hasilnya, lalu Setujui atau Ulangi.</AlertDescription>
+                  <AlertTitle>Waiting for your final approval</AlertTitle>
+                  <AlertDescription className="text-amber-200/80">Check the result, then Approve or Retry.</AlertDescription>
                 </Alert>
               )}
 
               {waitingInTerminal(task) && (
                 <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-200">
                   <InfoCircledIcon />
-                  <AlertTitle>Agent menunggu di terminal</AlertTitle>
+                  <AlertTitle>The agent is waiting in the terminal</AlertTitle>
                   <AlertDescription className="text-amber-200/80">
-                    <p>Ketik jawabannya di terminal.</p>
+                    <p>Type the answer in the terminal.</p>
                     <Button size="xs" variant="outline" className="mt-1" onClick={() => setTab("terminal")}>
-                      Buka terminal
+                      Open terminal
                     </Button>
                   </AlertDescription>
                 </Alert>
@@ -426,16 +426,16 @@ export default function TaskPanel({
 
               <dl className="flex flex-col gap-2.5">
                 <Field label="Status">{columnLabel(task.column)}</Field>
-                {task.outcome && <Field label="Hasil">{outcomeLabel(task.outcome)}</Field>}
-                {task.note && <Field label="Catatan">{task.note}</Field>}
-                {task.retryNote && <Field label="Catatan percobaan ini">{task.retryNote}</Field>}
+                {task.outcome && <Field label="Result">{outcomeLabel(task.outcome)}</Field>}
+                {task.note && <Field label="Note">{task.note}</Field>}
+                {task.retryNote && <Field label="Note for this attempt">{task.retryNote}</Field>}
               </dl>
 
               {(task.question || canAnswer(task)) && (
                 <div className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
                   {task.question && (
                     <div className="text-sm">
-                      <div className="mb-1 text-xs font-medium text-amber-300">Pertanyaan agent</div>
+                      <div className="mb-1 text-xs font-medium text-amber-300">Question from the agent</div>
                       <p className="whitespace-pre-wrap">{task.question}</p>
                     </div>
                   )}
@@ -451,7 +451,7 @@ export default function TaskPanel({
                             await answerTask(task.id, text)
                             setAnswer("")
                           },
-                          "Jawaban terkirim",
+                          "Answer sent",
                           "answer",
                         )
                       }}
@@ -461,12 +461,12 @@ export default function TaskPanel({
                         onChange={(e) => setAnswer(e.target.value)}
                         rows={3}
                         maxLength={MAX_ANSWER}
-                        placeholder="Jawaban untuk agent"
-                        aria-label="Jawaban untuk agent"
+                        placeholder="Answer for the agent"
+                        aria-label="Answer for the agent"
                       />
                       <Button type="submit" size="sm" className="self-end" disabled={!answer.trim() || busy === "answer"}>
                         <PaperPlaneIcon />
-                        Kirim jawaban
+                        Send answer
                       </Button>
                     </form>
                   )}
@@ -477,27 +477,27 @@ export default function TaskPanel({
                 <>
                   <Separator />
                   <div className="flex flex-col gap-3">
-                    <h3 className="text-sm font-medium">Tindakan</h3>
+                    <h3 className="text-sm font-medium">Actions</h3>
                     {(task.status === "running" || canApprove(task)) && (
                       <div className="flex flex-wrap gap-2">
                         {task.pendingReview && (
                           <Button
                             size="sm"
                             disabled={!!busy}
-                            onClick={() => act(async () => void (await reviseTask(task.id)), "Revisi dijalankan", "revise")}
+                            onClick={() => act(async () => void (await reviseTask(task.id)), "Revision started", "revise")}
                           >
                             <ReloadIcon />
-                            Jalankan revisi
+                            Run revision
                           </Button>
                         )}
                         {canApprove(task) && (
                           <Button
                             size="sm"
                             disabled={!!busy}
-                            onClick={() => act(async () => void (await approveTask(task.id)), "Tugas disetujui", "approve")}
+                            onClick={() => act(async () => void (await approveTask(task.id)), "Task approved", "approve")}
                           >
                             <CheckIcon />
-                            {task.pendingReview ? "Setujui apa adanya" : "Setujui"}
+                            {task.pendingReview ? "Approve as is" : "Approve"}
                           </Button>
                         )}
                         {task.status === "running" && (
@@ -506,17 +506,17 @@ export default function TaskPanel({
                             variant="outline"
                             className="text-destructive hover:text-destructive"
                             disabled={!!busy}
-                            onClick={() => act(() => stopTask(task.id), "Tugas dihentikan", "stop")}
+                            onClick={() => act(() => stopTask(task.id), "Task stopped", "stop")}
                           >
                             <StopIcon />
-                            Hentikan
+                            Stop
                           </Button>
                         )}
                       </div>
                     )}
                     {canRetry && (
                       <div className="flex flex-col gap-2 rounded-lg border p-3">
-                        <Label htmlFor={`retry-note-${task.id}`}>Catatan untuk percobaan berikutnya (opsional)</Label>
+                        <Label htmlFor={`retry-note-${task.id}`}>Note for the next attempt (optional)</Label>
                         <Textarea
                           id={`retry-note-${task.id}`}
                           value={retryNote}
@@ -526,8 +526,8 @@ export default function TaskPanel({
                         />
                         <div className="flex flex-wrap items-center gap-2">
                           <Select value={profileId} onValueChange={setProfileId}>
-                            <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Profil untuk ulangi">
-                              <SelectValue placeholder="Pilih profil" />
+                            <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Profile for retry">
+                              <SelectValue placeholder="Choose a profile" />
                             </SelectTrigger>
                             <SelectContent>
                               {profiles.map((p) => (
@@ -547,13 +547,13 @@ export default function TaskPanel({
                                   await retryTask(task.id, retryProfile(task, profileId), retryNote.trim() || undefined)
                                   setRetryNote("")
                                 },
-                                "Tugas diulang",
+                                "Task retried",
                                 "retry",
                               )
                             }
                           >
                             <ReloadIcon />
-                            Ulangi
+                            Retry
                           </Button>
                         </div>
                       </div>
@@ -564,19 +564,19 @@ export default function TaskPanel({
             </div>
           </TabsContent>
 
-          {/* Terminal tetap terpasang (forceMount) supaya sambungannya tidak putus saat pindah tab. */}
+          {/* The terminal stays mounted (forceMount) so its connection is not dropped when switching tabs. */}
           <TabsContent value="terminal" forceMount className="flex min-h-0 flex-col p-4 data-[state=inactive]:hidden">
             {task.sessionId ? (
               <Terminal key={task.sessionId} sessionId={task.sessionId} />
             ) : (
-              <EmptyState icon={ClockIcon} title="Belum ada sesi untuk tugas ini." />
+              <EmptyState icon={ClockIcon} title="No session for this task yet." />
             )}
           </TabsContent>
 
           <TabsContent value="artefak" className="min-h-0 overflow-y-auto">
             <div className="p-4">
               {mine.length === 0 ? (
-                <EmptyState icon={FileIcon} title="Belum ada artefak." />
+                <EmptyState icon={FileIcon} title="No artifacts yet." />
               ) : (
                 <ul className="flex flex-col gap-2">
                   {mine.map((a) => (
@@ -592,7 +592,7 @@ export default function TaskPanel({
               {error && (
                 <Alert variant="destructive">
                   <ExclamationTriangleIcon />
-                  <AlertTitle>Gagal memuat riwayat</AlertTitle>
+                  <AlertTitle>Couldn't load the history</AlertTitle>
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               )}
@@ -603,7 +603,7 @@ export default function TaskPanel({
                   <Skeleton className="h-4 w-3/5" />
                 </div>
               )}
-              {events && events.length === 0 && <EmptyState icon={ClockIcon} title="Belum ada riwayat." />}
+              {events && events.length === 0 && <EmptyState icon={ClockIcon} title="No history yet." />}
               {events && events.length > 0 && (
                 <ol className="relative flex flex-col gap-3 border-l pl-4">
                   {events.map((ev, i) => (
@@ -611,7 +611,7 @@ export default function TaskPanel({
                       <span className="absolute top-1.5 -left-[21px] size-2 rounded-full bg-muted-foreground/60" aria-hidden />
                       <div className="flex items-center gap-2">
                         <Badge variant="secondary">{eventKindLabel(ev.kind)}</Badge>
-                        <span className="text-xs text-muted-foreground tabular-nums">{new Date(ev.at).toLocaleTimeString("id-ID")}</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{new Date(ev.at).toLocaleTimeString("en-US")}</span>
                       </div>
                       {ev.text && <p className="mt-1 break-words whitespace-pre-wrap">{ev.text}</p>}
                     </li>

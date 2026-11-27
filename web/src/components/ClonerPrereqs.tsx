@@ -12,14 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { readyBadge, TONE_TEXT } from "../statusMeta"
 
-const FFMPEG_SOURCE: Record<string, string> = { system: "sistem", remotion: "bawaan Remotion" }
+const FFMPEG_SOURCE: Record<string, string> = { system: "system", remotion: "bundled with Remotion" }
 
 export default function ClonerPrereqs() {
   const [st, setSt] = useState<Prereqs | null>(null)
   const [error, setError] = useState("")
   const [confirming, setConfirming] = useState(false)
   const logRef = useRef<HTMLPreElement>(null)
-  // Setelah 202 server bisa baru beralih ke "installing" sebentar kemudian: pantau sampai selesai.
+  // After a 202 the server may only switch to "installing" a moment later: keep watching until it finishes.
   const [watching, setWatching] = useState(false)
   const watch = useRef({ seen: false, polls: 0 })
 
@@ -37,13 +37,13 @@ export default function ClonerPrereqs() {
 
   const installing = st?.ytdlp.state === "installing" || watching
   const state = st?.ytdlp.state
-  // Pantau selama server melaporkan "installing" (mis. halaman dibuka saat pemasangan berjalan),
-  // dan juga sesaat setelah install() sampai pemasangan terlihat selesai.
+  // Poll while the server reports "installing" (e.g. the page was opened mid-install),
+  // and also right after install() until the install is seen to finish.
   useEffect(() => {
     const w = watch.current
     if (watching) {
       if (state === "installing") w.seen = true
-      // selesai: sudah terlihat installing lalu ready/failed, atau 10 polling tanpa pernah installing
+      // finished: saw installing and then ready/failed, or 10 polls without ever seeing installing
       if ((w.seen && (state === "ready" || state === "failed")) || (!w.seen && w.polls >= 10)) {
         setWatching(false)
         return
@@ -68,7 +68,7 @@ export default function ClonerPrereqs() {
       await installYtdlp()
       watch.current = { seen: false, polls: 0 }
       setWatching(true)
-      toast.success("Pemasangan yt-dlp dimulai.")
+      toast.success("yt-dlp install started.")
     } catch (e) {
       setError((e as Error).message)
       toast.error((e as Error).message)
@@ -82,8 +82,8 @@ export default function ClonerPrereqs() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Prasyarat unduh video</CardTitle>
-        <CardDescription>Alat untuk mengunduh video referensi yang dianalisis Analis Copywriting dan Analis Visual: yt-dlp dan ffmpeg.</CardDescription>
+        <CardTitle>Video download requirements</CardTitle>
+        <CardDescription>Tools for downloading the reference videos that the Copywriting Analyst and Visual Analyst study: yt-dlp and ffmpeg.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {error && (
@@ -107,20 +107,20 @@ export default function ClonerPrereqs() {
                 {installed && (
                   <span className="text-muted-foreground">
                     · {y.version && `v${y.version} · `}
-                    {y.managed ? "terkelola OpenACE" : "dari sistem"}
+                    {y.managed ? "managed by OpenACE" : "from the system"}
                   </span>
                 )}
               </div>
               {installed && <p className="text-xs text-muted-foreground">{y.path}</p>}
               <Button disabled={installing} onClick={() => setConfirming(true)}>
-                {y.managed ? "Perbarui yt-dlp" : "Pasang yt-dlp"}
+                {y.managed ? "Update yt-dlp" : "Install yt-dlp"}
               </Button>
               <ConfirmDialog
                 open={confirming}
                 onOpenChange={setConfirming}
-                title="Konfirmasi pasang yt-dlp"
-                description="OpenACE akan mengunduh yt-dlp dari rilis resmi yt-dlp di GitHub (sekitar 35 MB) ke folder OpenACE."
-                confirmLabel={y.managed ? "Unduh dan perbarui" : "Unduh dan pasang"}
+                title="Confirm yt-dlp install"
+                description="OpenACE will download yt-dlp from the official yt-dlp release on GitHub (about 35 MB) into the OpenACE folder."
+                confirmLabel={y.managed ? "Download and update" : "Download and install"}
                 onConfirm={install}
               >
                 <p className="text-sm text-amber-400">{RISK_TEXT}</p>
@@ -138,13 +138,13 @@ export default function ClonerPrereqs() {
               <h3 className="text-sm font-semibold">ffmpeg</h3>
               {f.path ? (
                 <p className="text-sm">
-                  <span className={TONE_TEXT.success}>Ditemukan</span> · {FFMPEG_SOURCE[f.source] ?? f.source}
+                  <span className={TONE_TEXT.success}>Found</span> · {FFMPEG_SOURCE[f.source] ?? f.source}
                   <span className="text-muted-foreground"> · {f.path}</span>
                 </p>
               ) : (
                 <p className={cn("text-sm", TONE_TEXT.warning)}>
-                  Tidak ditemukan: meta dan subtitle tetap bisa, tetapi video terbaik dan transkripsi audio butuh ffmpeg (mis.{" "}
-                  <code className="rounded bg-muted px-1">brew install ffmpeg</code>) atau Remotion yang sudah disiapkan.
+                  Not found: metadata and subtitles still work, but the best-quality video and audio transcription need ffmpeg (e.g.{" "}
+                  <code className="rounded bg-muted px-1">brew install ffmpeg</code>) or a Remotion that is already set up.
                 </p>
               )}
             </div>

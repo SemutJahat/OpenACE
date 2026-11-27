@@ -42,8 +42,8 @@ describe("statusMeta", () => {
   })
 
   test("unknown status falls back to neutral meta with the raw label", () => {
-    for (const m of [columnMeta("aneh"), productionStatusMeta("aneh"), sessionStateMeta("aneh")]) {
-      expect(m.label).toBe("aneh")
+    for (const m of [columnMeta("odd"), productionStatusMeta("odd"), sessionStateMeta("odd")]) {
+      expect(m.label).toBe("odd")
       expect(m.icon).toBeTruthy()
       expect(m.badge).toContain("zinc")
     }
@@ -75,8 +75,8 @@ describe("tones and small status maps", () => {
   })
 
   test("Director states keep their labels and colors", () => {
-    expect(directorStateMeta("running")).toEqual({ label: "Berjalan", badge: TONE_BADGE.info })
-    expect(directorStateMeta("ended")).toEqual({ label: "Berhenti", badge: TONE_BADGE.neutral })
+    expect(directorStateMeta("running")).toEqual({ label: "Running", badge: TONE_BADGE.info })
+    expect(directorStateMeta("ended")).toEqual({ label: "Stopped", badge: TONE_BADGE.neutral })
     // no badge before the Director starts, nor for an unknown state
     expect(directorStateMeta("none")).toBeUndefined()
     expect(directorStateMeta("toString")).toBeUndefined()
@@ -87,7 +87,7 @@ describe("tones and small status maps", () => {
     expect(uploadStatusBadge("uploading")).toContain("blue")
     expect(uploadStatusBadge("done")).toContain("emerald")
     expect(uploadStatusBadge("failed")).toContain("red")
-    expect(uploadStatusBadge("aneh")).toContain("zinc")
+    expect(uploadStatusBadge("odd")).toContain("zinc")
     expect(uploadStatusBadge("constructor")).toContain("zinc")
   })
 
@@ -95,7 +95,7 @@ describe("tones and small status maps", () => {
     expect(assetStatusBadge("draft")).toContain("zinc")
     expect(assetStatusBadge("active")).toContain("emerald")
     expect(assetStatusBadge("archived")).toContain("amber")
-    expect(assetStatusBadge("aneh")).toContain("zinc")
+    expect(assetStatusBadge("odd")).toContain("zinc")
     expect(assetStatusBadge("hasOwnProperty")).toContain("zinc")
   })
 })

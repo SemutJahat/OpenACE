@@ -45,8 +45,8 @@ export default function YouTubeSettings() {
   function connect() {
     setError("")
     setAuthLink("")
-    // Jendela dibuka langsung di handler klik: Safari memblokir window.open
-    // yang baru dipanggil setelah await.
+    // Open the window straight in the click handler: Safari blocks a window.open
+    // that is only called after an await.
     const w = window.open("", "_blank")
     connectYouTube()
       .then((r) => {
@@ -67,22 +67,22 @@ export default function YouTubeSettings() {
   const save = () =>
     act(async () => {
       await saveYouTubeClient(clientId.trim(), secret.trim())
-      // Dikosongkan hanya kalau tersimpan, supaya galat tidak menghapus isian.
+      // Cleared only once saved, so an error does not wipe the fields.
       setClientId("")
       setSecret("")
-    }, "Client YouTube disimpan.")
+    }, "YouTube client saved.")
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>YouTube</CardTitle>
-        <CardDescription>Sambungkan kanal YouTube lewat OAuth client milikmu sendiri untuk unggahan otomatis.</CardDescription>
+        <CardDescription>Connect a YouTube channel through your own OAuth client for automatic uploads.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>Buka Google Cloud Console, buat proyek, lalu aktifkan YouTube Data API v3.</li>
-          <li>Buat OAuth consent screen dan tambahkan akunmu sebagai test user.</li>
-          <li>Buat OAuth client dengan tipe Desktop app, lalu tempel Client ID dan Client Secret di bawah.</li>
+          <li>Open Google Cloud Console, create a project, then enable the YouTube Data API v3.</li>
+          <li>Create an OAuth consent screen and add your account as a test user.</li>
+          <li>Create an OAuth client of type Desktop app, then paste the Client ID and Client Secret below.</li>
         </ol>
         {error && (
           <Alert variant="destructive">
@@ -92,7 +92,7 @@ export default function YouTubeSettings() {
         {!st && !error && <Skeleton className="h-5 w-48" />}
         {st && (
           <p className={st.connected ? "text-sm text-emerald-400" : "text-sm text-amber-400"}>
-            {st.connected ? `Tersambung ke kanal ${st.channel}` : "Belum tersambung"}
+            {st.connected ? `Connected to channel ${st.channel}` : "Not connected"}
           </p>
         )}
         {st?.clientSet && <p className="text-sm text-muted-foreground">Client ID: {st.clientId}</p>}
@@ -104,7 +104,7 @@ export default function YouTubeSettings() {
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
               autoComplete="off"
-              placeholder={st?.clientSet ? "Ganti Client ID" : "xxx.apps.googleusercontent.com"}
+              placeholder={st?.clientSet ? "Replace Client ID" : "xxx.apps.googleusercontent.com"}
             />
           </div>
           <div className="grid gap-2">
@@ -115,30 +115,30 @@ export default function YouTubeSettings() {
               autoComplete="off"
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
-              placeholder={st?.clientSet ? "Ganti secret" : "Tempel secret"}
+              placeholder={st?.clientSet ? "Replace secret" : "Paste secret"}
             />
           </div>
           <div className="flex flex-wrap gap-2">
             <Button disabled={!clientId.trim() || !secret.trim()} onClick={save}>
-              Simpan
+              Save
             </Button>
-            <Button variant="outline" disabled={!st?.clientSet} onClick={() => act(deleteYouTubeClient, "Client YouTube dihapus.")}>
-              Hapus
+            <Button variant="outline" disabled={!st?.clientSet} onClick={() => act(deleteYouTubeClient, "YouTube client deleted.")}>
+              Delete
             </Button>
             <Button variant="secondary" disabled={!st?.clientSet || st.connected} onClick={connect}>
-              Sambungkan
+              Connect
             </Button>
-            <Button variant="outline" disabled={!st?.connected} onClick={() => act(disconnectYouTube, "YouTube diputuskan.")}>
-              Putuskan
+            <Button variant="outline" disabled={!st?.connected} onClick={() => act(disconnectYouTube, "YouTube disconnected.")}>
+              Disconnect
             </Button>
           </div>
           {authLink && !st?.connected && (
             <a className="text-sm text-primary underline underline-offset-4" href={authLink} target="_blank" rel="noopener noreferrer">
-              Buka halaman izin Google
+              Open the Google permission page
             </a>
           )}
         </div>
-        <p className="text-xs text-muted-foreground">Consent screen dalam mode Testing membuat sambungan kedaluwarsa setelah 7 hari.</p>
+        <p className="text-xs text-muted-foreground">A consent screen in Testing mode makes the connection expire after 7 days.</p>
       </CardContent>
     </Card>
   )

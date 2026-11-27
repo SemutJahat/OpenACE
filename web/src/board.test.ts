@@ -31,7 +31,7 @@ const t = (over: Partial<TaskInfo>): TaskInfo => ({
 test("groupByColumn keeps all columns in order even when empty", () => {
   const g = groupByColumn([])
   expect(Object.keys(g)).toEqual(["backlog", "antre", "dikerjakan", "butuh_kamu", "review", "selesai", "gagal"])
-  expect(COLUMNS.map((c) => c.label)).toEqual(["Backlog", "Antre", "Dikerjakan", "Butuh kamu", "Review", "Selesai", "Gagal"])
+  expect(COLUMNS.map((c) => c.label)).toEqual(["Backlog", "Queued", "In progress", "Needs you", "Review", "Done", "Failed"])
   for (const k of Object.keys(g)) expect(g[k as keyof typeof g]).toEqual([])
 })
 
@@ -42,16 +42,16 @@ test("groupByColumn groups by server column", () => {
 })
 
 test("groupByColumn ignores unknown column", () => {
-  expect(groupByColumn([t({ column: "aneh" as never })]).backlog).toEqual([])
+  expect(groupByColumn([t({ column: "odd" as never })]).backlog).toEqual([])
 })
 
 test("duration", () => {
   const now = Date.parse("2026-01-01T00:10:00Z")
   expect(duration(t({}), now)).toBe("")
-  expect(duration(t({ startedAt: "2026-01-01T00:09:55Z" }), now)).toBe("5d")
-  expect(duration(t({ startedAt: "2026-01-01T00:07:30Z" }), now)).toBe("2m 30d")
-  expect(duration(t({ startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T01:02:03Z" }), now)).toBe("1j 2m")
-  expect(duration(t({ startedAt: "2026-01-01T00:11:00Z" }), now)).toBe("0d")
+  expect(duration(t({ startedAt: "2026-01-01T00:09:55Z" }), now)).toBe("5s")
+  expect(duration(t({ startedAt: "2026-01-01T00:07:30Z" }), now)).toBe("2m 30s")
+  expect(duration(t({ startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T01:02:03Z" }), now)).toBe("1h 2m")
+  expect(duration(t({ startedAt: "2026-01-01T00:11:00Z" }), now)).toBe("0s")
 })
 
 test("previewKind by extension", () => {
@@ -63,12 +63,12 @@ test("previewKind by extension", () => {
   expect(previewKind("x.bin")).toBe("none")
 })
 
-test("labels are Indonesian", () => {
-  expect(productionStatusLabel("active")).toBe("Berjalan")
-  expect(productionStatusLabel("done")).toBe("Selesai")
-  expect(productionStatusLabel("aneh")).toBe("aneh")
-  expect(eventKindLabel("report")).toBe("Laporan")
-  expect(eventKindLabel("retry")).toBe("Ulangi")
+test("labels are English", () => {
+  expect(productionStatusLabel("active")).toBe("Running")
+  expect(productionStatusLabel("done")).toBe("Done")
+  expect(productionStatusLabel("odd")).toBe("odd")
+  expect(eventKindLabel("report")).toBe("Report")
+  expect(eventKindLabel("retry")).toBe("Retry")
   expect(eventKindLabel("zzz")).toBe("zzz")
 })
 
@@ -79,14 +79,14 @@ test("latestArtifact picks latest createdAt then version", () => {
   expect(latestArtifact([])).toBeUndefined()
 })
 
-test("outcome labels are Indonesian", () => {
-  expect(outcomeLabel("done")).toBe("Selesai")
-  expect(outcomeLabel("partly")).toBe("Sebagian")
-  expect(outcomeLabel("nothing")).toBe("Tidak ada hasil")
-  expect(outcomeLabel("blocked")).toBe("Terhambat")
-  expect(outcomeLabel("refused")).toBe("Ditolak")
-  expect(outcomeLabel("failed")).toBe("Gagal")
-  expect(outcomeLabel("aneh")).toBe("aneh")
+test("outcome labels are English", () => {
+  expect(outcomeLabel("done")).toBe("Done")
+  expect(outcomeLabel("partly")).toBe("Partly done")
+  expect(outcomeLabel("nothing")).toBe("No result")
+  expect(outcomeLabel("blocked")).toBe("Blocked")
+  expect(outcomeLabel("refused")).toBe("Refused")
+  expect(outcomeLabel("failed")).toBe("Failed")
+  expect(outcomeLabel("odd")).toBe("odd")
 })
 
 test("sessionLive needs a session that has not ended", () => {
@@ -98,7 +98,7 @@ test("sessionLive needs a session that has not ended", () => {
 
 test("canAnswer: only needs_you with a live session, question or not", () => {
   expect(canAnswer(t({ status: "needs_you", column: "butuh_kamu", sessionId: "s", sessionState: "idle" }))).toBe(true)
-  expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "waiting", question: "Apa?" }))).toBe(true)
+  expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "waiting", question: "What?" }))).toBe(true)
   // its session ended: the saved log shows, but no answer box
   expect(canAnswer(t({ status: "needs_you", sessionId: "s", sessionState: "" }))).toBe(false)
   // running but waiting in its terminal: type there instead
@@ -126,14 +126,14 @@ describe("tool progress", () => {
     expect(tracksProgress("render")).toBe(true)
     expect(tracksProgress("fetch")).toBe(true)
     expect(tracksProgress("transcribe")).toBe(true)
-    expect(tracksProgress("lain")).toBe(false)
+    expect(tracksProgress("other")).toBe(false)
     expect(tracksProgress(undefined)).toBe(false)
   })
   test("progressLabel names the fetch and transcribe stages", () => {
     expect(progressLabel("meta", 0)).toBe("Metadata 0%")
-    expect(progressLabel("captions", 0)).toBe("Subtitle 0%")
-    expect(progressLabel("transcribe", 0)).toBe("Transkrip 0%")
-    expect(progressLabel("download", 37)).toBe("Unduh 37%")
+    expect(progressLabel("captions", 0)).toBe("Captions 0%")
+    expect(progressLabel("transcribe", 0)).toBe("Transcript 0%")
+    expect(progressLabel("download", 37)).toBe("Download 37%")
   })
   test("a fetch event shows on the card, then the next stage replaces it", () => {
     let s = progressReducer(emptyProgress, { kind: "task", taskId: "t1", status: "running" })
@@ -147,17 +147,17 @@ describe("tool progress", () => {
 
 describe("render progress", () => {
   test("progressLabel names the stage", () => {
-    expect(progressLabel("bundling", 10)).toBe("Menyiapkan 10%")
-    expect(progressLabel("rendering", 42)).toBe("Merender 42%")
-    expect(progressLabel("encoding", 99)).toBe("Encode 99%")
-    expect(progressLabel("lain", 5)).toBe("lain 5%")
+    expect(progressLabel("bundling", 10)).toBe("Preparing 10%")
+    expect(progressLabel("rendering", 42)).toBe("Rendering 42%")
+    expect(progressLabel("encoding", 99)).toBe("Encoding 99%")
+    expect(progressLabel("other", 5)).toBe("other 5%")
   })
   test("remotionStateLabel", () => {
-    expect(remotionStateLabel("absent")).toBe("Belum disiapkan")
-    expect(remotionStateLabel("installing")).toBe("Sedang disiapkan…")
-    expect(remotionStateLabel("ready")).toBe("Siap")
-    expect(remotionStateLabel("failed")).toBe("Gagal")
-    expect(remotionStateLabel("outdated")).toBe("Perlu disiapkan ulang")
+    expect(remotionStateLabel("absent")).toBe("Not set up")
+    expect(remotionStateLabel("installing")).toBe("Setting up…")
+    expect(remotionStateLabel("ready")).toBe("Ready")
+    expect(remotionStateLabel("failed")).toBe("Failed")
+    expect(remotionStateLabel("outdated")).toBe("Needs setup again")
   })
   test("first event seen being non-running clears progress", () => {
     let s = progressReducer(emptyProgress, { kind: "progress", taskId: "t1", stage: "rendering", percent: 40 })
@@ -185,7 +185,7 @@ test("canApprove: only needs_you", () => {
 })
 
 test("showDirectorChat: past messages show even without a Director", () => {
-  // "Director gagal dimulai: …" is stored while no Director ever ran
+  // "Director failed to start: …" is stored while no Director ever ran
   expect(showDirectorChat("none", 1)).toBe(true)
   expect(showDirectorChat("none", 0)).toBe(false)
   expect(showDirectorChat("running", 0)).toBe(true)

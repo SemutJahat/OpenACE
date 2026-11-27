@@ -45,7 +45,7 @@ function ErrorAlert({ message }: { message: string }) {
 
 function fmtTime(s: string) {
   const d = new Date(s)
-  return Number.isNaN(d.getTime()) ? s : d.toLocaleString("id-ID")
+  return Number.isNaN(d.getTime()) ? s : d.toLocaleString("en-US")
 }
 
 export function Credentials() {
@@ -68,7 +68,7 @@ export function Credentials() {
     setError("")
     try {
       await fn()
-      setValues((v) => ({ ...v, [provider]: "" })) // nilai tidak disimpan di UI setelah dikirim
+      setValues((v) => ({ ...v, [provider]: "" })) // the value is not kept in the UI after it is sent
       toast.success(okMsg)
       await load()
     } catch (e) {
@@ -80,8 +80,8 @@ export function Credentials() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Kunci layanan</CardTitle>
-        <CardDescription>Kunci disimpan terenkripsi dan tidak pernah ditampilkan kembali.</CardDescription>
+        <CardTitle>Service keys</CardTitle>
+        <CardDescription>Keys are stored encrypted and never shown again.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <ErrorAlert message={error} />
@@ -97,15 +97,15 @@ export function Credentials() {
                     <div className="text-sm font-medium">{p.label}</div>
                     {c?.set ? (
                       <Badge variant="outline" className={readyBadge(true)}>
-                        terisi
+                        set
                       </Badge>
                     ) : (
                       <Badge variant="outline" className={readyBadge(false)}>
-                        belum diisi
+                        not set
                       </Badge>
                     )}
                     {c?.set && c.updatedAt && (
-                      <div className="text-xs text-muted-foreground">Diperbarui {fmtTime(c.updatedAt)}</div>
+                      <div className="text-xs text-muted-foreground">Updated {fmtTime(c.updatedAt)}</div>
                     )}
                   </div>
                   <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
@@ -115,21 +115,21 @@ export function Credentials() {
                       className="w-56"
                       value={val}
                       onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
-                      placeholder={c?.set ? "Ganti kunci" : "Tempel kunci"}
-                      aria-label={`Kunci ${p.label}`}
+                      placeholder={c?.set ? "Replace key" : "Paste key"}
+                      aria-label={`${p.label} key`}
                     />
                     <Button
                       disabled={!val.trim()}
-                      onClick={() => act(() => saveCredential(p.id, val.trim()), p.id, `Kunci ${p.label} disimpan.`)}
+                      onClick={() => act(() => saveCredential(p.id, val.trim()), p.id, `${p.label} key saved.`)}
                     >
-                      Simpan
+                      Save
                     </Button>
                     <Button
                       variant="outline"
                       disabled={!c?.set}
-                      onClick={() => act(() => deleteCredential(p.id), p.id, `Kunci ${p.label} dihapus.`)}
+                      onClick={() => act(() => deleteCredential(p.id), p.id, `${p.label} key deleted.`)}
                     >
-                      Hapus
+                      Delete
                     </Button>
                   </div>
                 </li>
@@ -176,8 +176,8 @@ export function ImageEngines() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Mesin gambar</CardTitle>
-        <CardDescription>Mesin yang membuat gambar untuk video, lewat API atau perintah CLI.</CardDescription>
+        <CardTitle>Image engines</CardTitle>
+        <CardDescription>Engines that make the images for videos, through an API or a CLI command.</CardDescription>
         <div data-slot="card-action" className="col-start-2 row-span-2 row-start-1 self-start justify-self-end">
           <Button
             size="sm"
@@ -186,14 +186,14 @@ export function ImageEngines() {
               setIsNew(true)
             }}
           >
-            <PlusIcon /> Mesin baru
+            <PlusIcon /> New engine
           </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <ErrorAlert message={error} />
         {!engines && !error && <Skeleton className="h-20 w-full" />}
-        {engines && engines.length === 0 && <EmptyState icon={ImageIcon} title="Belum ada mesin gambar." />}
+        {engines && engines.length === 0 && <EmptyState icon={ImageIcon} title="No image engines yet." />}
         {engines && engines.length > 0 && (
           <ul className="divide-y rounded-md border">
             {engines.map((en) => (
@@ -219,9 +219,9 @@ export function ImageEngines() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => act(() => setDefaultImageEngine(en.id), `${en.name} dijadikan default.`)}
+                      onClick={() => act(() => setDefaultImageEngine(en.id), `${en.name} is now the default.`)}
                     >
-                      Jadikan default
+                      Make default
                     </Button>
                   )}
                   <Button
@@ -232,15 +232,15 @@ export function ImageEngines() {
                       setIsNew(false)
                     }}
                   >
-                    Ubah
+                    Edit
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={en.isDefault}
-                    onClick={() => act(() => deleteImageEngine(en.id), `${en.name} dihapus.`)}
+                    onClick={() => act(() => deleteImageEngine(en.id), `${en.name} deleted.`)}
                   >
-                    Hapus
+                    Delete
                   </Button>
                 </div>
               </li>
@@ -261,16 +261,16 @@ export function ImageEngines() {
                 }
                 await saveImageEngine({ ...edit, id })
                 setEdit(null)
-              }, "Mesin gambar disimpan.")
+              }, "Image engine saved.")
             }}
           >
-            <h3 className="text-sm font-semibold">{isNew ? "Mesin gambar baru" : `Ubah ${edit.name}`}</h3>
+            <h3 className="text-sm font-semibold">{isNew ? "New image engine" : `Edit ${edit.name}`}</h3>
             <div className="grid gap-2">
-              <Label htmlFor="eng-name">Nama</Label>
+              <Label htmlFor="eng-name">Name</Label>
               <Input id="eng-name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} required />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="eng-kind">Jenis</Label>
+              <Label htmlFor="eng-kind">Type</Label>
               <Select
                 value={edit.kind}
                 onValueChange={(v) => {
@@ -318,7 +318,7 @@ export function ImageEngines() {
                       placeholder="http://127.0.0.1:20133"
                     />
                     <p className="text-xs text-muted-foreground">
-                      kosong = https://api.openai.com; untuk bridge lokal mis. http://127.0.0.1:20133
+                      empty = https://api.openai.com; for a local bridge, e.g. http://127.0.0.1:20133
                     </p>
                   </div>
                 )}
@@ -329,7 +329,7 @@ export function ImageEngines() {
               </>
             ) : (
               <div className="grid gap-2">
-                <Label htmlFor="eng-cmd">Template perintah</Label>
+                <Label htmlFor="eng-cmd">Command template</Label>
                 <Textarea
                   id="eng-cmd"
                   className="font-mono"
@@ -342,9 +342,9 @@ export function ImageEngines() {
               </div>
             )}
             <div className="flex gap-2">
-              <Button type="submit">Simpan</Button>
+              <Button type="submit">Save</Button>
               <Button type="button" variant="outline" onClick={() => setEdit(null)}>
-                Batal
+                Cancel
               </Button>
             </div>
           </form>
@@ -383,7 +383,7 @@ export function Voice() {
         "tts.gemini.model": geminiModel.trim(),
         "stt.model": sttModel.trim(),
       })
-      toast.success("Pengaturan disimpan.")
+      toast.success("Settings saved.")
     } catch (err) {
       setError((err as Error).message)
       toast.error((err as Error).message)
@@ -393,8 +393,8 @@ export function Voice() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Suara narasi</CardTitle>
-        <CardDescription>Suara dan model untuk narasi (TTS) serta transkripsi audio.</CardDescription>
+        <CardTitle>Narration voice</CardTitle>
+        <CardDescription>The voice and models for narration (TTS) and audio transcription.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <ErrorAlert message={error} />
@@ -403,23 +403,23 @@ export function Voice() {
         ) : (
           <form className="grid max-w-md gap-4" onSubmit={submit}>
             <div className="grid gap-2">
-              <Label htmlFor="voice-id">Suara default</Label>
-              <VoicePicker id="voice-id" value={voice} onChange={setVoice} emptyLabel="(belum dipilih)" />
+              <Label htmlFor="voice-id">Default voice</Label>
+              <VoicePicker id="voice-id" value={voice} onChange={setVoice} emptyLabel="(none selected)" />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="voice-tts">Model TTS ElevenLabs</Label>
+              <Label htmlFor="voice-tts">ElevenLabs TTS model</Label>
               <Input id="voice-tts" value={model} onChange={(e) => setModel(e.target.value)} placeholder="eleven_multilingual_v2" />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="voice-gemini">Model TTS Gemini</Label>
+              <Label htmlFor="voice-gemini">Gemini TTS model</Label>
               <Input id="voice-gemini" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)} placeholder="gemini-3.8-flash-tts" />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="voice-stt">Model transkripsi</Label>
+              <Label htmlFor="voice-stt">Transcription model</Label>
               <Input id="voice-stt" value={sttModel} onChange={(e) => setSttModel(e.target.value)} placeholder="scribe_v2" />
             </div>
             <div>
-              <Button type="submit">Simpan</Button>
+              <Button type="submit">Save</Button>
             </div>
           </form>
         )}

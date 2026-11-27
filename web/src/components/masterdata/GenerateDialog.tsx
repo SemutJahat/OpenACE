@@ -14,6 +14,7 @@ import {
   type Profile,
 } from "../../api"
 import { parseJobLinks, skipSummary } from "../../masterdata"
+import { plural } from "@/lib/plural"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -26,7 +27,7 @@ import SourceVideoInput from "../SourceVideoInput"
 const ANALYST: Record<MasterKind, string> = { copywriting: "copy-analyst", visual: "visual-analyst" }
 const MIN_VISUAL = 2
 
-/** Form "Generate": tautan dan video referensi diserahkan ke analis, hasilnya jadi job di JobStrip. */
+/** "Generate" form: links and reference videos go to the analyst, and the result becomes a job in JobStrip. */
 export default function GenerateDialog({
   kind,
   open,
@@ -80,9 +81,9 @@ export default function GenerateDialog({
   const problem = parsed.error
     ? parsed.error
     : total > MAX_JOB_VIDEOS
-      ? `paling banyak ${MAX_JOB_VIDEOS} video per job`
+      ? `At most ${plural(MAX_JOB_VIDEOS, "video")} per job`
       : kind === "visual" && total < MIN_VISUAL
-        ? `Visual butuh paling sedikit ${MIN_VISUAL} video`
+        ? `Visual needs at least ${plural(MIN_VISUAL, "video")}`
         : ""
   const disabled = busy || uploading || total === 0 || total > MAX_JOB_VIDEOS || tooFew || !!parsed.error || !profileId
 
@@ -97,11 +98,11 @@ export default function GenerateDialog({
         ...(kind === "visual" && name.trim() ? { name: name.trim() } : {}),
       })
       if (r.job) {
-        toast.success("Job analisis dimulai", { description: skipSummary(r.skipped) || undefined })
+        toast.success("Analysis job started", { description: skipSummary(r.skipped) || undefined })
         onStarted(r)
         onOpenChange(false)
       } else {
-        toast.info("Semua video sudah dianalisis")
+        toast.info("All videos have already been analyzed")
         setSkips(r.skipped)
       }
     } catch (e) {
@@ -117,14 +118,14 @@ export default function GenerateDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Generate {kind === "visual" ? "gaya visual" : "format copywriting"}</DialogTitle>
+          <DialogTitle>Generate {kind === "visual" ? "visual style" : "copywriting format"}</DialogTitle>
           <DialogDescription>
-            Tempel link video viral atau unggah videonya, lalu agent akan membedahnya. Paling banyak {MAX_JOB_VIDEOS} video.
+            Paste links to viral videos or upload the videos, and an agent will break them down. Up to {plural(MAX_JOB_VIDEOS, "video")}.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-2">
-            <Label htmlFor={`${id}-links`}>Tautan video (satu per baris)</Label>
+            <Label htmlFor={`${id}-links`}>Video links (one per line)</Label>
             <Textarea
               id={`${id}-links`}
               value={links}
@@ -147,10 +148,10 @@ export default function GenerateDialog({
             }}
           />
           <div className="grid gap-2">
-            <Label htmlFor={`${id}-profile`}>Profil agent</Label>
+            <Label htmlFor={`${id}-profile`}>Agent profile</Label>
             <Select value={profileId} onValueChange={setProfileId}>
-              <SelectTrigger id={`${id}-profile`} className="w-full" aria-label="Profil agent">
-                <SelectValue placeholder="Pilih profil" />
+              <SelectTrigger id={`${id}-profile`} className="w-full" aria-label="Agent profile">
+                <SelectValue placeholder="Choose a profile" />
               </SelectTrigger>
               <SelectContent>
                 {profiles.map((p) => (
@@ -163,7 +164,7 @@ export default function GenerateDialog({
           </div>
           {kind === "visual" && (
             <div className="grid gap-2">
-              <Label htmlFor={`${id}-name`}>Nama gaya (opsional)</Label>
+              <Label htmlFor={`${id}-name`}>Style name (optional)</Label>
               <Input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
           )}
@@ -173,7 +174,7 @@ export default function GenerateDialog({
             </p>
           )}
           {skips.length > 0 && (
-            <ul className="grid gap-1 rounded-md border p-3 text-sm" aria-label="Video dilewati">
+            <ul className="grid gap-1 rounded-md border p-3 text-sm" aria-label="Skipped videos">
               {skips.map((s, i) => (
                 <li key={i} className="min-w-0">
                   <span className="break-all font-medium">{s.video}</span>
@@ -185,10 +186,10 @@ export default function GenerateDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
-            Batal
+            Cancel
           </Button>
           <Button disabled={disabled} onClick={submit}>
-            {busy ? "Memulai..." : "Mulai analisis"}
+            {busy ? "Starting..." : "Start analysis"}
           </Button>
         </DialogFooter>
       </DialogContent>

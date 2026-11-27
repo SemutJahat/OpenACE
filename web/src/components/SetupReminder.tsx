@@ -8,7 +8,7 @@ import { TONE_TEXT } from "../statusMeta"
 
 /**
  * One line per setup step left undone, above the page content, and one that
- * cannot be dismissed while agents' `openace` command is not set up.
+ * can't be dismissed while agents' `openace` command is not set up.
  */
 export default function SetupReminder({
   reminders,
@@ -31,7 +31,7 @@ export default function SetupReminder({
   }
 
   return (
-    <ul data-slot="setup-reminder" className="mb-4 divide-y rounded-md border border-amber-500/30 bg-amber-500/5" aria-label="Pengingat setup">
+    <ul data-slot="setup-reminder" className="mb-4 divide-y rounded-md border border-amber-500/30 bg-amber-500/5" aria-label="Setup reminders">
       {commandLinkError && (
         <li className="flex items-center gap-3 px-3 py-1.5 text-sm">
           <InfoCircledIcon className={`size-4 shrink-0 ${TONE_TEXT.warning}`} />
@@ -43,9 +43,9 @@ export default function SetupReminder({
           <InfoCircledIcon className={`size-4 shrink-0 ${TONE_TEXT.warning}`} />
           <span className="min-w-0 flex-1">{reminderText(step)}</span>
           <Button size="sm" variant="outline" onClick={() => openSetup(step)}>
-            Bereskan
+            Fix
           </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Tutup pengingat" title="Tutup" onClick={() => dismiss(step)}>
+          <Button size="icon-sm" variant="ghost" aria-label="Dismiss reminder" title="Dismiss" onClick={() => dismiss(step)}>
             <Cross2Icon />
           </Button>
         </li>

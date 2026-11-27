@@ -24,7 +24,7 @@ interface Props {
 }
 
 export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: Props) {
-  const empty = emptyLabel ?? (allowDefault ? "(suara default)" : "")
+  const empty = emptyLabel ?? (allowDefault ? "(default voice)" : "")
   const [voices, setVoices] = useState<TTSVoice[]>([])
   const [eleven, setEleven] = useState<"ok" | "nokey" | "failed">("ok")
   const [loadFailed, setLoadFailed] = useState(false)
@@ -54,8 +54,8 @@ export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: P
         value={value || (empty ? DEFAULT_VOICE : "")}
         onValueChange={(v) => onChange(v === DEFAULT_VOICE ? "" : v)}
       >
-        <SelectTrigger id={id} className="w-full" aria-label="Suara">
-          <SelectValue placeholder="Pilih suara">
+        <SelectTrigger id={id} className="w-full" aria-label="Voice">
+          <SelectValue placeholder="Choose a voice">
             {voiceLabel(value, voices, empty) || undefined}
           </SelectValue>
         </SelectTrigger>
@@ -86,18 +86,18 @@ export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: P
       </Select>
       {loadFailed && (
         <p className="text-xs text-muted-foreground">
-          Daftar suara gagal dimuat; suara yang tersimpan tetap dipakai.
+          Couldn't load the voice list; the saved voice is still used.
         </p>
       )}
       {!loadFailed && eleven === "nokey" && (
         <p className="text-xs text-muted-foreground">
-          Isi kunci ElevenLabs di halaman Agent
+          Add your ElevenLabs key on the Agents page
         </p>
       )}
       {!loadFailed && eleven === "failed" && (
         <p className="text-xs text-muted-foreground">
-          Daftar suara ElevenLabs gagal dimuat; suara yang tersimpan tetap
-          dipakai.
+          Couldn't load the ElevenLabs voice list; the saved voice is still
+          used.
         </p>
       )}
     </div>

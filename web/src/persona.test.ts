@@ -9,15 +9,15 @@ test("normalizeHex", () => {
 })
 
 test("validatePersona", () => {
-  expect(validatePersona({ name: " ", identity: emptyIdentity() })).toEqual({ name: "Nama wajib diisi" })
+  expect(validatePersona({ name: " ", identity: emptyIdentity() })).toEqual({ name: "Name is required" })
   const identity = { ...emptyIdentity(), colors: [{ name: "a", hex: "#F38020", role: "" }, { name: "b", hex: "12", role: "" }] }
-  expect(validatePersona({ name: "x", identity })).toEqual({ "colors.1": "Hex harus #RRGGBB" })
+  expect(validatePersona({ name: "x", identity })).toEqual({ "colors.1": "Hex must be #RRGGBB" })
 })
 
 test("applySectionExample keeps filled fields", () => {
-  const id = { ...emptyIdentity(), vision: "Visiku sendiri" }
+  const id = { ...emptyIdentity(), vision: "My own vision" }
   const out = applySectionExample({ name: "", description: "", identity: id }, "cerita")
-  expect(out.identity.vision).toBe("Visiku sendiri")
+  expect(out.identity.vision).toBe("My own vision")
   expect(out.identity.mission).toBe(PERSONA_EXAMPLE.identity.mission)
   expect(out.identity.slogan).toBe("")
   expect(out.name).toBe("")
@@ -32,9 +32,9 @@ test("applySectionExample fills empty name and description in Dasar", () => {
   expect(out.name).toBe(PERSONA_EXAMPLE.name)
   expect(out.description).toBe(PERSONA_EXAMPLE.description)
   expect(out.identity.slogan).toBe(PERSONA_EXAMPLE.identity.slogan)
-  const kept = applySectionExample({ name: "Brandku", description: "Deskripsiku", identity: emptyIdentity() }, "dasar")
-  expect(kept.name).toBe("Brandku")
-  expect(kept.description).toBe("Deskripsiku")
+  const kept = applySectionExample({ name: "My brand", description: "My description", identity: emptyIdentity() }, "dasar")
+  expect(kept.name).toBe("My brand")
+  expect(kept.description).toBe("My description")
 })
 
 test("filledCount", () => {
@@ -45,9 +45,9 @@ test("filledCount", () => {
 })
 
 test("example matches the spec", () => {
-  expect(PERSONA_EXAMPLE.identity.slogan).toBe("Sains ringan sebelum kopimu dingin")
-  expect(PERSONA_EXAMPLE.identity.audience).toBe("Pekerja 20–35 tahun yang penasaran tapi sibuk")
-  expect(PERSONA_EXAMPLE.identity.colors.map((c) => c.role)).toEqual(["utama", "aksen", "latar"])
+  expect(PERSONA_EXAMPLE.identity.slogan).toBe("Easy science before your coffee gets cold")
+  expect(PERSONA_EXAMPLE.identity.audience).toBe("Curious but busy workers aged 20–35")
+  expect(PERSONA_EXAMPLE.identity.colors.map((c) => c.role)).toEqual(["primary", "accent", "background"])
 })
 
 test("normalizeIdentity fills nulls and missing keys", () => {

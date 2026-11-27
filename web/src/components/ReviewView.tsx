@@ -12,9 +12,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { readyBadge } from "../statusMeta"
 
 const ASPECTS: { key: "isi" | "visual" | "teknis"; label: string }[] = [
-  { key: "isi", label: "Isi" },
+  { key: "isi", label: "Content" },
   { key: "visual", label: "Visual" },
-  { key: "teknis", label: "Teknis" },
+  { key: "teknis", label: "Technical" },
 ]
 
 export default function ReviewView({
@@ -31,7 +31,7 @@ export default function ReviewView({
   const [openRole, setOpenRole] = useState("")
   const [note, setNote] = useState("")
 
-  // review.json ditulis ulang tiap ronde: muat ulang saat tugas berubah
+  // review.json is rewritten every round: reload when the task changes
   useEffect(() => {
     let live = true
     fetch(fileURL(task.productionId, "review.json"), { cache: "no-store" })
@@ -50,7 +50,7 @@ export default function ReviewView({
 
   if (state === "loading")
     return (
-      <div className="flex flex-col gap-3" aria-busy="true" aria-label="Memuat review">
+      <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading review">
         <Skeleton className="h-5 w-40" />
         <div className="grid grid-cols-3 gap-2">
           <Skeleton className="h-14" />
@@ -60,7 +60,7 @@ export default function ReviewView({
         <Skeleton className="h-24 w-full" />
       </div>
     )
-  if (!review) return <EmptyState icon={CheckCircledIcon} title="Belum ada review.json yang bisa dibaca." />
+  if (!review) return <EmptyState icon={CheckCircledIcon} title="No readable review.json yet." />
 
   const roleTask = (roleId: string) => (roleId === "reviewer" ? undefined : tasks.find((t) => t.roleId === roleId))
   const previous = ["queued", "running", "backlog"].includes(task.status)
@@ -69,16 +69,16 @@ export default function ReviewView({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium">{previous ? "Review sebelumnya" : "Review"}</h3>
+        <h3 className="text-sm font-medium">{previous ? "Previous review" : "Review"}</h3>
         <Badge
           variant="outline"
           className={readyBadge(pass)}
         >
           {pass ? <CheckCircledIcon /> : <UpdateIcon />}
-          <span className="sr-only">Keputusan:</span>
-          {pass ? "Lolos" : "Revisi"}
+          <span className="sr-only">Decision:</span>
+          {pass ? "Pass" : "Revision"}
         </Badge>
-        {task.reviewRounds > 0 && <span className="text-xs text-muted-foreground">revisi ke-{task.reviewRounds}</span>}
+        {task.reviewRounds > 0 && <span className="text-xs text-muted-foreground">revision {task.reviewRounds}</span>}
       </div>
 
       <ul className="grid grid-cols-3 gap-2">
@@ -116,12 +116,12 @@ export default function ReviewView({
                   setNote(revisionNote(g.issues))
                 }}
               >
-                Minta revisi ke {target.roleName}
+                Ask {target.roleName} for a revision
               </Button>
             )}
             {target && openRole === g.role && (
               <div className="flex flex-col gap-2">
-                <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={5} aria-label="Catatan revisi" />
+                <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={5} aria-label="Revision note" />
                 <div className="flex gap-2">
                   <Button
                     size="sm"
@@ -129,15 +129,15 @@ export default function ReviewView({
                       act(async () => {
                         await retryTask(target.id, undefined, note.trim() || undefined)
                         setOpenRole("")
-                        toast.success(`Revisi dikirim ke ${target.roleName}`)
+                        toast.success(`Revision sent to ${target.roleName}`)
                       })
                     }
                   >
                     <PaperPlaneIcon />
-                    Kirim revisi
+                    Send revision
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setOpenRole("")}>
-                    Batal
+                    Cancel
                   </Button>
                 </div>
               </div>

@@ -8,11 +8,11 @@ const prod = (status: string, taskCounts: Record<string, number> | null): Produc
 })
 
 test("jobState maps counts and status", () => {
-  expect(jobState(prod("running", { butuh_kamu: 1, gagal: 1 }))).toEqual({ label: "Butuh kamu", tone: "needs", needsYou: 1 })
-  expect(jobState(prod("running", { gagal: 1 }))).toMatchObject({ label: "Gagal", tone: "failed", needsYou: 0 })
-  expect(jobState(prod("done", {}))).toMatchObject({ label: "Selesai", tone: "done" })
-  expect(jobState(prod("running", null))).toMatchObject({ label: "Berjalan", tone: "running" })
-  expect(jobState(prod("failed", {}))).toMatchObject({ label: "Gagal", tone: "failed", needsYou: 0 })
+  expect(jobState(prod("running", { butuh_kamu: 1, gagal: 1 }))).toEqual({ label: "Needs you", tone: "needs", needsYou: 1 })
+  expect(jobState(prod("running", { gagal: 1 }))).toMatchObject({ label: "Failed", tone: "failed", needsYou: 0 })
+  expect(jobState(prod("done", {}))).toMatchObject({ label: "Done", tone: "done" })
+  expect(jobState(prod("running", null))).toMatchObject({ label: "Running", tone: "running" })
+  expect(jobState(prod("failed", {}))).toMatchObject({ label: "Failed", tone: "failed", needsYou: 0 })
 })
 
 test("needsYouCount sums butuh_kamu", () => {
@@ -22,13 +22,13 @@ test("needsYouCount sums butuh_kamu", () => {
 
 test("skipSummary", () => {
   expect(skipSummary([])).toBe("")
-  expect(skipSummary([{ video: "a", reason: "x" }, { video: "b", reason: "y" }])).toBe("2 video dilewati")
+  expect(skipSummary([{ video: "a", reason: "x" }, { video: "b", reason: "y" }])).toBe("2 videos skipped")
 })
 
 test("parseJobLinks limits to 10 and rejects bad hosts", () => {
   const link = (i: number) => `https://youtu.be/v${i}`
   const ten = Array.from({ length: 10 }, (_, i) => link(i)).join("\n")
   expect(parseJobLinks(ten).urls).toHaveLength(10)
-  expect(parseJobLinks(`${ten}\n${link(11)}`).error).toBe("paling banyak 10 tautan referensi")
+  expect(parseJobLinks(`${ten}\n${link(11)}`).error).toBe("at most 10 reference links")
   expect(parseJobLinks("https://example.com/x").error).not.toBe("")
 })

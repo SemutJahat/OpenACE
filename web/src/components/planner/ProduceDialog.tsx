@@ -5,7 +5,7 @@ import { RoleSelects, useTitleVideoRoles } from "./RolePicker"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
-/** "Buat video": pick a profile per role of the title-to-video team, then start the production for this calendar item. */
+/** "Make video": pick a profile per role of the title-to-video team, then start the production for this calendar item. */
 export default function ProduceDialog({
   item,
   open,
@@ -27,7 +27,7 @@ export default function ProduceDialog({
     setBusy(true)
     try {
       await produceItem(item.id, roles)
-      toast.success(`Produksi dimulai: ${item.title}`)
+      toast.success(`Production started: ${item.title}`)
       onDone()
       onOpenChange(false)
     } catch (e) {
@@ -41,7 +41,7 @@ export default function ProduceDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Buat video</DialogTitle>
+          <DialogTitle>Make video</DialogTitle>
           <DialogDescription>{item.title}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -49,10 +49,10 @@ export default function ProduceDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
-            Batal
+            Cancel
           </Button>
           <Button disabled={disabled} onClick={submit}>
-            {busy ? "Memulai..." : "Buat video"}
+            {busy ? "Starting..." : "Make video"}
           </Button>
         </DialogFooter>
       </DialogContent>
