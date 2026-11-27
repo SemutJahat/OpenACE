@@ -12,7 +12,7 @@
 
 **Aplikasi desktop**
 
-- **macOS:** `make app` menghasilkan `OpenACE.app` dan `.dmg` di `build/darwin-universal/`. Build ini belum dinotarisasi, jadi buka pertama kali dengan klik kanan → **Buka**.
+- **macOS (Apple Silicon dan Intel):** `.dmg` ada di [GitHub Releases](https://github.com/SemutJahat/OpenACE/releases) untuk tiap tag versi, atau build sendiri dengan `make app` (hasilnya di `build/darwin-universal/`). Build belum dinotarisasi, jadi saat pertama dibuka macOS menolaknya: buka **Pengaturan Sistem → Privasi & Keamanan**, lalu klik **Tetap Buka**.
 - **Windows (amd64 dan arm64):** installer ada di [GitHub Releases](https://github.com/SemutJahat/OpenACE/releases) untuk tiap tag versi, atau build sendiri dengan `make app-windows` (butuh NSIS). Installer tidak butuh hak administrator. Build belum ditandatangani, jadi di SmartScreen klik **More info** → **Run anyway**.
 
 Saat pertama dibuka, aplikasi memandu enam langkah: folder data, deteksi agent, profil, kunci Gemini, pasang Node, dan siapkan Remotion. Menutup jendela tidak mematikan OpenACE; aplikasi tetap jalan di tray supaya produksi terus berjalan. Keluar lewat menu tray.
