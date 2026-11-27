@@ -5,10 +5,11 @@ import "strings"
 // Provider is the speech service behind a voice.
 type Provider string
 
-const (
-	ProviderElevenLabs Provider = "elevenlabs"
-	ProviderGemini     Provider = "gemini"
-)
+// ProviderGemini is the only provider: Gemini's prebuilt voices.
+const ProviderGemini Provider = "gemini"
+
+// errNotGemini refuses a voice reference that is not gemini:<Name>.
+const errNotGemini = "ElevenLabs voices are no longer supported; pick a Gemini voice"
 
 // InputError is a caller mistake (bad voice, bad script), not a service
 // failure. Callers map it to a 400.
@@ -37,34 +38,30 @@ var GeminiVoices = []GeminiVoice{
 	{"Sadaltager", "Knowledgeable"}, {"Sulafat", "Warm"},
 }
 
-// ParseVoiceRef reads "gemini:<Name>", "elevenlabs:<id>" or a bare
-// ElevenLabs voice ID. "" is the zero VoiceRef.
+// ParseVoiceRef reads "gemini:<Name>". "" is the zero VoiceRef; anything
+// else (such as an old ElevenLabs voice ID) is an InputError.
 func ParseVoiceRef(s string) (VoiceRef, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return VoiceRef{}, nil
 	}
-	if name, ok := strings.CutPrefix(s, "gemini:"); ok {
-		name = strings.TrimSpace(name)
-		for _, v := range GeminiVoices {
-			if strings.EqualFold(v.Name, name) {
-				return VoiceRef{ProviderGemini, v.Name}, nil
-			}
-		}
-		return VoiceRef{}, InputError{"unknown Gemini voice: " + name}
+	name, ok := strings.CutPrefix(s, "gemini:")
+	if !ok {
+		return VoiceRef{}, InputError{errNotGemini}
 	}
-	if id, ok := strings.CutPrefix(s, "elevenlabs:"); ok {
-		if s = strings.TrimSpace(id); s == "" {
-			return VoiceRef{}, InputError{"no voice set; choose a voice on the Agents or Personas page"}
+	name = strings.TrimSpace(name)
+	for _, v := range GeminiVoices {
+		if strings.EqualFold(v.Name, name) {
+			return VoiceRef{ProviderGemini, v.Name}, nil
 		}
 	}
-	return VoiceRef{ProviderElevenLabs, s}, nil
+	return VoiceRef{}, InputError{"unknown Gemini voice: " + name}
 }
 
-// String is "gemini:Kore" or the bare ElevenLabs ID.
+// String is "gemini:Kore", or "" for the zero VoiceRef.
 func (r VoiceRef) String() string {
-	if r.Provider == ProviderGemini {
-		return "gemini:" + r.Voice
+	if r.Voice == "" {
+		return ""
 	}
-	return r.Voice
+	return "gemini:" + r.Voice
 }

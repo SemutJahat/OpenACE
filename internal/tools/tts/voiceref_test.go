@@ -15,14 +15,8 @@ func TestParseVoiceRef(t *testing.T) {
 	if !errors.As(err, &ie) || err.Error() != "unknown Gemini voice: Nope" {
 		t.Fatalf("unknown: %v", err)
 	}
-	for _, s := range []string{"abc123", "elevenlabs:abc123"} {
-		r, err := ParseVoiceRef(s)
-		if err != nil || r != (VoiceRef{ProviderElevenLabs, "abc123"}) || r.String() != "abc123" {
-			t.Fatalf("%q: %+v %v", s, r, err)
-		}
-	}
-	for _, s := range []string{"elevenlabs:", "elevenlabs:  "} {
-		if _, err := ParseVoiceRef(s); !errors.As(err, &ie) || err.Error() != "no voice set; choose a voice on the Agents or Personas page" {
+	for _, s := range []string{"abc123", "elevenlabs:abc123", "elevenlabs:"} {
+		if _, err := ParseVoiceRef(s); !errors.As(err, &ie) || err.Error() != "ElevenLabs voices are no longer supported; pick a Gemini voice" {
 			t.Fatalf("%q: %v", s, err)
 		}
 	}

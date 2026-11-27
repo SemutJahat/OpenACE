@@ -37,3 +37,24 @@ func TestJoinWAV(t *testing.T) {
 		t.Fatal("rate mismatch should fail")
 	}
 }
+
+func TestHalveWAVRate(t *testing.T) {
+	pcm := []byte{0, 0, 100, 0, 200, 0, 0x2c, 0x01} // 0, 100, 200, 300
+	in := buildWAV(24000, 1, 16, pcm)
+	out, err := HalveWAVRate(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := parseWAV(out)
+	if err != nil || w.rate != 12000 || w.channels != 1 || w.bits != 16 || string(w.data) != string([]byte{50, 0, 250, 0}) {
+		t.Fatalf("%+v %v", w, err)
+	}
+	d1, _ := WAVDuration(in)
+	d2, _ := WAVDuration(out)
+	if math.Abs(d1-d2) > 1e-9 {
+		t.Fatalf("duration %v -> %v", d1, d2)
+	}
+	if _, err := HalveWAVRate(buildWAV(24000, 2, 16, pcm)); err == nil {
+		t.Fatal("stereo accepted")
+	}
+}
