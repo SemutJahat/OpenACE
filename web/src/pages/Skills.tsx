@@ -169,7 +169,9 @@ export default function Skills() {
             >
               <CardContent className="space-y-2 px-4">
                 <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium" title={s.name}>
+                    {s.name}
+                  </span>
                   <Badge variant={s.builtin && !s.edited ? "outline" : "secondary"}>{originLabel(s)}</Badge>
                 </div>
                 <p className="line-clamp-2 text-sm text-muted-foreground">{s.description}</p>

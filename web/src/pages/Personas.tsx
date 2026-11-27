@@ -137,7 +137,9 @@ export default function Personas() {
                     <span className="truncate font-medium" title={p.name}>
                       {p.name}
                     </span>
-                    <span className="truncate text-sm text-muted-foreground">{identity.slogan}</span>
+                    <span className="truncate text-sm text-muted-foreground" title={identity.slogan}>
+                      {identity.slogan}
+                    </span>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2">
