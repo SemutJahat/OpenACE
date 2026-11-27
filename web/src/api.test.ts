@@ -11,20 +11,20 @@ test("encodes terminal messages", () => {
 test("apiError surfaces server message", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ error: "agy tidak ditemukan di PATH" }), { status: 400 })),
+    vi.fn(async () => new Response(JSON.stringify({ error: "agy not found in PATH" }), { status: 400 })),
   )
-  await expect(createSession({ profileId: "p1" })).rejects.toThrow("agy tidak ditemukan di PATH")
+  await expect(createSession({ profileId: "p1" })).rejects.toThrow("agy not found in PATH")
 })
 
 test("failed requests carry the HTTP status", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ error: "kunci ElevenLabs belum diisi" }), { status: 400 })),
+    vi.fn(async () => new Response(JSON.stringify({ error: "ElevenLabs key is not set" }), { status: 400 })),
   )
   const err = await listTTSVoices().catch((e: unknown) => e)
   expect(err).toBeInstanceOf(HTTPError)
   expect(err).toBeInstanceOf(Error)
-  expect((err as Error).message).toBe("kunci ElevenLabs belum diisi")
+  expect((err as Error).message).toBe("ElevenLabs key is not set")
   expect(httpStatus(err)).toBe(400)
   vi.stubGlobal("fetch", vi.fn(async () => new Response("bad gateway", { status: 502 })))
   expect(httpStatus(await listTTSVoices().catch((e: unknown) => e))).toBe(502)
@@ -32,8 +32,8 @@ test("failed requests carry the HTTP status", async () => {
 })
 
 test("closeMessage distinguishes normal close from drops", () => {
-  expect(closeMessage(1000)).toBe("[sesi selesai]")
-  expect(closeMessage(1006)).toBe("[koneksi terputus]")
+  expect(closeMessage(1000)).toBe("[session ended]")
+  expect(closeMessage(1006)).toBe("[connection lost]")
 })
 
 test("parseEvent parses typed messages", () => {
@@ -48,9 +48,9 @@ test("parseEvent accepts taskProgress", () => {
 })
 
 test("parseEvent rejects bad messages", () => {
-  expect(parseEvent("bukan json")).toBeNull()
+  expect(parseEvent("not json")).toBeNull()
   expect(parseEvent('{"id":"s1"}')).toBeNull()
-  expect(parseEvent('{"type":"lain","data":{}}')).toBeNull()
+  expect(parseEvent('{"type":"other","data":{}}')).toBeNull()
   expect(parseEvent('{"type":"task"}')).toBeNull()
 })
 
@@ -58,7 +58,7 @@ test("parseCredentials normalizes and never exposes values", () => {
   const list = parseCredentials([
     { provider: "gemini", set: true, updatedAt: "2026-01-01T00:00:00Z", value: "rahasia" },
     { provider: "openai", set: false },
-    { bukan: "kredensial" },
+    { not: "credentials" },
   ])
   expect(list).toEqual([
     { provider: "gemini", set: true, updatedAt: "2026-01-01T00:00:00Z" },
@@ -86,7 +86,7 @@ test("parseTags splits and trims", () => {
 import { checkSourceVideo, parseSourceUrls, uploadSourceVideo } from "./api"
 import { originLabel, prereqLabel, progressLabel } from "./board"
 
-const BAD_HOST = "tautan harus dari YouTube, TikTok, atau Instagram"
+const BAD_HOST = "links must be from YouTube, TikTok, or Instagram"
 
 test("parseSourceUrls trims, drops blanks and duplicates", () => {
   const r = parseSourceUrls("  https://youtu.be/abc  \n\n https://youtu.be/abc\nhttps://www.tiktok.com/@a/video/1 \n")
@@ -106,7 +106,7 @@ test("parseSourceUrls rejects wrong hosts and schemes with the server message", 
 test("parseSourceUrls allows at most 5 links", () => {
   const five = Array.from({ length: 5 }, (_, i) => `https://youtu.be/${i}`).join("\n")
   expect(parseSourceUrls(five).error).toBe("")
-  expect(parseSourceUrls(five + "\nhttps://youtu.be/6").error).toBe("paling banyak 5 tautan referensi")
+  expect(parseSourceUrls(five + "\nhttps://youtu.be/6").error).toBe("at most 5 reference links")
 })
 
 test("checkSourceVideo validates extension, size and count", () => {
@@ -114,10 +114,10 @@ test("checkSourceVideo validates extension, size and count", () => {
   expect(checkSourceVideo({ name: "a.MP4", size: 10 }, 0)).toBe("")
   expect(checkSourceVideo({ name: "a.mov", size: 10 }, 2)).toBe("")
   expect(checkSourceVideo({ name: "a.webm", size: 500 * MiB }, 0)).toBe("")
-  expect(checkSourceVideo({ name: "a.avi", size: 10 }, 0)).toBe("file harus video MP4, MOV, atau WebM")
-  expect(checkSourceVideo({ name: "mp4", size: 10 }, 0)).toBe("file harus video MP4, MOV, atau WebM")
-  expect(checkSourceVideo({ name: "a.mp4", size: 500 * MiB + 1 }, 0)).toBe("video lebih dari 500 MiB")
-  expect(checkSourceVideo({ name: "a.mp4", size: 10 }, 3)).toBe("paling banyak 3 video referensi")
+  expect(checkSourceVideo({ name: "a.avi", size: 10 }, 0)).toBe("the file must be an MP4, MOV, or WebM video")
+  expect(checkSourceVideo({ name: "mp4", size: 10 }, 0)).toBe("the file must be an MP4, MOV, or WebM video")
+  expect(checkSourceVideo({ name: "a.mp4", size: 500 * MiB + 1 }, 0)).toBe("the video is larger than 500 MiB")
+  expect(checkSourceVideo({ name: "a.mp4", size: 10 }, 3)).toBe("at most 3 reference videos")
 })
 
 test("uploadSourceVideo posts one file field with progress", async () => {
@@ -153,41 +153,41 @@ test("uploadSourceVideo surfaces the server error", async () => {
     onload?: () => void
     onerror?: () => void
     status = 413
-    responseText = '{"error":"video lebih dari 500 MiB"}'
+    responseText = '{"error":"the video is larger than 500 MiB"}'
     open() {}
     send() { this.onload?.() }
   }
   vi.stubGlobal("XMLHttpRequest", FakeXHR)
-  await expect(uploadSourceVideo(new File(["x"], "a.mp4"), () => {})).rejects.toThrow("video lebih dari 500 MiB")
+  await expect(uploadSourceVideo(new File(["x"], "a.mp4"), () => {})).rejects.toThrow("the video is larger than 500 MiB")
 })
 
 test("prereqLabel covers each yt-dlp state", () => {
-  expect(prereqLabel("absent")).toBe("Belum terpasang")
-  expect(prereqLabel("installing")).toBe("Sedang dipasang…")
-  expect(prereqLabel("ready")).toBe("Siap")
-  expect(prereqLabel("failed")).toBe("Gagal")
+  expect(prereqLabel("absent")).toBe("Not installed")
+  expect(prereqLabel("installing")).toBe("Installing…")
+  expect(prereqLabel("ready")).toBe("Ready")
+  expect(prereqLabel("failed")).toBe("Failed")
   expect(prereqLabel("x")).toBe("x")
 })
 
 test("originLabel names asset origins", () => {
-  expect(originLabel("upload")).toBe("Unggahan")
-  expect(originLabel("role")).toBe("Buatan peran")
-  expect(originLabel("external")).toBe("Dari luar")
+  expect(originLabel("upload")).toBe("Uploaded")
+  expect(originLabel("role")).toBe("Made by a role")
+  expect(originLabel("external")).toBe("External")
   expect(originLabel("owner")).toBe("owner")
 })
 
 test("progressLabel names fetch and transcribe stages", () => {
   expect(progressLabel("meta", 0)).toBe("Metadata 0%")
-  expect(progressLabel("captions", 100)).toBe("Subtitle 100%")
-  expect(progressLabel("transcribe", 0)).toBe("Transkrip 0%")
-  expect(progressLabel("download", 42.4)).toBe("Unduh 42%")
+  expect(progressLabel("captions", 100)).toBe("Captions 100%")
+  expect(progressLabel("transcribe", 0)).toBe("Transcript 0%")
+  expect(progressLabel("download", 42.4)).toBe("Download 42%")
 })
 
 import { RISK_TEXT, safeHref } from "./api"
 
 test("RISK_TEXT is the exact Global Constraints text", () => {
   expect(RISK_TEXT).toBe(
-    "Mengunggah ulang naskah atau aset orang lain apa adanya bisa terkena klaim hak cipta (Content ID, takedown, strike) di platform tujuan. Mengunduh dari YouTube juga melanggar ketentuan layanan YouTube. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar.",
+    "Re-uploading someone else's script or assets as they are can draw copyright claims (Content ID, takedown, strike) on the target platform. Downloading from YouTube also breaks YouTube's terms of service. You decide how to use it; OpenACE records the origin of every external file.",
   )
 })
 
@@ -212,7 +212,7 @@ test("uploadSourceVideo aborts the XHR when the signal fires", async () => {
   const ac = new AbortController()
   const p = uploadSourceVideo(new File(["x"], "a.mp4"), () => {}, ac.signal)
   ac.abort()
-  await expect(p).rejects.toThrow("unggahan dibatalkan")
+  await expect(p).rejects.toThrow("upload canceled")
   expect(aborted).toBe(true)
 })
 

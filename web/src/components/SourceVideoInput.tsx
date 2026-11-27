@@ -9,14 +9,14 @@ export interface SourceVideoItem {
   key: number
   name: string
   percent: number
-  /** Terisi setelah unggahan selesai. */
+  /** Set once the upload finishes. */
   done?: UploadedVideo
   error?: string
 }
 
 export const countable = (items: SourceVideoItem[]) => items.filter((i) => !i.error).length
 
-/** Daftar video referensi: tiap file diunggah sendiri-sendiri. `onChange` melapor token yang siap dan apakah ada unggahan berjalan. */
+/** List of reference videos: each file uploads on its own. `onChange` reports the ready tokens and whether an upload is still running. */
 export default function SourceVideoInput({
   onChange,
   max = MAX_SOURCE_VIDEOS,
@@ -77,7 +77,7 @@ export default function SourceVideoInput({
 
   return (
     <div className="grid gap-2">
-      <Label htmlFor="source-video-file">Video referensi (file, maks {max}, ≤ 500 MB)</Label>
+      <Label htmlFor="source-video-file">Reference videos (files, max {max}, ≤ 500 MB)</Label>
       <Input
         id="source-video-file"
         ref={ref}
@@ -96,22 +96,22 @@ export default function SourceVideoInput({
               {i.error ? (
                 <span className="text-xs text-destructive">{i.error}</span>
               ) : i.done ? (
-                <span className="text-xs text-emerald-400">siap</span>
+                <span className="text-xs text-emerald-400">ready</span>
               ) : (
-                <span className="text-xs text-muted-foreground">mengunggah {i.percent}%</span>
+                <span className="text-xs text-muted-foreground">uploading {i.percent}%</span>
               )}
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
-                aria-label={`Hapus ${i.name}`}
+                aria-label={`Delete ${i.name}`}
                 onClick={() => {
                   aborts.current.get(i.key)?.abort()
                   apply(live.current.filter((x) => x.key !== i.key))
                 }}
               >
                 <Cross2Icon />
-                Hapus
+                Delete
               </Button>
             </li>
           ))}

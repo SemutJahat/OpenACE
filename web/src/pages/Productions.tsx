@@ -76,7 +76,7 @@ function NewProduction({
 }) {
   const [title, setTitle] = useState("")
   const [brief, setBrief] = useState("")
-  // Tim analisis (Master Data) punya jalur sendiri, bukan form ini.
+  // Analysis teams (Master Data) have their own path, not this form.
   const pickable = teams.filter((t) => t.contentType !== "analisis")
   const [teamId, setTeamId] = useState(pickable[0]?.id ?? "")
   const [imageEngine, setImageEngine] = useState("")
@@ -119,7 +119,7 @@ function NewProduction({
     }
   }, [titleVideo])
   const roleIds = Array.from(new Set((team?.stages ?? []).map((s) => s.role)))
-  // pilihan pemilik, lalu default team, lalu default peran, lalu profil pertama (string kosong dilewati)
+  // the owner's choice, then the team default, then the role default, then the first profile (empty strings are skipped)
   const profileFor = (r: string) => roleProfile(r, roles, team, roleInfos, profiles)
 
   async function submit(e: React.FormEvent) {
@@ -130,11 +130,11 @@ function NewProduction({
       const map: Record<string, string> = {}
       for (const r of roleIds) map[r] = profileFor(r)
       const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, ...(directorProfileId ? { directorProfileId } : {}), ...(titleVideo ? { goal: goal.trim(), personaId, copywritingId, visualStyleId } : {}) })
-      toast.success("Produksi dibuat")
+      toast.success("Production created")
       onCreated(res.production.id)
     } catch (err) {
       setError((err as Error).message)
-      toast.error(`Gagal membuat produksi: ${(err as Error).message}`)
+      toast.error(`Couldn't create the production: ${(err as Error).message}`)
     } finally {
       setBusy(false)
     }
@@ -149,13 +149,13 @@ function NewProduction({
         </Alert>
       )}
       <div className="grid gap-2">
-        <Label htmlFor="prod-title">Judul</Label>
+        <Label htmlFor="prod-title">Title</Label>
         <Input id="prod-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
       </div>
       {titleVideo ? (
         <>
           <div className="grid gap-2">
-            <Label htmlFor="prod-goal">Goal (opsional)</Label>
+            <Label htmlFor="prod-goal">Goal (optional)</Label>
             <Textarea id="prod-goal" value={goal} onChange={(e) => setGoal(e.target.value)} rows={3} />
           </div>
           <Pick
@@ -164,7 +164,7 @@ function NewProduction({
             value={personaId}
             onChange={setPersonaId}
             options={personas}
-            empty="Belum ada persona — buat di halaman Persona."
+            empty="No personas yet. Create one on the Personas page."
           />
           <Pick
             id="prod-copy"
@@ -172,15 +172,15 @@ function NewProduction({
             value={copywritingId}
             onChange={setCopywritingId}
             options={copies}
-            empty="Belum ada copywriting — tambahkan di Master Data › Copywriting."
+            empty="No copywriting yet. Add one in Master Data › Copywriting."
           />
           <Pick
             id="prod-visual"
-            label="Gaya visual"
+            label="Visual style"
             value={visualStyleId}
             onChange={setVisualStyleId}
             options={styles}
-            empty="Belum ada gaya visual — tambahkan di Master Data › Visual."
+            empty="No visual styles yet. Add one in Master Data › Visual."
           />
         </>
       ) : (
@@ -200,7 +200,7 @@ function NewProduction({
             }}
           >
             <SelectTrigger className="w-full" aria-label="Team">
-              <SelectValue placeholder="Pilih team" />
+              <SelectValue placeholder="Choose a team" />
             </SelectTrigger>
             <SelectContent>
               {pickable.map((t) => (
@@ -212,7 +212,7 @@ function NewProduction({
           </Select>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="prod-language">Bahasa</Label>
+          <Label htmlFor="prod-language">Content language</Label>
           <Input id="prod-language" value={language} onChange={(e) => setLanguage(e.target.value)} required />
         </div>
       </div>
@@ -232,10 +232,10 @@ function NewProduction({
       </fieldset>
       {roleIds.map((r) => (
         <div key={r} className="grid gap-2">
-          <Label>Profil untuk peran {roleInfos.find((x) => x.id === r)?.name ?? r}</Label>
+          <Label>Profile for the {roleInfos.find((x) => x.id === r)?.name ?? r} role</Label>
           <Select value={profileFor(r)} onValueChange={(v) => setRoles((cur) => ({ ...cur, [r]: v }))}>
-            <SelectTrigger className="w-full" aria-label={`Profil untuk peran ${roleInfos.find((x) => x.id === r)?.name ?? r}`}>
-              <SelectValue placeholder="Pilih profil" />
+            <SelectTrigger className="w-full" aria-label={`Profile for the ${roleInfos.find((x) => x.id === r)?.name ?? r} role`}>
+              <SelectValue placeholder="Choose a profile" />
             </SelectTrigger>
             <SelectContent>
               {profiles.map((p) => (
@@ -249,9 +249,9 @@ function NewProduction({
       ))}
       <div className="grid grid-cols-2 gap-4">
         <div className="grid gap-2">
-          <Label>Mesin gambar (opsional)</Label>
+          <Label>Image engine (optional)</Label>
           <Select value={imageEngine || DEFAULT} onValueChange={(v) => setImageEngine(v === DEFAULT ? "" : v)}>
-            <SelectTrigger className="w-full" aria-label="Mesin gambar">
+            <SelectTrigger className="w-full" aria-label="Image engine">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -265,13 +265,13 @@ function NewProduction({
           </Select>
         </div>
         <div className="grid gap-2">
-          <Label>Director (opsional)</Label>
+          <Label>Director (optional)</Label>
           <Select value={directorProfileId || DEFAULT} onValueChange={(v) => setDirectorProfileId(v === DEFAULT ? "" : v)}>
             <SelectTrigger className="w-full" aria-label="Director">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={DEFAULT}>Tanpa Director</SelectItem>
+              <SelectItem value={DEFAULT}>No Director</SelectItem>
               {profiles.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name} ({p.model || "default"})
@@ -282,7 +282,7 @@ function NewProduction({
         </div>
       </div>
       <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">Aset (opsional)</legend>
+        <legend className="mb-2 text-sm font-medium">Assets (optional)</legend>
         <div className="grid max-h-56 gap-2 overflow-auto sm:grid-cols-2">
           {assets.map((a) => (
             <Label key={a.id} className="flex items-center gap-2 rounded-md border px-2 py-1.5 font-normal">
@@ -295,15 +295,15 @@ function NewProduction({
             </Label>
           ))}
         </div>
-        {assets.length === 0 && <span className="text-sm text-muted-foreground">Belum ada aset aktif.</span>}
+        {assets.length === 0 && <span className="text-sm text-muted-foreground">No active assets yet.</span>}
       </fieldset>
-      {profiles.length === 0 && <p className="text-sm text-muted-foreground">Buat profil dulu di halaman Agent.</p>}
+      {profiles.length === 0 && <p className="text-sm text-muted-foreground">Create a profile on the Agents page first.</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
-          Batal
+          Cancel
         </Button>
         <Button type="submit" disabled={busy || !teamId || profiles.length === 0 || (titleVideo && (!personaId || !copywritingId || !visualStyleId))}>
-          {busy ? "Membuat..." : "Buat produksi"}
+          {busy ? "Creating..." : "Create production"}
         </Button>
       </DialogFooter>
     </form>
@@ -319,12 +319,12 @@ export default function Productions() {
   const [error, setError] = useState("")
   const [loaded, setLoaded] = useState(false)
   const [creating, setCreating] = useState(false)
-  // "Buat produksi pertama" from setup: open the form once the lists have loaded,
+  // "Create your first production" from setup: open the form once the lists have loaded,
   // since the form picks its first team when it mounts.
   const [wantNew, setWantNew] = useState(false)
   const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
   const [open, setOpen] = useState("")
-  // The "Produksi baru" dialog can't be dismissed by outside click or Esc while this is true.
+  // The "New production" dialog can't be dismissed by outside click or Esc while this is true.
   const [formBusy, setFormBusy] = useState(false)
   const openRef = useRef("")
   openRef.current = open
@@ -359,7 +359,7 @@ export default function Productions() {
     return () => clearTimeout(timer.current)
   }, [load])
 
-  // "Lihat produksi" from the calendar: open that board on mount and whenever asked again.
+  // "View production" from the calendar: open that board on mount and whenever asked again.
   useEffect(() => {
     const take = () => {
       const id = takePendingProduction()
@@ -390,7 +390,7 @@ export default function Productions() {
   const refreshList = useCallback(() => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
-      if (openRef.current) return // papan sedang terbuka, daftar dimuat saat kembali
+      if (openRef.current) return // a board is open; the list reloads when you come back
       listProductions()
         .then((p) => {
           setProductions(p ?? [])
@@ -401,7 +401,7 @@ export default function Productions() {
   }, [])
 
   useEvents((m) => {
-    if (m.type === "production" || m.type === "task") refreshList() // ringkasan jumlah per kolom ikut berubah
+    if (m.type === "production" || m.type === "task") refreshList() // the per-column count summary changes too
   }, load)
 
   if (open) return <Board productionId={open} profiles={profiles} onBack={() => { setOpen(""); load() }} />
@@ -409,12 +409,12 @@ export default function Productions() {
   return (
     <div data-ui className="mx-auto max-w-6xl">
       <PageHeader
-        title="Produksi"
-        description="Semua produksi video dan statusnya."
+        title="Productions"
+        description="All video productions and their status."
         actions={
           <Button onClick={() => setCreating(true)}>
             <PlusIcon />
-            Produksi baru
+            New production
           </Button>
         }
       />
@@ -435,8 +435,8 @@ export default function Productions() {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Produksi baru</DialogTitle>
-            <DialogDescription>Isi brief dan pilih team yang mengerjakannya.</DialogDescription>
+            <DialogTitle>New production</DialogTitle>
+            <DialogDescription>Fill in the brief and choose the team that will do the work.</DialogDescription>
           </DialogHeader>
           <NewProduction
             teams={teams}
@@ -462,12 +462,12 @@ export default function Productions() {
       ) : productions.length === 0 ? (
         <EmptyState
           icon={VideoIcon}
-          title="Belum ada produksi"
-          description="Buat produksi pertamamu untuk mulai."
+          title="No productions yet"
+          description="Create your first production to get started."
           action={
             <Button onClick={() => setCreating(true)}>
               <PlusIcon />
-              Produksi baru
+              New production
             </Button>
           }
         />
@@ -504,16 +504,16 @@ export default function Productions() {
                   </div>
                   <div className="grid gap-1">
                     <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Selesai</span>
+                      <span>Done</span>
                       <span>
                         {prog.done}/{prog.total}
                       </span>
                     </div>
-                    <Progress value={prog.percent} className="h-1.5" aria-label="Kemajuan produksi" />
+                    <Progress value={prog.percent} className="h-1.5" aria-label="Production progress" />
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     {cols.length === 0
-                      ? "Belum ada tugas"
+                      ? "No tasks yet"
                       : cols.map((c) => (
                           <span key={c.key}>
                             {c.label} <span className="text-foreground">{c.n}</span>
@@ -523,7 +523,7 @@ export default function Productions() {
                   <div className="flex min-w-0 items-center justify-between gap-2">
                     {need > 0 ? (
                       <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">
-                        {need} butuh kamu
+                        {need} {need === 1 ? "needs" : "need"} you
                       </span>
                     ) : (
                       <span />

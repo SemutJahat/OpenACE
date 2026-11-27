@@ -29,8 +29,8 @@ const MAX_MESSAGE = 8192
 function ProfileSelect({ profiles, value, onChange }: { profiles: Profile[]; value: string; onChange: (v: string) => void }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Profil Director">
-        <SelectValue placeholder="Pilih profil" />
+      <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Director profile">
+        <SelectValue placeholder="Choose a profile" />
       </SelectTrigger>
       <SelectContent>
         {profiles.map((p) => (
@@ -83,7 +83,7 @@ export default function DirectorPanel({
     if (!profileId && profiles.length > 0) setProfileId(profiles[0].id)
   }, [profiles, profileId])
 
-  // setelah berhenti, tawarkan profil Director sebelumnya
+  // after it stops, offer the previous Director profile
   const prevProfile = info?.profileId
   useEffect(() => {
     if (prevProfile && profiles.some((p) => p.id === prevProfile)) setProfileId(prevProfile)
@@ -126,7 +126,7 @@ export default function DirectorPanel({
       setInfo(await startDirector(productionId, profileId))
       setTerm(false)
       await load()
-    }, "Director dimulai")
+    }, "Director started")
 
   const state = info?.state ?? "none"
   const badge = directorStateMeta(state)
@@ -146,7 +146,7 @@ export default function DirectorPanel({
           {m.text}
         </div>
       ))}
-      {messages.length === 0 && <p className="m-auto text-sm text-muted-foreground">Belum ada pesan.</p>}
+      {messages.length === 0 && <p className="m-auto text-sm text-muted-foreground">No messages yet.</p>}
       <div ref={end} />
     </div>
   )
@@ -169,19 +169,19 @@ export default function DirectorPanel({
               </Badge>
             )}
           </div>
-          <SheetDescription>Obrolan dengan Director produksi ini.</SheetDescription>
+          <SheetDescription>Chat with this production's Director.</SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           {error && (
             <Alert variant="destructive">
               <ExclamationTriangleIcon />
-              <AlertTitle>Gagal memuat Director</AlertTitle>
+              <AlertTitle>Couldn't load the Director</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           {!info && !error && (
-            <div className="flex flex-col gap-2" aria-busy="true" aria-label="Memuat Director">
+            <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading Director">
               <Skeleton className="h-10 w-3/4" />
               <Skeleton className="ml-auto h-10 w-2/3" />
               <Skeleton className="h-10 w-1/2" />
@@ -191,12 +191,12 @@ export default function DirectorPanel({
           {state === "none" && chat}
           {info && state === "none" && (
             <div className="flex flex-col gap-3 rounded-lg border p-3">
-              <p className="text-sm text-muted-foreground">Director adalah agent yang memantau produksi ini dan bisa kamu ajak bicara.</p>
+              <p className="text-sm text-muted-foreground">The Director is an agent that watches over this production, and you can talk to it.</p>
               <div className="flex items-center gap-2">
                 <ProfileSelect profiles={profiles} value={profileId} onChange={setProfileId} />
                 <Button size="sm" disabled={!profileId || busy} onClick={start}>
                   <PlayIcon />
-                  Mulai Director
+                  Start Director
                 </Button>
               </div>
             </div>
@@ -207,13 +207,13 @@ export default function DirectorPanel({
               {state === "ended" && (
                 <Alert>
                   <StopIcon />
-                  <AlertTitle>Director berhenti</AlertTitle>
+                  <AlertTitle>Director stopped</AlertTitle>
                   <AlertDescription>
                     <div className="mt-1 flex w-full items-center gap-2">
                       <ProfileSelect profiles={profiles} value={profileId} onChange={setProfileId} />
                       <Button size="sm" disabled={!profileId || busy} onClick={start}>
                         <PlayIcon />
-                        Mulai lagi
+                        Start again
                       </Button>
                     </div>
                   </AlertDescription>
@@ -239,8 +239,8 @@ export default function DirectorPanel({
                       onChange={(e) => setText(e.target.value)}
                       rows={2}
                       maxLength={MAX_MESSAGE}
-                      placeholder="Pesan untuk Director"
-                      aria-label="Pesan untuk Director"
+                      placeholder="Message to the Director"
+                      aria-label="Message to the Director"
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit()
                       }}
@@ -248,7 +248,7 @@ export default function DirectorPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="button" size="sm" variant="ghost" onClick={() => setTerm((v) => !v)}>
                         <ReaderIcon />
-                        {term ? "Sembunyikan terminal" : "Lihat terminal"}
+                        {term ? "Hide terminal" : "Show terminal"}
                       </Button>
                       <Button
                         type="button"
@@ -260,15 +260,15 @@ export default function DirectorPanel({
                           act(async () => {
                             await stopDirector(productionId)
                             await load()
-                          }, "Director dihentikan")
+                          }, "Director stopped")
                         }
                       >
                         <StopIcon />
-                        Hentikan Director
+                        Stop Director
                       </Button>
                       <Button type="submit" size="sm" className="ml-auto" disabled={!text.trim() || busy}>
                         <PaperPlaneIcon />
-                        Kirim
+                        Send
                       </Button>
                     </div>
                   </form>

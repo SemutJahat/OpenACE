@@ -4,11 +4,11 @@ import { isImageFile } from "./assets"
 
 export const thumbKey = (a: AssetInfo) => `${a.id}@${a.version}`
 
-/** Peta "id@versi" → nama berkas gambar pertama dari versi itu ("" kalau tidak ada). */
+/** Map "id@version" → the name of the first image file of that version ("" when there is none). */
 export function useAssetThumbs(assets: AssetInfo[]): Record<string, string> {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const requested = useRef(new Set<string>())
-  // kunci stabil: efek tidak berulang hanya karena identitas array berganti
+  // stable key: the effect does not rerun just because the array identity changed
   const sig = assets.map(thumbKey).join("|")
   useEffect(() => {
     const missing = assets.filter((a) => !requested.current.has(thumbKey(a)))
@@ -21,7 +21,7 @@ export function useAssetThumbs(assets: AssetInfo[]): Record<string, string> {
           const v = (d.versions ?? []).find((x) => x.version === a.version)
           return [thumbKey(a), (v?.files ?? []).find(isImageFile) ?? ""] as const
         } catch {
-          requested.current.delete(thumbKey(a)) // boleh dicoba lagi nanti
+          requested.current.delete(thumbKey(a)) // may be tried again later
           return null
         }
       }),

@@ -4,7 +4,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, Exclamation
 import { deletePlan, getScheduleSettings, listPersonas, listPlanItems, listPlans, type Persona, type Plan, type PlanItem } from "../api"
 import {
   DAY_NAMES,
-  formatDateID,
+  formatDateLong,
   MONTH_NAMES,
   groupByDate,
   inMonth,
@@ -164,27 +164,27 @@ export default function ContentPlanner() {
       <PageHeader
         className="flex-col items-stretch"
         title="Content Planner"
-        description="Kalender konten per persona, disusun agent dan bisa kamu ubah."
+        description="A content calendar for each persona, drafted by agents and open to your edits."
         actions={
           <div className="flex w-full flex-wrap items-center gap-2">
-            <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Bulan sebelumnya">
+            <Button variant="outline" size="icon" onClick={() => shift(-1)} aria-label="Previous month">
               <ChevronLeftIcon />
             </Button>
             <span className="min-w-32 text-center text-sm font-medium" aria-live="polite">
               {MONTH_NAMES[month0]} {year}
             </span>
-            <Button variant="outline" size="icon" onClick={() => shift(1)} aria-label="Bulan berikutnya">
+            <Button variant="outline" size="icon" onClick={() => shift(1)} aria-label="Next month">
               <ChevronRightIcon />
             </Button>
             <Button variant="outline" onClick={goToday}>
-              Hari ini
+              Today
             </Button>
             <Select value={personaId} onValueChange={setPersonaId}>
-              <SelectTrigger className="w-44" aria-label="Filter persona">
+              <SelectTrigger className="w-44" aria-label="Filter by persona">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL}>Semua persona</SelectItem>
+                <SelectItem value={ALL}>All personas</SelectItem>
                 {personas.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -193,16 +193,16 @@ export default function ContentPlanner() {
               </SelectContent>
             </Select>
             <Button variant="outline" onClick={() => setPlansOpen(true)}>
-              Rencana
+              Plans
             </Button>
             <Button onClick={() => setNewOpen(true)}>
               <PlusIcon />
-              Rencana baru
+              New plan
             </Button>
           </div>
         }
       />
-      <JobStrip kind="plan" label="Job Content Planner" focusId={focusId} onFocusDone={focusDone} />
+      <JobStrip kind="plan" label="Content Planner jobs" focusId={focusId} onFocusDone={focusDone} />
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -216,7 +216,7 @@ export default function ContentPlanner() {
               <>
                 {" "}
                 <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={openAgents}>
-                  Buka halaman Agent
+                  Open the Agents page
                 </Button>
               </>
             )}
@@ -226,17 +226,17 @@ export default function ContentPlanner() {
       {empty && (
         <EmptyState
           icon={CalendarIcon}
-          title="Belum ada rencana"
-          description="Buat rencana baru, agent akan mengisi kalender dengan ide konten per tanggal."
+          title="No plans yet"
+          description="Create a new plan and an agent will fill the calendar with content ideas by date."
           action={
             <Button onClick={() => setNewOpen(true)}>
               <PlusIcon />
-              Rencana baru
+              New plan
             </Button>
           }
         />
       )}
-      <div className="overflow-hidden rounded-lg border" role="grid" aria-label={`Kalender ${MONTH_NAMES[month0]} ${year}`}>
+      <div className="overflow-hidden rounded-lg border" role="grid" aria-label={`Calendar for ${MONTH_NAMES[month0]} ${year}`}>
         <div className="grid grid-cols-7 border-b bg-muted/30 text-center text-xs font-medium text-muted-foreground" role="row">
           {DAY_NAMES.map((n) => (
             <div key={n} className="py-1.5" role="columnheader">
@@ -252,7 +252,7 @@ export default function ContentPlanner() {
           return (
             <div key={week[0]} className="border-b last:border-b-0">
               {ribbons.map(({ plan, span }) => {
-                const label = plan.status === "gagal" ? "Penyusunan gagal" : plan.status === "menyusun" ? "Sedang disusun…" : plan.personaName
+                const label = plan.status === "gagal" ? "Drafting failed" : plan.status === "menyusun" ? "Drafting…" : plan.personaName
                 const compact = span!.from === span!.to
                 const canView = plan.status !== "siap" && !!plan.jobId
                 const canDelete = plan.status === "gagal"
@@ -260,7 +260,7 @@ export default function ContentPlanner() {
                   <div key={plan.id} className="grid grid-cols-7 gap-px px-px pt-px">
                     <div
                       style={{ gridColumn: `${span!.from + 1} / ${span!.to + 2}` }}
-                      title={compact ? (plan.rebuilding && plan.status !== "menyusun" ? `${label} (sedang disusun ulang)` : label) : undefined}
+                      title={compact ? (plan.rebuilding && plan.status !== "menyusun" ? `${label} (being redrafted)` : label) : undefined}
                       className={cn(
                         "flex min-w-0 items-center rounded px-2 py-0.5 text-xs",
                         compact ? "justify-center gap-1" : "gap-2",
@@ -280,27 +280,27 @@ export default function ContentPlanner() {
                       )}
                       {plan.rebuilding && plan.status !== "menyusun" && !compact && (
                         <Badge variant="outline" className="h-4 px-1 text-[10px]">
-                          sedang disusun ulang
+                          being redrafted
                         </Badge>
                       )}
                       {canView &&
                         (compact ? (
-                          <Button variant="ghost" size="icon" className="size-4 shrink-0" title="Lihat job" aria-label="Lihat job" onClick={() => viewJob(plan.jobId)}>
+                          <Button variant="ghost" size="icon" className="size-4 shrink-0" title="View job" aria-label="View job" onClick={() => viewJob(plan.jobId)}>
                             <ExternalLinkIcon className="size-3" />
                           </Button>
                         ) : (
                           <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs" onClick={() => viewJob(plan.jobId)}>
-                            Lihat job
+                            View job
                           </Button>
                         ))}
                       {canDelete &&
                         (compact ? (
-                          <Button variant="ghost" size="icon" className="size-4 shrink-0 text-red-300" title="Hapus" aria-label="Hapus" onClick={() => setFailedDelete(plan)}>
+                          <Button variant="ghost" size="icon" className="size-4 shrink-0 text-red-300" title="Delete" aria-label="Delete" onClick={() => setFailedDelete(plan)}>
                             <TrashIcon className="size-3" />
                           </Button>
                         ) : (
                           <Button variant="link" size="sm" className="h-auto shrink-0 p-0 text-xs text-red-300" onClick={() => setFailedDelete(plan)}>
-                            Hapus
+                            Delete
                           </Button>
                         ))}
                     </div>
@@ -336,11 +336,11 @@ export default function ContentPlanner() {
                           <Popover open={popover === date} onOpenChange={(o) => setPopover(o ? date : "")}>
                             <PopoverTrigger asChild>
                               <Button variant="ghost" size="sm" className="h-5 justify-start px-1.5 text-xs text-muted-foreground">
-                                +{more} lainnya
+                                +{more} more
                               </Button>
                             </PopoverTrigger>
                             <PopoverContent className="grid w-64 gap-1 p-2">
-                              <div className="px-1 pb-1 text-xs font-medium text-muted-foreground">{formatDateID(date)}</div>
+                              <div className="px-1 pb-1 text-xs font-medium text-muted-foreground">{formatDateLong(date)}</div>
                               {list.map((it) => (
                                 <Card
                                   key={it.id}
@@ -369,9 +369,9 @@ export default function ContentPlanner() {
       <ConfirmDialog
         open={!!failedDelete}
         onOpenChange={(o) => !o && setFailedDelete(null)}
-        title="Hapus rencana yang gagal?"
-        description="Rencana ini akan dihapus dari kalender."
-        confirmLabel="Hapus"
+        title="Delete the failed plan?"
+        description="This plan will be removed from the calendar."
+        confirmLabel="Delete"
         destructive
         onConfirm={async () => {
           if (!failedDelete) return
@@ -381,7 +381,7 @@ export default function ContentPlanner() {
             toast.error((e as Error).message)
             throw e
           }
-          toast.success("Rencana dihapus")
+          toast.success("Plan deleted")
           load()
         }}
       />

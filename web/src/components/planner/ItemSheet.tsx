@@ -10,7 +10,7 @@ import {
   type PlanItem,
   type VisualStyle,
 } from "../../api"
-import { formatDateID } from "../../calendar"
+import { formatDateLong } from "../../calendar"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { scheduleLine } from "../../schedule"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -27,9 +27,9 @@ import { openProduction } from "../../nav"
 import ProduceDialog from "./ProduceDialog"
 
 export const ITEM_STATUS_LABEL: Record<PlanItem["status"], string> = {
-  direncanakan: "Direncanakan",
-  diproduksi: "Diproduksi",
-  selesai: "Selesai",
+  direncanakan: "Planned",
+  diproduksi: "In production",
+  selesai: "Done",
 }
 
 interface Option {
@@ -62,13 +62,13 @@ function RefSelect({
       <Label htmlFor={id}>{label}</Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger id={id} className="w-full" aria-label={label}>
-          <SelectValue placeholder="Pilih" />
+          <SelectValue placeholder="Choose" />
         </SelectTrigger>
         <SelectContent>
           {!listed && value && (
             <SelectItem value={value}>
               {name || "?"}
-              {missing ? " (dihapus)" : ""}
+              {missing ? " (deleted)" : ""}
             </SelectItem>
           )}
           {options.map((o) => (
@@ -152,19 +152,19 @@ function Body({
     <>
       <SheetHeader className="gap-1 border-b p-4 pr-12">
         <SheetTitle className="truncate text-lg">{cur.title}</SheetTitle>
-        <SheetDescription>{formatDateID(cur.date)}</SheetDescription>
+        <SheetDescription>{formatDateLong(cur.date)}</SheetDescription>
       </SheetHeader>
       <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{ITEM_STATUS_LABEL[cur.status]}</Badge>
           {cur.jobId && (
             <Button variant="link" className="h-auto p-0" onClick={() => onViewJob(cur.jobId)}>
-              Lihat job
+              View job
             </Button>
           )}
           {notes.showProductionLink && (
             <Button variant="link" className="h-auto p-0" onClick={() => openProduction(cur.productionId)}>
-              Lihat produksi
+              View production
             </Button>
           )}
         </div>
@@ -177,30 +177,30 @@ function Body({
               <span>{sched.text}</span>
               {cur.scheduleErrorStored && (
                 <Button variant="outline" size="sm" className="justify-self-start" disabled={saving} onClick={retry}>
-                  Coba lagi
+                  Try again
                 </Button>
               )}
             </AlertDescription>
           </Alert>
         )}
         <div className="grid gap-2">
-          <Label htmlFor="pi-title">Judul</Label>
+          <Label htmlFor="pi-title">Title</Label>
           <Input id="pi-title" disabled={!planned} value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="pi-goal">Tujuan</Label>
+          <Label htmlFor="pi-goal">Goal</Label>
           <Textarea id="pi-goal" disabled={!planned} value={goal} onChange={(e) => setGoal(e.target.value)} rows={4} />
         </div>
         {notes.lockedNote && <p className="text-sm text-muted-foreground">{notes.lockedNote}</p>}
         <div className="flex justify-end">
-          <Button disabled={!planned || saving || !title.trim() || (title === cur.title && goal === cur.goal)} onClick={() => save({ title: title.trim(), goal }, "Tersimpan")}>
-            {saving ? "Menyimpan..." : "Simpan"}
+          <Button disabled={!planned || saving || !title.trim() || (title === cur.title && goal === cur.goal)} onClick={() => save({ title: title.trim(), goal }, "Saved")}>
+            {saving ? "Saving..." : "Save"}
           </Button>
         </div>
         <p className="text-sm">
           <span className="text-muted-foreground">Persona: </span>
           {cur.personaName || "-"}
-          {cur.personaMissing ? " (dihapus)" : ""}
+          {cur.personaMissing ? " (deleted)" : ""}
         </p>
         <RefSelect
           id="pi-copy"
@@ -210,25 +210,25 @@ function Body({
           missing={cur.copywritingMissing}
           options={copies}
           disabled={!planned || saving}
-          onChange={(v) => save({ copywritingId: v }, "Copywriting diganti")}
+          onChange={(v) => save({ copywritingId: v }, "Copywriting changed")}
         />
         <RefSelect
           id="pi-visual"
-          label="Gaya visual"
+          label="Visual style"
           value={cur.visualStyleId}
           name={cur.visualStyleName}
           missing={cur.visualStyleMissing}
           options={styles}
           disabled={!planned || saving}
-          onChange={(v) => save({ visualStyleId: v }, "Gaya visual diganti")}
+          onChange={(v) => save({ visualStyleId: v }, "Visual style changed")}
         />
         {notes.failedNote && <p className="text-sm text-muted-foreground">{notes.failedNote}</p>}
         <div className="flex justify-start gap-2">
           <Button disabled={!planned && !failed} onClick={() => setProducing(true)}>
-            {failed ? "Buat video ulang" : "Buat video"}
+            {failed ? "Make the video again" : "Make video"}
           </Button>
           <Button variant="destructive" disabled={!planned} onClick={() => setConfirm(true)}>
-            Hapus
+            Delete
           </Button>
         </div>
       </div>
@@ -237,7 +237,7 @@ function Body({
         open={producing}
         onOpenChange={setProducing}
         onDone={() => {
-          // Server sets the item to diproduksi: reload so the card and this sheet show it.
+          // Server sets the item to diproduksi (in production): reload so the card and this sheet show it.
           onChanged()
           onClose()
         }}
@@ -245,9 +245,9 @@ function Body({
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="Hapus item ini?"
-        description={`"${cur.title}" akan dihapus dari kalender.`}
-        confirmLabel="Hapus"
+        title="Delete this item?"
+        description={`"${cur.title}" will be removed from the calendar.`}
+        confirmLabel="Delete"
         destructive
         onConfirm={async () => {
           try {
@@ -256,7 +256,7 @@ function Body({
             toast.error((e as Error).message)
             throw e
           }
-          toast.success("Item dihapus")
+          toast.success("Item deleted")
           onChanged()
           onClose()
         }}

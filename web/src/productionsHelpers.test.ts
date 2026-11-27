@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import { columnCounts, needsYouCount, progressFraction, relativeTime } from "./productionsHelpers"
 
-test("progressFraction counts selesai over all cards", () => {
+test("progressFraction counts done over all cards", () => {
   expect(progressFraction({ selesai: 1, backlog: 2, review: 1 })).toEqual({ done: 1, total: 4, percent: 25 })
   expect(progressFraction({ selesai: 2, gagal: 1 }).percent).toBe(67)
 })
@@ -18,15 +18,15 @@ test("needsYouCount reads butuh_kamu only", () => {
 })
 
 test("columnCounts keeps board order and drops zeros", () => {
-  expect(columnCounts({ selesai: 2, backlog: 1, antre: 0 }).map((c) => `${c.label} ${c.n}`)).toEqual(["Backlog 1", "Selesai 2"])
+  expect(columnCounts({ selesai: 2, backlog: 1, antre: 0 }).map((c) => `${c.label} ${c.n}`)).toEqual(["Backlog 1", "Done 2"])
 })
 
-test("relativeTime formats Indonesian units", () => {
+test("relativeTime formats English units", () => {
   const now = Date.parse("2026-11-22T12:00:00Z")
-  expect(relativeTime("2026-11-22T11:59:30Z", now)).toBe("baru saja")
-  expect(relativeTime("2026-11-22T11:55:00Z", now)).toBe("5 menit lalu")
-  expect(relativeTime("2026-11-22T09:00:00Z", now)).toBe("3 jam lalu")
-  expect(relativeTime("2026-11-20T12:00:00Z", now)).toBe("2 hari lalu")
-  expect(relativeTime("2026-08-22T12:00:00Z", now)).toBe("3 bulan lalu")
+  expect(relativeTime("2026-11-22T11:59:30Z", now)).toBe("just now")
+  expect(relativeTime("2026-11-22T11:55:00Z", now)).toBe("5 minutes ago")
+  expect(relativeTime("2026-11-22T09:00:00Z", now)).toBe("3 hours ago")
+  expect(relativeTime("2026-11-20T12:00:00Z", now)).toBe("2 days ago")
+  expect(relativeTime("2026-08-22T12:00:00Z", now)).toBe("3 months ago")
   expect(relativeTime("garbage", now)).toBe("")
 })

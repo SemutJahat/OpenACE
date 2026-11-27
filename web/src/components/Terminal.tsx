@@ -17,7 +17,7 @@ export default function Terminal({ sessionId }: { sessionId: string }) {
     try {
       fit.fit()
     } catch {
-      /* elemen belum terlihat (mis. tab yang tersembunyi) */
+      /* element is not visible yet (e.g. a hidden tab) */
     }
 
     const ws = openTerm(sessionId)
@@ -37,7 +37,7 @@ export default function Terminal({ sessionId }: { sessionId: string }) {
       try {
         fit.fit()
       } catch {
-        /* elemen belum terlihat */
+        /* element is not visible yet */
       }
     })
     ro.observe(el)

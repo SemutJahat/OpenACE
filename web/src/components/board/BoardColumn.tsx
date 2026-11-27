@@ -3,6 +3,7 @@ import { DoubleArrowLeftIcon } from "@radix-ui/react-icons"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { plural } from "@/lib/plural"
 import { columnMeta } from "@/statusMeta"
 import type { Column } from "@/board"
 
@@ -28,7 +29,7 @@ export function BoardRail({ column, label, count, onExpand }: { column: Column; 
       data-slot="board-rail"
       data-column={column}
       onClick={onExpand}
-      aria-label={`Buka kolom ${label} (${count} kartu)`}
+      aria-label={`Open ${label} column (${plural(count, "card")})`}
       className="flex w-11 shrink-0 cursor-pointer flex-col items-center gap-3 self-stretch rounded-xl border bg-card/40 py-3 text-muted-foreground transition-colors outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className={cn("grid size-6 place-items-center rounded-md border", meta.chip)}>
@@ -61,16 +62,16 @@ export function BoardColumn({
         <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-xs" className="ml-auto text-muted-foreground" aria-label={`Ciutkan kolom ${label}`} onClick={onCollapse}>
+            <Button variant="ghost" size="icon-xs" className="ml-auto text-muted-foreground" aria-label={`Collapse ${label} column`} onClick={onCollapse}>
               <DoubleArrowLeftIcon />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Ciutkan kolom</TooltipContent>
+          <TooltipContent>Collapse column</TooltipContent>
         </Tooltip>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2.5 pb-2.5">
         {count === 0 ? (
-          <p className="rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">Belum ada kartu</p>
+          <p className="rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">No cards yet</p>
         ) : (
           children
         )}

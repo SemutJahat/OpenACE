@@ -44,16 +44,16 @@ type Page = "productions" | "gallery" | "planner" | "personas" | "copywriting" |
 
 const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
   {
-    group: "Kerja",
+    group: "Work",
     items: [
-      { id: "productions", label: "Produksi", icon: VideoIcon },
-      { id: "gallery", label: "Galeri", icon: ImageIcon },
+      { id: "productions", label: "Productions", icon: VideoIcon },
+      { id: "gallery", label: "Gallery", icon: ImageIcon },
       { id: "planner", label: "Content Planner", icon: CalendarIcon },
     ],
   },
   {
     group: "Brand",
-    items: [{ id: "personas", label: "Persona", icon: PersonIcon }],
+    items: [{ id: "personas", label: "Personas", icon: PersonIcon }],
   },
   {
     group: "Master Data",
@@ -63,19 +63,19 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
     ],
   },
   {
-    group: "Kru",
+    group: "Crew",
     items: [
-      { id: "roles", label: "Peran", icon: IdCardIcon },
-      { id: "teams", label: "Team", icon: LayersIcon },
-      { id: "skills", label: "Skill", icon: LightningBoltIcon },
-      { id: "assets", label: "Aset", icon: ArchiveIcon },
+      { id: "roles", label: "Roles", icon: IdCardIcon },
+      { id: "teams", label: "Teams", icon: LayersIcon },
+      { id: "skills", label: "Skills", icon: LightningBoltIcon },
+      { id: "assets", label: "Assets", icon: ArchiveIcon },
     ],
   },
   {
-    group: "Sistem",
+    group: "System",
     items: [
-      { id: "agents", label: "Agent", icon: MixerHorizontalIcon },
-      { id: "sessions", label: "Sesi", icon: DesktopIcon },
+      { id: "agents", label: "Agents", icon: MixerHorizontalIcon },
+      { id: "sessions", label: "Sessions", icon: DesktopIcon },
     ],
   },
 ]
@@ -180,7 +180,7 @@ export default function App() {
             <Logo />
             <span className="text-base font-semibold tracking-tight">OpenACE</span>
           </div>
-          <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3" aria-label="Navigasi utama">
+          <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-3" aria-label="Main navigation">
             {NAV.map((g) => (
               <div key={g.group} className="flex flex-col gap-0.5">
                 <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">{g.group}</div>
@@ -203,8 +203,8 @@ export default function App() {
                       {(needsYou[item.id] ?? 0) > 0 && (
                         <span
                           className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-medium tabular-nums text-amber-300"
-                          aria-label={`${needsYou[item.id]} butuh kamu`}
-                          title={`${needsYou[item.id]} butuh kamu`}
+                          aria-label={`${needsYou[item.id]} ${needsYou[item.id] === 1 ? "needs" : "need"} you`}
+                          title={`${needsYou[item.id]} ${needsYou[item.id] === 1 ? "needs" : "need"} you`}
                         >
                           {needsYou[item.id]}
                         </span>

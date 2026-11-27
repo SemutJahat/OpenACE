@@ -50,7 +50,7 @@ export default function Sessions() {
   }, [])
 
   useEffect(() => {
-    load() // muat awal, supaya halaman tidak kosong kalau WS gagal tersambung
+    load() // initial load, so the page is not empty if the WS fails to connect
   }, [load])
 
   useEvents(
@@ -65,7 +65,7 @@ export default function Sessions() {
         return next
       })
     },
-    load, // dimuat setelah WS terbuka: menutup celah snapshot
+    load, // reloaded once the WS opens: closes the snapshot gap
   )
 
   async function start(e: React.FormEvent) {
@@ -80,7 +80,7 @@ export default function Sessions() {
       setSessions((cur) => (cur.some((x) => x.id === s.id) ? cur : [s, ...cur]))
       setSelected(s.id)
       setPrompt("")
-      toast.success("Sesi dimulai.")
+      toast.success("Session started.")
     } catch (err) {
       setError((err as Error).message)
       toast.error((err as Error).message)
@@ -91,7 +91,7 @@ export default function Sessions() {
     setError("")
     try {
       await killSession(id)
-      toast.success("Sesi dihentikan.")
+      toast.success("Session stopped.")
     } catch (err) {
       setError((err as Error).message)
       toast.error((err as Error).message)
@@ -102,7 +102,7 @@ export default function Sessions() {
 
   return (
     <div data-ui className="flex flex-col lg:h-full lg:min-h-0">
-      <PageHeader title="Sesi" description="Jalankan agent di terminal dan pantau sesi yang sedang berjalan." />
+      <PageHeader title="Sessions" description="Run agents in a terminal and keep an eye on running sessions." />
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -112,13 +112,13 @@ export default function Sessions() {
         <div className="min-w-0 space-y-6 lg:min-h-0 lg:overflow-y-auto">
           <Card>
             <CardHeader>
-              <CardTitle>Mulai sesi</CardTitle>
-              <CardDescription>Pilih profil, lalu isi folder dan prompt kalau perlu.</CardDescription>
+              <CardTitle>Start a session</CardTitle>
+              <CardDescription>Pick a profile, then add a folder and prompt if you need to.</CardDescription>
             </CardHeader>
             <CardContent>
               <form className="grid gap-4" onSubmit={start}>
                 <div className="grid gap-2">
-                  <Label htmlFor="sess-profile">Profil</Label>
+                  <Label htmlFor="sess-profile">Profile</Label>
                   <Select value={profileId} onValueChange={setProfileId} required>
                     <SelectTrigger id="sess-profile" className="w-full">
                       <SelectValue />
@@ -133,16 +133,16 @@ export default function Sessions() {
                   </Select>
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="sess-dir">Folder (opsional)</Label>
+                  <Label htmlFor="sess-dir">Folder (optional)</Label>
                   <Input id="sess-dir" value={dir} onChange={(e) => setDir(e.target.value)} />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="sess-prompt">Prompt (opsional)</Label>
+                  <Label htmlFor="sess-prompt">Prompt (optional)</Label>
                   <Textarea id="sess-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} />
                 </div>
                 <div>
                   <Button type="submit" disabled={!profileId}>
-                    Mulai
+                    Start
                   </Button>
                 </div>
               </form>
@@ -152,14 +152,14 @@ export default function Sessions() {
           {loading ? (
             <Skeleton className="h-32 w-full" />
           ) : sessions.length === 0 ? (
-            <EmptyState icon={DesktopIcon} title="Belum ada sesi." />
+            <EmptyState icon={DesktopIcon} title="No sessions yet." />
           ) : (
             <Card className="py-0">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Status</TableHead>
-                    <TableHead>Profil</TableHead>
+                    <TableHead>Profile</TableHead>
                     <TableHead>Folder</TableHead>
                     <TableHead className="w-0" />
                   </TableRow>
@@ -197,7 +197,7 @@ export default function Sessions() {
                               kill(s.id)
                             }}
                           >
-                            Hentikan
+                            Stop
                           </Button>
                         )}
                       </TableCell>
@@ -213,7 +213,7 @@ export default function Sessions() {
           {selected ? (
             <Terminal key={selected} sessionId={selected} />
           ) : (
-            <EmptyState icon={DesktopIcon} title="Pilih sesi untuk membuka terminal." />
+            <EmptyState icon={DesktopIcon} title="Choose a session to open its terminal." />
           )}
         </div>
       </div>

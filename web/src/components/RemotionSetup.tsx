@@ -26,7 +26,7 @@ export default function RemotionSetup() {
   const [node, setNode] = useState<NodeStatus | null>(null)
   const [gpu, setGpu] = useState(false)
   const [error, setError] = useState("")
-  // Setelah 202 server bisa baru beralih ke "installing" sebentar kemudian: pantau sampai selesai.
+  // After the 202 the server may only switch to "installing" a moment later: keep watching until it is done.
   const [watching, setWatching] = useState(false)
   const watch = useRef({ seen: false, polls: 0 })
   const logRef = useRef<HTMLPreElement>(null)
@@ -55,8 +55,8 @@ export default function RemotionSetup() {
     const id = setInterval(load, 2000)
     return () => clearInterval(id)
   }, [installing, load])
-  // Pantau pemasangan Node selama server melaporkan "installing", dan sesaat setelah dimulai
-  // sampai terlihat selesai.
+  // Watch the Node install while the server reports "installing", and for a moment after it
+  // starts, until it is seen to finish.
   useEffect(() => {
     const w = watch.current
     if (watching) {
@@ -90,7 +90,7 @@ export default function RemotionSetup() {
       await installNode()
       watch.current = { seen: false, polls: 0 }
       setWatching(true)
-      toast.success("Pemasangan Node dimulai.")
+      toast.success("Node install started.")
     } catch (e) {
       setError((e as Error).message)
       toast.error((e as Error).message)
@@ -102,7 +102,7 @@ export default function RemotionSetup() {
     setGpu(on)
     try {
       await saveSettings({ "render.gpu": on ? "on" : "" })
-      toast.success(on ? "Render memakai GPU." : "Render memakai CPU.")
+      toast.success(on ? "Rendering now uses the GPU." : "Rendering now uses the CPU.")
     } catch (e) {
       setGpu(!on)
       toast.error((e as Error).message)
@@ -113,7 +113,7 @@ export default function RemotionSetup() {
     setError("")
     try {
       await setupRemotion()
-      toast.success("Penyiapan Remotion dimulai.")
+      toast.success("Remotion setup started.")
     } catch (e) {
       setError((e as Error).message)
       toast.error((e as Error).message)
@@ -126,7 +126,7 @@ export default function RemotionSetup() {
     <Card>
       <CardHeader>
         <CardTitle>Remotion</CardTitle>
-        <CardDescription>Mesin render untuk video slide. Dipasang sekali ke folder OpenACE.</CardDescription>
+        <CardDescription>The render engine for slide videos. Installed once into the OpenACE folder.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {error && (
@@ -139,10 +139,10 @@ export default function RemotionSetup() {
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">Node.js:</span>
-              <span className="text-muted-foreground">{st.node || "Node.js tidak ditemukan"}</span>
+              <span className="text-muted-foreground">{st.node || "Node.js not found"}</span>
               {action && (
                 <Button size="sm" variant="outline" disabled={nodeInstalling} onClick={setupNode}>
-                  {action === "install" ? "Pasang Node" : "Perbarui Node"}
+                  {action === "install" ? "Install Node" : "Update Node"}
                 </Button>
               )}
               <span className="font-medium">Status:</span>
@@ -159,22 +159,22 @@ export default function RemotionSetup() {
               </pre>
             )}
             <Button disabled={installing || nodeInstalling || !st.node} onClick={setup}>
-              {st.state === "ready" || st.state === "outdated" || st.state === "failed" ? "Siapkan ulang" : "Siapkan Remotion"}
+              {st.state === "ready" || st.state === "outdated" || st.state === "failed" ? "Set up again" : "Set up Remotion"}
             </Button>
             <p className="text-xs text-muted-foreground">
-              Mengunduh paket Remotion (~200 MB) dan Chrome Headless Shell (~140 MB) ke folder OpenACE.
+              Downloads the Remotion package (~200 MB) and Chrome Headless Shell (~140 MB) into the OpenACE folder.
             </p>
             {st.gpuSupported && (
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <Switch id="render-gpu" checked={gpu} onCheckedChange={toggleGpu} />
                   <Label htmlFor="render-gpu" className="text-sm">
-                    Pakai GPU untuk render
+                    Use the GPU for rendering
                   </Label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Encode video dengan VideoToolbox dan gambar frame di Chrome lewat GPU. Untuk video slide biasa
-                  tidak lebih cepat dan file jadi sekitar 3× lebih besar; berguna untuk komposisi berat 3D/WebGL.
+                  Encodes video with VideoToolbox and draws frames in Chrome on the GPU. For ordinary slide videos
+                  it is not faster and files come out about 3× larger; useful for heavy 3D/WebGL compositions.
                 </p>
               </div>
             )}

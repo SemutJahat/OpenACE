@@ -1,9 +1,9 @@
 import type { Profile, RoleInfo, Team } from "./api"
 
 /**
- * Profil untuk peran r di form produksi: pilihan pemilik, lalu default team,
- * lalu default peran, lalu profil pertama. String kosong berarti "belum
- * dipilih" di setiap langkah, jadi dilewati.
+ * The profile for role r in the production form: the owner's choice, then the
+ * team default, then the role default, then the first profile. An empty string
+ * means "not chosen" at every step, so it is skipped.
  */
 export function roleProfile(
   roleId: string,

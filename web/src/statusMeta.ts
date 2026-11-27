@@ -18,7 +18,7 @@ import { COLUMNS, productionStatusLabel, type Column } from "./board"
 export type StatusIcon = typeof CircleIcon
 
 export interface StatusMeta {
-  /** Indonesian label shown to the owner. */
+  /** Label shown to the owner. */
   label: string
   /** Radix icon component, e.g. `<meta.icon className="size-3.5" />`. */
   icon: StatusIcon
@@ -121,7 +121,7 @@ export const productionStatusMeta = (s: string): StatusMeta =>
     label: s,
   }
 
-/** Session states (Sesi page). The label stays the raw state, as the page shows it today. */
+/** Session states (Sessions page). The label stays the raw state, as the page shows it today. */
 const SESSION_COLORS: Record<string, Omit<StatusMeta, "label">> = {
   starting: { ...COLUMN_META.antre },
   working: { ...COLUMN_META.dikerjakan },
@@ -172,8 +172,8 @@ const toneOf = (map: Record<string, Tone>, key: string, fallback: Tone = "neutra
   Object.hasOwn(map, key) ? map[key] : fallback
 
 const DIRECTOR_STATES: Record<string, { label: string; tone: Tone }> = {
-  running: { label: "Berjalan", tone: "info" },
-  ended: { label: "Berhenti", tone: "neutral" },
+  running: { label: "Running", tone: "info" },
+  ended: { label: "Stopped", tone: "neutral" },
 }
 
 /** Director state badge; undefined when no badge is shown (not started, or unknown). */

@@ -37,7 +37,7 @@ function Signature({ s }: { s: VisualStyle["signature"] }) {
   return (
     <div className="grid gap-2 rounded-md border bg-muted/40 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground">Palet:</span>
+        <span className="text-muted-foreground">Palette:</span>
         {palette.length === 0 && <span>-</span>}
         {palette.map((h, i) => (
           <span key={`${h}-${i}`} className="flex items-center gap-1 text-xs">
@@ -47,15 +47,15 @@ function Signature({ s }: { s: VisualStyle["signature"] }) {
         ))}
       </div>
       <div>
-        <span className="text-muted-foreground">Tipografi: </span>
+        <span className="text-muted-foreground">Typography: </span>
         {s?.typography || "-"}
       </div>
       <div>
-        <span className="text-muted-foreground">Tempo: </span>
+        <span className="text-muted-foreground">Pacing: </span>
         {s?.pacing || "-"}
       </div>
       <div>
-        <span className="text-muted-foreground">Kamera: </span>
+        <span className="text-muted-foreground">Camera: </span>
         {s?.camera || "-"}
       </div>
     </div>
@@ -92,7 +92,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
     try {
       const v = await updateVisualStyle(id, { name: name.trim(), summary, style })
       setItem(v)
-      toast.success("Gaya tersimpan")
+      toast.success("Style saved")
       onChanged()
     } catch (e) {
       toast.error((e as Error).message)
@@ -104,8 +104,8 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
   return (
     <>
       <SheetHeader className="gap-1 border-b p-4 pr-12">
-        <SheetTitle className="truncate text-lg">{item?.name ?? "Gaya visual"}</SheetTitle>
-        <SheetDescription>{item ? `${item.family} · ${item.artStyle}` : "Memuat..."}</SheetDescription>
+        <SheetTitle className="truncate text-lg">{item?.name ?? "Visual style"}</SheetTitle>
+        <SheetDescription>{item ? `${item.family} · ${item.artStyle}` : "Loading..."}</SheetDescription>
       </SheetHeader>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {error && (
@@ -117,36 +117,36 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
         {item && (
           <Tabs defaultValue="gaya">
             <TabsList>
-              <TabsTrigger value="gaya">Gaya</TabsTrigger>
+              <TabsTrigger value="gaya">Style</TabsTrigger>
               <TabsTrigger value="frame">Frame</TabsTrigger>
-              <TabsTrigger value="sumber">Sumber</TabsTrigger>
+              <TabsTrigger value="sumber">Sources</TabsTrigger>
             </TabsList>
             <TabsContent value="gaya" className="mt-4 grid gap-3">
               <Signature s={item.signature} />
               <div className="grid gap-2">
-                <Label htmlFor="vs-name">Nama</Label>
+                <Label htmlFor="vs-name">Name</Label>
                 <Input id="vs-name" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="vs-summary">Ringkasan</Label>
+                <Label htmlFor="vs-summary">Summary</Label>
                 <Textarea id="vs-summary" value={summary} onChange={(e) => setSummary(e.target.value)} rows={3} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="vs-style">Gaya</Label>
+                <Label htmlFor="vs-style">Style</Label>
                 <Textarea id="vs-style" value={style} onChange={(e) => setStyle(e.target.value)} rows={14} className="font-mono text-sm" />
               </div>
               <div className="flex justify-between gap-2">
                 <Button variant="destructive" onClick={() => setConfirm(true)}>
-                  Hapus
+                  Delete
                 </Button>
                 <Button disabled={saving || !name.trim()} onClick={save}>
-                  {saving ? "Menyimpan..." : "Simpan"}
+                  {saving ? "Saving..." : "Save"}
                 </Button>
               </div>
             </TabsContent>
             <TabsContent value="frame" className="mt-4">
               {item.frames.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Tidak ada frame.</p>
+                <p className="text-sm text-muted-foreground">No frames.</p>
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
                   {item.frames.map((f) => (
@@ -169,14 +169,14 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
               )}
             </TabsContent>
             <TabsContent value="sumber" className="mt-4 grid gap-4 text-sm">
-              {item.sources.length === 0 && <p className="text-muted-foreground">Tidak ada sumber.</p>}
+              {item.sources.length === 0 && <p className="text-muted-foreground">No sources.</p>}
               {item.sources.map((s, i) => {
                 const href = safeHref(s.url)
                 return (
                   <div key={`${s.key}-${i}`} className="grid gap-1 rounded-md border p-3">
                     <div className="font-medium">{s.title || s.key}</div>
                     <div>
-                      <span className="text-muted-foreground">Tautan: </span>
+                      <span className="text-muted-foreground">Link: </span>
                       {href ? (
                         <a href={href} target="_blank" rel="noopener noreferrer" className="break-all underline">
                           {s.url}
@@ -186,7 +186,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
                       )}
                     </div>
                     <div>
-                      <span className="text-muted-foreground">Kreator: </span>
+                      <span className="text-muted-foreground">Creator: </span>
                       {[s.platform, s.creator].filter(Boolean).join(" · ") || "-"}
                     </div>
                   </div>
@@ -194,7 +194,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
               })}
               <div>
                 <span className="text-muted-foreground">Job: </span>
-                {item.productionExists ? item.productionId : "job tidak tersedia"}
+                {item.productionExists ? item.productionId : "job not available"}
               </div>
             </TabsContent>
           </Tabs>
@@ -203,9 +203,9 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title="Hapus gaya visual ini?"
-        description={`"${item?.name ?? ""}" dan frame-nya akan dihapus permanen.`}
-        confirmLabel="Hapus"
+        title="Delete this visual style?"
+        description={`"${item?.name ?? ""}" and its frames will be permanently deleted.`}
+        confirmLabel="Delete"
         destructive
         onConfirm={async () => {
           try {
@@ -214,7 +214,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
             toast.error((e as Error).message)
             throw e
           }
-          toast.success("Gaya visual dihapus")
+          toast.success("Visual style deleted")
           onChanged()
           onClose()
         }}
@@ -311,7 +311,7 @@ export default function VisualPage() {
     <div data-ui className="mx-auto max-w-6xl">
       <PageHeader
         title="Visual"
-        description="Gaya visual dari video viral, siap dipakai ulang."
+        description="Visual styles from viral videos, ready to reuse."
         actions={
           <>
             <div className="relative">
@@ -319,8 +319,8 @@ export default function VisualPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari gaya visual"
-                aria-label="Cari gaya visual"
+                placeholder="Search visual styles"
+                aria-label="Search visual styles"
                 className="w-56 pl-8"
               />
             </div>
@@ -333,9 +333,9 @@ export default function VisualPage() {
       />
       <JobStrip kind="visual" />
       <div className="mb-4 grid gap-2">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter keluarga">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by family">
           <button type="button" aria-pressed={family === ""} className={chip(family === "")} onClick={() => pickFamily("")}>
-            Semua
+            All
           </button>
           {(taxonomy?.families ?? []).map((f) => (
             <button key={f.name} type="button" aria-pressed={family === f.name} className={chip(family === f.name)} onClick={() => pickFamily(f.name)}>
@@ -344,7 +344,7 @@ export default function VisualPage() {
           ))}
         </div>
         {artStyles.length > 0 && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter gaya seni">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by art style">
             {artStyles.map((a) => (
               <button
                 key={a}
@@ -374,8 +374,8 @@ export default function VisualPage() {
       {!loading && shown.length === 0 && !error && (
         <EmptyState
           icon={BlendingModeIcon}
-          title={filtered ? "Tidak ada yang cocok" : "Belum ada gaya visual"}
-          description={filtered ? "Coba filter atau kata kunci lain." : "Tempel beberapa link video, agent akan menyimpulkan gaya visualnya"}
+          title={filtered ? "No matches" : "No visual styles yet"}
+          description={filtered ? "Try a different filter or keyword." : "Paste a few video links and an agent will work out their visual style."}
           action={
             !filtered && (
               <Button onClick={() => setGenerate(true)}>

@@ -1,6 +1,6 @@
 import type { RoleInfo } from "./api"
 
-// showImageEngine reports whether the team editor shows the "Mesin gambar"
+// showImageEngine reports whether the team editor shows the "Image engine"
 // field for a role: only roles that make images, or any role that already
 // has an engine stored (so a saved choice never disappears unseen).
 export function showImageEngine(role: RoleInfo | undefined, stored: string | undefined): boolean {

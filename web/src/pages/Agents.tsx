@@ -54,7 +54,7 @@ export default function Agents() {
     setError("")
     try {
       await deleteProfile(id)
-      toast.success("Profil dihapus.")
+      toast.success("Profile deleted.")
       await load()
     } catch (err) {
       setError((err as Error).message)
@@ -74,11 +74,11 @@ export default function Agents() {
   return (
     <div data-ui className="space-y-6">
       <PageHeader
-        title="Agent"
-        description="Agent terpasang, profil, kunci layanan, dan alat pendukung produksi."
+        title="Agents"
+        description="Installed agents, profiles, service keys and the tools productions rely on."
         actions={
           <Button variant="outline" onClick={rerunSetup}>
-            Jalankan setup lagi
+            Run setup again
           </Button>
         }
       />
@@ -86,12 +86,12 @@ export default function Agents() {
           YouTube auth link survive a tab switch. */}
       <Tabs defaultValue="profil">
         <TabsList className="flex-wrap">
-          <TabsTrigger value="profil">Profil</TabsTrigger>
-          <TabsTrigger value="kunci">Kunci layanan</TabsTrigger>
-          <TabsTrigger value="gambar">Mesin gambar</TabsTrigger>
-          <TabsTrigger value="suara">Suara</TabsTrigger>
+          <TabsTrigger value="profil">Profiles</TabsTrigger>
+          <TabsTrigger value="kunci">Service keys</TabsTrigger>
+          <TabsTrigger value="gambar">Image engines</TabsTrigger>
+          <TabsTrigger value="suara">Voice</TabsTrigger>
           <TabsTrigger value="remotion">Remotion</TabsTrigger>
-          <TabsTrigger value="cloner">Unduh video</TabsTrigger>
+          <TabsTrigger value="cloner">Download videos</TabsTrigger>
           <TabsTrigger value="youtube">YouTube</TabsTrigger>
         </TabsList>
 
@@ -103,8 +103,8 @@ export default function Agents() {
           )}
           <Card>
             <CardHeader>
-              <CardTitle>Agent terpasang</CardTitle>
-              <CardDescription>Agent CLI yang bisa dipakai oleh profil dan sesi.</CardDescription>
+              <CardTitle>Installed agents</CardTitle>
+              <CardDescription>CLI agents that profiles and sessions can use.</CardDescription>
             </CardHeader>
             <CardContent>
               {loading ? (
@@ -120,11 +120,11 @@ export default function Agents() {
                         <h3 className="text-sm font-semibold">{a.name}</h3>
                         {a.installed ? (
                           <Badge variant="outline" className={readyBadge(true)}>
-                            Terpasang · v{a.version}
+                            Installed · v{a.version}
                           </Badge>
                         ) : (
                           <Badge variant="outline" className={readyBadge(false)}>
-                            Belum terpasang
+                            Not installed
                           </Badge>
                         )}
                       </div>
@@ -151,14 +151,14 @@ export default function Agents() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Profil</CardTitle>
-              <CardDescription>Kombinasi agent, model, dan argumen yang siap dipakai.</CardDescription>
+              <CardTitle>Profiles</CardTitle>
+              <CardDescription>Ready-to-use combinations of agent, model and arguments.</CardDescription>
             </CardHeader>
             <CardContent>
               {loading ? (
                 <Skeleton className="h-16 w-full" />
               ) : profiles.length === 0 ? (
-                <EmptyState icon={PersonIcon} title="Belum ada profil." />
+                <EmptyState icon={PersonIcon} title="No profiles yet." />
               ) : (
                 <ul className="divide-y rounded-md border">
                   {profiles.map((p) => (
@@ -177,10 +177,10 @@ export default function Agents() {
                       </div>
                       <div className="flex shrink-0 gap-2">
                         <Button size="sm" variant="outline" onClick={() => setEditing(p)}>
-                          Ubah
+                          Edit
                         </Button>
                         <Button size="sm" variant="outline" onClick={() => remove(p.id)}>
-                          Hapus
+                          Delete
                         </Button>
                       </div>
                     </li>
@@ -192,8 +192,8 @@ export default function Agents() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Profil baru</CardTitle>
-              <CardDescription>Buat profil agent baru.</CardDescription>
+              <CardTitle>New profile</CardTitle>
+              <CardDescription>Create a new agent profile.</CardDescription>
             </CardHeader>
             <CardContent>
               <ProfileForm agents={agents} onSaved={load} />
@@ -224,8 +224,8 @@ export default function Agents() {
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent data-ui>
           <DialogHeader>
-            <DialogTitle>Ubah profil</DialogTitle>
-            <DialogDescription>Ubah nama, model, effort, atau argumen profil ini.</DialogDescription>
+            <DialogTitle>Edit profile</DialogTitle>
+            <DialogDescription>Change this profile's name, model, effort or arguments.</DialogDescription>
           </DialogHeader>
           {editing && (
             <ProfileForm

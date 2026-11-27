@@ -33,7 +33,7 @@ export function useTitleVideoRoles(open: boolean, planId?: string) {
         setRoleInfos(ri)
         setProfiles(pr)
         setRoles(next)
-        if (!tm) toast.error("Team judul-ke-video tidak ditemukan")
+        if (!tm) toast.error("The title-to-video team was not found")
       })
       .catch((e) => live && toast.error((e as Error).message))
     return () => {
@@ -59,13 +59,13 @@ export function RoleSelects({
   return (
     <>
       {Object.keys(roles).map((r) => {
-        const label = `Profil untuk peran ${roleInfos.find((x) => x.id === r)?.name ?? r}`
+        const label = `Profile for the ${roleInfos.find((x) => x.id === r)?.name ?? r} role`
         return (
           <div key={r} className="grid gap-2">
             <Label>{label}</Label>
             <Select value={roles[r]} onValueChange={(v) => onChange(r, v)}>
               <SelectTrigger className="w-full" aria-label={label}>
-                <SelectValue placeholder="Pilih profil" />
+                <SelectValue placeholder="Choose a profile" />
               </SelectTrigger>
               <SelectContent>
                 {profiles.map((p) => (
@@ -78,7 +78,7 @@ export function RoleSelects({
           </div>
         )
       })}
-      {profiles.length === 0 && <p className="text-sm text-muted-foreground">Buat profil dulu di halaman Agent.</p>}
+      {profiles.length === 0 && <p className="text-sm text-muted-foreground">Create a profile on the Agents page first.</p>}
     </>
   )
 }

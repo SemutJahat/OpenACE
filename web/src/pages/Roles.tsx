@@ -65,11 +65,11 @@ function RoleEditor({
         id = n.id!
       }
       await saveRole({ ...r, id, outputs: outputs.split("\n").map((x) => x.trim()).filter(Boolean) })
-      toast.success("Peran disimpan.")
+      toast.success("Role saved.")
       onSaved()
     } catch (err) {
       setError((err as Error).message)
-      toast.error(`Gagal menyimpan peran: ${(err as Error).message}`)
+      toast.error(`Couldn't save role: ${(err as Error).message}`)
     } finally {
       setBusy(false)
     }
@@ -78,11 +78,11 @@ function RoleEditor({
     setError("")
     try {
       await deleteRole(r.id)
-      toast.success("Peran dihapus.")
+      toast.success("Role deleted.")
       onSaved()
     } catch (err) {
       setError((err as Error).message)
-      toast.error(`Gagal menghapus peran: ${(err as Error).message}`)
+      toast.error(`Couldn't delete role: ${(err as Error).message}`)
       throw err
     }
   }
@@ -90,8 +90,8 @@ function RoleEditor({
   return (
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
       <SheetHeader>
-        <SheetTitle>{isNew ? "Peran baru" : `Ubah peran: ${role.name}`}</SheetTitle>
-        <SheetDescription>Peran menentukan tujuan, instruksi, dan skill untuk satu agent di alur team.</SheetDescription>
+        <SheetTitle>{isNew ? "New role" : `Edit role: ${role.name}`}</SheetTitle>
+        <SheetDescription>A role sets the goal, instructions and skills for one agent in a team flow.</SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
         {error && (
@@ -99,17 +99,17 @@ function RoleEditor({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <LibraryField label="Nama" htmlFor="role-name">
+        <LibraryField label="Name" htmlFor="role-name">
           <Input id="role-name" value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} required />
         </LibraryField>
-        <LibraryField label="Tujuan" htmlFor="role-goal">
+        <LibraryField label="Goal" htmlFor="role-goal">
           <Input id="role-goal" value={r.goal} onChange={(e) => setR({ ...r, goal: e.target.value })} />
         </LibraryField>
-        <LibraryField label="Instruksi" htmlFor="role-instructions">
+        <LibraryField label="Instructions" htmlFor="role-instructions">
           <Textarea id="role-instructions" value={r.instructions} onChange={(e) => setR({ ...r, instructions: e.target.value })} rows={8} />
         </LibraryField>
-        <LibraryField label="Output wajib (satu pola per baris)" htmlFor="role-outputs">
-          <Textarea id="role-outputs" value={outputs} onChange={(e) => setOutputs(e.target.value)} rows={3} placeholder="naskah.md" />
+        <LibraryField label="Required outputs (one pattern per line)" htmlFor="role-outputs">
+          <Textarea id="role-outputs" value={outputs} onChange={(e) => setOutputs(e.target.value)} rows={3} placeholder="script.md" />
         </LibraryField>
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">Skill</legend>
@@ -124,25 +124,25 @@ function RoleEditor({
               </Label>
             ))}
           </div>
-          {skills.length === 0 && <span className="text-sm text-muted-foreground">Belum ada skill.</span>}
+          {skills.length === 0 && <span className="text-sm text-muted-foreground">No skills yet.</span>}
         </fieldset>
-        <LibraryField label="Profil default">
+        <LibraryField label="Default profile">
           <LibrarySelect
             value={r.defaultProfileId}
             onChange={(v) => setR({ ...r, defaultProfileId: v })}
-            emptyLabel="(pilih saat membuat produksi)"
+            emptyLabel="(choose when creating a production)"
             options={profiles.map((p) => ({ value: p.id, label: `${p.name} (${p.model || "default"})` }))}
-            ariaLabel="Profil default"
+            ariaLabel="Default profile"
           />
         </LibraryField>
-        {!isNew && r.inUse && <p className="text-sm text-muted-foreground">Peran ini dipakai oleh team, jadi tidak bisa dihapus.</p>}
+        {!isNew && r.inUse && <p className="text-sm text-muted-foreground">This role is used by a team, so it can't be deleted.</p>}
       </div>
       <SheetFooter className="flex-row border-t">
         <Button type="submit" disabled={busy}>
-          Simpan
+          Save
         </Button>
         <Button type="button" variant="outline" onClick={onCancel}>
-          Batal
+          Cancel
         </Button>
         {!isNew && (
           <Button
@@ -151,18 +151,18 @@ function RoleEditor({
             className="ml-auto"
             onClick={() => setConfirmDelete(true)}
             disabled={r.inUse}
-            title={r.inUse ? "Dipakai oleh team" : ""}
+            title={r.inUse ? "Used by a team" : ""}
           >
-            Hapus
+            Delete
           </Button>
         )}
       </SheetFooter>
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title={`Hapus peran ${role.name}?`}
-        description="Peran yang dihapus tidak bisa dikembalikan."
-        confirmLabel="Hapus"
+        title={`Delete role ${role.name}?`}
+        description="A deleted role can't be restored."
+        confirmLabel="Delete"
         destructive
         onConfirm={remove}
       />
@@ -211,11 +211,11 @@ export default function Roles() {
   return (
     <div data-ui>
       <PageHeader
-        title="Peran"
-        description="Peran yang dipakai tahap-tahap di alur team."
+        title="Roles"
+        description="Roles used by the stages in team flows."
         actions={
           <Button onClick={startNew}>
-            <PlusIcon /> Peran baru
+            <PlusIcon /> New role
           </Button>
         }
       />
@@ -233,11 +233,11 @@ export default function Roles() {
       ) : roles.length === 0 ? (
         <EmptyState
           icon={IdCardIcon}
-          title="Belum ada peran"
-          description="Buat peran pertama untuk dipakai di alur team."
+          title="No roles yet"
+          description="Create your first role to use in a team flow."
           action={
             <Button onClick={startNew}>
-              <PlusIcon /> Peran baru
+              <PlusIcon /> New role
             </Button>
           }
         />
@@ -248,7 +248,7 @@ export default function Roles() {
               key={r.id}
               role="button"
               tabIndex={0}
-              aria-label={`Ubah peran ${r.name}`}
+              aria-label={`Edit role ${r.name}`}
               className="cursor-pointer py-4 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => openEditor(r, false)}
               onKeyDown={(e) => {
@@ -263,7 +263,7 @@ export default function Roles() {
                 <div className="min-w-0 flex-1 space-y-2">
                   <div>
                     <div className="truncate font-medium">{r.name}</div>
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{r.goal || "Tanpa tujuan"}</p>
+                    <p className="line-clamp-2 text-sm text-muted-foreground">{r.goal || "No goal"}</p>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {(r.skills ?? []).map((s) => (
@@ -271,8 +271,8 @@ export default function Roles() {
                         {s}
                       </Badge>
                     ))}
-                    {(r.skills ?? []).length === 0 && <span className="text-xs text-muted-foreground">tanpa skill</span>}
-                    {r.inUse && <Badge variant="outline">dipakai team</Badge>}
+                    {(r.skills ?? []).length === 0 && <span className="text-xs text-muted-foreground">no skills</span>}
+                    {r.inUse && <Badge variant="outline">used by a team</Badge>}
                   </div>
                 </div>
               </CardContent>

@@ -8,16 +8,16 @@ test("validateFlow accepts a valid DAG", () => {
 })
 
 test("validateFlow rejects empty flow", () => {
-  expect(validateFlow([])).toMatch(/tahap/)
+  expect(validateFlow([])).toMatch(/stage/)
 })
 
 test("validateFlow rejects duplicate ids", () => {
-  expect(validateFlow([s("a"), s("a")])).toMatch(/ganda/)
+  expect(validateFlow([s("a"), s("a")])).toMatch(/Duplicate/)
 })
 
 test("validateFlow rejects empty id or role", () => {
   expect(validateFlow([s("")])).toMatch(/id/)
-  expect(validateFlow([s("a", [], "")])).toMatch(/peran/)
+  expect(validateFlow([s("a", [], "")])).toMatch(/role/)
 })
 
 test("validateFlow rejects unknown stage", () => {
@@ -25,14 +25,14 @@ test("validateFlow rejects unknown stage", () => {
 })
 
 test("validateFlow rejects cycles and self-dependency", () => {
-  expect(validateFlow([s("a", ["b"]), s("b", ["a"])])).toMatch(/siklus/)
-  expect(validateFlow([s("a", ["a"])])).toMatch(/siklus/)
+  expect(validateFlow([s("a", ["b"]), s("b", ["a"])])).toMatch(/cycle/)
+  expect(validateFlow([s("a", ["a"])])).toMatch(/cycle/)
 })
 
 test("validateFlow trims ids consistently", () => {
   expect(validateFlow([s(" a "), s("b", ["a"])])).toBeNull()
-  expect(validateFlow([s("a"), s(" a ")])).toMatch(/ganda/)
-  expect(validateFlow([s(" a ", ["b"]), s("b", ["a"])])).toMatch(/siklus/)
+  expect(validateFlow([s("a"), s(" a ")])).toMatch(/Duplicate/)
+  expect(validateFlow([s(" a ", ["b"]), s("b", ["a"])])).toMatch(/cycle/)
 })
 
 test("cleanStages keeps stage outputs after an edit", () => {

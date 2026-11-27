@@ -4,7 +4,7 @@ import { roleProfile } from "./roleProfile"
 const profiles = [{ id: "p1" }, { id: "p2" }]
 
 test("roleProfile skips empty strings at every step", () => {
-  // Peran bawaan dengan defaultProfileId "" dan team tanpa profil: profil pertama.
+  // A built-in role with defaultProfileId "" and a team without a profile: the first profile.
   expect(roleProfile("researcher", {}, { roles: { researcher: "" } }, [{ id: "researcher", defaultProfileId: "" }], profiles)).toBe("p1")
   expect(roleProfile("researcher", { researcher: "" }, { roles: null }, [], profiles)).toBe("p1")
 })

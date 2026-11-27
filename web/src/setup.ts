@@ -21,10 +21,10 @@ export type SetupStatus = {
   gitBashMissing: boolean
 }
 
-/** The steps the server tracks; the page adds a sixth, "Selesai", at index STEPS.length. */
+/** The steps the server tracks; the page adds a sixth, "Done", at index STEPS.length. */
 export const STEPS: SetupStep[] = ["data", "agent", "profile", "keys", "render"]
 
-/** Index of the first step that is not ready, or STEPS.length (Selesai) when all are. */
+/** Index of the first step that is not ready, or STEPS.length (Done) when all are. */
 export function firstOpenStep(s: SetupStatus): number {
   const i = STEPS.findIndex((step) => s.steps[step] !== "ready")
   return i < 0 ? STEPS.length : i
@@ -32,17 +32,17 @@ export function firstOpenStep(s: SetupStatus): number {
 
 const REQUIRED: SetupStep[] = ["data", "agent", "profile"]
 
-/** Whether Lanjut is allowed: the required steps must be ready; keys and render can be skipped. */
+/** Whether Continue is allowed: the required steps must be ready; keys and render can be skipped. */
 export function canContinue(step: SetupStep, s: SetupStatus): boolean {
   return !REQUIRED.includes(step) || s.steps[step] === "ready"
 }
 
 const REMINDERS: Record<SetupStep, string> = {
-  data: "Folder data belum dikonfirmasi.",
-  agent: "Belum ada agent yang terpasang: produksi belum bisa dijalankan.",
-  profile: "Belum ada profil agent: produksi belum bisa dijalankan.",
-  keys: "Kunci Gemini belum diisi: suara Gemini dan mesin gambar Gemini belum bisa dipakai.",
-  render: "Remotion belum disiapkan: render video belum bisa jalan.",
+  data: "The data folder is not confirmed yet.",
+  agent: "No agent is installed yet: productions can't run.",
+  profile: "No agent profile yet: productions can't run.",
+  keys: "The Gemini key is not set: Gemini voices and the Gemini image engine can't be used yet.",
+  render: "Remotion is not set up: video rendering can't run yet.",
 }
 
 /** The dashboard reminder for a step that is not ready. */
@@ -57,11 +57,11 @@ export function needsNode(install: string): boolean {
 
 /** The warning shown while agents' `openace` command is not set up. */
 export function commandLinkText(err: string): string {
-  return `Perintah openace untuk agent gagal disiapkan (${err}). Agent tidak bisa memanggil OpenACE sampai ini diperbaiki; coba buka ulang OpenACE.`
+  return `Couldn't set up the openace command for agents (${err}). Agents can't call OpenACE until this is fixed; try reopening OpenACE.`
 }
 
 export const GIT_BASH_TEXT =
-  "Claude Code di Windows butuh Git for Windows (Git Bash). Pasang dari https://git-scm.com/downloads/win, lalu tekan Cek lagi."
+  "Claude Code on Windows needs Git for Windows (Git Bash). Install it from https://git-scm.com/downloads/win, then press Check again."
 
 export type SwitchResult = "switched" | "failed" | "timeout"
 

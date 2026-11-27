@@ -92,11 +92,11 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
     try {
       if (initial) {
         const saved = await updateProfile(initial.id, body)
-        toast.success(`Profil ${saved.name} diperbarui.`)
+        toast.success(`Profile ${saved.name} updated.`)
         onSaved(saved)
       } else {
         const saved = await createProfile({ ...body, agentId })
-        toast.success(`Profil ${saved.name} disimpan.`)
+        toast.success(`Profile ${saved.name} saved.`)
         setName("")
         setModel("")
         setOther(false)
@@ -116,7 +116,7 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
   return (
     <form className="grid max-w-md gap-4" onSubmit={submit}>
       <div className="grid gap-2">
-        <Label htmlFor={`${idp}-name`}>Nama</Label>
+        <Label htmlFor={`${idp}-name`}>Name</Label>
         <Input id={`${idp}-name`} value={name} onChange={(e) => setName(e.target.value)} required />
       </div>
       <div className="grid gap-2">
@@ -141,7 +141,7 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={DEFAULT_MODEL}>Default (bawaan CLI)</SelectItem>
+            <SelectItem value={DEFAULT_MODEL}>Default (CLI built-in)</SelectItem>
             {choices.map((m) => (
               <SelectItem
                 key={m.id}
@@ -151,17 +151,17 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
                 {m.label}
               </SelectItem>
             ))}
-            <SelectItem value={OTHER_MODEL}>Lainnya…</SelectItem>
+            <SelectItem value={OTHER_MODEL}>Other…</SelectItem>
           </SelectContent>
         </Select>
-        {loadingModels && <p className="text-xs text-muted-foreground">Memuat model…</p>}
+        {loadingModels && <p className="text-xs text-muted-foreground">Loading models…</p>}
         {modelsError && <p className="text-xs text-muted-foreground">{modelsError}</p>}
         {other && (
           <Input
-            aria-label="Nama model"
+            aria-label="Model name"
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="id model"
+            placeholder="model id"
           />
         )}
       </div>
@@ -170,12 +170,12 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
         <Input id={`${idp}-effort`} value={effort} onChange={(e) => setEffort(e.target.value)} />
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={`${idp}-extra`}>Argumen tambahan</Label>
+        <Label htmlFor={`${idp}-extra`}>Extra arguments</Label>
         <Input id={`${idp}-extra`} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="--debug --foo" />
       </div>
       <div>
         <Button type="submit" disabled={!agentId || saving}>
-          {initial ? "Simpan perubahan" : "Simpan profil"}
+          {initial ? "Save changes" : "Save profile"}
         </Button>
       </div>
     </form>
