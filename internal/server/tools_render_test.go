@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -761,5 +762,38 @@ func TestRenderProbeUnreadableMedia(t *testing.T) {
 	_ = json.Unmarshal([]byte(body), &r)
 	if code != http.StatusBadRequest || r.Error != "file media tidak bisa dibaca" {
 		t.Fatalf("unreadable: %d %s", code, body)
+	}
+}
+
+func TestRenderGPUSetting(t *testing.T) {
+	f := newFakeRender(t, fakeNPM, true)
+	e := renderEnv(t, f)
+	it := e.roleTask(t, "composer")
+	renderArg := func() string {
+		t.Helper()
+		code, body := e.agentCall(t, "render-video", it.body(map[string]any{}))
+		if code != http.StatusOK {
+			t.Fatalf("render-video: %d %s", code, body)
+		}
+		return f.read(t, "arg")
+	}
+	// Off by default: render.mjs gets no gpu flag.
+	if arg := renderArg(); strings.Contains(arg, `"gpu"`) {
+		t.Fatalf("gpu sent while off: %s", arg)
+	}
+	code, body := e.do(t, "PUT", "/api/settings", map[string]string{"render.gpu": "on"})
+	wantCode(t, "settings", code, body, 204)
+	if arg := renderArg(); !strings.Contains(arg, `"gpu":true`) {
+		t.Fatalf("gpu not sent while on: %s", arg)
+	}
+	code, body = e.do(t, "PUT", "/api/settings", map[string]string{"render.gpu": ""})
+	wantCode(t, "settings off", code, body, 204)
+	if arg := renderArg(); strings.Contains(arg, `"gpu"`) {
+		t.Fatalf("gpu sent after turning off: %s", arg)
+	}
+	code, body = e.do(t, "GET", "/api/remotion", nil)
+	wantCode(t, "status", code, body, 200)
+	if s := decode[map[string]any](t, body); s["gpuSupported"] != (runtime.GOOS == "darwin") {
+		t.Fatalf("gpuSupported %v", s["gpuSupported"])
 	}
 }

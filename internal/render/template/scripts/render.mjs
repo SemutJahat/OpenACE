@@ -11,11 +11,23 @@ import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 
 const emit = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
 const logLevel = 'error';
+
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 async function main() {
   const req = JSON.parse(process.argv[2] ?? '');
   const {mode, entry, publicDir, composition = 'Main', inputProps = {}} = req;
+  // GPU only when the owner turned it on (req.gpu), and only on macOS.
+  // VideoToolbox is on every Mac, and Remotion falls back to libx264 when its
+  // ffmpeg lacks h264_videotoolbox. On Linux and Windows Remotion would pick
+  // h264_nvenc whenever its ffmpeg build has it, whether or not an NVIDIA GPU
+  // exists, so those always keep software encoding and Chrome's own GL choice.
+  const gpu = req.gpu === true && process.platform === 'darwin';
+  // Hardware encoders get no CRF from Remotion; without a bitrate VideoToolbox
+  // falls back to a very low default, so set one fit for 1080x1920 at 30 fps.
+  const encodeOptions = gpu ? {hardwareAcceleration: 'if-possible', videoBitrate: '10M'} : {};
+  // ANGLE on Metal: Chrome draws frames on the GPU.
+  const chromiumOptions = gpu ? {gl: 'angle'} : {};
   if (!['video', 'still', 'stills'].includes(mode)) throw new Error(`mode tidak dikenal: ${mode}`);
   if (!entry || !publicDir) throw new Error('entry dan publicDir wajib diisi');
 
@@ -31,7 +43,7 @@ async function main() {
     logLevel,
     onProgress: (p) => emit({type: 'progress', stage: 'bundling', progress: clamp01(p / 100)}),
   });
-  const comp = await selectComposition({serveUrl, id: composition, inputProps, logLevel});
+  const comp = await selectComposition({serveUrl, id: composition, inputProps, logLevel, chromiumOptions});
   const info = {
     durationInFrames: comp.durationInFrames,
     fps: comp.fps,
@@ -50,6 +62,8 @@ async function main() {
       outputLocation: req.out,
       inputProps,
       logLevel,
+      chromiumOptions,
+      ...encodeOptions,
       onProgress: (p) => {
         // Frames render first; once all are rendered the rest is encoding/muxing.
         const stage = p.renderedFrames >= comp.durationInFrames ? 'encoding' : 'rendering';
@@ -69,6 +83,7 @@ async function main() {
       frame: req.frame ?? 0,
       scale: req.scale ?? 1,
       imageFormat: 'png',
+      chromiumOptions,
     });
     files.push(path.resolve(req.out));
   } else {
@@ -87,6 +102,7 @@ async function main() {
         frame: req.frames[i],
         scale: req.scale ?? 1,
         imageFormat: 'png',
+        chromiumOptions,
       });
       files.push(path.resolve(out));
     }

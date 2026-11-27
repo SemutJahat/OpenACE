@@ -25,6 +25,9 @@ type Request struct {
 	// TmpDir holds the per-run Remotion bundle (removed when Run returns);
 	// "" puts it in the production folder.
 	TmpDir string
+	// GPU asks render.mjs for hardware encoding and GPU drawing in Chrome.
+	// It only takes effect on macOS.
+	GPU bool
 }
 
 type Progress struct {
@@ -54,6 +57,7 @@ type renderArgs struct {
 	Frames      []int           `json:"frames,omitempty"`
 	Scale       float64         `json:"scale,omitempty"`
 	InputProps  json.RawMessage `json:"inputProps"`
+	GPU         bool            `json:"gpu,omitempty"`
 }
 
 type renderLine struct {
@@ -127,6 +131,7 @@ func (m *Manager) Run(ctx context.Context, prodDir string, req Request, onProgre
 		Frames:      req.Frames,
 		Scale:       req.Scale,
 		InputProps:  props,
+		GPU:         req.GPU,
 	})
 	if err != nil {
 		return Result{}, err
