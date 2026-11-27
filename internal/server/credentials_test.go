@@ -49,8 +49,8 @@ func TestCredentialsNeverReturnValue(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	// Stored encrypted.
-	raw, _, err := e.st.GetCredential(context.Background(), "gemini")
-	if err != nil || strings.Contains(string(raw), key) {
+	keys, err := e.st.AccountKeys(context.Background(), "gemini")
+	if err != nil || len(keys) != 1 || strings.Contains(string(keys[0].Sealed), key) {
 		t.Fatalf("stored plaintext: %v", err)
 	}
 	got, err := e.srv.Credential(context.Background(), "gemini")

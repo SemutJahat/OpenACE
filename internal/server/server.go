@@ -121,6 +121,8 @@ type SessionInfo struct {
 type Server struct {
 	cfg    Config
 	events *hub
+	// accounts tracks the rests of the service key accounts (in memory).
+	accounts *accountPool
 
 	// testBeforeReproduceCheck, when set by a test, runs inside the engine
 	// lock just before the re-produce check.
@@ -243,7 +245,7 @@ func New(cfg Config) *Server {
 	if cfg.Bin != "" && cfg.Sessions != nil {
 		cfg.Sessions.Bin = cfg.Bin
 	}
-	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
+	s := &Server{cfg: cfg, events: newHub(), accounts: newAccountPool(), live: map[string]store.SessionRecord{},
 		taskOf: map[string]string{}, directorOf: map[string]directorLive{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1),
 		fetchSlots: make(chan struct{}, fetchSlotCount)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -317,6 +319,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/credentials", s.listCredentials)
 	mux.HandleFunc("PUT /api/credentials/{provider}", s.putCredential)
 	mux.HandleFunc("DELETE /api/credentials/{provider}", s.deleteCredential)
+	mux.HandleFunc("POST /api/credentials/{provider}/accounts", s.addAccount)
+	mux.HandleFunc("PATCH /api/credentials/{provider}/accounts/{id}", s.patchAccount)
+	mux.HandleFunc("DELETE /api/credentials/{provider}/accounts/{id}", s.deleteAccount)
+	mux.HandleFunc("PUT /api/credentials/{provider}/order", s.reorderAccounts)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	for _, add := range apiRoutes {

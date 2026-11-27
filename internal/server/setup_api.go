@@ -124,15 +124,11 @@ func (s *Server) computeSteps(ctx context.Context, o onboarding) (map[string]str
 		return nil, err
 	}
 	ready["profile"] = len(profiles) > 0
-	creds, err := s.cfg.Store.ListCredentials(ctx)
+	gem, err := s.cfg.Store.ListAccounts(ctx, "gemini")
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range creds {
-		if c.Provider == "gemini" {
-			ready["keys"] = true
-		}
-	}
+	ready["keys"] = len(gem) > 0
 	if m := s.cfg.Render; m != nil {
 		ready["render"] = m.Status(ctx).State == "ready"
 	}
