@@ -39,13 +39,13 @@ export function BoardCard({
       aria-current={selected || undefined}
       onClick={onOpen}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-2.5 rounded-lg border bg-card p-3 text-left text-sm text-card-foreground shadow-xs transition-colors outline-none",
+        "flex w-full cursor-pointer flex-col gap-2 rounded-lg border bg-card p-2.5 text-left text-sm text-card-foreground shadow-xs transition-colors outline-none",
         "hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring",
         selected && "border-transparent ring-2 ring-ring",
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="leading-snug font-medium">{task.roleName}</span>
+        <span className="min-w-0 leading-snug font-medium break-words">{task.roleName}</span>
         {progress && <ProgressRing value={progress.percent} size={22} label={label} className="shrink-0" />}
       </div>
 
@@ -54,8 +54,12 @@ export function BoardCard({
         <div className="min-w-0 text-xs leading-tight">
           {profile ? (
             <>
-              <div className="truncate">{profile.name}</div>
-              <div className="truncate text-muted-foreground">{profile.model || "default"}</div>
+              <div className="truncate" title={profile.name}>
+                {profile.name}
+              </div>
+              <div className="truncate text-muted-foreground" title={profile.model || "default"}>
+                {profile.model || "default"}
+              </div>
             </>
           ) : (
             <div className="text-muted-foreground">no profile</div>

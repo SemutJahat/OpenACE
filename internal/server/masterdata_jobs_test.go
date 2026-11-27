@@ -174,18 +174,16 @@ func TestJobRunningKeysAndFailedRelease(t *testing.T) {
 func TestJobVisualThresholds(t *testing.T) {
 	e := jobEnv(t)
 	prof := e.profile(t, "claude")
-	code, r, b := e.startJob(t, "visual", map[string]any{"profileId": prof, "sourceUrls": []string{"https://youtu.be/aaaaaaaaaaa"}})
-	if code != 400 || r.Error != "a visual style needs at least 2 videos" {
-		t.Fatalf("one: %d %s", code, b)
-	}
+	// A seen row onto a style without a shot pattern does not skip the video.
 	if err := e.srv.cfg.Store.RecordSeen(context.Background(), "visual", []string{"youtube:aaaaaaaaaaa"}, "same", "x"); err != nil {
 		t.Fatal(err)
 	}
-	code, r, b = e.startJob(t, "visual", map[string]any{"profileId": prof,
-		"sourceUrls": []string{"https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"}})
-	if code != 400 || r.Error != "a visual style needs at least 2 new videos" || len(r.Skipped) != 1 ||
-		!strings.HasPrefix(r.Skipped[0].Reason, "already analyzed") {
-		t.Fatalf("one new: %d %s", code, b)
+	code, r, b := e.startJob(t, "visual", map[string]any{"profileId": prof, "sourceUrls": []string{"https://youtu.be/aaaaaaaaaaa"}})
+	if code != 201 || len(r.Skipped) != 0 || r.Job["title"] != "visual analysis: 1 video" {
+		t.Fatalf("one: %d %s", code, b)
+	}
+	if n := e.productionCount(t); n != 1 {
+		t.Fatalf("%d productions", n)
 	}
 	var many []string
 	for i := range 11 {
@@ -203,7 +201,7 @@ func TestJobVisualThresholds(t *testing.T) {
 	if code != 400 {
 		t.Fatalf("bad link: %d %s", code, b)
 	}
-	if n := e.productionCount(t); n != 0 {
+	if n := e.productionCount(t); n != 1 {
 		t.Fatalf("%d productions", n)
 	}
 	// Two new ones start a job titled for Visual, with the style name.

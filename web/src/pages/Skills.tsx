@@ -134,7 +134,7 @@ export default function Skills() {
         </Alert>
       )}
       {!loaded ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-24 rounded-xl" />
           ))}
@@ -151,7 +151,7 @@ export default function Skills() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {skills.map((s) => (
             <Card
               key={s.name}
@@ -169,7 +169,9 @@ export default function Skills() {
             >
               <CardContent className="space-y-2 px-4">
                 <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium" title={s.name}>
+                    {s.name}
+                  </span>
                   <Badge variant={s.builtin && !s.edited ? "outline" : "secondary"}>{originLabel(s)}</Badge>
                 </div>
                 <p className="line-clamp-2 text-sm text-muted-foreground">{s.description}</p>
@@ -180,7 +182,7 @@ export default function Skills() {
       )}
 
       <Sheet open={sheetOpen} onOpenChange={(o) => !o && close()}>
-        <SheetContent data-ui className="w-[720px] gap-0 sm:max-w-[720px]">
+        <SheetContent data-ui className="w-full gap-0 sm:max-w-[720px]">
           <SheetHeader>
             <SheetTitle>{isNew ? "New skill" : current?.name}</SheetTitle>
             <SheetDescription>{isNew ? "Write a SKILL.md with name and description frontmatter." : "Edit the SKILL.md contents."}</SheetDescription>

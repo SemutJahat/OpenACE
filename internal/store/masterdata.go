@@ -29,7 +29,10 @@ type VisualStyle struct {
 	Frames                              []string
 	ProductionID                        string
 	Sources                             []SourceInfo
-	CreatedAt, UpdatedAt                time.Time
+	// ShotPattern marks a style saved from a reference breakdown: it may
+	// share its family and art style with other styles.
+	ShotPattern          bool
+	CreatedAt, UpdatedAt time.Time
 }
 
 // Seen records that a source video was analysed. Result is "saved" or "same".
@@ -99,6 +102,19 @@ func lookupSeen(ctx context.Context, q querier, kind, key string) (Seen, bool, e
 		table = "copywritings"
 	case kindVisual:
 		table = "visual_styles"
+	}
+	if kind == kindVisual {
+		// A visual source counts as seen only while it belongs to a style
+		// with a shot pattern; an older analysis can be broken down again.
+		var pattern int
+		err := q.QueryRowContext(ctx, `SELECT name, shot_pattern FROM visual_styles WHERE id=?`, sn.EntryID).Scan(&sn.EntryName, &pattern)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && pattern == 0) {
+			return Seen{}, false, nil
+		}
+		if err != nil {
+			return Seen{}, false, err
+		}
+		return sn, true, nil
 	}
 	if table != "" && sn.EntryID != "" {
 		err := q.QueryRowContext(ctx, `SELECT name FROM `+table+` WHERE id=?`, sn.EntryID).Scan(&sn.EntryName)
@@ -262,14 +278,16 @@ func (s *Store) DeleteCopywriting(ctx context.Context, id string) error {
 
 // --- visual styles ---
 
-const visualCols = `id, name, summary, family, art_style, signature, sig_key, style, frames, production_id, created_at, updated_at`
+const visualCols = `id, name, summary, family, art_style, signature, sig_key, style, frames, production_id, created_at, updated_at, shot_pattern`
 
 func scanVisualStyle(r scanner) (VisualStyle, error) {
 	var v VisualStyle
 	var sig, frames, created, updated string
-	if err := r.Scan(&v.ID, &v.Name, &v.Summary, &v.Family, &v.ArtStyle, &sig, &v.SigKey, &v.Style, &frames, &v.ProductionID, &created, &updated); err != nil {
+	var pattern int
+	if err := r.Scan(&v.ID, &v.Name, &v.Summary, &v.Family, &v.ArtStyle, &sig, &v.SigKey, &v.Style, &frames, &v.ProductionID, &created, &updated, &pattern); err != nil {
 		return VisualStyle{}, err
 	}
+	v.ShotPattern = pattern != 0
 	v.Signature = json.RawMessage(sig)
 	var err error
 	if v.Frames, err = unmarshalList(frames); err != nil {
@@ -312,15 +330,27 @@ func (s *Store) CreateVisualStyle(ctx context.Context, v VisualStyle) (VisualSty
 		return VisualStyle{}, err
 	}
 	defer tx.Rollback()
-	if err := duplicateSig(ctx, tx, "visual_styles", v.SigKey); err != nil {
+	v.ID = newID()
+	if v.ShotPattern {
+		// Styles with a shot pattern may share a look; the suffix keeps the
+		// unique index for the unpatterned ones.
+		v.SigKey += "|pattern:" + v.ID
+	} else if err := duplicateSig(ctx, tx, "visual_styles", v.SigKey); err != nil {
 		return VisualStyle{}, err
 	}
 	for _, src := range v.Sources {
 		if err := checkSeen(ctx, tx, kindVisual, src.Key); err != nil {
 			return VisualStyle{}, err
 		}
+		// Not seen, so any row left for this source is stale (an older
+		// analysis without a shot pattern): this style takes the source over.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM masterdata_seen WHERE kind=? AND source_key=?`, kindVisual, src.Key); err != nil {
+			return VisualStyle{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM visual_style_sources WHERE source_key=?`, src.Key); err != nil {
+			return VisualStyle{}, err
+		}
 	}
-	v.ID = newID()
 	v.CreatedAt = time.Now().UTC()
 	v.UpdatedAt = v.CreatedAt
 	v.Signature = json.RawMessage(sigOrEmpty(v.Signature))
@@ -348,9 +378,13 @@ func (s *Store) CreateVisualStyle(ctx context.Context, v VisualStyle) (VisualSty
 		}
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO visual_styles (`+visualCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+	pattern := 0
+	if v.ShotPattern {
+		pattern = 1
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO visual_styles (`+visualCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		v.ID, v.Name, v.Summary, v.Family, v.ArtStyle, string(v.Signature), v.SigKey, v.Style, frames, v.ProductionID,
-		formatTime(v.CreatedAt), formatTime(v.UpdatedAt)); err != nil {
+		formatTime(v.CreatedAt), formatTime(v.UpdatedAt), pattern); err != nil {
 		return VisualStyle{}, conflict(err)
 	}
 	for _, src := range v.Sources {

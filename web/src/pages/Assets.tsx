@@ -327,8 +327,8 @@ export default function Assets() {
         </Alert>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Tabs value={kind === "" ? "all" : kind} onValueChange={(v) => setKind(v === "all" ? "" : v)}>
-          <TabsList aria-label="Filter by type" className="h-auto flex-wrap justify-start">
+        <Tabs value={kind === "" ? "all" : kind} onValueChange={(v) => setKind(v === "all" ? "" : v)} className="min-w-0 max-w-full">
+          <TabsList aria-label="Filter by type">
             <TabsTrigger value="all">All types</TabsTrigger>
             {ASSET_KINDS.map((k) => (
               <TabsTrigger key={k} value={k}>
@@ -345,13 +345,13 @@ export default function Assets() {
           ariaLabel="Filter by status"
           className="w-52"
         />
-        <div className="relative ml-auto w-64">
+        <div className="relative w-full sm:ml-auto sm:w-64">
           <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, description, tags" aria-label="Search" className="pl-8" />
         </div>
       </div>
       {!loaded ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-44 rounded-xl" />
           ))}
@@ -370,7 +370,7 @@ export default function Assets() {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {assets.map((a) => (
             <button
               type="button"
@@ -386,7 +386,9 @@ export default function Assets() {
               }}
             >
               <AssetThumb asset={a} file={thumbs[thumbKey(a)]} />
-              <span className="truncate text-sm font-medium">{a.name}</span>
+              <span className="truncate text-sm font-medium" title={a.name}>
+                {a.name}
+              </span>
               <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{kindLabel(a.kind)}</span>
                 <AssetStatusBadge status={a.status} />

@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest"
-import { openNewProduction, openProduction, openSetup, takePendingNewProduction, takePendingProduction, takePendingSetupStep } from "./nav"
+import { needsYouLabel, openNewProduction, openProduction, openSetup, takePendingNewProduction, takePendingProduction, takePendingSetupStep, totalNeedsYou } from "./nav"
 
 beforeEach(() => {
   vi.stubGlobal("window", new EventTarget())
@@ -37,4 +37,14 @@ test("openNewProduction leaves one request to take", () => {
   expect(fn).toHaveBeenCalledTimes(1)
   expect(takePendingNewProduction()).toBe(true)
   expect(takePendingNewProduction()).toBe(false)
+})
+
+test("needsYouLabel uses the singular for one", () => {
+  expect(needsYouLabel(1)).toBe("1 needs you")
+  expect(needsYouLabel(3)).toBe("3 need you")
+})
+
+test("totalNeedsYou sums the counts and skips missing ones", () => {
+  expect(totalNeedsYou({ productions: 2, planner: 1, visual: undefined })).toBe(3)
+  expect(totalNeedsYou({})).toBe(0)
 })

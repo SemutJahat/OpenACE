@@ -662,6 +662,27 @@ func TestParseFrames(t *testing.T) {
 	}
 }
 
+func TestParseShots(t *testing.T) {
+	var e bytes.Buffer
+	r, ok := parse("shots", []string{"source/x/video.mp4", "--threshold", "0.4"}, &e)
+	if !ok || r.action != "shots" || r.body["in"] != "source/x/video.mp4" || r.body["threshold"] != 0.4 {
+		t.Fatalf("%v %+v %s", ok, r, e.String())
+	}
+	for _, a := range [][]string{{"/abs/v.mp4"}, {"../v.mp4"}, {}, {"a.mp4", "b.mp4"}} {
+		if _, ok := parse("shots", a, &e); ok {
+			t.Errorf("%v accepted", a)
+		}
+	}
+	f := newFake(t, 200, `{"dir":"analysis/shots/x","count":3,"overview":["analysis/shots/x/overview.jpg"],"file":"analysis/shots/x/shots.json"}`)
+	c, o, _ := run("shots", []string{"source/v.mp4"}, envFor(f.sock))
+	if c != 0 || o != "analysis/shots/x\n3 shots\nanalysis/shots/x/overview.jpg\n" || f.body["threshold"] != float64(0) {
+		t.Errorf("%d %q %v", c, o, f.body)
+	}
+	if waitFor("shots") != 16*time.Minute {
+		t.Errorf("wait")
+	}
+}
+
 func TestParseCopywriting(t *testing.T) {
 	var e bytes.Buffer
 	r, ok := parse("copywriting", []string{"check", "source/a"}, &e)

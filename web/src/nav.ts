@@ -59,3 +59,13 @@ export function takePendingNewProduction(): boolean {
   pendingNewProduction = false
   return want
 }
+
+/** The needs-you hint for a nav badge, e.g. "1 needs you" or "3 need you". */
+export function needsYouLabel(n: number): string {
+  return `${n} ${n === 1 ? "needs" : "need"} you`
+}
+
+/** The sum of the per-page needs-you counts, for the phone menu button's dot. */
+export function totalNeedsYou(counts: Record<string, number | undefined>): number {
+  return Object.values(counts).reduce<number>((a, n) => a + (n ?? 0), 0)
+}
