@@ -26,6 +26,7 @@ import { Separator } from "@/components/ui/separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import ProgressBar from "./ProgressBar"
+import DriveArchive from "./DriveArchive"
 import { readyBadge, uploadStatusBadge } from "../statusMeta"
 
 const YT = "youtube-shorts"
@@ -261,6 +262,8 @@ export default function ExportPanel({
               </CardContent>
             </Card>
           ))}
+
+          <DriveArchive productionId={productionId} />
 
           {older.length > 0 && (
             <section className="flex flex-col gap-2">

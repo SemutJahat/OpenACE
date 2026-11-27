@@ -13,6 +13,7 @@ import ClonerPrereqs from "../components/ClonerPrereqs"
 import RemotionSetup from "../components/RemotionSetup"
 import { Credentials, ImageEngines, Voice } from "../components/ToolSettings"
 import YouTubeSettings from "../components/YouTubeSettings"
+import GoogleDriveSettings from "../components/GoogleDriveSettings"
 import { AgentAvatar } from "@/components/app/AgentAvatar"
 import { EmptyState } from "@/components/app/EmptyState"
 import { PageHeader } from "@/components/app/PageHeader"
@@ -93,6 +94,7 @@ export default function Agents() {
           <TabsTrigger value="remotion">Remotion</TabsTrigger>
           <TabsTrigger value="cloner">Download videos</TabsTrigger>
           <TabsTrigger value="youtube">YouTube</TabsTrigger>
+          <TabsTrigger value="gdrive">Google Drive</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profil" forceMount className="space-y-4 data-[state=inactive]:hidden">
@@ -218,6 +220,9 @@ export default function Agents() {
         </TabsContent>
         <TabsContent value="youtube" forceMount className="data-[state=inactive]:hidden">
           <YouTubeSettings />
+        </TabsContent>
+        <TabsContent value="gdrive" forceMount className="data-[state=inactive]:hidden">
+          <GoogleDriveSettings />
         </TabsContent>
       </Tabs>
 
