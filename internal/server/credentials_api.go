@@ -16,10 +16,10 @@ import (
 var ErrNoCredential = errors.New("key is not set")
 
 // credentialProviders are the providers a key can be stored for.
-var credentialProviders = []string{"gemini", "elevenlabs", "openai"}
+var credentialProviders = []string{"gemini", "openai"}
 
 // settingKeys are the settings PUT /api/settings accepts.
-var settingKeys = map[string]bool{"tts.voice": true, "tts.model": true, "tts.gemini.model": true, "stt.model": true, settingRenderGPU: true}
+var settingKeys = map[string]bool{"tts.voice": true, "tts.gemini.model": true, "stt.model": true, settingRenderGPU: true}
 
 type noCredentialError struct{ provider string }
 

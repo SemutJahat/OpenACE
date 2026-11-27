@@ -239,6 +239,10 @@ ALTER TABLE productions ADD COLUMN visual_style_id TEXT NOT NULL DEFAULT '';`,
 	`ALTER TABLE content_plans ADD COLUMN auto_enabled INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE content_plans ADD COLUMN roles TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE plan_items ADD COLUMN schedule_error TEXT NOT NULL DEFAULT '';`,
+	// ElevenLabs is gone: Gemini speaks and transcribes.
+	`DELETE FROM credentials WHERE provider = 'elevenlabs';
+DELETE FROM settings WHERE key = 'tts.model';
+UPDATE settings SET value = '' WHERE key = 'stt.model' AND value LIKE 'scribe%';`,
 }
 
 type Store struct {

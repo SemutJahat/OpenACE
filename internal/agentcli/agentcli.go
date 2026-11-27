@@ -391,7 +391,7 @@ func parseTTS(args []string, stderr io.Writer) (request, bool) {
 	fs := newFlags("tts", stderr)
 	in := fs.String("in", "", "narration text file")
 	outF := fs.String("out", "", "output audio file")
-	voice := fs.String("voice", "", "voice: gemini:<Name> or an ElevenLabs id")
+	voice := fs.String("voice", "", "voice: gemini:<Name>")
 	align := fs.String("alignment", "", "output alignment file")
 	pos, err := parseFlags(fs, args)
 	if err != nil {

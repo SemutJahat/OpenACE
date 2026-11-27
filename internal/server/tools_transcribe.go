@@ -24,7 +24,7 @@ var transcribeTimeout = 420 * time.Second
 const (
 	errTranscribeExt     = "the file must have the extension mp4, mov, webm, mp3, wav, or m4a"
 	errTranscribeTooLong = "the video is longer than 20 minutes"
-	errTranscribeNoKey   = "the ElevenLabs key is not set for transcription"
+	errTranscribeNoKey   = "the Gemini key is not set for transcription"
 )
 
 // transcribeExts are the files transcribe accepts, lowercase without the dot.
@@ -48,7 +48,7 @@ type transcribeResult struct {
 }
 
 // agentTranscribe serves `openace transcribe`: a video or audio file in the
-// production transcribed by ElevenLabs Scribe into transcript.json and
+// production transcribed by Gemini Transcribe into transcript.json and
 // transcript.txt beside it.
 func (s *Server) agentTranscribe(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in transcribeRequest
@@ -78,7 +78,7 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 	if !transcribeExts[ext] {
 		return nil, badInput{errTranscribeExt}
 	}
-	// Only an explicit --lang reaches Scribe; otherwise it detects the
+	// Only an explicit --lang reaches the model; otherwise it detects the
 	// language.
 	lang, err := askedLang(in.Lang)
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 	if ffDir == "" {
 		return nil, badInput{fetch.ErrNoFFmpeg.Error()}
 	}
-	apiKey, err := s.Credential(ctx, "elevenlabs")
+	apiKey, err := s.Credential(ctx, "gemini")
 	if errors.Is(err, ErrNoCredential) {
 		return nil, badInput{errTranscribeNoKey}
 	}
@@ -104,7 +104,7 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 		return nil, err
 	}
 	if model = strings.TrimSpace(model); model == "" {
-		model = sttDefaultModel
+		model = stt.DefaultModel
 	}
 	// The whole action's limit starts now, before the queue.
 	lctx, cancel := context.WithTimeout(ctx, transcribeTimeout)
@@ -125,7 +125,7 @@ func (s *Server) runTranscribe(ctx context.Context, t store.Task, p store.Produc
 
 // transcribeJob is one checked transcribe call: the file (absolute and
 // relative to the production), its extension, the ffmpeg folder, and the
-// Scribe key, model and language ("" to detect it).
+// Gemini key, model and language ("" to detect it).
 type transcribeJob struct {
 	abs, rel, ext, ffDir string
 	key, model, lang     string
@@ -177,8 +177,12 @@ func (s *Server) transcribeInto(ctx, lctx context.Context, t store.Task, p store
 			}
 		}
 	}
-	// The key goes only to Scribe; its errors never carry it.
-	res, err := s.sttClient().Transcribe(lctx, j.key, j.model, j.lang, audio)
+	send, err := sttAudio(lctx, j.ffDir, audio, tmpAbs)
+	if err != nil {
+		return nil, err
+	}
+	// The key goes only to Gemini; its errors never carry it.
+	res, err := s.sttClient().Transcribe(lctx, j.key, j.model, j.lang, send)
 	if err != nil {
 		if cerr := lctx.Err(); cerr != nil {
 			return nil, cerr

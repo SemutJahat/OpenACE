@@ -74,9 +74,6 @@ type Config struct {
 	// PersonasRoot is <home>/personas, where persona logos are kept; ""
 	// makes the logo routes answer 503.
 	PersonasRoot string
-	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
-	// https://api.elevenlabs.io.
-	TTSBaseURL string
 	// GeminiBaseURL replaces the Gemini API's address (tests); "" is the
 	// real one.
 	GeminiBaseURL string
@@ -95,7 +92,8 @@ type Config struct {
 	// Node installs the managed Node.js that renders prefer; nil refuses
 	// the Node install route.
 	Node *nodeinst.Installer
-	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
+	// STT transcribes audio with Gemini Transcribe; nil is the real API at
+	// GeminiBaseURL.
 	STT *stt.Client
 	// UploadsRoot is <home>/uploads, where reference videos wait for the
 	// production that takes them; "" makes the upload route answer 503 and

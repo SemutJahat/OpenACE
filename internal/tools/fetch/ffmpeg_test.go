@@ -149,3 +149,17 @@ func TestExtractAudioKilledOnCancel(t *testing.T) {
 		t.Fatal("not killed")
 	}
 }
+
+func TestCompactAudioArgs(t *testing.T) {
+	dir := fakeFFmpegDir(t, "1")
+	work := t.TempDir()
+	in, out := filepath.Join(work, "audio.mp3"), filepath.Join(work, ".stt-audio.mp3")
+	if err := CompactAudio(context.Background(), dir, in, out); err != nil {
+		t.Fatal(err)
+	}
+	runs := readArgs(t, dir, "ffmpeg")
+	want := []string{"-nostdin", "-hide_banner", "-y", "-i", in, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", out}
+	if len(runs) != 1 || !slices.Equal(runs[0], want) {
+		t.Fatalf("args %q", runs)
+	}
+}

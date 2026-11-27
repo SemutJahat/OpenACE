@@ -15,8 +15,8 @@ import (
 )
 
 // transcribeEnv is a production env with key storage, ff as ffmpeg (nil:
-// none) and sc as Scribe (nil: one that fails the test when called).
-func transcribeEnv(t *testing.T, ff *fakeFF, sc *fakeScribe) *prodEnv {
+// none) and sc as Gemini Transcribe (nil: one that fails the test when called).
+func transcribeEnv(t *testing.T, ff *fakeFF, sc *fakeSTT) *prodEnv {
 	t.Helper()
 	return fetchEnv(t, nil, sc, func(c *Config) {
 		if ff != nil {
@@ -49,9 +49,9 @@ func noTranscripts(t *testing.T, dir string) {
 
 func TestTranscribeWritesTranscript(t *testing.T) {
 	ff := newFakeFF(t)
-	sc := newFakeScribe(t)
+	sc := newFakeSTT(t, fetchWords)
 	e := transcribeEnv(t, ff, sc)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/lokal-x/video.mp4", mp4Bytes())
 
@@ -60,7 +60,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		t.Fatalf("transcribe: %d %s", code, body)
 	}
 	r := decode[transcribeResp](t, []byte(body))
-	if r.Dir != "source/lokal-x" || r.Language != "ind" ||
+	if r.Dir != "source/lokal-x" || r.Language != "" ||
 		strings.Join(r.Files, ",") != "source/lokal-x/transcript.json,source/lokal-x/transcript.txt" {
 		t.Fatalf("response %s", body)
 	}
@@ -70,7 +70,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		Segments         []fetch.Segment
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "transcript.json"))
-	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "ind" || len(tr.Segments) != 2 ||
+	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "" || len(tr.Segments) != 2 ||
 		tr.Segments[0] != (fetch.Segment{Start: 0, End: 1, Text: "Halo semua"}) {
 		t.Fatalf("transcript.json %s", b)
 	}
@@ -83,11 +83,11 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		t.Fatalf("folder holds %v", ents)
 	}
 	noTempIn(t, it.dir)
-	// No --lang: Scribe detects the language; the production's is not sent.
-	if sc.file != "fake-mp3" || sc.model != "scribe_v2" || sc.lang != "" {
-		t.Fatalf("scribe got file %q model %q lang %q", sc.file, sc.model, sc.lang)
+	// No --lang: the model detects the language; the production's is not sent.
+	if sc.file != "fake-mp3" || sc.model != "gemini-3.5-transcribe" || sc.lang != "" {
+		t.Fatalf("transcription got file %q model %q lang %q", sc.file, sc.model, sc.lang)
 	}
-	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != elevenKey {
+	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != geminiKey {
 		t.Fatalf("keys %v", keys)
 	}
 	args := strings.Fields(strings.TrimSpace(ff.read("args")))
@@ -96,7 +96,7 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		filepath.Base(args[12]) != "audio.mp3" {
 		t.Fatalf("ffmpeg args %q", args)
 	}
-	if strings.Contains(ff.read("env"), elevenKey) || strings.Contains(ff.read("env"), "OPENACE_") || strings.Contains(body, elevenKey) {
+	if strings.Contains(ff.read("env"), geminiKey) || strings.Contains(ff.read("env"), "OPENACE_") || strings.Contains(body, geminiKey) {
 		t.Fatal("key or OPENACE_ env leaked")
 	}
 	for _, rel := range r.Files {
@@ -106,19 +106,19 @@ func TestTranscribeWritesTranscript(t *testing.T) {
 		}
 	}
 
-	// An MP3 goes to Scribe as it is, without ffmpeg; --lang is sent, and
-	// the language Scribe reports is recorded.
+	// An MP3 goes to Gemini Transcribe as it is, without ffmpeg; --lang is
+	// sent and recorded.
 	writeProdFileBytes(t, it.dir, "narasi.mp3", mp3Bytes())
 	code, body = e.transcribe(t, it, "narasi.mp3", "en")
 	if code != http.StatusOK {
 		t.Fatalf("mp3: %d %s", code, body)
 	}
 	r = decode[transcribeResp](t, []byte(body))
-	if r.Dir != "." || r.Language != "ind" || strings.Join(r.Files, ",") != "transcript.json,transcript.txt" {
+	if r.Dir != "." || r.Language != "en" || strings.Join(r.Files, ",") != "transcript.json,transcript.txt" {
 		t.Fatalf("mp3 response %s", body)
 	}
-	if sc.file != string(mp3Bytes()) || sc.lang != "en" {
-		t.Fatalf("mp3 scribe got %q %q", sc.file, sc.lang)
+	if sc.file != string(mp3Bytes()) || sc.lang != "en-US" {
+		t.Fatalf("mp3 transcription got %q %q", sc.file, sc.lang)
 	}
 	if n := strings.Count(ff.read("args"), "\n"); n != 1 {
 		t.Fatalf("ffmpeg ran %d times", n)
@@ -148,7 +148,7 @@ func noTempIn(t *testing.T, dir string) {
 func TestTranscribeRejectsOutsidePath(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	outside := t.TempDir()
 	writeProdFileBytes(t, outside, "x.mp4", mp4Bytes())
@@ -180,8 +180,8 @@ func TestTranscribeRejectsOutsidePath(t *testing.T) {
 
 func TestTranscribeInheritsSource(t *testing.T) {
 	ff := newFakeFF(t)
-	e := transcribeEnv(t, ff, newFakeScribe(t))
-	e.putElevenKey(t)
+	e := transcribeEnv(t, ff, newFakeSTT(t, fetchWords))
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/youtube-abc/video.mp4", mp4Bytes())
 	src := store.ArtifactSource{URL: fetchURL, Creator: "Barista", FetchedAt: "2026-11-21T00:00:00Z"}
@@ -209,7 +209,7 @@ func TestTranscribeNeedsFFmpeg(t *testing.T) {
 				c.Fetch = (*fakeFF)(nil).tools(t) // tools, but no ffmpeg anywhere
 			}
 		})
-		e.putElevenKey(t)
+		e.putGeminiKey(t)
 		it := e.sourceTask(t)
 		writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 		code, body := e.transcribe(t, it, "source/v.mp4", "")
@@ -223,7 +223,7 @@ func TestTranscribeNeedsFFmpeg(t *testing.T) {
 func TestTranscribeRequiresSkill(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.roleTask(t, "scriptwriter")
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 	code, body := e.transcribe(t, it, "source/v.mp4", "")
@@ -236,13 +236,44 @@ func TestTranscribeRequiresSkill(t *testing.T) {
 	noTranscripts(t, it.dir)
 }
 
+// TestTranscribeLargeAudioIsCompacted: an MP3 too large to send inline is
+// shrunk by ffmpeg first; the file itself is untouched.
+func TestTranscribeLargeAudioIsCompacted(t *testing.T) {
+	ff := newFakeFF(t)
+	sc := newFakeSTT(t, fetchWords)
+	e := transcribeEnv(t, ff, sc)
+	e.putGeminiKey(t)
+	it := e.sourceTask(t)
+	big := make([]byte, 15000000)
+	writeProdFileBytes(t, it.dir, "panjang.mp3", big)
+	if code, body := e.transcribe(t, it, "panjang.mp3", ""); code != http.StatusOK {
+		t.Fatalf("transcribe: %d %s", code, body)
+	}
+	if sc.file != "fake-mp3" {
+		t.Fatalf("sent %d bytes, want the compacted copy", len(sc.file))
+	}
+	if args := ff.read("args"); !strings.Contains(args, "-ac 1 -ar 16000 -b:a 32k") {
+		t.Fatalf("ffmpeg args %q", args)
+	}
+	if fi, err := os.Stat(filepath.Join(it.dir, "panjang.mp3")); err != nil || fi.Size() != 15000000 {
+		t.Fatalf("mp3 %v %v", fi, err)
+	}
+	// The temp folder holding the compacted copy is gone.
+	filepath.WalkDir(it.dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && strings.HasPrefix(d.Name(), ".transcribe-") {
+			t.Fatalf("left: %s", p)
+		}
+		return nil
+	})
+}
+
 func TestTranscribeNoKey(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
 	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 	code, body := e.transcribe(t, it, "source/v.mp4", "")
-	if code != http.StatusBadRequest || !strings.Contains(body, "the ElevenLabs key is not set") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the Gemini key is not set for transcription") {
 		t.Fatalf("transcribe: %d %s", code, body)
 	}
 	if ff.read("args") != "" {
@@ -254,7 +285,7 @@ func TestTranscribeNoKey(t *testing.T) {
 func TestTranscribeLimitsAndFailures(t *testing.T) {
 	ff := newFakeFF(t)
 	e := transcribeEnv(t, ff, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 
@@ -284,9 +315,9 @@ func TestTranscribeLimitsAndFailures(t *testing.T) {
 // held to the MP3's duration.
 func TestTranscribeUnknownDuration(t *testing.T) {
 	ff := newFakeFF(t)
-	sc := newFakeScribe(t)
+	sc := newFakeSTT(t, fetchWords)
 	e := transcribeEnv(t, ff, sc)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/lokal-rekam/video.webm", []byte("\x1aE\xdf\xa3webm"))
 	ff.set(t, "duration", "N/A\n")
@@ -297,7 +328,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 		t.Fatalf("webm: %d %s", code, body)
 	}
 	if sc.file != "fake-mp3" {
-		t.Fatalf("scribe got %q", sc.file)
+		t.Fatalf("transcription got %q", sc.file)
 	}
 	// The extraction is capped just past the limit.
 	if args := ff.read("args"); !strings.Contains(args, " -t 1201 ") {
@@ -312,7 +343,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 		t.Fatalf("long webm: %d %s", code, body)
 	}
 	if n := len(sc.sentKeys()); n != 1 {
-		t.Fatalf("scribe called %d times", n)
+		t.Fatalf("transcription called %d times", n)
 	}
 	noTempIn(t, it.dir)
 
@@ -335,7 +366,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 		t.Fatal("ffmpeg ran after a failed probe")
 	}
 	if n := len(sc.sentKeys()); n != 1 {
-		t.Fatalf("scribe called %d times", n)
+		t.Fatalf("transcription called %d times", n)
 	}
 	noTempIn(t, it.dir)
 }

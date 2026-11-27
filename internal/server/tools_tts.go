@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"openace/internal/store"
 	"openace/internal/tools/tts"
@@ -30,25 +27,20 @@ const (
 	ttsMaxChars = 5000
 	// ttsMaxFile bounds how much of the input file is read.
 	ttsMaxFile = 1 << 20
-	// ttsDefaultModel is used while the tts.model setting is empty.
-	ttsDefaultModel = "eleven_multilingual_v2"
 
 	errNoVoice   = "no voice chosen (set --voice or choose a default voice on the Agents page)"
 	errTextLong  = "the narration text is longer than 5,000 characters"
 	errTTSOutExt = "--out must end in .mp3 or .wav"
 )
 
-// ttsTimeout is how long one ElevenLabs call may take (a var for tests).
+// ttsTimeout is how long one Gemini call (speech, or its transcription)
+// may take (a var for tests).
 var ttsTimeout = 120 * time.Second
 
-func (s *Server) ttsClient() *tts.Client {
-	return &tts.Client{BaseURL: s.cfg.TTSBaseURL}
-}
-
-// agentTTS serves `openace tts`: it reads the narration text from in, has
-// ElevenLabs read it, and writes the MP3 to out and, when asked, the word
-// alignment to alignment. Everything is checked before ElevenLabs is
-// called, so a refused call writes nothing.
+// agentTTS serves `openace tts`: it reads the narration script from in, has
+// Gemini read it, and writes the WAV to out and, when asked, the word
+// alignment to alignment. Everything is checked before Gemini is called,
+// so a refused call writes nothing.
 func (s *Server) agentTTS(w http.ResponseWriter, r *http.Request, b agentBody) {
 	ctx := r.Context()
 	var req struct {
@@ -89,9 +81,6 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 	if err != nil {
 		return nil, err
 	}
-	// The voice (and with it the provider) decides the audio format, so it
-	// is looked at before the output; an empty one is refused further down,
-	// where it always was.
 	if voice == "" {
 		if voice, err = s.cfg.Store.GetSetting(ctx, "tts.voice"); err != nil {
 			return nil, err
@@ -102,62 +91,10 @@ func (s *Server) runTTS(ctx context.Context, t store.Task, p store.Production, i
 	if err != nil {
 		return nil, ttsInputError(err)
 	}
-	if ref.Provider == tts.ProviderGemini {
-		return s.runTTSGemini(ctx, t, p, in, out, inAbs, ref, align)
-	}
-	out = swapExt(out, ".mp3")
-	text, err := readNarration(inAbs)
-	if err != nil {
-		return nil, err
-	}
-	// Check the outputs without creating anything yet.
-	outAbs, alignAbs, err := checkTTSOutputs(p, out, align, inAbs)
-	if err != nil {
-		return nil, err
-	}
-	if voice == "" {
+	if ref.Voice == "" {
 		return nil, badInput{errNoVoice}
 	}
-	voice = ref.Voice
-	model, err := s.cfg.Store.GetSetting(ctx, "tts.model")
-	if err != nil {
-		return nil, err
-	}
-	if model = strings.TrimSpace(model); model == "" {
-		model = ttsDefaultModel
-	}
-	key, err := s.elevenKey(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
-	audio, al, err := s.ttsClient().Speak(tctx, key, voice, model, text)
-	cancel()
-	if err != nil {
-		return nil, ttsError(tctx, err)
-	}
-
-	var alignJSON []byte
-	if align != "" {
-		data, err := json.MarshalIndent(struct {
-			Words      []tts.Word    `json:"words"`
-			Characters tts.Alignment `json:"characters"`
-		}{tts.Words(al), al}, "", "  ")
-		if err != nil {
-			return nil, err
-		}
-		alignJSON = append(data, '\n')
-	}
-	outRel, alignRel, err := s.writeTTSOutputs(ctx, t, p, out, outAbs, align, alignAbs, audio, alignJSON)
-	if err != nil {
-		return nil, err
-	}
-	res := ttsResult{Out: outRel, Alignment: alignRel}
-	if n := len(al.End); n > 0 {
-		res.Seconds = al.End[n-1]
-	}
-	return res, nil
+	return s.runTTSGemini(ctx, t, p, in, out, inAbs, ref, align)
 }
 
 // ttsVoiceEntry is one voice a picker can offer.
@@ -168,126 +105,29 @@ type ttsVoiceEntry struct {
 	Provider string            `json:"provider"`
 }
 
-// allTTSVoices lists the Gemini voices followed by the ElevenLabs voices the
-// stored key can use. The second result says how ElevenLabs went: "ok",
-// "nokey" or "failed" (its voices are then simply left out). An error is
-// only a broken key store.
-func (s *Server) allTTSVoices(ctx context.Context) ([]ttsVoiceEntry, string, error) {
-	vs := make([]ttsVoiceEntry, 0, len(tts.GeminiVoices)+8)
+// allTTSVoices lists the Gemini voices.
+func allTTSVoices() []ttsVoiceEntry {
+	vs := make([]ttsVoiceEntry, 0, len(tts.GeminiVoices))
 	for _, g := range tts.GeminiVoices {
 		vs = append(vs, ttsVoiceEntry{ID: "gemini:" + g.Name, Name: g.Name, Labels: map[string]string{"description": g.Description}, Provider: string(tts.ProviderGemini)})
 	}
-	key, err := s.elevenKey(ctx)
-	if err != nil {
-		var bad badInput
-		if errors.As(err, &bad) {
-			return vs, "nokey", nil
-		}
-		return nil, "", err
-	}
-	tctx, cancel := context.WithTimeout(ctx, ttsTimeout)
-	defer cancel()
-	el, err := s.ttsClient().Voices(tctx, key)
-	if err != nil {
-		return vs, "failed", nil
-	}
-	for _, v := range el {
-		labels := v.Labels
-		if labels == nil {
-			labels = map[string]string{}
-		}
-		vs = append(vs, ttsVoiceEntry{ID: v.ID, Name: v.Name, Labels: labels, Provider: string(tts.ProviderElevenLabs)})
-	}
-	return vs, "ok", nil
+	return vs
 }
 
-// agentTTSVoices serves `openace tts voices`: the Gemini voices and the
-// voices the stored ElevenLabs key can use. Any role may list them.
+// agentTTSVoices serves `openace tts voices`: the Gemini voices. Any role
+// may list them.
 func (s *Server) agentTTSVoices(w http.ResponseWriter, r *http.Request, b agentBody) {
 	ctx := r.Context()
 	if _, err := s.agentTask(ctx, b, false); err != nil {
 		s.agentDone(w, err, nil)
 		return
 	}
-	vs, _, err := s.allTTSVoices(ctx)
-	if err != nil {
-		s.agentDone(w, err, nil)
-		return
-	}
-	s.agentDone(w, nil, vs)
+	s.agentDone(w, nil, allTTSVoices())
 }
 
-// ttsVoices serves GET /api/tts/voices: the voices for the voice pickers,
-// with how ElevenLabs answered.
+// ttsVoices serves GET /api/tts/voices: the voices for the voice pickers.
 func (s *Server) ttsVoices(w http.ResponseWriter, r *http.Request) {
-	vs, status, err := s.allTTSVoices(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"voices": vs, "elevenlabs": status})
-}
-
-// elevenKey is the stored ElevenLabs key; a missing one is the agent's 400.
-func (s *Server) elevenKey(ctx context.Context) (string, error) {
-	key, err := s.Credential(ctx, "elevenlabs")
-	if errors.Is(err, ErrNoCredential) {
-		return "", badInput{err.Error()}
-	}
-	return key, err
-}
-
-// ttsError maps a failed ElevenLabs call: past its deadline is a timeout,
-// anything else the provider's failure. No message carries the key.
-func ttsError(ctx context.Context, err error) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return errToolTimeout
-	}
-	var api *tts.APIError
-	if errors.As(err, &api) {
-		return toolFailed{api.Error()}
-	}
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return toolFailed{"ElevenLabs could not be reached: " + ue.Err.Error()}
-	}
-	return toolFailed{err.Error()}
-}
-
-// readNarration reads the text of file abs (a .json script gives its spoken lines), trimmed: not empty and at most
-// ttsMaxChars characters.
-func readNarration(abs string) (string, error) {
-	f, err := os.Open(abs)
-	if err != nil {
-		return "", badInput{errFileAbsent}
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, ttsMaxFile+1))
-	if err != nil {
-		return "", err
-	}
-	if len(data) > ttsMaxFile {
-		return "", badInput{errTextLong}
-	}
-	text := strings.TrimSpace(string(data))
-	if strings.EqualFold(filepath.Ext(abs), ".json") {
-		// A narration.json is not read aloud as it is: only its spoken lines.
-		sc, err := tts.ParseScriptJSON(data)
-		if err != nil {
-			return "", ttsInputError(err)
-		}
-		if err := tts.CheckTags(sc); err != nil {
-			return "", ttsInputError(err)
-		}
-		text = strings.TrimSpace(strings.Join(sc.Spoken(), "\n"))
-	}
-	if text == "" {
-		return "", badInput{"the narration text is empty"}
-	}
-	if utf8.RuneCountInString(text) > ttsMaxChars {
-		return "", badInput{errTextLong}
-	}
-	return text, nil
+	writeJSON(w, http.StatusOK, map[string]any{"voices": allTTSVoices()})
 }
 
 // checkOutput resolves rel inside p for writing without creating anything:
