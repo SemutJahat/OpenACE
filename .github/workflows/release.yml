@@ -60,11 +60,14 @@ jobs:
         run: go tool mygo build -platform windows/amd64,windows/arm64 -o ../../build ./cmd/openace-app
 
       # mygo only warns when it skips an installer, so check both are there.
+      # The copies drop the spaces: GitHub turns them into dots in release
+      # asset names, and SHA256SUMS.txt must name the files as downloaded.
       - name: Collect
         run: |
           mkdir dist
+          v=${{ steps.version.outputs.version }}
           for arch in amd64 arm64; do
-            cp "build/windows-$arch/OpenACE Setup ${{ steps.version.outputs.version }} $arch.exe" dist/
+            cp "build/windows-$arch/OpenACE Setup $v $arch.exe" "dist/OpenACE-Setup-$v-$arch.exe"
           done
           cd dist && sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
