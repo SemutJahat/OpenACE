@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"openace/internal/store"
+	"openace/internal/tools/apifault"
 )
 
 // pngBytes is a small valid PNG.
@@ -661,5 +662,40 @@ func TestUpgradeBuiltinsRenamesBridge(t *testing.T) {
 	}
 	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
 		t.Fatalf("owner's name replaced: %q", e.Name)
+	}
+}
+
+func TestImageAccountFault(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   apifault.Kind
+		msg    string
+	}{
+		{429, `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: generate_requests_per_day"}}`, apifault.Quota, "Gemini replied 429: Quota exceeded for metric: generate_requests_per_day"},
+		{429, `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"slow down"}}`, apifault.Rate, "Gemini replied 429: slow down"},
+		{403, `{"error":{"code":403,"message":"forbidden"}}`, apifault.Refused, "the Gemini key was rejected"},
+		{400, `{"error":{"code":400,"message":"bad prompt"}}`, apifault.None, "Gemini replied 400: bad prompt"},
+		{500, `{"error":{"code":500,"message":"boom"}}`, apifault.None, "Gemini replied 500: boom"},
+	}
+	for _, tc := range cases {
+		ts, _ := geminiServer(t, tc.status, tc.body)
+		_, err := Gemini{BaseURL: ts.URL, Key: "AIza-very-secret"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
+		var f apifault.Faulter
+		var pe ProviderError
+		if !errors.As(err, &f) || f.AccountFault() != tc.want || !errors.As(err, &pe) || pe.Msg != tc.msg || err.Error() != tc.msg {
+			t.Errorf("%d: %v", tc.status, err)
+		}
+	}
+	// OpenAI: a 429 for an exhausted plan is a quota fault.
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(429)
+		io.WriteString(w, `{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}`)
+	}))
+	defer ts.Close()
+	_, err := OpenAI{BaseURL: ts.URL, Key: "sk-abc"}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024", Out: filepath.Join(t.TempDir(), "o.png")})
+	var f apifault.Faulter
+	if !errors.As(err, &f) || f.AccountFault() != apifault.Quota {
+		t.Fatalf("openai: %v", err)
 	}
 }

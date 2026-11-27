@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"openace/internal/tools/apifault"
 )
 
 const (
@@ -62,9 +64,16 @@ type APIError struct {
 	Status int
 	Reason string
 	msg    string
+	detail string // the provider's message, without the key
 }
 
 func (e *APIError) Error() string { return e.msg }
+
+// AccountFault says whether the answer is about the account (its key or
+// its limits).
+func (e *APIError) AccountFault() apifault.Kind {
+	return apifault.Classify(e.Status, e.Reason, e.detail)
+}
 
 // Transcribe sends the audio file to Gemini Transcribe with word
 // timestamps. model "" is DefaultModel; lang goes through LanguageCode, and
@@ -248,15 +257,16 @@ func statusError(status int, body []byte, key string) error {
 	}
 	badKey := reason == "API_KEY_INVALID" ||
 		(status == http.StatusBadRequest && strings.Contains(strings.ToLower(v.Error.Message), "api key not valid"))
-	if status == http.StatusUnauthorized || status == http.StatusForbidden || badKey {
-		return &APIError{Status: status, Reason: reason, msg: "the Gemini key was refused"}
-	}
 	detail := strings.Join(strings.Fields(scrub(v.Error.Message, key)), " ")
+	if status == http.StatusUnauthorized || status == http.StatusForbidden || badKey {
+		return &APIError{Status: status, Reason: reason, msg: "the Gemini key was refused", detail: detail}
+	}
+	raw := detail
 	if detail == "" {
 		detail = http.StatusText(status)
 	}
 	if utf8.RuneCountInString(detail) > 200 {
 		detail = string([]rune(detail)[:200])
 	}
-	return &APIError{Status: status, Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("transcription failed: %d %s", status, detail))}
+	return &APIError{Status: status, Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("transcription failed: %d %s", status, detail)), detail: raw}
 }

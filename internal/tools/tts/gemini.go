@@ -149,22 +149,34 @@ func scrubErr(err error, key string) error {
 }
 
 // geminiStatusError maps a non-2xx answer: 401/403 is the key refused;
-// anything else is "Gemini: <status> <detail>" with the key masked.
+// anything else is "Gemini: <status> <detail>" with the key masked. Reason
+// is the provider's detail reason, else its status.
 func geminiStatusError(status int, body []byte, key string) error {
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return &APIError{Status: status, msg: "the Gemini key was rejected"}
-	}
 	var v struct {
 		Error struct {
 			Message string `json:"message"`
+			Status  string `json:"status"`
 			Details []struct {
 				Reason string `json:"reason"`
 			} `json:"details"`
 		} `json:"error"`
 	}
-	detail := ""
-	if json.Unmarshal(body, &v) == nil {
-		detail = v.Error.Message
+	_ = json.Unmarshal(body, &v)
+	detail := v.Error.Message
+	if key != "" {
+		detail = strings.ReplaceAll(detail, key, "***")
+	}
+	detail = strings.Join(strings.Fields(detail), " ")
+	reason := v.Error.Status
+	for _, d := range v.Error.Details {
+		if d.Reason != "" {
+			reason = d.Reason
+			break
+		}
+	}
+	rejected := &APIError{Status: status, Reason: reason, msg: "the Gemini key was rejected", detail: detail}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return rejected
 	}
 	// A bad key usually comes back as a 400, not a 401.
 	if status == http.StatusBadRequest {
@@ -173,16 +185,13 @@ func geminiStatusError(status int, body []byte, key string) error {
 			bad = bad || d.Reason == "API_KEY_INVALID"
 		}
 		if bad {
-			return &APIError{Status: status, msg: "the Gemini key was rejected"}
+			return rejected
 		}
 	}
-	if key != "" {
-		detail = strings.ReplaceAll(detail, key, "***")
+	shown := detail
+	if shown == "" {
+		shown = http.StatusText(status)
 	}
-	detail = strings.Join(strings.Fields(detail), " ")
-	if detail == "" {
-		detail = http.StatusText(status)
-	}
-	detail = truncate(detail, 200)
-	return &APIError{Status: status, msg: strings.TrimSpace(fmt.Sprintf("Gemini: %d %s", status, detail))}
+	shown = truncate(shown, 200)
+	return &APIError{Status: status, Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("Gemini: %d %s", status, shown)), detail: detail}
 }

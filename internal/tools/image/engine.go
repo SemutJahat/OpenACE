@@ -18,6 +18,7 @@ import (
 
 	"openace/internal/safeopen"
 	"openace/internal/store"
+	"openace/internal/tools/apifault"
 )
 
 // Request is one image to make. Paths are absolute; the server has already
@@ -209,26 +210,74 @@ func redact(s, key string) string {
 	return strings.ReplaceAll(s, key, "***")
 }
 
-// apiError maps a provider's non-2xx answer to a ProviderError naming the
+// APIError is a provider's non-2xx answer. It reads as, and unwraps to, a
+// ProviderError; Reason is the provider's error status or code. Its message
+// never carries the key.
+type APIError struct {
+	Status int
+	Reason string
+	msg    string
+	detail string // the provider's message, without the key
+}
+
+func (e *APIError) Error() string { return e.msg }
+
+// Unwrap lets errors.As find the ProviderError.
+func (e *APIError) Unwrap() error { return ProviderError{e.msg} }
+
+// AccountFault says whether the answer is about the account (its key or
+// its limits).
+func (e *APIError) AccountFault() apifault.Kind {
+	return apifault.Classify(e.Status, e.Reason, e.detail)
+}
+
+// apiError maps a provider's non-2xx answer to an APIError naming the
 // status and the provider's own message, without the key.
 func apiError(provider string, status int, body []byte, key string) error {
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return ProviderError{"the " + provider + " key was rejected"}
-	}
 	var v struct {
 		Error struct {
-			Message string `json:"message"`
+			Message string          `json:"message"`
+			Status  string          `json:"status"`
+			Code    json.RawMessage `json:"code"`
+			Type    string          `json:"type"`
+			Details []struct {
+				Reason string `json:"reason"`
+			} `json:"details"`
 		} `json:"error"`
 	}
 	msg := string(body)
-	if json.Unmarshal(body, &v) == nil && v.Error.Message != "" {
-		msg = v.Error.Message
+	reason := ""
+	if json.Unmarshal(body, &v) == nil {
+		if v.Error.Message != "" {
+			msg = v.Error.Message
+		}
+		// Gemini: a detail reason, else the status; OpenAI: a string code, else the type.
+		var code string
+		_ = json.Unmarshal(v.Error.Code, &code)
+		for _, r := range []string{v.Error.Status, code, v.Error.Type} {
+			if r != "" && reason == "" {
+				reason = r
+			}
+		}
+		for _, d := range v.Error.Details {
+			if d.Reason != "" {
+				reason = d.Reason
+				break
+			}
+		}
 	}
-	msg = truncate(redact(msg, key), 200)
-	if msg == "" {
-		return ProviderError{fmt.Sprintf("%s replied %d", provider, status)}
+	detail := redact(msg, key)
+	e := &APIError{Status: status, Reason: reason, detail: detail}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		e.msg = "the " + provider + " key was rejected"
+		return e
 	}
-	return ProviderError{fmt.Sprintf("%s replied %d: %s", provider, status, msg)}
+	if shown := truncate(detail, 200); shown == "" {
+		e.msg = fmt.Sprintf("%s replied %d", provider, status)
+	} else {
+		e.msg = fmt.Sprintf("%s replied %d: %s", provider, status, shown)
+	}
+	return e
 }
 
 // requestError maps a failed HTTP round trip: the context's own error stays

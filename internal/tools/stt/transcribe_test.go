@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"openace/internal/tools/apifault"
 )
 
 const wordsAnswer = `{"status":"completed","steps":[
@@ -188,6 +190,27 @@ func TestTranscribeIncompleteRefused(t *testing.T) {
 		_, err := (&Client{BaseURL: srv.URL}).Transcribe(context.Background(), "k", "", "", writeAudio(t, "a.mp3", []byte("x")))
 		if err == nil || err.Error() != "transcription failed: the answer is "+status {
 			t.Errorf("%s: got %v", status, err)
+		}
+	}
+}
+
+func TestTranscribeAccountFault(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   apifault.Kind
+	}{
+		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: requests_per_day SECRETKEY"}}`, apifault.Quota},
+		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"slow down"}}`, apifault.Rate},
+		{401, `{}`, apifault.Refused},
+		{500, `{}`, apifault.None},
+	}
+	for _, tc := range cases {
+		srv, _ := fakeGemini(t, tc.status, tc.body)
+		_, err := (&Client{BaseURL: srv.URL}).Transcribe(context.Background(), "SECRETKEY", "", "", writeAudio(t, "a.mp3", []byte("x")))
+		var f apifault.Faulter
+		if !errors.As(err, &f) || f.AccountFault() != tc.want {
+			t.Errorf("%d: %v", tc.status, err)
 		}
 	}
 }

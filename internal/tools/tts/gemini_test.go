@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"openace/internal/tools/apifault"
 )
 
 func audioReply(items ...map[string]any) string {
@@ -160,5 +162,33 @@ func TestGeminiSpeakNoAudio(t *testing.T) {
 	_, err := (&GeminiClient{BaseURL: srv.URL}).Speak(context.Background(), "k", "m", "Kore", ScriptFromText("a"))
 	if !errors.Is(err, ErrNoAudio) {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestGeminiSpeakAccountFault(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   apifault.Kind
+	}{
+		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: requests_per_day SECRETKEY"}}`, apifault.Quota},
+		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"slow down"}}`, apifault.Rate},
+		{403, `{"error":{"message":"Quota exceeded: requests per day"}}`, apifault.Quota},
+		{403, `{}`, apifault.Refused},
+		{400, `{"error":{"message":"x","details":[{"reason":"API_KEY_INVALID"}]}}`, apifault.Refused},
+		{400, `{"error":{"message":"bad request"}}`, apifault.None},
+		{500, `{}`, apifault.None},
+	}
+	for _, tc := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		_, err := (&GeminiClient{BaseURL: srv.URL}).Speak(context.Background(), "SECRETKEY", "m", "Kore", ScriptFromText("a"))
+		srv.Close()
+		var f apifault.Faulter
+		if !errors.As(err, &f) || f.AccountFault() != tc.want {
+			t.Errorf("%d %s: %v", tc.status, tc.body, err)
+		}
 	}
 }
