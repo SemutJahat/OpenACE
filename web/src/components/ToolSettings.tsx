@@ -30,7 +30,6 @@ import { readyBadge, TONE_BADGE } from "../statusMeta"
 
 const PROVIDERS = [
   { id: "gemini", label: "Gemini" },
-  { id: "elevenlabs", label: "ElevenLabs" },
   { id: "openai", label: "OpenAI" },
 ]
 
@@ -356,7 +355,6 @@ export function ImageEngines() {
 
 export function Voice() {
   const [voice, setVoice] = useState("")
-  const [model, setModel] = useState("")
   const [geminiModel, setGeminiModel] = useState("")
   const [sttModel, setSttModel] = useState("")
   const [error, setError] = useState("")
@@ -365,7 +363,6 @@ export function Voice() {
     getSettings()
       .then((s) => {
         setVoice(s["tts.voice"] ?? "")
-        setModel(s["tts.model"] ?? "")
         setGeminiModel(s["tts.gemini.model"] ?? "")
         setSttModel(s["stt.model"] ?? "")
       })
@@ -379,7 +376,6 @@ export function Voice() {
     try {
       await saveSettings({
         "tts.voice": voice.trim(),
-        "tts.model": model.trim(),
         "tts.gemini.model": geminiModel.trim(),
         "stt.model": sttModel.trim(),
       })
@@ -407,16 +403,12 @@ export function Voice() {
               <VoicePicker id="voice-id" value={voice} onChange={setVoice} emptyLabel="(none selected)" />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="voice-tts">ElevenLabs TTS model</Label>
-              <Input id="voice-tts" value={model} onChange={(e) => setModel(e.target.value)} placeholder="eleven_multilingual_v2" />
-            </div>
-            <div className="grid gap-2">
               <Label htmlFor="voice-gemini">Gemini TTS model</Label>
               <Input id="voice-gemini" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)} placeholder="gemini-3.8-flash-tts" />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="voice-stt">Transcription model</Label>
-              <Input id="voice-stt" value={sttModel} onChange={(e) => setSttModel(e.target.value)} placeholder="scribe_v2" />
+              <Input id="voice-stt" value={sttModel} onChange={(e) => setSttModel(e.target.value)} placeholder="gemini-3.5-transcribe" />
             </div>
             <div>
               <Button type="submit">Save</Button>

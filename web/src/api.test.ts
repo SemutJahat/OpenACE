@@ -19,12 +19,12 @@ test("apiError surfaces server message", async () => {
 test("failed requests carry the HTTP status", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ error: "ElevenLabs key is not set" }), { status: 400 })),
+    vi.fn(async () => new Response(JSON.stringify({ error: "Gemini key is not set" }), { status: 400 })),
   )
   const err = await listTTSVoices().catch((e: unknown) => e)
   expect(err).toBeInstanceOf(HTTPError)
   expect(err).toBeInstanceOf(Error)
-  expect((err as Error).message).toBe("ElevenLabs key is not set")
+  expect((err as Error).message).toBe("Gemini key is not set")
   expect(httpStatus(err)).toBe(400)
   vi.stubGlobal("fetch", vi.fn(async () => new Response("bad gateway", { status: 502 })))
   expect(httpStatus(await listTTSVoices().catch((e: unknown) => e))).toBe(502)

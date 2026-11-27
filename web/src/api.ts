@@ -782,7 +782,7 @@ export interface PersonaIdentity {
   fonts: { heading: string; body: string }
   sensory: string
   designNotes: string
-  /** ElevenLabs voice ID; empty means the default voice. */
+  /** Gemini voice reference (gemini:<Name>); empty means the default voice. */
   voice: string
 }
 
@@ -988,10 +988,9 @@ export interface TTSVoice {
   id: string
   name: string
   labels: Record<string, string>
-  provider: "gemini" | "elevenlabs"
+  provider: "gemini"
 }
 export interface TTSVoiceList {
   voices: TTSVoice[]
-  elevenlabs: "ok" | "nokey" | "failed"
 }
 export const listTTSVoices = () => request<TTSVoiceList>("/api/tts/voices")
