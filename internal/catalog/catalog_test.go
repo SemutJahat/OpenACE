@@ -440,9 +440,9 @@ func TestPlatformsInPrompts(t *testing.T) {
 }
 
 func TestBuiltinAnalysisTeams(t *testing.T) {
-	for id, skill := range map[string]string{"copy-analyst": "copywriting-format", "visual-analyst": "visual-style-analysis"} {
+	for id, skills := range map[string][]string{"copy-analyst": {"copywriting-format"}, "visual-analyst": {"visual-style-analysis", "reference-breakdown"}} {
 		r, ok := FindRole(id)
-		if !ok || !reflect.DeepEqual(r.Skills, []string{skill}) || !reflect.DeepEqual(r.Outputs, []string{"analysis/report.md"}) {
+		if !ok || !reflect.DeepEqual(r.Skills, skills) || !reflect.DeepEqual(r.Outputs, []string{"analysis/report.md"}) {
 			t.Errorf("%s: %+v", id, r)
 		}
 	}

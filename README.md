@@ -70,7 +70,7 @@ You can change or add teams, roles (instructions, required outputs, default prof
 
 ### Master Data, Personas, and Content Planner
 
-- **Copywriting** and **Visual** analyze reference videos (YouTube, TikTok, Instagram links) into reusable script formats and visual styles. At most 10 videos per analysis; videos and formats that already exist are skipped.
+- **Copywriting** and **Visual** analyze reference videos (YouTube, TikTok, Instagram links) into reusable script formats and visual styles. At most 10 videos per analysis; videos and formats that already exist are skipped. Visual analysis also breaks each reference down shot by shot into a Shot pattern, so Title to Video can remake its frame (rhythm, shot types, transitions) on a new topic; one video is enough.
 - **Personas** store brand identity: colors, fonts, logo, and narration voice.
 - **Content Planner** builds a calendar of content ideas per persona: pick a persona, copywriting, visual style, date range, and number of items per day, and the agent fills in a title and goal for each date. Items can be edited while their status is `Planned`. **Make video** starts a Title to Video production from that item.
 - **Auto schedule** creates productions from items that are due (right away, or X days before their date). The number of scheduled productions running at once is set in the **Plans** sheet (1 to 5). If something is holding it back (for example an empty key or no voice chosen), a banner explains why, and the schedule continues by itself once it is fixed. Final approval stays with you.
@@ -180,3 +180,5 @@ The UI, server messages, CLI output, and agent prompts are written in English. N
 ## Attribution
 
 Agent presets, hook definitions, and login-shell PATH reading are adapted from enowX (MIT license). Its license text is in [`third_party/enowx/LICENSE`](third_party/enowx/LICENSE).
+
+The reference breakdown (shot-by-shot production-method taxonomy and remake routes) is adapted from [rea-video](https://github.com/JuneYaooo/rea-video) by JuneYaooo, Apache-2.0. No rea-video code is included.

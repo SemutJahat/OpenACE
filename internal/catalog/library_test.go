@@ -610,8 +610,8 @@ func TestTitleVideoTeam(t *testing.T) {
 	roles := map[string]struct{ outputs, skills []string }{
 		"narrator":         {[]string{"audio/alignment.json"}, []string{"narration-tts"}},
 		"narration-writer": {[]string{"script/narration.txt", "script/sources.json"}, []string{"title-narration"}},
-		"storyboarder":     {[]string{"script/storyboard.json"}, []string{"storyboard-timing", "storyboard-format"}},
-		"animator":         {[]string{"renders/video.mp4"}, []string{"motion-animation", "remotion-composition", "platform-specs"}},
+		"storyboarder":     {[]string{"script/storyboard.json"}, []string{"storyboard-timing", "storyboard-format", "shot-pattern"}},
+		"animator":         {[]string{"renders/video.mp4"}, []string{"motion-animation", "remotion-composition", "platform-specs", "shot-pattern-animation"}},
 	}
 	for id, w := range roles {
 		r, ok := FindRole(id)

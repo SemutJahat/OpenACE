@@ -161,7 +161,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "GET", "/api/skills", nil)
 	wantCode(t, "list skills", code, body, 200)
 	list := decode[[]map[string]any](t, body)
-	if len(list) != 19 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
+	if len(list) != 22 || strings.Contains(string(body), `"dir"`) || strings.Contains(string(body), os.Getenv("OPENACE_HOME")) {
 		t.Fatalf("skills %s", body)
 	}
 	for _, sk := range list {
