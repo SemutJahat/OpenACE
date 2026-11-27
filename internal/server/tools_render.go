@@ -186,7 +186,7 @@ func (s *Server) renderVideo(ctx context.Context, t store.Task, p store.Producti
 			return err
 		}
 		file := filepath.Join(tmp, "video.mp4")
-		if _, err := m.Run(rctx, p.Dir, render.Request{Mode: "video", Composition: comp, Out: file, InputProps: props, TmpDir: tmp}, prog.report); err != nil {
+		if _, err := m.Run(rctx, p.Dir, render.Request{Mode: "video", Composition: comp, Out: file, InputProps: props, TmpDir: tmp, GPU: s.renderGPU(ctx)}, prog.report); err != nil {
 			return err
 		}
 		probe, err := m.Probe(rctx, file)
@@ -244,7 +244,7 @@ func (s *Server) renderStill(ctx context.Context, t store.Task, p store.Producti
 			return err
 		}
 		file := filepath.Join(tmp, "still.png")
-		r, err := m.Run(rctx, p.Dir, render.Request{Mode: "still", Composition: comp, Out: file, Frame: frame, InputProps: props, TmpDir: tmp}, prog.report)
+		r, err := m.Run(rctx, p.Dir, render.Request{Mode: "still", Composition: comp, Out: file, Frame: frame, InputProps: props, TmpDir: tmp, GPU: s.renderGPU(ctx)}, prog.report)
 		if err != nil {
 			return err
 		}
@@ -316,7 +316,7 @@ func (s *Server) renderFrames(ctx context.Context, t store.Task, p store.Product
 		if inAbs != "" {
 			pngs, at, err = videoFrames(rctx, m, inAbs, in.At, count, tmp)
 		} else {
-			pngs, at, err = compositionFrames(rctx, m, p, comp, in.At, count, tmp, prog)
+			pngs, at, err = compositionFrames(rctx, m, p, comp, in.At, count, tmp, prog, s.renderGPU(ctx))
 		}
 		if err != nil {
 			return err
@@ -380,7 +380,7 @@ func videoFrames(ctx context.Context, m *render.Manager, abs string, at []float6
 // need the composition's fps and length, which only a render reports: a
 // first render of frame 0 learns them, a second renders the frames asked
 // for (skipped when that is frame 0 alone).
-func compositionFrames(ctx context.Context, m *render.Manager, p store.Production, comp string, at []float64, count int, tmp string, prog *renderProgress) ([]string, []float64, error) {
+func compositionFrames(ctx context.Context, m *render.Manager, p store.Production, comp string, at []float64, count int, tmp string, prog *renderProgress, gpu bool) ([]string, []float64, error) {
 	if err := prepareRender(m, p); err != nil {
 		return nil, nil, err
 	}
@@ -388,7 +388,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 	if err := os.Mkdir(first, 0o755); err != nil {
 		return nil, nil, err
 	}
-	r, err := m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: first, Frames: []int{0}, Scale: framesScale, TmpDir: tmp}, prog.report)
+	r, err := m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: first, Frames: []int{0}, Scale: framesScale, TmpDir: tmp, GPU: gpu}, prog.report)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -418,7 +418,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 	if err := os.Mkdir(all, 0o755); err != nil {
 		return nil, nil, err
 	}
-	r, err = m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: all, Frames: frames, Scale: framesScale, TmpDir: tmp}, prog.report)
+	r, err = m.Run(ctx, p.Dir, render.Request{Mode: "stills", Composition: comp, OutDir: all, Frames: frames, Scale: framesScale, TmpDir: tmp, GPU: gpu}, prog.report)
 	if err != nil {
 		return nil, nil, err
 	}

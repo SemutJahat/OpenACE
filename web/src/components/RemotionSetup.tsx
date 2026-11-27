@@ -1,18 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { getPrereqs, getRemotion, installNode, setupRemotion, type NodeStatus, type RemotionStatus } from "../api"
+import {
+  getPrereqs,
+  getRemotion,
+  getSettings,
+  installNode,
+  saveSettings,
+  setupRemotion,
+  type NodeStatus,
+  type RemotionStatus,
+} from "../api"
 import { nodeAction } from "../prereqs"
 import { remotionStateLabel } from "../board"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { readyBadge } from "../statusMeta"
 
 export default function RemotionSetup() {
   const [st, setSt] = useState<RemotionStatus | null>(null)
   const [node, setNode] = useState<NodeStatus | null>(null)
+  const [gpu, setGpu] = useState(false)
   const [error, setError] = useState("")
   // Setelah 202 server bisa baru beralih ke "installing" sebentar kemudian: pantau sampai selesai.
   const [watching, setWatching] = useState(false)
@@ -22,9 +34,10 @@ export default function RemotionSetup() {
 
   const load = useCallback(async () => {
     try {
-      const [r, p] = await Promise.all([getRemotion(), getPrereqs()])
+      const [r, p, s] = await Promise.all([getRemotion(), getPrereqs(), getSettings()])
       setSt(r)
       setNode(p.node)
+      setGpu(s["render.gpu"] === "on")
       setError("")
     } catch (e) {
       setError((e as Error).message)
@@ -85,6 +98,17 @@ export default function RemotionSetup() {
     await load()
   }
 
+  async function toggleGpu(on: boolean) {
+    setGpu(on)
+    try {
+      await saveSettings({ "render.gpu": on ? "on" : "" })
+      toast.success(on ? "Render memakai GPU." : "Render memakai CPU.")
+    } catch (e) {
+      setGpu(!on)
+      toast.error((e as Error).message)
+    }
+  }
+
   async function setup() {
     setError("")
     try {
@@ -140,6 +164,20 @@ export default function RemotionSetup() {
             <p className="text-xs text-muted-foreground">
               Mengunduh paket Remotion (~200 MB) dan Chrome Headless Shell (~140 MB) ke folder OpenACE.
             </p>
+            {st.gpuSupported && (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Switch id="render-gpu" checked={gpu} onCheckedChange={toggleGpu} />
+                  <Label htmlFor="render-gpu" className="text-sm">
+                    Pakai GPU untuk render
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Encode video dengan VideoToolbox dan gambar frame di Chrome lewat GPU. Untuk video slide biasa
+                  tidak lebih cepat dan file jadi sekitar 3× lebih besar; berguna untuk komposisi berat 3D/WebGL.
+                </p>
+              </div>
+            )}
             {lines.length > 0 && (
               <pre ref={logRef} className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">
                 {lines.join("\n")}

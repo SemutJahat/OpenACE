@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
+	"runtime"
 
 	"openace/internal/render"
 	"openace/internal/tools/nodeinst"
@@ -30,17 +32,32 @@ type remotionJSON struct {
 	Node  string   `json:"node"`
 	State string   `json:"state"`
 	Log   []string `json:"log"`
+	// GPUSupported says whether the render.gpu setting does anything here
+	// (render.mjs uses the GPU on macOS only).
+	GPUSupported bool `json:"gpuSupported"`
+}
+
+// settingRenderGPU turns GPU rendering on when its value is "on".
+const settingRenderGPU = "render.gpu"
+
+var gpuSupported = runtime.GOOS == "darwin"
+
+// renderGPU reports whether the owner turned GPU rendering on. A failed read
+// renders on the CPU, the default.
+func (s *Server) renderGPU(ctx context.Context) bool {
+	v, err := s.cfg.Store.GetSetting(ctx, settingRenderGPU)
+	return err == nil && v == "on"
 }
 
 // getRemotion reports the Node version, the setup state and its log.
 func (s *Server) getRemotion(w http.ResponseWriter, r *http.Request) {
 	m := s.cfg.Render
 	if m == nil {
-		writeJSON(w, http.StatusOK, remotionJSON{State: "absent", Log: []string{}})
+		writeJSON(w, http.StatusOK, remotionJSON{State: "absent", Log: []string{}, GPUSupported: gpuSupported})
 		return
 	}
 	st := m.Status(r.Context())
-	writeJSON(w, http.StatusOK, remotionJSON{Node: st.Node, State: st.State, Log: orEmpty(st.Log)})
+	writeJSON(w, http.StatusOK, remotionJSON{Node: st.Node, State: st.State, Log: orEmpty(st.Log), GPUSupported: gpuSupported})
 }
 
 // setupRemotion starts installing the template's packages and Remotion's

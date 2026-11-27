@@ -327,6 +327,8 @@ export interface RemotionStatus {
   node: string
   state: string
   log: string[] | null
+  /** Pengaturan render.gpu hanya berlaku di server macOS. */
+  gpuSupported: boolean
 }
 
 export interface NewSession {

@@ -952,3 +952,19 @@ func TestUploadProgressThrottled(t *testing.T) {
 		}
 	}
 }
+
+// States made within one clock tick (common on Windows) share a timestamp;
+// the first one put must still be the one evicted.
+func TestOAuthStatesEvictSameTimestamp(t *testing.T) {
+	var o oauthStates
+	now := time.Now()
+	for i := range maxOAuthStates + 1 {
+		o.put(fmt.Sprintf("s%d", i), oauthState{at: now})
+	}
+	if _, ok := o.m["s0"]; ok {
+		t.Fatal("oldest state kept")
+	}
+	if len(o.m) != maxOAuthStates {
+		t.Fatalf("%d states", len(o.m))
+	}
+}
