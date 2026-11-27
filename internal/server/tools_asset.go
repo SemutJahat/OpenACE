@@ -51,7 +51,7 @@ func (s *Server) agentAssetQuery(w http.ResponseWriter, r *http.Request, b agent
 		Query string `json:"query"`
 	}
 	if err := json.Unmarshal(b.Raw, &req); err != nil {
-		s.agentDone(w, badInput{"isi permintaan tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid request body"}, nil)
 		return
 	}
 	list, err := s.cfg.Store.ListAssets(r.Context(), store.AssetFilter{Kind: req.Kind, Status: "active", Query: req.Query})
@@ -83,7 +83,7 @@ func (s *Server) agentAssetShow(w http.ResponseWriter, r *http.Request, b agentB
 		ID string `json:"id"`
 	}
 	if err := json.Unmarshal(b.Raw, &req); err != nil {
-		s.agentDone(w, badInput{"isi permintaan tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid request body"}, nil)
 		return
 	}
 	a, err := s.activeAsset(r.Context(), req.ID)
@@ -110,7 +110,7 @@ func (s *Server) agentAssetUse(w http.ResponseWriter, r *http.Request, b agentBo
 		Version int    `json:"version"`
 	}
 	if err := json.Unmarshal(b.Raw, &req); err != nil || req.Version < 0 {
-		s.agentDone(w, badInput{"isi permintaan tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid request body"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, "asset use")
@@ -141,7 +141,7 @@ func (s *Server) agentAssetSave(w http.ResponseWriter, r *http.Request, b agentB
 		Files       []string `json:"files"`
 	}
 	if err := json.Unmarshal(b.Raw, &req); err != nil {
-		s.agentDone(w, badInput{"isi permintaan tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid request body"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, "asset save", "character-sheet", "visual-style")

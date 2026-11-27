@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	errNoCopywriting   = "copywriting tidak ditemukan"
-	errNoVisualStyle   = "gaya visual tidak ditemukan"
-	errMasterNameBad   = "nama harus 1 sampai 120 karakter"
+	errNoCopywriting   = "copywriting not found"
+	errNoVisualStyle   = "visual style not found"
+	errMasterNameBad   = "name must be 1 to 120 characters"
 	masterNameMax      = 120
 	masterEmptySigJSON = "{}"
 )
@@ -233,7 +233,7 @@ func (s *Server) putVisualStyle(w http.ResponseWriter, r *http.Request) {
 	}
 	// The same cap as the agent's visual save.
 	if utf8.RuneCountInString(req.Summary) > mdMaxSummary {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("summary paling banyak %d karakter", mdMaxSummary))
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("summary must be at most %d characters", mdMaxSummary))
 		return
 	}
 	v, err := s.cfg.Store.UpdateVisualStyle(r.Context(), r.PathValue("id"), name, req.Summary, req.Style)
@@ -271,18 +271,18 @@ func (s *Server) getVisualFrame(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	v, err := s.cfg.Store.GetVisualStyle(r.Context(), r.PathValue("id"))
 	if err != nil || !frameNameRe.MatchString(name) || !containsString(v.Frames, name) {
-		writeError(w, http.StatusNotFound, "frame tidak ditemukan")
+		writeError(w, http.StatusNotFound, "frame not found")
 		return
 	}
 	f, err := os.Open(filepath.Join(root, "visual", v.ID, name))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "frame tidak ditemukan")
+		writeError(w, http.StatusNotFound, "frame not found")
 		return
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		writeError(w, http.StatusNotFound, "frame tidak ditemukan")
+		writeError(w, http.StatusNotFound, "frame not found")
 		return
 	}
 	// Agents wrote these bytes: never sniff them or run them as a page.

@@ -33,9 +33,9 @@ const (
 	// its closing \r included.
 	maxDelivery = 8 << 10
 
-	errDirectorRunning    = "Director sudah berjalan"
-	errDirectorNotRunning = "Director tidak berjalan"
-	errChatTooLong        = "pesan terlalu panjang"
+	errDirectorRunning    = "Director is already running"
+	errDirectorNotRunning = "Director is not running"
+	errChatTooLong        = "message is too long"
 )
 
 // directorTakeWait is how long after a delivery a Director that was not
@@ -303,7 +303,7 @@ func (s *Server) deliverDirector(pid string) {
 	s.mu.Unlock()
 	time.AfterFunc(directorTakeWait, func() { s.kickDirector(pid) })
 	if err := writeWithin(sess.Write, []byte(text), injectTimeout); err != nil {
-		log.Printf("openace: kirim ke Director produksi %s: %v", pid, err)
+		log.Printf("openace: send to Director of production %s: %v", pid, err)
 	}
 }
 
@@ -335,7 +335,7 @@ func (s *Server) directorChanged(c sessionChange) {
 // directorExited ends production pid's Director whose session sid exited,
 // unless another session directs it by now. The director event goes out
 // only when this ends it (a stop already announced the end); the system
-// message "Director berhenti" is stored once per session, here.
+// message "Director stopped" is stored once per session, here.
 func (s *Server) directorExited(pid, sid string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
 	defer cancel()
@@ -348,7 +348,7 @@ func (s *Server) directorExited(pid, sid string) {
 	wasEnded := d.Ended
 	if !wasEnded {
 		if err := s.cfg.Store.SetDirectorEnded(ctx, pid); err != nil {
-			log.Printf("openace: Director produksi %s: %v", pid, err)
+			log.Printf("openace: Director of production %s: %v", pid, err)
 		}
 		d.Ended = true
 	}
@@ -357,7 +357,7 @@ func (s *Server) directorExited(pid, sid string) {
 	if !wasEnded {
 		s.events.publish("director", s.directorEvent(d))
 	}
-	s.addChat(pid, "system", "Director berhenti")
+	s.addChat(pid, "system", "Director stopped")
 }
 
 // addChat stores and announces a chat message.
@@ -366,7 +366,7 @@ func (s *Server) addChat(pid, author, text string) (store.ChatMessage, error) {
 	defer cancel()
 	m, err := s.cfg.Store.AddChatMessage(ctx, store.ChatMessage{ProductionID: pid, Author: author, Text: text})
 	if err != nil {
-		log.Printf("openace: simpan chat produksi %s: %v", pid, err)
+		log.Printf("openace: save chat of production %s: %v", pid, err)
 		return store.ChatMessage{}, err
 	}
 	s.events.publish("chat", toChatJSON(m))
@@ -452,7 +452,7 @@ func (s *Server) startDirector(ctx context.Context, pid, profileID string) (stor
 	}
 	prof, err := s.cfg.Store.GetProfile(ctx, strings.TrimSpace(profileID))
 	if errors.Is(err, store.ErrNotFound) {
-		return store.Director{}, badInput{"profil tidak ditemukan"}
+		return store.Director{}, badInput{"profile not found"}
 	}
 	if err != nil {
 		return store.Director{}, err
@@ -462,7 +462,7 @@ func (s *Server) startDirector(ctx context.Context, pid, profileID string) (stor
 	}
 	role, err := s.cfg.Library.Role(ctx, "director")
 	if errors.Is(err, catalog.ErrNotFound) || errors.Is(err, store.ErrNotFound) {
-		return store.Director{}, badInput{"peran director tidak ditemukan"}
+		return store.Director{}, badInput{"director role not found"}
 	}
 	if err != nil {
 		return store.Director{}, err
@@ -484,7 +484,7 @@ func (s *Server) startDirector(ctx context.Context, pid, profileID string) (stor
 		stages = append(stages, catalog.StageInfo{ID: t.StageID, Role: t.RoleID, RoleName: s.roleName(t.RoleID), After: after})
 	}
 	if p.Dir == "" {
-		return store.Director{}, badInput{"folder produksi belum ada"}
+		return store.Director{}, badInput{"the production folder does not exist yet"}
 	}
 	dir, err := filepath.EvalSymlinks(p.Dir)
 	if err != nil {
@@ -513,7 +513,7 @@ func (s *Server) runDirector(rec store.SessionRecord, launch agent.Launch, pid s
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	if s.ctx.Err() != nil {
-		return store.SessionRecord{}, fmt.Errorf("%w: server sedang berhenti", pipeline.ErrUnavailable)
+		return store.SessionRecord{}, fmt.Errorf("%w: server is shutting down", pipeline.ErrUnavailable)
 	}
 	s.trustOwnDir(rec.AgentID, rec.Dir)
 	rec, err := s.run(rec, launch, runAs{director: pid})
@@ -567,7 +567,7 @@ func (s *Server) recoverDirectors(ctx context.Context) {
 	defer s.dirMu.Unlock()
 	ds, err := s.cfg.Store.ListDirectors(ctx)
 	if err != nil {
-		log.Printf("openace: pulihkan Director: %v", err)
+		log.Printf("openace: restore Director: %v", err)
 		return
 	}
 	for _, d := range ds {
@@ -578,7 +578,7 @@ func (s *Server) recoverDirectors(ctx context.Context) {
 			continue
 		}
 		if err := s.cfg.Store.SetDirectorEnded(ctx, d.ProductionID); err != nil {
-			log.Printf("openace: pulihkan Director produksi %s: %v", d.ProductionID, err)
+			log.Printf("openace: restore Director of production %s: %v", d.ProductionID, err)
 		}
 	}
 }
@@ -588,7 +588,7 @@ func writeDirectorError(w http.ResponseWriter, err error) {
 	var bad badInput
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "produksi tidak ditemukan")
+		writeError(w, http.StatusNotFound, "production not found")
 	case errors.Is(err, errDirectorBusy):
 		writeError(w, http.StatusConflict, errDirectorRunning)
 	case errors.As(err, &bad):
@@ -658,7 +658,7 @@ func (s *Server) deleteDirector(w http.ResponseWriter, r *http.Request) {
 func cleanChat(text string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return "", badInput{"pesan kosong"}
+		return "", badInput{"message is empty"}
 	}
 	if len(text) > maxChatBytes {
 		return "", badInput{errChatTooLong}
@@ -780,17 +780,17 @@ func (s *Server) stageTask(ctx context.Context, pid, stage string) (store.Task, 
 			return t, nil
 		}
 	}
-	return store.Task{}, badInput{"tahap tidak dikenal: " + stage}
+	return store.Task{}, badInput{"unknown stage: " + stage}
 }
 
 func (s *Server) directorRetry(w http.ResponseWriter, r *http.Request, b agentBody) {
 	note := strings.TrimSpace(b.Note)
 	if len(note) > pipeline.MaxAnswerBytes {
-		s.agentDone(w, badInput{"catatan terlalu panjang"}, nil)
+		s.agentDone(w, badInput{"note is too long"}, nil)
 		return
 	}
 	if note != "" {
-		note = "Catatan dari Director:\n" + note
+		note = "Note from the Director:\n" + note
 	}
 	t, err := s.stageTask(r.Context(), b.Production, strings.TrimSpace(b.Stage))
 	if err != nil {

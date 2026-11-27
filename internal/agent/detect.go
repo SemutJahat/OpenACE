@@ -14,7 +14,7 @@ import (
 func Detect(p Preset) (path, version string, err error) {
 	path, err = exec.LookPath(p.Command)
 	if err != nil {
-		return "", "", fmt.Errorf("%s tidak ditemukan di PATH", p.Command)
+		return "", "", fmt.Errorf("%s not found in PATH", p.Command)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

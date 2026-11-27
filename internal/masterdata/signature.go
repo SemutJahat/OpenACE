@@ -23,10 +23,10 @@ type CopySignature struct {
 // Validate checks the required fields.
 func (s CopySignature) Validate() error {
 	if strings.TrimSpace(s.HookType) == "" {
-		return errors.New("hookType wajib diisi")
+		return errors.New("hookType is required")
 	}
 	if strings.TrimSpace(s.CTAPattern) == "" {
-		return errors.New("ctaPattern wajib diisi")
+		return errors.New("ctaPattern is required")
 	}
 	has := false
 	for _, it := range s.Structure {
@@ -35,12 +35,12 @@ func (s CopySignature) Validate() error {
 		}
 	}
 	if !has {
-		return errors.New("structure wajib diisi")
+		return errors.New("structure is required")
 	}
 	switch s.Length {
 	case "short", "medium", "long":
 	default:
-		return errors.New("length harus short, medium, atau long")
+		return errors.New("length must be short, medium, or long")
 	}
 	return nil
 }
@@ -82,17 +82,17 @@ var hexRe = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 // Validate checks the palette and pacing.
 func (s VisualSignature) Validate() error {
 	if len(s.Palette) < 1 || len(s.Palette) > 12 {
-		return errors.New("palette harus 1 sampai 12 warna")
+		return errors.New("palette must have 1 to 12 colors")
 	}
 	for _, c := range s.Palette {
 		if !hexRe.MatchString(c) {
-			return errors.New("warna palette harus #RRGGBB")
+			return errors.New("palette colors must be #RRGGBB")
 		}
 	}
 	switch s.Pacing {
 	case "slow", "medium", "fast":
 	default:
-		return errors.New("pacing harus slow, medium, atau fast")
+		return errors.New("pacing must be slow, medium, or fast")
 	}
 	return nil
 }

@@ -84,7 +84,7 @@ func TestDeleteProductionsByTemplate(t *testing.T) {
 	keepBefore := rowsOf(s, keep.ID)
 	for table, n := range keepBefore {
 		if n == 0 {
-			t.Fatalf("fixture tanpa baris di %s", table)
+			t.Fatalf("fixture has no rows in %s", table)
 		}
 	}
 
@@ -98,12 +98,12 @@ func TestDeleteProductionsByTemplate(t *testing.T) {
 	for _, p := range []store.Production{a, b} {
 		for table, n := range rowsOf(s, p.ID) {
 			if n != 0 {
-				t.Errorf("%s: %d baris %s tersisa", p.Title, n, table)
+				t.Errorf("%s: %d rows left in %s", p.Title, n, table)
 			}
 		}
 	}
 	if got := rowsOf(s, keep.ID); !reflect.DeepEqual(got, keepBefore) {
-		t.Errorf("produksi lain berubah: %v, sebelumnya %v", got, keepBefore)
+		t.Errorf("other productions changed: %v, before %v", got, keepBefore)
 	}
 	// Sessions of the deleted tasks and directors go; the other production's stay.
 	for id, want := range map[string]int{"s-a": 0, "d-a": 0, "s-b": 0, "d-b": 0, "s-keep": 1, "d-keep": 1} {
@@ -121,10 +121,10 @@ func TestDeleteProductionsByTemplate(t *testing.T) {
 		t.Fatalf("kedua kali: %v %v", dirs, err)
 	}
 	if _, err := s.DeleteProductionsByTemplate(ctx, ""); err == nil {
-		t.Fatal("template kosong harus ditolak")
+		t.Fatal("an empty template must be rejected")
 	}
 	if got := rowsOf(s, keep.ID); !reflect.DeepEqual(got, keepBefore) {
-		t.Errorf("produksi lain berubah: %v", got)
+		t.Errorf("other productions changed: %v", got)
 	}
 }
 
@@ -143,7 +143,7 @@ func TestDeleteProductionsKeepsSharedSession(t *testing.T) {
 		t.Fatalf("sesi bersama terhapus")
 	}
 	if n := s.Count(`SELECT COUNT(*) FROM tasks WHERE production_id=?`, a.ID); n != 0 {
-		t.Fatalf("tugas tersisa: %d", n)
+		t.Fatalf("tasks left: %d", n)
 	}
 }
 
@@ -163,7 +163,7 @@ func TestDeleteProductionsCoversSchema(t *testing.T) {
 	for _, col := range []string{"production_id", "task_id", "source_production_id"} {
 		for _, table := range s.ColumnTables(col) {
 			if !known[table] && table != "assets" {
-				t.Errorf("tabel %s (kolom %s) belum dipilah", table, col)
+				t.Errorf("table %s (column %s) is not classified yet", table, col)
 			}
 		}
 	}

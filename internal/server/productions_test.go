@@ -282,7 +282,7 @@ echo '[]' > script/storyboard.json
 
 	// The task's history has the report and the artifact.
 	code, body := e.do(t, "GET", "/api/tasks/"+research["id"].(string), nil)
-	if code != 200 || !strings.Contains(string(body), `"kind":"artifact"`) || !strings.Contains(string(body), "Selesai: beres") {
+	if code != 200 || !strings.Contains(string(body), `"kind":"artifact"`) || !strings.Contains(string(body), "Done: beres") {
 		t.Fatalf("task: %d %s", code, body)
 	}
 
@@ -353,7 +353,7 @@ func TestCreateProductionValidation(t *testing.T) {
 		m["teamId"] = team
 		m["roles"] = map[string]string{"copy-analyst": p, "visual-analyst": p}
 		code, body := e.do(t, "POST", "/api/productions", m)
-		if code != http.StatusBadRequest || !strings.Contains(string(body), "team analisis hanya untuk Master Data") {
+		if code != http.StatusBadRequest || !strings.Contains(string(body), "analysis teams are only for Master Data") {
 			t.Fatalf("%s: %d %s, want 400", team, code, body)
 		}
 	}
@@ -385,7 +385,7 @@ func TestRetryAndStopRoutes(t *testing.T) {
 		t.Fatalf("stop: %d %s", code, body)
 	}
 	tk := e.task(t, tid)
-	if tk["status"] != "failed" || tk["note"] != "dihentikan pemilik" || tk["column"] != "gagal" {
+	if tk["status"] != "failed" || tk["note"] != "stopped by the owner" || tk["column"] != "gagal" {
 		t.Fatalf("stopped task %v", tk)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/"+tid+"/stop", nil); code != http.StatusConflict {
@@ -447,7 +447,7 @@ read x; echo got:$x; sleep 30`}, nil)
 	}
 	long := strings.Repeat("a", pipeline.MaxAnswerBytes+1)
 	if code, body := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": long}); code != http.StatusBadRequest ||
-		!strings.Contains(string(body), "jawaban terlalu panjang") {
+		!strings.Contains(string(body), "answer too long") {
 		t.Fatalf("long answer: %d %s, want 400", code, body)
 	}
 	c := e.dial(t, "/api/sessions/"+tk["sessionId"].(string)+"/term")
@@ -491,9 +491,9 @@ read x; echo got:$x
 	}
 	readUntil(t, c, "got:lanjut")
 	tk = e.waitTask(t, tid, "ended in needs_you", func(tk map[string]any) bool {
-		return tk["status"] == "needs_you" && strings.HasSuffix(tk["note"].(string), "sesi berakhir")
+		return tk["status"] == "needs_you" && strings.HasSuffix(tk["note"].(string), "session ended")
 	})
-	if tk["sessionId"] != sid || tk["sessionState"] != "" || tk["column"] != "butuh_kamu" || tk["note"] != "butuh akses; sesi berakhir" {
+	if tk["sessionId"] != sid || tk["sessionState"] != "" || tk["column"] != "butuh_kamu" || tk["note"] != "butuh akses; session ended" {
 		t.Fatalf("ended task %v", tk)
 	}
 	if code, _ := e.do(t, "POST", "/api/tasks/"+tid+"/answer", map[string]any{"text": "halo"}); code != http.StatusConflict {
@@ -524,7 +524,7 @@ func TestWriteWithinTimesOut(t *testing.T) {
 	defer close(block)
 	start := time.Now()
 	err := writeWithin(func([]byte) error { <-block; return nil }, []byte("x"), 50*time.Millisecond)
-	if err == nil || !strings.Contains(err.Error(), "sesi tidak menerima input") {
+	if err == nil || !strings.Contains(err.Error(), "session does not accept input") {
 		t.Fatalf("blocked write: %v", err)
 	}
 	if d := time.Since(start); d > 2*time.Second {
@@ -758,11 +758,11 @@ func TestApproveEndpoint(t *testing.T) {
 	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
 	wantCode(t, "approve", code, body, 200)
 	got := decode[map[string]any](t, body)
-	if got["id"] != tid || got["status"] != "done" || !strings.Contains(got["note"].(string), "disetujui pemilik") {
+	if got["id"] != tid || got["status"] != "done" || !strings.Contains(got["note"].(string), "approved by the owner") {
 		t.Fatalf("approved task %v", got)
 	}
 	code, body = e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
-	if code != http.StatusConflict || !strings.Contains(string(body), "status tugas tidak mengizinkan aksi ini") {
+	if code != http.StatusConflict || !strings.Contains(string(body), "the task status does not allow this action") {
 		t.Fatalf("approve done: %d %s", code, body)
 	}
 }
@@ -776,7 +776,7 @@ func TestApproveMissingOutputs409(t *testing.T) {
 	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/approve", nil)
 	var er struct{ Error string }
 	_ = json.Unmarshal(body, &er)
-	if code != http.StatusConflict || !strings.HasPrefix(er.Error, "artefak wajib belum ada: ") {
+	if code != http.StatusConflict || !strings.HasPrefix(er.Error, "required artifact missing: ") {
 		t.Fatalf("approve without outputs: %d %s", code, body)
 	}
 	if e.task(t, tid)["status"] != "needs_you" {
@@ -834,7 +834,7 @@ func TestRetryWithNote(t *testing.T) {
 	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": "  perbaiki hook  "})
 	wantCode(t, "retry with note", code, body, 204)
 	tk := e.waitAttempt(t, tid, 2)
-	if tk["retryNote"] != "Catatan dari pemilik:\nperbaiki hook" {
+	if tk["retryNote"] != "Note from the owner:\nperbaiki hook" {
 		t.Fatalf("task %v", tk)
 	}
 	e.waitStatus(t, tid, "needs_you")
@@ -865,7 +865,7 @@ func TestRetryNoteTooLong(t *testing.T) {
 	e.waitStatus(t, tid, "needs_you")
 	long := strings.Repeat("a", pipeline.MaxAnswerBytes+1)
 	code, body := e.do(t, "POST", "/api/tasks/"+tid+"/retry", map[string]any{"note": long})
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "catatan terlalu panjang") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "note is too long") {
 		t.Fatalf("long note: %d %s", code, body)
 	}
 	if e.task(t, tid)["attempt"] != float64(1) {
@@ -927,7 +927,7 @@ func TestListProductionsKind(t *testing.T) {
 	}
 	code, body = e.do(t, "GET", "/api/productions?kind=x", nil)
 	wantCode(t, "bad kind", code, body, 400)
-	if !strings.Contains(string(body), "jenis produksi tidak dikenal") {
+	if !strings.Contains(string(body), "unknown production kind") {
 		t.Fatalf("%s", body)
 	}
 }

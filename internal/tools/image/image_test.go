@@ -172,7 +172,7 @@ func TestGeminiNoImage(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "o.png")
 	_, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out})
 	var pe ProviderError
-	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "Gemini tidak mengembalikan gambar") ||
+	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "Gemini did not return an image") ||
 		!strings.Contains(err.Error(), "maaf tidak bisa") || len(err.Error()) > 300 {
 		t.Fatalf("err %v", err)
 	}
@@ -186,7 +186,7 @@ func TestGeminiErrorsHideKey(t *testing.T) {
 	ts, _ := geminiServer(t, 403, `{"error":{"code":403,"message":"forbidden `+key+`"}}`)
 	_, err := Gemini{BaseURL: ts.URL, Key: key}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
 	var pe ProviderError
-	if !errors.As(err, &pe) || err.Error() != "kunci Gemini ditolak" {
+	if !errors.As(err, &pe) || err.Error() != "the Gemini key was rejected" {
 		t.Fatalf("err %v", err)
 	}
 	ts, _ = geminiServer(t, 400, `{"error":{"code":400,"message":"API key `+key+` not valid `+strings.Repeat("y", 400)+`"}}`)
@@ -313,7 +313,7 @@ func TestOpenAIErrorStatus(t *testing.T) {
 	}))
 	defer ts.Close()
 	_, err := OpenAI{BaseURL: ts.URL, Key: "sk-abc"}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024", Out: filepath.Join(t.TempDir(), "o.png")})
-	if err == nil || err.Error() != "kunci OpenAI ditolak" {
+	if err == nil || err.Error() != "the OpenAI key was rejected" {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -328,7 +328,7 @@ func TestOpenAIEngineRejectsRefs(t *testing.T) {
 	} {
 		_, err := OpenAI{BaseURL: ts.URL}.Generate(context.Background(), req)
 		var ie InputError
-		if !errors.As(err, &ie) || err.Error() != "mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli" || called {
+		if !errors.As(err, &ie) || err.Error() != "this engine does not support reference images; use the gemini or codex-cli engine" || called {
 			t.Fatalf("err %v called %v", err, called)
 		}
 	}
@@ -386,7 +386,7 @@ func TestCLITemplateExpandsRefs(t *testing.T) {
 	}
 	// A value that would start an argument with "-" is refused.
 	var ie InputError
-	if _, err := Expand(`gen {prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); !errors.As(err, &ie) || err.Error() != `prompt tidak boleh diawali "-"` {
+	if _, err := Expand(`gen {prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); !errors.As(err, &ie) || err.Error() != `prompt cannot start with "-"` {
 		t.Fatalf("dash prompt: %v", err)
 	}
 	if _, err := Expand(`gen --p={prompt} {out}`, Request{Prompt: "-rf", Out: "/o.png"}); err != nil {
@@ -498,7 +498,7 @@ func TestCLIOutputMissing(t *testing.T) {
 	script, _ := fakeTool(t, "none")
 	work := t.TempDir()
 	_, err := CLI{Command: script + " --out {out}"}.Generate(context.Background(), Request{Prompt: "p", Out: filepath.Join(work, "o.png"), Dir: work})
-	if !errors.Is(err, ErrNoOutput) || err.Error() != "mesin gambar tidak menghasilkan file" {
+	if !errors.Is(err, ErrNoOutput) || err.Error() != "the image engine produced no file" {
 		t.Fatalf("err %v", err)
 	}
 }

@@ -72,7 +72,7 @@ func (m *Manager) Install() error {
 	m.installMu.Lock()
 	defer m.installMu.Unlock()
 	if m.Home == "" {
-		return errors.New("home kosong")
+		return errors.New("empty home")
 	}
 	dir := m.templateDir()
 	want := templateHash()

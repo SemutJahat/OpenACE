@@ -198,7 +198,7 @@ func TestCreateSessionMissingCLI(t *testing.T) {
 	if err := json.Unmarshal(body, &er); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(er.Error, "agy tidak ditemukan di PATH") {
+	if !strings.Contains(er.Error, "agy not found in PATH") {
 		t.Fatalf("error %q", er.Error)
 	}
 	if code, body := e.do(t, "GET", "/api/sessions", nil); code != 200 || strings.TrimSpace(string(body)) != "[]" {
@@ -469,7 +469,7 @@ func TestAgentModels(t *testing.T) {
 		t.Fatalf("nope: %d", code)
 	}
 	t.Setenv("PATH", "")
-	if code, r, body = get("antigravity"); code != 200 || len(r.Models) != 0 || !strings.Contains(r.Error, "agy tidak ditemukan") || !strings.Contains(body, `"models":[]`) {
+	if code, r, body = get("antigravity"); code != 200 || len(r.Models) != 0 || !strings.Contains(r.Error, "agy not found") || !strings.Contains(body, `"models":[]`) {
 		t.Fatalf("missing: %d %s", code, body)
 	}
 }
@@ -632,7 +632,7 @@ func TestCodexMissingLeavesConfig(t *testing.T) {
 	id := e.profile(t, "codex")
 	t.Setenv("PATH", "")
 	code, body := e.do(t, "POST", "/api/sessions", map[string]any{"profileId": id})
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "codex tidak ditemukan di PATH") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "codex not found in PATH") {
 		t.Fatalf("status %d %s", code, body)
 	}
 	if _, err := os.Stat(filepath.Join(codexHome, "config.toml")); !os.IsNotExist(err) {

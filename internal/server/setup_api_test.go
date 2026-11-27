@@ -140,7 +140,7 @@ func TestSetupDismissAndRestart(t *testing.T) {
 func TestSetupUnknownStep(t *testing.T) {
 	e, _ := desktopEnv(t)
 	code, b := e.do(t, "POST", "/api/setup/step", map[string]string{"step": "x", "action": "confirm"})
-	if code != 400 || !strings.Contains(string(b), "langkah tidak dikenal") {
+	if code != 400 || !strings.Contains(string(b), "unknown step") {
 		t.Fatalf("%d %s", code, b)
 	}
 }
@@ -149,7 +149,7 @@ func TestSetupHomeNeedsDesktop(t *testing.T) {
 	e := newEnv(t)
 	for _, p := range []string{"/api/setup/home", "/api/setup/home/pick"} {
 		code, b := e.do(t, "POST", p, map[string]string{"path": "/tmp/x"})
-		if code != 404 || !strings.Contains(string(b), "hanya di aplikasi desktop") {
+		if code != 404 || !strings.Contains(string(b), "desktop app only") {
 			t.Fatalf("%s: %d %s", p, code, b)
 		}
 	}
@@ -191,7 +191,7 @@ func TestSetupHomeRefusedWhileBusy(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "x")
 	code, b := e.do(t, "POST", "/api/setup/home", map[string]string{"path": dir})
-	if code != 409 || !strings.Contains(string(b), "masih ada tugas berjalan") || len(fd.useHome) != 0 {
+	if code != 409 || !strings.Contains(string(b), "tasks are still running") || len(fd.useHome) != 0 {
 		t.Fatalf("%d %s %v", code, b, fd.useHome)
 	}
 	if _, err := os.Stat(dir); err == nil {
@@ -214,7 +214,7 @@ func TestSetupSigninNotInstalled(t *testing.T) {
 	pathWith(t)
 	e, _ := desktopEnv(t)
 	code, b := e.do(t, "POST", "/api/setup/signin", map[string]string{"agentId": "claude"})
-	if code != 400 || !strings.Contains(string(b), "Claude Code belum terpasang") {
+	if code != 400 || !strings.Contains(string(b), "Claude Code is not installed") {
 		t.Fatalf("%d %s", code, b)
 	}
 	if code, _ := e.do(t, "POST", "/api/setup/signin", map[string]string{"agentId": "nope"}); code != 400 {
@@ -329,7 +329,7 @@ func TestSetupHomeRefusedWhileNodeInstalls(t *testing.T) {
 	e.srv.setupMu.Unlock()
 	dir := filepath.Join(t.TempDir(), "x")
 	code, b := e.do(t, "POST", "/api/setup/home", map[string]string{"path": dir})
-	if code != 409 || !strings.Contains(string(b), "masih ada tugas berjalan") || len(fd.useHome) != 0 {
+	if code != 409 || !strings.Contains(string(b), "tasks are still running") || len(fd.useHome) != 0 {
 		t.Fatalf("%d %s %v", code, b, fd.useHome)
 	}
 	e.srv.setupMu.Lock()
@@ -373,7 +373,7 @@ func TestSetupDefaultProfileHidesStoreError(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, b := e.do(t, "POST", "/api/setup/default-profile", map[string]string{"profileId": "p1"})
-	if code != 500 || string(b) != `{"error":"gagal mengisi profil bawaan"}`+"\n" {
+	if code != 500 || string(b) != `{"error":"could not set up the default profiles"}`+"\n" {
 		t.Fatalf("%d %q", code, b)
 	}
 }

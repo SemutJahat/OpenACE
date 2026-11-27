@@ -401,7 +401,7 @@ exit 1
 	if !errors.As(err, &re) {
 		t.Fatalf("err = %#v", err)
 	}
-	lines := strings.Split(strings.TrimPrefix(re.Msg, "render gagal: "), "\n")
+	lines := strings.Split(strings.TrimPrefix(re.Msg, "render failed: "), "\n")
 	if len(lines) != 20 || lines[0] != "line 11" || lines[19] != "line 30" {
 		t.Fatalf("msg = %q", re.Msg)
 	}
@@ -445,7 +445,7 @@ wait
 func TestRunKillsDetachedDescendantsOnTimeout(t *testing.T) {
 	perl, err := exec.LookPath("perl")
 	if err != nil {
-		t.Skip("perl tidak ada")
+		t.Skip("perl is not available")
 	}
 	old := termGrace
 	termGrace = time.Second
@@ -476,7 +476,7 @@ wait
 					}
 					time.Sleep(20 * time.Millisecond)
 				}
-				moved <- errors.New("anak tidak pindah ke grup proses lain")
+				moved <- errors.New("the child did not move to another process group")
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 			defer cancel()
@@ -595,7 +595,7 @@ mkdir -p node_modules
 exit 1
 `)
 	err := m.Setup(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "unduh Chrome gagal") {
+	if err == nil || !strings.Contains(err.Error(), "downloading Chrome failed") {
 		t.Fatalf("err = %v", err)
 	}
 	if got := readFile(t, rec); got != "npm ci --no-audit --no-fund\nnpx remotion browser ensure\n" {
@@ -605,7 +605,7 @@ exit 1
 		t.Fatal("lock written despite failing npx")
 	}
 	writeExe(t, filepath.Join(bin, "npm"), "exit 1\n")
-	if err := m.Setup(context.Background()); err == nil || !strings.Contains(err.Error(), "npm ci gagal") {
+	if err := m.Setup(context.Background()); err == nil || !strings.Contains(err.Error(), "npm ci failed") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -647,11 +647,11 @@ echo '{"type":"done","durationInFrames":1,"fps":30,"width":1,"height":1,"files":
 	}
 }
 
-func TestRunFailureWrapsInIndonesian(t *testing.T) {
+func TestRunFailureWrapsRenderError(t *testing.T) {
 	m := runMgr(t, "exit 1\n")
 	_, err := m.Run(context.Background(), t.TempDir(), Request{Mode: "still"}, nil)
 	var re RenderError
-	if !errors.As(err, &re) || !strings.HasPrefix(re.Msg, "render gagal") {
+	if !errors.As(err, &re) || !strings.HasPrefix(re.Msg, "render failed") {
 		t.Fatalf("err = %#v", err)
 	}
 }
@@ -738,18 +738,18 @@ func TestTemplateHasMotion(t *testing.T) {
 		"src/data/motion.json", "src/scenes/index.ts",
 	} {
 		if _, err := templateFS.ReadFile("template/" + p); err != nil {
-			t.Errorf("template tidak punya %s: %v", p, err)
+			t.Errorf("template has no %s: %v", p, err)
 		}
 	}
 	pkg, err := templateFS.ReadFile("template/package.json")
 	mustT(t, err)
 	if strings.Contains(string(pkg), "@remotion/google-fonts") {
-		t.Error("package.json tidak boleh memakai @remotion/google-fonts")
+		t.Error("package.json must not use @remotion/google-fonts")
 	}
 	fonts, err := templateFS.ReadFile("template/src/fonts.ts")
 	mustT(t, err)
 	if strings.Contains(string(fonts), "@remotion/google-fonts") {
-		t.Error("src/fonts.ts tidak boleh mengimpor @remotion/google-fonts")
+		t.Error("src/fonts.ts must not import @remotion/google-fonts")
 	}
 }
 

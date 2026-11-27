@@ -22,9 +22,9 @@ import (
 var transcribeTimeout = 420 * time.Second
 
 const (
-	errTranscribeExt     = "file harus berekstensi mp4, mov, webm, mp3, wav, atau m4a"
-	errTranscribeTooLong = "video lebih dari 20 menit"
-	errTranscribeNoKey   = "kunci ElevenLabs belum diisi untuk transkripsi"
+	errTranscribeExt     = "the file must have the extension mp4, mov, webm, mp3, wav, or m4a"
+	errTranscribeTooLong = "the video is longer than 20 minutes"
+	errTranscribeNoKey   = "the ElevenLabs key is not set for transcription"
 )
 
 // transcribeExts are the files transcribe accepts, lowercase without the dot.
@@ -53,7 +53,7 @@ type transcribeResult struct {
 func (s *Server) agentTranscribe(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in transcribeRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(r.Context(), b, "transcribe", "content-blueprint", "copywriting-format", "visual-style-analysis")
@@ -220,7 +220,7 @@ func transcribeTemp(p store.Production, dir string) (rel, abs string, err error)
 	}
 	rel = filepath.Join(dir, ".transcribe-"+hex.EncodeToString(b[:]))
 	if err := root.Mkdir(rel, 0o700); err != nil {
-		return "", "", badInput{"folder sementara tidak bisa dibuat: " + err.Error()}
+		return "", "", badInput{"the temporary folder could not be created: " + err.Error()}
 	}
 	abs, err = store.SafeJoin(p.Dir, rel)
 	if err != nil {

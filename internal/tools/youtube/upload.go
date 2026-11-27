@@ -71,7 +71,7 @@ func transient(status int) bool {
 func (c *Client) Upload(ctx context.Context, access func(context.Context) (string, error), file string, v Video, onProgress func(sent, total int64)) (string, error) {
 	f, err := os.Open(file)
 	if err != nil {
-		return "", fmt.Errorf("youtube: berkas video tidak terbaca: %w", err)
+		return "", fmt.Errorf("youtube: cannot read the video file: %w", err)
 	}
 	defer f.Close()
 	st, err := f.Stat()
@@ -80,7 +80,7 @@ func (c *Client) Upload(ctx context.Context, access func(context.Context) (strin
 	}
 	total := st.Size()
 	if total == 0 {
-		return "", errors.New("youtube: berkas video kosong")
+		return "", errors.New("youtube: the video file is empty")
 	}
 	meta, err := v.metadata()
 	if err != nil {
@@ -124,12 +124,12 @@ func (c *Client) Upload(ctx context.Context, access func(context.Context) (strin
 			buf := make([]byte, n)
 			m, rerr := f.ReadAt(buf, offset)
 			if rerr != nil && rerr != io.EOF {
-				return "", fmt.Errorf("youtube: berkas video tidak terbaca: %w", rerr)
+				return "", fmt.Errorf("youtube: cannot read the video file: %w", rerr)
 			}
 			if int64(m) != n {
 				// Shorter than at Stat: the bytes would not match the
 				// Content-Range announced for the session.
-				return "", errors.New("youtube: file video berubah saat diunggah")
+				return "", errors.New("youtube: the video file changed during upload")
 			}
 			req, err = http.NewRequestWithContext(ctx, http.MethodPut, session, bytes.NewReader(buf))
 			if err == nil {
@@ -161,7 +161,7 @@ func (c *Client) Upload(ctx context.Context, access func(context.Context) (strin
 				ID string `json:"id"`
 			}
 			if json.Unmarshal(body, &out) != nil || out.ID == "" {
-				return "", errors.New("youtube: balasan unggahan tanpa ID video")
+				return "", errors.New("youtube: upload response has no video ID")
 			}
 			if onProgress != nil {
 				onProgress(total, total)
@@ -171,7 +171,7 @@ func (c *Client) Upload(ctx context.Context, access func(context.Context) (strin
 		case derr == nil && status == 308:
 			next, perr := parseRange(rng)
 			if perr != nil || next > total {
-				return "", errors.New("youtube: header Range dari server tidak sah")
+				return "", errors.New("youtube: invalid Range header from the server")
 			}
 			last401 = false
 			wasQuery := needQuery
@@ -217,7 +217,7 @@ func (c *Client) Upload(ctx context.Context, access func(context.Context) (strin
 	}
 }
 
-var errGaveUp = errors.New("youtube: unggahan gagal setelah beberapa percobaan")
+var errGaveUp = errors.New("youtube: upload failed after several attempts")
 
 // backoff counts a failure and sleeps, or gives up after len(RetryDelays).
 func (c *Client) backoff(ctx context.Context, failures *int) error {
@@ -274,7 +274,7 @@ func (c *Client) startSession(ctx context.Context, token *string, refresh func()
 		case resp.StatusCode == http.StatusOK:
 			loc := resp.Header.Get("Location")
 			if loc == "" {
-				return "", errors.New("youtube: sesi unggahan tanpa Location")
+				return "", errors.New("youtube: upload session has no Location")
 			}
 			return loc, nil
 		case resp.StatusCode == http.StatusUnauthorized && !last401:

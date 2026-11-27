@@ -86,7 +86,7 @@ func TestProbeFailureCarriesLastLine(t *testing.T) {
 	_, err := Probe(context.Background(), dir, "/x.mp4")
 	var te *ToolError
 	if !errors.As(err, &te) || te.Stderr != "ffprobe: Invalid data found when processing input" ||
-		err.Error() != "ffprobe gagal: ffprobe: Invalid data found when processing input" {
+		err.Error() != "ffprobe failed: ffprobe: Invalid data found when processing input" {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -130,7 +130,7 @@ func TestExtractAudioFailure(t *testing.T) {
 	writeExe(t, filepath.Join(dir, "fail"), "")
 	err := ExtractAudio(context.Background(), dir, "/in.mp4", filepath.Join(t.TempDir(), "a.mp3"), 0)
 	var te *ToolError
-	if !errors.As(err, &te) || err.Error() != "ffmpeg gagal: ffmpeg: Invalid data found when processing input" {
+	if !errors.As(err, &te) || err.Error() != "ffmpeg failed: ffmpeg: Invalid data found when processing input" {
 		t.Fatalf("err %v", err)
 	}
 }

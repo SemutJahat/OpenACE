@@ -26,23 +26,23 @@ const (
 	// after dropping known ones.
 	minVisualVideos = 2
 
-	errJobKind      = "jenis analisis tidak dikenal"
-	errJobNoVideo   = "tambahkan minimal satu video"
-	errVisualFew    = "gaya visual butuh minimal 2 video"
-	errVisualFewNew = "gaya visual butuh minimal 2 video baru"
-	errPickProfile  = "pilih profil agent"
-	errNoProfile    = "profil tidak ditemukan"
+	errJobKind      = "unknown analysis kind"
+	errJobNoVideo   = "add at least one video"
+	errVisualFew    = "a visual style needs at least 2 videos"
+	errVisualFewNew = "a visual style needs at least 2 new videos"
+	errPickProfile  = "choose an agent profile"
+	errNoProfile    = "profile not found"
 
-	reasonDouble  = "ganda"
-	reasonRunning = "sedang dianalisis"
-	reasonSeen    = "sudah dianalisis"
+	reasonDouble  = "duplicate"
+	reasonRunning = "being analyzed"
+	reasonSeen    = "already analyzed"
 )
 
-var errJobTooMany = fmt.Sprintf("paling banyak %d video per job", maxJobVideos)
+var errJobTooMany = fmt.Sprintf("at most %d videos per job", maxJobVideos)
 
 // errJobRace means a job started since the request was checked took one of
 // its videos.
-var errJobRace = errors.New("video sedang dianalisis oleh job lain; coba lagi")
+var errJobRace = errors.New("a video is being analyzed by another job; try again")
 
 func init() {
 	apiRoutes = append(apiRoutes, func(s *Server, mux *http.ServeMux) {
@@ -78,9 +78,9 @@ func seenReason(sn store.Seen) string {
 	case sn.EntryName == "":
 		return reasonSeen
 	case sn.Result == "same":
-		return reasonSeen + ": sama dengan " + sn.EntryName
+		return reasonSeen + ": same as " + sn.EntryName
 	default:
-		return reasonSeen + ": tersimpan sebagai " + sn.EntryName
+		return reasonSeen + ": saved as " + sn.EntryName
 	}
 }
 
@@ -110,16 +110,16 @@ func jobBrief(kind string, urls []string, vids []pendingVideo, skipped []jobSkip
 		fmt.Fprintf(&b, "- %s\n", u)
 	}
 	for _, v := range vids {
-		fmt.Fprintf(&b, "- %s (unggahan %s)\n", v.rel, v.meta.FileName)
+		fmt.Fprintf(&b, "- %s (upload %s)\n", v.rel, v.meta.FileName)
 	}
 	if len(skipped) > 0 {
-		b.WriteString("\n## Dilewati\n\n")
+		b.WriteString("\n## Skipped\n\n")
 		for _, sk := range skipped {
 			fmt.Fprintf(&b, "- %s: %s\n", sk.Video, sk.Reason)
 		}
 	}
 	if kind == "visual" && name != "" {
-		fmt.Fprintf(&b, "\n## Nama gaya\n\n%s\n", name)
+		fmt.Fprintf(&b, "\n## Style name\n\n%s\n", name)
 	}
 	return b.String()
 }
@@ -272,7 +272,7 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 	// The team and the analyst's profile.
 	tpl, err := lib.Team(ctx, teamID)
 	if errors.Is(err, catalog.ErrNotFound) {
-		writeError(w, http.StatusConflict, "team "+teamID+" tidak ada; jalankan ulang OpenACE untuk memulihkannya")
+		writeError(w, http.StatusConflict, "team "+teamID+" does not exist; restart OpenACE to restore it")
 		return
 	}
 	if err != nil {
@@ -300,12 +300,12 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 	}
 	root, err := productionsRoot()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "folder produksi: "+err.Error())
+		writeError(w, http.StatusInternalServerError, "production folder: "+err.Error())
 		return
 	}
 	rels := s.planSourceVideos(ctx, newVids)
 	in := pipeline.NewProduction{
-		Kind: kind, Title: fmt.Sprintf("Analisis %s: %d video", kind, len(fresh)),
+		Kind: kind, Title: fmt.Sprintf("%s analysis: %d %s", kind, len(fresh), videoWord(len(fresh))),
 		Brief: jobBrief(kind, newURLs, newVids, skipped, name), TeamID: tpl.ID, Language: "id",
 		SourceURLs: newURLs, SourceVideos: rels, Roles: map[string]string{roleID: profile}, Root: root,
 		Prepare: func(ctx context.Context, p store.Production) error {
@@ -400,4 +400,12 @@ func (s *Server) jobProfile(ctx context.Context, tpl catalog.Team, roleID, reque
 		return "", http.StatusInternalServerError, err.Error()
 	}
 	return profile, 0, ""
+}
+
+// videoWord is "video" for one and "videos" otherwise.
+func videoWord(n int) string {
+	if n == 1 {
+		return "video"
+	}
+	return "videos"
 }

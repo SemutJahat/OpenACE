@@ -13,11 +13,11 @@ func realFFmpeg(t *testing.T) string {
 	t.Helper()
 	p, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		t.Skip("ffmpeg tidak terpasang")
+		t.Skip("ffmpeg is not installed")
 	}
 	dir := filepath.Dir(p)
 	if _, err := os.Stat(filepath.Join(dir, "ffprobe")); err != nil {
-		t.Skip("ffprobe tidak terpasang")
+		t.Skip("ffprobe is not installed")
 	}
 	return dir
 }

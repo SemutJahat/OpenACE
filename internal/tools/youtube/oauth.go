@@ -38,9 +38,9 @@ const Scope = UploadScope + " https://www.googleapis.com/auth/youtube.readonly"
 
 var (
 	// ErrRevoked means the refresh token is expired or revoked (invalid_grant).
-	ErrRevoked = errors.New("sambungan YouTube kedaluwarsa atau dicabut")
+	ErrRevoked = errors.New("the YouTube connection expired or was revoked")
 	// ErrNoChannel means the Google account has no YouTube channel.
-	ErrNoChannel = errors.New("akun Google ini belum punya kanal YouTube")
+	ErrNoChannel = errors.New("this Google account has no YouTube channel yet")
 )
 
 // Client talks to Google. EP must be set (use Google for production).
@@ -172,7 +172,7 @@ func (c *Client) Exchange(ctx context.Context, app App, code, verifier, redirect
 		return "", "", "", err
 	}
 	if tr.RefreshToken == "" {
-		return "", "", "", errors.New("youtube: Google tidak mengirim refresh token")
+		return "", "", "", errors.New("youtube: Google did not send a refresh token")
 	}
 	return tr.RefreshToken, tr.AccessToken, tr.Scope, nil
 }
@@ -219,7 +219,7 @@ func (c *Client) Channel(ctx context.Context, access string) (id, title string, 
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return "", "", fmt.Errorf("youtube: balasan kanal tidak terbaca")
+		return "", "", fmt.Errorf("youtube: could not read the channel response")
 	}
 	if len(out.Items) == 0 {
 		return "", "", ErrNoChannel
@@ -283,7 +283,7 @@ func apiError(status int, body []byte, secrets ...string) error {
 	}
 	for _, s := range secrets {
 		if s != "" {
-			out = strings.ReplaceAll(out, s, "[disembunyikan]")
+			out = strings.ReplaceAll(out, s, "[hidden]")
 		}
 	}
 	return errors.New(out)

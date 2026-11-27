@@ -48,9 +48,9 @@ const maxInstallLog = 200
 
 var (
 	// ErrRunning is an Install while another one runs.
-	ErrRunning = errors.New("pemasangan Node sedang berjalan")
+	ErrRunning = errors.New("Node installation is already running")
 	// ErrUnsupported is an Install on a system without a Node build.
-	ErrUnsupported = errors.New("pemasangan otomatis Node tidak didukung di sistem ini; pasang sendiri")
+	ErrUnsupported = errors.New("automatic Node installation is not supported on this system; install it yourself")
 )
 
 // Install states.
@@ -182,7 +182,7 @@ func (in *Installer) Install(ctx context.Context) error {
 	ictx, cancel := context.WithTimeout(ctx, installTimeout)
 	err = in.install(ictx, name)
 	if err != nil && errors.Is(ictx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-		err = fmt.Errorf("pemasangan Node kehabisan waktu (%v): %w", installTimeout, context.DeadlineExceeded)
+		err = fmt.Errorf("Node installation timed out (%v): %w", installTimeout, context.DeadlineExceeded)
 	}
 	cancel()
 
@@ -192,9 +192,9 @@ func (in *Installer) Install(ctx context.Context) error {
 	in.running = false
 	in.failed = err != nil
 	if err != nil {
-		in.appendLogLocked(fmt.Sprintf("gagal: %v", err))
+		in.appendLogLocked(fmt.Sprintf("failed: %v", err))
 	} else {
-		in.appendLogLocked(fmt.Sprintf("Node %s terpasang", Version))
+		in.appendLogLocked(fmt.Sprintf("Node %s installed", Version))
 	}
 	in.mu.Unlock()
 	return err
@@ -213,7 +213,7 @@ func (in *Installer) install(ctx context.Context, name string) error {
 	}
 	relURL := base + "/" + Version
 
-	in.logf("unduh %s/SHASUMS256.txt", relURL)
+	in.logf("download %s/SHASUMS256.txt", relURL)
 	want, err := checksumFor(ctx, client, relURL+"/SHASUMS256.txt", name)
 	if err != nil {
 		return err
@@ -232,14 +232,14 @@ func (in *Installer) install(ctx context.Context, name string) error {
 		_ = dl.Close()
 		_ = os.Remove(dlPath)
 	}()
-	in.logf("unduh %s/%s", relURL, name)
+	in.logf("download %s/%s", relURL, name)
 	got, n, err := download(ctx, client, relURL+"/"+name, dl)
 	if err != nil {
 		return err
 	}
-	in.logf("%d byte, sha256 %s", n, got)
+	in.logf("%d bytes, sha256 %s", n, got)
 	if !strings.EqualFold(got, want) {
-		return fmt.Errorf("checksum Node tidak cocok (diharapkan %s, didapat %s)", want, got)
+		return fmt.Errorf("Node checksum mismatch (expected %s, got %s)", want, got)
 	}
 
 	tmpDir, err := os.MkdirTemp(binDir, ".node-tmp-*")
@@ -247,7 +247,7 @@ func (in *Installer) install(ctx context.Context, name string) error {
 		return err
 	}
 	defer os.RemoveAll(tmpDir)
-	in.logf("ekstrak ke %s", filepath.Base(tmpDir))
+	in.logf("extract to %s", filepath.Base(tmpDir))
 	if strings.HasSuffix(name, ".zip") {
 		err = extractZip(dl, n, tmpDir)
 	} else {
@@ -256,7 +256,7 @@ func (in *Installer) install(ctx context.Context, name string) error {
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("ekstrak Node gagal: %w", err)
+		return fmt.Errorf("extracting Node failed: %w", err)
 	}
 
 	// Run the new node before it replaces the old one, so a Node that does
@@ -270,7 +270,7 @@ func (in *Installer) install(ctx context.Context, name string) error {
 	proc.HideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("Node baru gagal dijalankan (--version): %w", err)
+		return fmt.Errorf("the new Node failed to run (--version): %w", err)
 	}
 	in.logf("node --version: %s", strings.TrimSpace(string(out)))
 
@@ -311,7 +311,7 @@ func get(ctx context.Context, client *http.Client, url string) (*http.Response, 
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("unduh %s: status %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("download %s: status %d", url, resp.StatusCode)
 	}
 	return resp, nil
 }
@@ -336,7 +336,7 @@ func checksumFor(ctx context.Context, client *http.Client, url, name string) (st
 	if err := sc.Err(); err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("checksum untuk %s tidak ada di SHASUMS256.txt", name)
+	return "", fmt.Errorf("no checksum for %s in SHASUMS256.txt", name)
 }
 
 // download writes url's body to w, up to maxDownload, and returns its
@@ -347,7 +347,7 @@ func download(ctx context.Context, client *http.Client, url string, w io.Writer)
 		return "", 0, err
 	}
 	defer resp.Body.Close()
-	tooLarge := fmt.Errorf("unduhan Node lebih dari %d MiB", maxDownload>>20)
+	tooLarge := fmt.Errorf("the Node download is larger than %d MiB", maxDownload>>20)
 	if resp.ContentLength > maxDownload {
 		return "", 0, tooLarge
 	}

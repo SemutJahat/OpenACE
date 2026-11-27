@@ -183,14 +183,14 @@ func (m *Manager) Run(ctx context.Context, prodDir string, req Request, onProgre
 		return Result{}, RenderError{Msg: errMsg}
 	}
 	if runErr != nil || !done {
-		msg := "render gagal"
+		msg := "render failed"
 		if runErr != nil {
 			msg += ": " + runErr.Error()
 		} else {
-			msg += ": render berakhir tanpa hasil"
+			msg += ": render ended without a result"
 		}
 		if tail := stderr.String(); tail != "" {
-			msg = "render gagal: " + tail
+			msg = "render failed: " + tail
 		}
 		return Result{}, RenderError{Msg: msg}
 	}
@@ -215,7 +215,7 @@ func (m *Manager) Probe(ctx context.Context, file string) (Probe, error) {
 		if ctx.Err() != nil {
 			return Probe{}, ctx.Err()
 		}
-		return Probe{}, fmt.Errorf("ffprobe gagal: %s", firstNonEmpty(stderr.String(), err.Error()))
+		return Probe{}, fmt.Errorf("ffprobe failed: %s", firstNonEmpty(stderr.String(), err.Error()))
 	}
 	var raw struct {
 		Streams []struct {
@@ -231,7 +231,7 @@ func (m *Manager) Probe(ctx context.Context, file string) (Probe, error) {
 		} `json:"format"`
 	}
 	if err := json.Unmarshal([]byte(out.String()), &raw); err != nil {
-		return Probe{}, fmt.Errorf("keluaran ffprobe tidak valid: %w", err)
+		return Probe{}, fmt.Errorf("invalid ffprobe output: %w", err)
 	}
 	var p Probe
 	p.Seconds, _ = strconv.ParseFloat(raw.Format.Duration, 64)
@@ -306,10 +306,10 @@ func (m *Manager) VideoFrames(ctx context.Context, file string, at []float64, di
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, fmt.Errorf("ffmpeg gagal: %s", firstNonEmpty(stderr.String(), err.Error()))
+			return nil, fmt.Errorf("ffmpeg failed: %s", firstNonEmpty(stderr.String(), err.Error()))
 		}
 		if st, err := os.Stat(out); err != nil || st.Size() == 0 {
-			return nil, errors.New("ffmpeg tidak menghasilkan frame pada detik " + strconv.FormatFloat(t, 'f', -1, 64))
+			return nil, errors.New("ffmpeg produced no frame at second " + strconv.FormatFloat(t, 'f', -1, 64))
 		}
 		outs = append(outs, out)
 	}

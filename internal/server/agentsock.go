@@ -36,8 +36,8 @@ type agentBody struct {
 }
 
 const (
-	errAgentAuth  = "sesi ini tidak berhak atas tugas tersebut"
-	errFileAbsent = "file tidak ada"
+	errAgentAuth  = "this session is not allowed to act on that task"
+	errFileAbsent = "file does not exist"
 )
 
 // agentAction serves POST /agent/{action}. The caller must be a running
@@ -48,7 +48,7 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 	var b agentBody
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil || json.Unmarshal(raw, &b) != nil {
-		writeError(w, http.StatusBadRequest, "JSON tidak valid")
+		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
 	b.Raw = raw
@@ -119,7 +119,7 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 			tool(s, w, r, b)
 			return
 		}
-		writeError(w, http.StatusNotFound, "aksi tidak dikenal")
+		writeError(w, http.StatusNotFound, "unknown action")
 	}
 }
 
@@ -181,7 +181,7 @@ func (s *Server) productionFileFor(ctx context.Context, t store.Task, rel string
 		return "", "", err
 	}
 	if p.Dir == "" {
-		return "", "", badInput{"folder produksi belum ada"}
+		return "", "", badInput{"the production folder does not exist yet"}
 	}
 	abs, err = store.SafeJoin(p.Dir, rel)
 	if err != nil {

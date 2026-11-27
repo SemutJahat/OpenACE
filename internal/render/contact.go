@@ -16,7 +16,7 @@ const contactGap = 8
 // Cells are as large as the biggest image; smaller images sit at the cell's top-left.
 func ContactSheet(pngs []string, cols int) ([]byte, error) {
 	if len(pngs) == 0 {
-		return nil, errors.New("tidak ada gambar untuk contact sheet")
+		return nil, errors.New("no images for the contact sheet")
 	}
 	if cols < 1 {
 		cols = 1

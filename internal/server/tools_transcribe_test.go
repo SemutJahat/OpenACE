@@ -202,7 +202,7 @@ func TestTranscribeInheritsSource(t *testing.T) {
 }
 
 func TestTranscribeNeedsFFmpeg(t *testing.T) {
-	const msg = "ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion"
+	const msg = "ffmpeg is needed to transcribe audio; install ffmpeg or set up Remotion"
 	for _, withTools := range []bool{false, true} {
 		e := fetchEnv(t, nil, nil, func(c *Config) {
 			if withTools {
@@ -227,7 +227,7 @@ func TestTranscribeRequiresSkill(t *testing.T) {
 	it := e.roleTask(t, "scriptwriter")
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 	code, body := e.transcribe(t, it, "source/v.mp4", "")
-	if code != http.StatusForbidden || !strings.Contains(body, "peran ini tidak boleh memakai transcribe") {
+	if code != http.StatusForbidden || !strings.Contains(body, "this role may not use transcribe") {
 		t.Fatalf("transcribe: %d %s", code, body)
 	}
 	if ff.read("args") != "" {
@@ -242,7 +242,7 @@ func TestTranscribeNoKey(t *testing.T) {
 	it := e.sourceTask(t)
 	writeProdFileBytes(t, it.dir, "source/v.mp4", mp4Bytes())
 	code, body := e.transcribe(t, it, "source/v.mp4", "")
-	if code != http.StatusBadRequest || !strings.Contains(body, "kunci ElevenLabs belum diisi") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the ElevenLabs key is not set") {
 		t.Fatalf("transcribe: %d %s", code, body)
 	}
 	if ff.read("args") != "" {
@@ -260,7 +260,7 @@ func TestTranscribeLimitsAndFailures(t *testing.T) {
 
 	ff.set(t, "duration", "1200.5\n")
 	code, body := e.transcribe(t, it, "source/v.mp4", "")
-	if code != http.StatusBadRequest || !strings.Contains(body, "video lebih dari 20 menit") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the video is longer than 20 minutes") {
 		t.Fatalf("long: %d %s", code, body)
 	}
 	if ff.read("args") != "" {
@@ -270,7 +270,7 @@ func TestTranscribeLimitsAndFailures(t *testing.T) {
 	ff.set(t, "duration", "30\n")
 	ff.set(t, "fail", "")
 	code, body = e.transcribe(t, it, "source/v.mp4", "")
-	if code != http.StatusBadGateway || !strings.Contains(body, "ffmpeg gagal: boom: Invalid data found when processing input") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "ffmpeg failed: boom: Invalid data found when processing input") {
 		t.Fatalf("ffmpeg failure: %d %s", code, body)
 	}
 	if code, body := e.transcribe(t, it, "source/v.mp4", "-x"); code != http.StatusBadRequest {
@@ -308,7 +308,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 	// Too long once extracted: refused, and the MP3 is gone.
 	ff.set(t, "duration-mp3", "1201.0\n")
 	code, body = e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
-	if code != http.StatusBadRequest || !strings.Contains(body, "video lebih dari 20 menit") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the video is longer than 20 minutes") {
 		t.Fatalf("long webm: %d %s", code, body)
 	}
 	if n := len(sc.sentKeys()); n != 1 {
@@ -319,7 +319,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 	// No duration in the MP3 either: a clear failure.
 	ff.set(t, "duration-mp3", "N/A\n")
 	code, body = e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
-	if code != http.StatusBadGateway || !strings.Contains(body, "ffprobe gagal: durasi tidak tercatat di file") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "ffprobe failed: the file has no recorded duration") {
 		t.Fatalf("mp3 without duration: %d %s", code, body)
 	}
 	noTempIn(t, it.dir)
@@ -328,7 +328,7 @@ func TestTranscribeUnknownDuration(t *testing.T) {
 	os.Remove(filepath.Join(ff.dir, "args"))
 	ff.set(t, "probefail", "")
 	code, body = e.transcribe(t, it, "source/lokal-rekam/video.webm", "")
-	if code != http.StatusBadGateway || !strings.Contains(body, "ffprobe gagal: x.mp4: Invalid data found when processing input") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "ffprobe failed: x.mp4: Invalid data found when processing input") {
 		t.Fatalf("probe failure: %d %s", code, body)
 	}
 	if ff.read("args") != "" {

@@ -59,7 +59,7 @@ type ProviderError struct{ Msg string }
 func (e ProviderError) Error() string { return e.Msg }
 
 // ErrNoOutput is an engine finishing without a valid image at Out.
-var ErrNoOutput error = ProviderError{"mesin gambar tidak menghasilkan file"}
+var ErrNoOutput error = ProviderError{"the image engine produced no file"}
 
 // DefaultGeminiModel is the Gemini image model used when an engine names none.
 const DefaultGeminiModel = "gemini-3.1-flash-image-preview"
@@ -200,7 +200,7 @@ func redact(s, key string) string {
 // status and the provider's own message, without the key.
 func apiError(provider string, status int, body []byte, key string) error {
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return ProviderError{"kunci " + provider + " ditolak"}
+		return ProviderError{"the " + provider + " key was rejected"}
 	}
 	var v struct {
 		Error struct {
@@ -213,9 +213,9 @@ func apiError(provider string, status int, body []byte, key string) error {
 	}
 	msg = truncate(redact(msg, key), 200)
 	if msg == "" {
-		return ProviderError{fmt.Sprintf("%s menjawab %d", provider, status)}
+		return ProviderError{fmt.Sprintf("%s replied %d", provider, status)}
 	}
-	return ProviderError{fmt.Sprintf("%s menjawab %d: %s", provider, status, msg)}
+	return ProviderError{fmt.Sprintf("%s replied %d: %s", provider, status, msg)}
 }
 
 // requestError maps a failed HTTP round trip: the context's own error stays
@@ -227,7 +227,7 @@ func requestError(ctx context.Context, provider string, err error, key string) e
 	if errors.Is(err, context.DeadlineExceeded) {
 		return context.DeadlineExceeded
 	}
-	return ProviderError{provider + " tidak bisa dihubungi: " + truncate(redact(err.Error(), key), 200)}
+	return ProviderError{provider + " could not be reached: " + truncate(redact(err.Error(), key), 200)}
 }
 
 // postJSON sends body to url with headers and returns the answer's status and
@@ -239,7 +239,7 @@ func postJSON(ctx context.Context, c *http.Client, provider, url string, headers
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
 	if err != nil {
-		return 0, nil, ProviderError{"alamat " + provider + " tidak valid"}
+		return 0, nil, ProviderError{"the " + provider + " address is invalid"}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
@@ -261,7 +261,7 @@ func postJSON(ctx context.Context, c *http.Client, provider, url string, headers
 func imageResult(provider string, data []byte, model string) (Result, error) {
 	mime := Sniff(data)
 	if mime == "" {
-		return Result{}, ProviderError{provider + " mengembalikan data yang bukan gambar PNG, JPEG, atau WebP"}
+		return Result{}, ProviderError{provider + " returned data that is not a PNG, JPEG, or WebP image"}
 	}
 	return Result{Data: data, Mime: mime, Model: model}, nil
 }

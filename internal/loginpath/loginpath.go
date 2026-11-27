@@ -95,10 +95,10 @@ func Read(ctx context.Context, shell string) (string, error) {
 	}
 	path, ok := Parse(out.Bytes())
 	if !ok {
-		return "", fmt.Errorf("loginpath: %s tidak mengembalikan PATH", shell)
+		return "", fmt.Errorf("loginpath: %s did not return PATH", shell)
 	}
 	if !Valid(path) {
-		return "", fmt.Errorf("loginpath: %s mengembalikan PATH tidak valid: %q", shell, path)
+		return "", fmt.Errorf("loginpath: %s returned an invalid PATH: %q", shell, path)
 	}
 	return path, nil
 }
@@ -115,12 +115,12 @@ func Apply(logf func(string, ...any)) bool {
 	defer cancel()
 	path, err := Read(ctx, shell)
 	if err != nil {
-		logf("openace: gagal membaca PATH login shell: %v", err)
+		logf("openace: could not read the login shell PATH: %v", err)
 		return false
 	}
 	home, _ := os.UserHomeDir()
 	if err := os.Setenv("PATH", WithUserBin(path, home)); err != nil {
-		logf("openace: gagal mengatur PATH: %v", err)
+		logf("openace: could not set PATH: %v", err)
 		return false
 	}
 	return true

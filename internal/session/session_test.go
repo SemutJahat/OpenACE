@@ -116,8 +116,8 @@ func TestRingKeepsTail(t *testing.T) {
 func TestMissingBinary(t *testing.T) {
 	m := NewManager(nil)
 	_, err := m.Start(Spec{ID: "x", Dir: t.TempDir(), Launch: agent.Launch{Argv: []string{"openace-no-such-cli"}}})
-	if err == nil || !strings.Contains(err.Error(), "openace-no-such-cli tidak ditemukan di PATH") {
-		t.Fatalf("err = %v, want 'tidak ditemukan di PATH'", err)
+	if err == nil || !strings.Contains(err.Error(), "openace-no-such-cli not found in PATH") {
+		t.Fatalf("err = %v, want 'not found in PATH'", err)
 	}
 	if n := len(m.List()); n != 0 {
 		t.Fatalf("len(List()) = %d, want 0", n)

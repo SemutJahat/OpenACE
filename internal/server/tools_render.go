@@ -76,7 +76,7 @@ type probeResult struct {
 func (s *Server) agentRenderProbe(w http.ResponseWriter, r *http.Request, b agentBody) {
 	var in renderRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	_, p, err := s.agentToolTask(r.Context(), b, "render", "review-rubric", "remotion-composition")
@@ -85,7 +85,7 @@ func (s *Server) agentRenderProbe(w http.ResponseWriter, r *http.Request, b agen
 		return
 	}
 	if strings.TrimSpace(in.In) == "" {
-		s.agentDone(w, badInput{"in wajib diisi"}, nil)
+		s.agentDone(w, badInput{"in is required"}, nil)
 		return
 	}
 	abs, err := inputFile(p, strings.TrimSpace(in.In))
@@ -107,7 +107,7 @@ func (s *Server) agentRenderProbe(w http.ResponseWriter, r *http.Request, b agen
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			s.agentDone(w, err, nil)
 		} else {
-			s.agentDone(w, badInput{"file media tidak bisa dibaca"}, nil)
+			s.agentDone(w, badInput{"the media file could not be read"}, nil)
 		}
 		return
 	}
@@ -133,7 +133,7 @@ func (s *Server) agentRender(w http.ResponseWriter, r *http.Request, b agentBody
 	do func(s *Server, ctx context.Context, t store.Task, p store.Production, in renderRequest) (any, error)) {
 	var in renderRequest
 	if err := json.Unmarshal(b.Raw, &in); err != nil {
-		s.agentDone(w, badInput{"JSON tidak valid"}, nil)
+		s.agentDone(w, badInput{"invalid JSON"}, nil)
 		return
 	}
 	t, p, err := s.agentToolTask(r.Context(), b, "render", anyOf...)
@@ -214,14 +214,14 @@ type stillResult struct {
 
 func (s *Server) renderStill(ctx context.Context, t store.Task, p store.Production, in renderRequest) (any, error) {
 	if strings.TrimSpace(in.Composition) == "" {
-		return nil, badInput{"composition wajib diisi"}
+		return nil, badInput{"composition is required"}
 	}
 	comp, err := renderComposition(in.Composition, "")
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(in.Out) == "" {
-		return nil, badInput{"out wajib diisi"}
+		return nil, badInput{"out is required"}
 	}
 	outAbs, outRel, err := renderOut(p, in.Out, "", ".png")
 	if err != nil {
@@ -232,7 +232,7 @@ func (s *Server) renderStill(ctx context.Context, t store.Task, p store.Producti
 		frame = *in.Frame
 	}
 	if frame < 0 {
-		return nil, badInput{"frame tidak boleh negatif"}
+		return nil, badInput{"frame must not be negative"}
 	}
 	props, err := renderProps(in.Props)
 	if err != nil {
@@ -272,10 +272,10 @@ type framesResult struct {
 func (s *Server) renderFrames(ctx context.Context, t store.Task, p store.Production, in renderRequest) (any, error) {
 	inRel := strings.TrimSpace(in.In)
 	if inRel != "" && strings.TrimSpace(in.Composition) != "" {
-		return nil, badInput{"in dan composition tidak boleh dipakai bersamaan"}
+		return nil, badInput{"in and composition cannot be used together"}
 	}
 	if len(in.At) > 0 && in.Count != nil {
-		return nil, badInput{"at dan count tidak boleh dipakai bersamaan"}
+		return nil, badInput{"at and count cannot be used together"}
 	}
 	count := defaultFrameCount
 	if in.Count != nil {
@@ -285,18 +285,18 @@ func (s *Server) renderFrames(ctx context.Context, t store.Task, p store.Product
 		count = len(in.At)
 	}
 	if count < 1 || count > maxFrameCount {
-		return nil, badInput{"jumlah frame harus 1 sampai 12"}
+		return nil, badInput{"the number of frames must be 1 to 12"}
 	}
 	for _, a := range in.At {
 		if a < 0 || math.IsNaN(a) || math.IsInf(a, 0) {
-			return nil, badInput{"at harus detik yang tidak negatif"}
+			return nil, badInput{"at must be a non-negative number of seconds"}
 		}
 	}
 	var inAbs, comp string
 	var err error
 	if inRel != "" {
 		if strings.ToLower(filepath.Ext(inRel)) != ".mp4" {
-			return nil, badInput{"in harus file .mp4"}
+			return nil, badInput{"in must be an .mp4 file"}
 		}
 		if inAbs, err = inputFile(p, inRel); err != nil {
 			return nil, err
@@ -323,7 +323,7 @@ func (s *Server) renderFrames(ctx context.Context, t store.Task, p store.Product
 		}
 		sheet, err := render.ContactSheet(pngs, int(math.Ceil(math.Sqrt(float64(len(pngs))))))
 		if err != nil {
-			return toolFailed{"contact sheet gagal: " + err.Error()}
+			return toolFailed{"contact sheet failed: " + err.Error()}
 		}
 		if err := s.toolStillCurrent(ctx, t); err != nil {
 			return err
@@ -356,7 +356,7 @@ func videoFrames(ctx context.Context, m *render.Manager, abs string, at []float6
 	}
 	dur := probe.Seconds
 	if dur <= 0 {
-		return nil, nil, toolFailed{"durasi video tidak terbaca"}
+		return nil, nil, toolFailed{"the video duration is unreadable"}
 	}
 	if len(at) == 0 {
 		at = make([]float64, count)
@@ -366,7 +366,7 @@ func videoFrames(ctx context.Context, m *render.Manager, abs string, at []float6
 	}
 	for _, a := range at {
 		if a >= dur {
-			return nil, nil, badInput{fmt.Sprintf("detik %s melewati durasi video (%s detik)", fmtSec(a), fmtSec(dur))}
+			return nil, nil, badInput{fmt.Sprintf("second %s is past the video's duration (%s seconds)", fmtSec(a), fmtSec(dur))}
 		}
 	}
 	pngs, err := m.VideoFrames(ctx, abs, at, filepath.Join(tmp, "frames"))
@@ -393,7 +393,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 		return nil, nil, err
 	}
 	if r.FPS <= 0 || r.DurationInFrames <= 0 || len(r.Files) != 1 {
-		return nil, nil, toolFailed{"render tidak melaporkan fps dan durasi komposisi"}
+		return nil, nil, toolFailed{"the render did not report the composition's fps and duration"}
 	}
 	fps, total := float64(r.FPS), r.DurationInFrames
 	frames := make([]int, count)
@@ -401,7 +401,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 		if len(at) > 0 {
 			frames[i] = int(math.Round(at[i] * fps))
 			if frames[i] >= total {
-				return nil, nil, badInput{fmt.Sprintf("detik %s melewati durasi komposisi (%s detik)", fmtSec(at[i]), fmtSec(float64(total)/fps))}
+				return nil, nil, badInput{fmt.Sprintf("second %s is past the composition's duration (%s seconds)", fmtSec(at[i]), fmtSec(float64(total)/fps))}
 			}
 		} else {
 			frames[i] = total * (2*i + 1) / (2 * count)
@@ -423,7 +423,7 @@ func compositionFrames(ctx context.Context, m *render.Manager, p store.Productio
 		return nil, nil, err
 	}
 	if len(r.Files) != len(frames) {
-		return nil, nil, toolFailed{"render tidak menghasilkan semua frame"}
+		return nil, nil, toolFailed{"the render did not produce all the frames"}
 	}
 	return r.Files, secs, nil
 }
@@ -547,10 +547,10 @@ func engineErr(err error) error {
 // overwriting the Composer's edits) and copies its media into public.
 func prepareRender(m *render.Manager, p store.Production) error {
 	if err := m.PrepareProduction(p.Dir); err != nil {
-		return badInput{"folder remotion produksi tidak bisa disiapkan: " + err.Error()}
+		return badInput{"the production's remotion folder could not be prepared: " + err.Error()}
 	}
 	if err := render.SyncPublic(p.Dir); err != nil {
-		return badInput{"media tidak bisa disalin ke remotion/public: " + err.Error()}
+		return badInput{"media could not be copied to remotion/public: " + err.Error()}
 	}
 	return nil
 }
@@ -601,7 +601,7 @@ func renderComposition(id, def string) (string, error) {
 		id = def
 	}
 	if !compositionRe.MatchString(id) {
-		return "", badInput{"composition harus huruf, angka, atau tanda hubung (maks. 64 karakter)"}
+		return "", badInput{"composition must be letters, digits, or hyphens (max 64 characters)"}
 	}
 	return id, nil
 }
@@ -614,10 +614,10 @@ func renderOut(p store.Production, rel, def, ext string) (string, string, error)
 		rel = def
 	}
 	if slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "..") {
-		return "", "", badInput{"path keluar dari folder produksi"}
+		return "", "", badInput{"path leaves the production folder"}
 	}
 	if strings.ToLower(filepath.Ext(rel)) != ext {
-		return "", "", badInput{"out harus berakhiran " + ext}
+		return "", "", badInput{"out must end in " + ext}
 	}
 	abs, _, err := outputPath(p, rel)
 	if err != nil {
@@ -632,11 +632,11 @@ func renderProps(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, nil
 	}
 	if len(raw) > maxRenderProps {
-		return nil, badInput{"props terlalu besar (maks. 64 KiB)"}
+		return nil, badInput{"props are too large (max 64 KiB)"}
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return nil, badInput{"props harus objek JSON"}
+		return nil, badInput{"props must be a JSON object"}
 	}
 	return raw, nil
 }

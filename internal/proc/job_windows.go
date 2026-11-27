@@ -64,7 +64,7 @@ type Job struct {
 func NewJob() (*Job, error) {
 	h, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return nil, fmt.Errorf("membuat job object: %w", err)
+		return nil, fmt.Errorf("create job object: %w", err)
 	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
 		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
@@ -74,7 +74,7 @@ func NewJob() (*Job, error) {
 	if _, err := windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
 		_ = windows.CloseHandle(h)
-		return nil, fmt.Errorf("mengatur job object: %w", err)
+		return nil, fmt.Errorf("configure job object: %w", err)
 	}
 	return &Job{handle: h}, nil
 }
@@ -83,7 +83,7 @@ func NewJob() (*Job, error) {
 func (j *Job) Assign(p *os.Process) error {
 	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(p.Pid))
 	if err != nil {
-		return fmt.Errorf("membuka proses %d: %w", p.Pid, err)
+		return fmt.Errorf("open process %d: %w", p.Pid, err)
 	}
 	defer windows.CloseHandle(h)
 	return j.AssignHandle(h)
@@ -98,7 +98,7 @@ func (j *Job) AssignHandle(h windows.Handle) error {
 		return os.ErrClosed
 	}
 	if err := windows.AssignProcessToJobObject(j.handle, h); err != nil {
-		return fmt.Errorf("memasukkan proses ke job object: %w", err)
+		return fmt.Errorf("assign process to job object: %w", err)
 	}
 	return nil
 }

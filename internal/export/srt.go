@@ -10,7 +10,7 @@ import (
 )
 
 // ErrBadAlignment marks an unusable alignment.json.
-var ErrBadAlignment = errors.New("alignment tidak sah")
+var ErrBadAlignment = errors.New("invalid alignment")
 
 const (
 	srtMaxRunes = 42
@@ -35,7 +35,7 @@ func SRT(alignmentJSON []byte) ([]byte, error) {
 	var words []alignWord
 	for i, w := range a.Words {
 		if math.IsNaN(w.Start) || math.IsNaN(w.End) || w.Start < 0 || w.End < 0 || w.End < w.Start {
-			return nil, fmt.Errorf("%w: kata %d", ErrBadAlignment, i+1)
+			return nil, fmt.Errorf("%w: word %d", ErrBadAlignment, i+1)
 		}
 		w.Text = strings.TrimSpace(w.Text)
 		if w.Text != "" {

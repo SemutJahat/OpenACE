@@ -123,7 +123,7 @@ func TestReviseBrokenCopy400(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := e.do(t, "POST", "/api/tasks/"+review+"/revise", nil)
-	if code != http.StatusBadRequest || !strings.Contains(string(body), "review tidak bisa dibaca") {
+	if code != http.StatusBadRequest || !strings.Contains(string(body), "review can't be read") {
 		t.Fatalf("broken copy: %d %s", code, body)
 	}
 	if tk := e.task(t, review); tk["pendingReview"] != "reviews/round-1.json" || tk["status"] != "needs_you" {

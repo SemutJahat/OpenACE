@@ -126,7 +126,7 @@ func TestRolesTeamsSkillsRoutes(t *testing.T) {
 	code, body = e.do(t, "PUT", "/api/teams/tim-salah", map[string]any{"name": "X", "contentType": "video",
 		"stages": []map[string]any{{"id": "a", "role": "researcher"}}, "imageEngines": map[string]string{"researcher": "hantu"}})
 	wantCode(t, "unknown image engine", code, body, 400)
-	if !strings.Contains(string(body), "mesin gambar untuk peran researcher tidak dikenal: hantu") {
+	if !strings.Contains(string(body), "unknown image engine for role researcher: hantu") {
 		t.Fatalf("unknown image engine: %s", body)
 	}
 	// builtin comes from the store, never from the client.
@@ -279,7 +279,7 @@ func TestCreateProductionUsesTeamDefaults(t *testing.T) {
 	// The team's empty scriptwriter must come from the request.
 	code, body = create(nil)
 	wantCode(t, "missing profile", code, body, 400)
-	if !strings.Contains(string(body), "peran scriptwriter belum punya profil") {
+	if !strings.Contains(string(body), "role scriptwriter has no profile yet") {
 		t.Fatalf("missing profile message: %s", body)
 	}
 	code, body = create(map[string]any{"teamId": "tidak-ada", "roles": map[string]string{"researcher": pa, "scriptwriter": pa}})
@@ -287,7 +287,7 @@ func TestCreateProductionUsesTeamDefaults(t *testing.T) {
 
 	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "imageEngine": "codex-cli"})
 	wantCode(t, "unknown image engine", code, body, 400)
-	if !strings.Contains(string(body), "mesin gambar tidak dikenal: codex-cli") {
+	if !strings.Contains(string(body), "unknown image engine: codex-cli") {
 		t.Fatalf("unknown image engine: %s", body)
 	}
 	if err := e.st.SeedImageEngines(context.Background(), image.Builtins()); err != nil {
@@ -338,7 +338,7 @@ func TestCreateProductionUsesTeamDefaults(t *testing.T) {
 		t.Fatalf("lockAssets got %v with %d tasks", gotIDs, tasksThen)
 	}
 	lockAssets = func(*Server, context.Context, store.Production, []string) error {
-		return badInput{"aset tidak ditemukan: zz"}
+		return badInput{"asset not found: zz"}
 	}
 	code, body = create(map[string]any{"roles": map[string]string{"scriptwriter": pb}, "assetIds": []string{"a1"}})
 	wantCode(t, "create when locking fails", code, body, 400)
@@ -364,7 +364,7 @@ func TestSkillShowOnlyOwnRole(t *testing.T) {
 	}
 	for _, action := range []string{"skill-show", "skill-path"} {
 		code, out = call(action, "narration-tts")
-		if code != http.StatusForbidden || !strings.Contains(out, "peran ini tidak boleh memakai skill narration-tts") {
+		if code != http.StatusForbidden || !strings.Contains(out, "this role may not use skill narration-tts") {
 			t.Fatalf("%s of another role's skill: %d %s, want 403", action, code, out)
 		}
 		code, out = call(action, "")

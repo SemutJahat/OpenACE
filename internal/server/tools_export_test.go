@@ -93,7 +93,7 @@ func TestExportPackRegistersArtifacts(t *testing.T) {
 	if r.Platform != "youtube-shorts" || r.Seconds != 12.5 || !r.SRT || r.PackedAt == "" || !slices.Equal(r.names(), want) {
 		t.Fatalf("manifest %s", body)
 	}
-	if !slices.Equal(r.Warnings, []string{"slide diabaikan untuk youtube-shorts"}) {
+	if !slices.Equal(r.Warnings, []string{"slides are ignored for youtube-shorts"}) {
 		t.Fatalf("warnings %q", r.Warnings)
 	}
 	pkg := filepath.Join(it.dir, "export", "youtube-shorts")
@@ -123,7 +123,7 @@ func TestExportPackForbidden(t *testing.T) {
 	writeProdFile(t, it.dir, "renders/video.mp4", "x")
 	writeProdFile(t, it.dir, "export/youtube-shorts/post.json", exportPost)
 	code, r, body := e.exportPack(t, it, map[string]any{"platform": "youtube-shorts"})
-	if code != http.StatusForbidden || r.Error != "peran ini tidak boleh memakai export" {
+	if code != http.StatusForbidden || r.Error != "this role may not use export" {
 		t.Fatalf("forbidden: %d %s", code, body)
 	}
 	if got := dirNames(t, filepath.Join(it.dir, "export", "youtube-shorts")); !slices.Equal(got, []string{"post.json"}) {
@@ -137,13 +137,13 @@ func TestExportPackBadPost(t *testing.T) {
 	pkg := filepath.Join(it.dir, "export", "youtube-shorts")
 
 	code, r, body := e.exportPack(t, it, map[string]any{"platform": "youtube-shorts"})
-	if code != http.StatusBadRequest || r.Error != "post.json belum ada: export/youtube-shorts/post.json" {
+	if code != http.StatusBadRequest || r.Error != "post.json does not exist yet: export/youtube-shorts/post.json" {
 		t.Fatalf("missing post: %d %s", code, body)
 	}
 
 	for post, msg := range map[string]string{
-		`{"title":"` + strings.Repeat("a", 140) + `","description":"d","tags":[]}`: "post.json tidak sah: title lebih dari 100 karakter",
-		`{"titel":"Lebah","description":"d","tags":[]}`:                            "post.json tidak sah: ",
+		`{"title":"` + strings.Repeat("a", 140) + `","description":"d","tags":[]}`: "post.json is invalid: title is longer than 100 characters",
+		`{"titel":"Lebah","description":"d","tags":[]}`:                            "post.json is invalid: ",
 	} {
 		writeProdFile(t, it.dir, "export/youtube-shorts/post.json", post)
 		code, r, body := e.exportPack(t, it, map[string]any{"platform": "youtube-shorts"})
@@ -170,7 +170,7 @@ func TestExportPackUnknownPlatform(t *testing.T) {
 	writeProdFile(t, it.dir, "renders/video.mp4", "x")
 	for _, id := range []string{"youtube", "../youtube-shorts", ""} {
 		code, r, body := e.exportPack(t, it, map[string]any{"platform": id})
-		if code != http.StatusBadRequest || r.Error != "platform tidak dikenal: "+id {
+		if code != http.StatusBadRequest || r.Error != "unknown platform: "+id {
 			t.Fatalf("%q: %d %s", id, code, body)
 		}
 	}
@@ -252,7 +252,7 @@ func TestExportPackProbeFails(t *testing.T) {
 	} {
 		writeScript(t, bin, script)
 		code, r, body := e.exportPack(t, it, map[string]any{"platform": "youtube-shorts"})
-		if code != http.StatusBadRequest || r.Error != "file media tidak bisa dibaca" {
+		if code != http.StatusBadRequest || r.Error != "the media file could not be read" {
 			t.Fatalf("probe: %d %s", code, body)
 		}
 	}
@@ -269,7 +269,7 @@ func TestExportPackNoAlignment(t *testing.T) {
 	if code != http.StatusOK || r.SRT || slices.Contains(r.names(), "subtitles.srt") {
 		t.Fatalf("pack: %d %s", code, body)
 	}
-	if !slices.Equal(r.Warnings, []string{"alignment tidak ada, subtitles.srt tidak dibuat"}) {
+	if !slices.Equal(r.Warnings, []string{"no alignment, subtitles.srt was not created"}) {
 		t.Fatalf("warnings %q", r.Warnings)
 	}
 }
@@ -292,7 +292,7 @@ func TestExportPackNeedsRemotionOnlyForVideo(t *testing.T) {
 
 		writeProdFile(t, it.dir, "renders/video.mp4", "x")
 		code, r, body = e.exportPack(t, it, map[string]any{"platform": "instagram"})
-		if code != http.StatusConflict || !strings.Contains(r.Error, "Remotion belum disiapkan") {
+		if code != http.StatusConflict || !strings.Contains(r.Error, "Remotion is not set up") {
 			t.Fatalf("video without Remotion: %d %s", code, body)
 		}
 	}
@@ -322,9 +322,9 @@ func TestExportPackExplicitMedia(t *testing.T) {
 		fields map[string]any
 		msg    string
 	}{
-		{map[string]any{"video": "renders/none.mp4"}, "file tidak ada: renders/none.mp4"},
+		{map[string]any{"video": "renders/none.mp4"}, "file does not exist: renders/none.mp4"},
 		{map[string]any{"video": "../x.mp4"}, ""},
-		{map[string]any{"slides": "nothing/*.png"}, "tidak ada slide yang cocok: nothing/*.png"},
+		{map[string]any{"slides": "nothing/*.png"}, "no slides match: nothing/*.png"},
 		{map[string]any{"slides": "../*.png"}, ""},
 		{map[string]any{"slides": "carousel/*.png"}, ""},
 		{map[string]any{"slides": "carousel/[.png"}, ""},
@@ -339,7 +339,7 @@ func TestExportPackExplicitMedia(t *testing.T) {
 	// An alignment named but missing is refused for youtube-shorts.
 	writeProdFile(t, it.dir, "export/youtube-shorts/post.json", exportPost)
 	code, r, body = e.exportPack(t, it, map[string]any{"platform": "youtube-shorts", "video": "renders/alt.mp4", "alignment": "audio/none.json"})
-	if code != http.StatusBadRequest || r.Error != "file tidak ada: audio/none.json" {
+	if code != http.StatusBadRequest || r.Error != "file does not exist: audio/none.json" {
 		t.Fatalf("alignment: %d %s", code, body)
 	}
 }

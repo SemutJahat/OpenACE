@@ -41,7 +41,7 @@ func Tokenize(s string) ([]string, error) {
 				j++
 			}
 			if j == len(rs) {
-				return nil, errors.New("tanda kutip tunggal tidak ditutup")
+				return nil, errors.New("unclosed single quote")
 			}
 			i = j
 		case c == '"':
@@ -57,12 +57,12 @@ func Tokenize(s string) ([]string, error) {
 				cur.WriteRune(rs[j])
 			}
 			if j >= len(rs) {
-				return nil, errors.New("tanda kutip ganda tidak ditutup")
+				return nil, errors.New("unclosed double quote")
 			}
 			i = j
 		case c == '\\':
 			if i+1 == len(rs) {
-				return nil, errors.New("garis miring terbalik di akhir perintah")
+				return nil, errors.New("trailing backslash at the end of the command")
 			}
 			inWord = true
 			i++
@@ -92,11 +92,11 @@ func CheckTemplate(tpl string) error {
 		return err
 	}
 	if len(toks) == 0 {
-		return errors.New("perintah kosong")
+		return errors.New("empty command")
 	}
 	for _, p := range placeholders {
 		if strings.Contains(toks[0], p) {
-			return errors.New("program tidak boleh berupa placeholder")
+			return errors.New("the program cannot be a placeholder")
 		}
 	}
 	return nil
@@ -113,7 +113,7 @@ func Expand(tpl string, req Request) ([]string, error) {
 	for _, t := range toks {
 		for _, v := range []struct{ name, value string }{{"prompt", req.Prompt}, {"out", req.Out}, {"dir", req.Dir}} {
 			if strings.HasPrefix(t, "{"+v.name+"}") && strings.HasPrefix(v.value, "-") {
-				return nil, InputError{v.name + ` tidak boleh diawali "-"`}
+				return nil, InputError{v.name + ` cannot start with "-"`}
 			}
 		}
 	}
@@ -153,7 +153,7 @@ func (c CLI) Generate(ctx context.Context, req Request) (Result, error) {
 		return Result{}, in
 	}
 	if err != nil {
-		return Result{}, ProviderError{"template perintah mesin gambar tidak valid: " + err.Error()}
+		return Result{}, ProviderError{"invalid image engine command template: " + err.Error()}
 	}
 	// Output goes to a file, not a pipe: a child left running cannot keep
 	// Wait from returning.
@@ -181,9 +181,9 @@ func (c CLI) Generate(ctx context.Context, req Request) (Result, error) {
 	}
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			return Result{}, ProviderError{"perintah mesin gambar tidak ditemukan: " + argv[0]}
+			return Result{}, ProviderError{"image engine command not found: " + argv[0]}
 		}
-		msg := fmt.Sprintf("mesin gambar gagal (%v)", err)
+		msg := fmt.Sprintf("image engine failed (%v)", err)
 		if t := truncate(lastLines(readTail(logf)), 200); t != "" {
 			msg += ": " + t
 		}

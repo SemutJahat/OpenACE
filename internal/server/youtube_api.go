@@ -32,13 +32,13 @@ const (
 	ytChannelIDKey   = "youtube.channelId"
 	ytPlatform       = "youtube-shorts"
 
-	errYTDisabled      = "YouTube tidak aktif"
-	errYTNoClient      = "isi OAuth client YouTube dulu"
-	errYTNotConnected  = "YouTube belum tersambung di halaman Agent"
-	errYTRevoked       = "Sambungan YouTube kedaluwarsa atau dicabut; sambungkan ulang di halaman Agent"
-	errYTBadState      = "state tidak dikenal atau kedaluwarsa"
-	errYTInterrupted   = "server berhenti saat mengunggah"
-	errYTNoUploadScope = "Izin unggah YouTube tidak diberikan. Sambungkan ulang dan centang izin untuk mengelola video YouTube."
+	errYTDisabled      = "YouTube is not enabled"
+	errYTNoClient      = "set the YouTube OAuth client first"
+	errYTNotConnected  = "YouTube is not connected on the Agents page"
+	errYTRevoked       = "The YouTube connection expired or was revoked; reconnect it on the Agents page"
+	errYTBadState      = "unknown or expired state"
+	errYTInterrupted   = "the server stopped during the upload"
+	errYTNoUploadScope = "YouTube upload permission was not granted. Reconnect and check the permission to manage YouTube videos."
 	ytClientSuffix     = ".apps.googleusercontent.com"
 	ytCategory         = "22"     // People & Blogs
 	maxPackageText     = 64 << 10 // each packaged text file read for an upload
@@ -177,7 +177,7 @@ func (s *Server) needYouTube(w http.ResponseWriter) bool {
 func scrub(msg string, secrets ...string) string {
 	for _, s := range secrets {
 		if s != "" {
-			msg = strings.ReplaceAll(msg, s, "[disembunyikan]")
+			msg = strings.ReplaceAll(msg, s, "[hidden]")
 		}
 	}
 	return msg
@@ -195,10 +195,10 @@ func (s *Server) openSealed(ctx context.Context, provider string, v any) (bool, 
 	}
 	plain, err := s.cfg.Secrets.Open(sealed)
 	if err != nil {
-		return false, fmt.Errorf("kredensial %s tidak bisa dibuka", provider)
+		return false, fmt.Errorf("%s credentials could not be opened", provider)
 	}
 	if err := json.Unmarshal(plain, v); err != nil {
-		return false, fmt.Errorf("kredensial %s rusak", provider)
+		return false, fmt.Errorf("%s credentials are corrupt", provider)
 	}
 	return true, nil
 }
@@ -261,7 +261,7 @@ func (s *Server) clearYTTokenIf(ctx context.Context, refresh string) {
 		return
 	}
 	if err := s.clearYTConnection(ctx); err != nil {
-		log.Printf("openace: hapus sambungan YouTube: %v", err)
+		log.Printf("openace: delete YouTube connection: %v", err)
 	}
 }
 
@@ -294,7 +294,7 @@ func (s *Server) youtubeStatus(ctx context.Context) (youtubeStatusJSON, error) {
 func (s *Server) publishYouTubeStatus(ctx context.Context) {
 	st, err := s.youtubeStatus(ctx)
 	if err != nil {
-		log.Printf("openace: status YouTube: %v", err)
+		log.Printf("openace: YouTube status: %v", err)
 		return
 	}
 	s.events.publish("youtube", st)
@@ -306,8 +306,8 @@ func (s *Server) getYouTube(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.youtubeStatus(r.Context())
 	if err != nil {
-		log.Printf("openace: status YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca status YouTube")
+		log.Printf("openace: YouTube status: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the YouTube status")
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
@@ -325,13 +325,13 @@ func (s *Server) putYouTubeClient(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case body.ClientID == "" || body.ClientSecret == "":
-		writeError(w, http.StatusBadRequest, "clientId dan clientSecret wajib diisi")
+		writeError(w, http.StatusBadRequest, "clientId and clientSecret are required")
 		return
 	case strings.TrimSpace(body.ClientID) != body.ClientID || strings.TrimSpace(body.ClientSecret) != body.ClientSecret:
-		writeError(w, http.StatusBadRequest, "clientId dan clientSecret tidak boleh diawali atau diakhiri spasi")
+		writeError(w, http.StatusBadRequest, "clientId and clientSecret must not start or end with a space")
 		return
 	case !strings.HasSuffix(body.ClientID, ytClientSuffix) || body.ClientID == ytClientSuffix:
-		writeError(w, http.StatusBadRequest, "clientId harus berakhiran "+ytClientSuffix)
+		writeError(w, http.StatusBadRequest, "clientId must end with "+ytClientSuffix)
 		return
 	}
 	ctx := r.Context()
@@ -340,8 +340,8 @@ func (s *Server) putYouTubeClient(w http.ResponseWriter, r *http.Request) {
 		err = s.clearYTConnection(ctx)
 	}
 	if err != nil {
-		log.Printf("openace: simpan OAuth client YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal menyimpan OAuth client YouTube")
+		log.Printf("openace: save YouTube OAuth client: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not save the YouTube OAuth client")
 		return
 	}
 	s.publishYouTubeStatus(ctx)
@@ -358,8 +358,8 @@ func (s *Server) deleteYouTubeClient(w http.ResponseWriter, r *http.Request) {
 		err = s.clearYTConnection(ctx)
 	}
 	if err != nil {
-		log.Printf("openace: hapus OAuth client YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal menghapus OAuth client YouTube")
+		log.Printf("openace: delete YouTube OAuth client: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not delete the YouTube OAuth client")
 		return
 	}
 	s.publishYouTubeStatus(ctx)
@@ -392,8 +392,8 @@ func (s *Server) connectYouTube(w http.ResponseWriter, r *http.Request) {
 	}
 	app, ok, err := s.ytApp(r.Context())
 	if err != nil {
-		log.Printf("openace: baca OAuth client YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca OAuth client YouTube")
+		log.Printf("openace: read YouTube OAuth client: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the YouTube OAuth client")
 		return
 	}
 	if !ok {
@@ -406,7 +406,7 @@ func (s *Server) connectYouTube(w http.ResponseWriter, r *http.Request) {
 		state, err = youtube.NewState()
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "gagal membuat state OAuth")
+		writeError(w, http.StatusInternalServerError, "could not create the OAuth state")
 		return
 	}
 	redirect := callbackURL(r.Host)
@@ -424,7 +424,7 @@ func callbackPage(w http.ResponseWriter, code int, msg string) {
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	w.WriteHeader(code)
 	fmt.Fprintf(w, `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><title>OpenACE · YouTube</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>OpenACE · YouTube</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1rem">
 <p>%s</p>
 </body></html>
@@ -443,7 +443,7 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	st, fresh := s.oauth.take(q.Get("state")) // spent whatever happens next
 	if e := q.Get("error"); e != "" {
-		callbackPage(w, http.StatusBadRequest, "Google menolak: "+e)
+		callbackPage(w, http.StatusBadRequest, "Google refused: "+e)
 		return
 	}
 	if !fresh {
@@ -452,27 +452,27 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	code := q.Get("code")
 	if code == "" {
-		callbackPage(w, http.StatusBadRequest, "Google tidak mengirim kode otorisasi")
+		callbackPage(w, http.StatusBadRequest, "Google did not send an authorization code")
 		return
 	}
 	fail := func(msg string, secrets ...string) {
 		msg = scrub(msg, append(secrets, code, st.verifier)...)
-		log.Printf("openace: sambungkan YouTube: %s", msg)
+		log.Printf("openace: connect YouTube: %s", msg)
 		callbackPage(w, http.StatusBadRequest, msg)
 	}
 	app, ok, err := s.ytApp(ctx)
 	if err != nil || !ok || app.ClientID != st.clientID {
-		fail("OAuth client YouTube berubah atau dihapus; ulangi Sambungkan di halaman Agent")
+		fail("The YouTube OAuth client changed or was deleted; click Connect again on the Agents page")
 		return
 	}
 	yt := s.cfg.YouTube
 	refresh, access, scope, err := yt.Exchange(ctx, app, code, st.verifier, st.redirect)
 	if errors.Is(err, youtube.ErrRevoked) {
-		fail("Google menolak kode otorisasi (kedaluwarsa atau sudah dipakai); ulangi Sambungkan di halaman Agent")
+		fail("Google rejected the authorization code (expired or already used); click Connect again on the Agents page")
 		return
 	}
 	if err != nil {
-		fail("gagal menukar kode otorisasi: "+err.Error(), app.ClientSecret)
+		fail("could not exchange the authorization code: "+err.Error(), app.ClientSecret)
 		return
 	}
 	if !slices.Contains(strings.Fields(scope), youtube.UploadScope) {
@@ -481,7 +481,7 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 		if refresh != "" {
 			rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			if err := yt.Revoke(rctx, refresh); err != nil {
-				log.Printf("openace: cabut token YouTube (diabaikan): %s", scrub(err.Error(), refresh, access, app.ClientSecret))
+				log.Printf("openace: revoke YouTube token (ignored): %s", scrub(err.Error(), refresh, access, app.ClientSecret))
 			}
 			cancel()
 		}
@@ -490,7 +490,7 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	id, title, err := yt.Channel(ctx, access)
 	if err != nil {
-		fail("gagal membaca kanal YouTube: "+err.Error(), app.ClientSecret, refresh, access)
+		fail("could not read the YouTube channel: "+err.Error(), app.ClientSecret, refresh, access)
 		return
 	}
 	err = s.putSealed(ctx, ytTokenProvider, ytTokenJSON{RefreshToken: refresh, Scope: scope})
@@ -501,12 +501,12 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 		err = s.cfg.Store.PutSetting(ctx, ytChannelIDKey, id)
 	}
 	if err != nil {
-		log.Printf("openace: simpan sambungan YouTube: %s", scrub(err.Error(), refresh, access))
-		callbackPage(w, http.StatusInternalServerError, "gagal menyimpan sambungan YouTube")
+		log.Printf("openace: save YouTube connection: %s", scrub(err.Error(), refresh, access))
+		callbackPage(w, http.StatusInternalServerError, "could not save the YouTube connection")
 		return
 	}
 	s.publishYouTubeStatus(ctx)
-	callbackPage(w, http.StatusOK, "YouTube tersambung ke kanal "+title+". Tab ini boleh ditutup.")
+	callbackPage(w, http.StatusOK, "YouTube connected to channel "+title+". You can close this tab.")
 }
 
 // disconnectYouTube revokes the token at Google, best effort (Google answers
@@ -519,18 +519,18 @@ func (s *Server) disconnectYouTube(w http.ResponseWriter, r *http.Request) {
 	var tok ytTokenJSON
 	ok, err := s.openSealed(ctx, ytTokenProvider, &tok)
 	if err != nil {
-		log.Printf("openace: baca token YouTube: %v", err)
+		log.Printf("openace: read YouTube token: %v", err)
 	}
 	if ok && tok.RefreshToken != "" {
 		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		if err := s.cfg.YouTube.Revoke(rctx, tok.RefreshToken); err != nil {
-			log.Printf("openace: cabut token YouTube (diabaikan): %s", scrub(err.Error(), tok.RefreshToken))
+			log.Printf("openace: revoke YouTube token (ignored): %s", scrub(err.Error(), tok.RefreshToken))
 		}
 		cancel()
 	}
 	if err := s.clearYTConnection(ctx); err != nil {
-		log.Printf("openace: hapus sambungan YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal memutus sambungan YouTube")
+		log.Printf("openace: delete YouTube connection: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not disconnect YouTube")
 		return
 	}
 	s.publishYouTubeStatus(ctx)
@@ -614,20 +614,20 @@ func readPackageText(pkg *os.Root, name string) (string, error) {
 		return "", err
 	}
 	if len(data) > maxPackageText {
-		return "", fmt.Errorf("%w: %s lebih dari 64 KiB", errBadYTPackage, name)
+		return "", fmt.Errorf("%w: %s is larger than 64 KiB", errBadYTPackage, name)
 	}
 	if !utf8.Valid(data) {
-		return "", fmt.Errorf("%w: %s bukan UTF-8", errBadYTPackage, name)
+		return "", fmt.Errorf("%w: %s is not UTF-8", errBadYTPackage, name)
 	}
 	return string(data), nil
 }
 
 var (
-	errIncompleteYTPackage = errors.New("paket youtube-shorts belum lengkap")
-	errBadYTPackage        = errors.New("paket youtube-shorts tidak sah")
+	errIncompleteYTPackage = errors.New("the youtube-shorts package is incomplete")
+	errBadYTPackage        = errors.New("the youtube-shorts package is invalid")
 )
 
-var errNoYTPackage = errors.New("paket youtube-shorts belum ada")
+var errNoYTPackage = errors.New("the youtube-shorts package does not exist yet")
 
 // uploadYouTube starts uploading the production's youtube-shorts package to
 // the connected channel: 202 with the queued upload. The upload runs in the
@@ -645,7 +645,7 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Privacy != "private" && body.Privacy != "unlisted" {
-		writeError(w, http.StatusBadRequest, "privacy harus private atau unlisted")
+		writeError(w, http.StatusBadRequest, "privacy must be private or unlisted")
 		return
 	}
 	p, ok := s.productionForExport(w, r)
@@ -655,8 +655,8 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	app, refresh, connected, err := s.ytConnection(ctx)
 	if err != nil {
-		log.Printf("openace: baca sambungan YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca sambungan YouTube")
+		log.Printf("openace: read YouTube connection: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the YouTube connection")
 		return
 	}
 	if !connected {
@@ -672,8 +672,8 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
-		log.Printf("openace: baca paket youtube-shorts: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal membaca paket youtube-shorts")
+		log.Printf("openace: read youtube-shorts package: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the youtube-shorts package")
 		return
 	}
 	v := youtube.Video{Title: post.Title, Description: post.Description, Tags: post.Tags, CategoryID: ytCategory,
@@ -693,8 +693,8 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, store.ErrUploadActive.Error())
 			return
 		}
-		log.Printf("openace: catat unggahan YouTube: %v", err)
-		writeError(w, http.StatusInternalServerError, "gagal mencatat unggahan YouTube")
+		log.Printf("openace: record YouTube upload: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not record the YouTube upload")
 		return
 	}
 	s.events.publish("youtubeUpload", toYTUploadJSON(u))
@@ -718,7 +718,7 @@ func (s *Server) runUpload(u store.YouTubeUpload, app youtube.App, refresh, dir,
 		defer cancel()
 		nu, err := s.cfg.Store.UpdateYouTubeUpload(ctx, id, fn)
 		if err != nil {
-			log.Printf("openace: simpan unggahan YouTube %s: %v", id, err)
+			log.Printf("openace: save YouTube upload %s: %v", id, err)
 			return
 		}
 		u = nu
@@ -783,7 +783,7 @@ func (s *Server) runUpload(u store.YouTubeUpload, app youtube.App, refresh, dir,
 	default:
 		msg = scrub(err.Error(), append(accessTokens, refresh, app.ClientSecret)...)
 	}
-	log.Printf("openace: unggahan YouTube %s gagal: %s", id, msg)
+	log.Printf("openace: YouTube upload %s failed: %s", id, msg)
 	update(func(x *store.YouTubeUpload) {
 		x.Status, x.Error = "failed", msg
 		if sent > x.BytesSent {

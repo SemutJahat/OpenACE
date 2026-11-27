@@ -15,7 +15,7 @@ type wavInfo struct {
 	data     []byte
 }
 
-var errBadWAV = errors.New("WAV tidak valid")
+var errBadWAV = errors.New("invalid WAV")
 
 func parseWAV(b []byte) (wavInfo, error) {
 	if len(b) < 12 || string(b[0:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
@@ -90,7 +90,7 @@ func WAVDuration(b []byte) (float64, error) {
 // must share sample rate, channels and bits. One part is returned as is.
 func joinWAV(parts [][]byte) ([]byte, error) {
 	if len(parts) == 0 {
-		return nil, errors.New("tidak ada WAV untuk digabung")
+		return nil, errors.New("no WAV files to join")
 	}
 	infos := make([]wavInfo, len(parts))
 	for i, p := range parts {
@@ -101,7 +101,7 @@ func joinWAV(parts [][]byte) ([]byte, error) {
 		infos[i] = w
 		f := infos[0]
 		if w.rate != f.rate || w.channels != f.channels || w.bits != f.bits {
-			return nil, fmt.Errorf("format WAV berbeda: %d Hz/%d ch/%d bit dan %d Hz/%d ch/%d bit",
+			return nil, fmt.Errorf("WAV formats differ: %d Hz/%d ch/%d bit and %d Hz/%d ch/%d bit",
 				f.rate, f.channels, f.bits, w.rate, w.channels, w.bits)
 		}
 	}

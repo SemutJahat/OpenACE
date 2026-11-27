@@ -63,7 +63,7 @@ func TestAllowedURL(t *testing.T) {
 			t.Errorf("AllowedURL(%q) = %q, want error", in, got)
 			continue
 		}
-		if err.Error() != "tautan harus dari YouTube, TikTok, atau Instagram" {
+		if err.Error() != "links must be from YouTube, TikTok, or Instagram" {
 			t.Errorf("AllowedURL(%q) error = %q", in, err)
 		}
 	}

@@ -98,7 +98,7 @@ func TestBatchQuoteNeutralisesCmdSyntax(t *testing.T) {
 func TestCheckBatchArgsRefusesNewline(t *testing.T) {
 	for _, bad := range []string{"line1\nline2", "a\rb", "a\x00b"} {
 		err := checkBatchArgs(`C:\x\tool.bat`, []string{"tool", "ok", bad})
-		if err == nil || !strings.Contains(err.Error(), "tidak bisa menerimanya dengan aman") {
+		if err == nil || !strings.Contains(err.Error(), "cannot take it safely") {
 			t.Errorf("checkBatchArgs(%q) = %v, want refusal", bad, err)
 		}
 	}

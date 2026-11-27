@@ -205,11 +205,11 @@ func TestPutValidates(t *testing.T) {
 	lib, _ := openTmp(t)
 	good := "---\nname: abc\ndescription: \"ok\"\n---\nx"
 	cases := map[string][2]string{
-		"nama salah":        {"Bad Name", good},
-		"tanpa frontmatter": {"abc", "tidak ada"},
-		"tanpa deskripsi":   {"abc", "---\nname: abc\n---\nx"},
-		"nama beda":         {"abc", "---\nname: lain\ndescription: d\n---\nx"},
-		"tak tertutup":      {"abc", "---\nname: abc\ndescription: d\n"},
+		"bad name":       {"Bad Name", good},
+		"no frontmatter": {"abc", "no frontmatter here"},
+		"no description": {"abc", "---\nname: abc\n---\nx"},
+		"name mismatch":  {"abc", "---\nname: other\ndescription: d\n---\nx"},
+		"unclosed":       {"abc", "---\nname: abc\ndescription: d\n"},
 	}
 	for label, c := range cases {
 		if err := lib.Put(c[0], c[1]); !errors.Is(err, ErrInvalid) {
@@ -269,7 +269,7 @@ func TestImportRejectsSymlinkAndDuplicate(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "dengan-link")); !os.IsNotExist(err) {
-		t.Fatal("folder tidak boleh tersisa")
+		t.Fatal("the folder must not remain")
 	}
 	src2 := t.TempDir()
 	writeSkill(t, src2, "research-sources")
@@ -319,14 +319,14 @@ func TestResetRestoresBuiltin(t *testing.T) {
 	lib.Put("platform-specs", "---\nname: platform-specs\ndescription: x\n---\nubah")
 	s, _, _ := lib.Get("platform-specs")
 	if !s.Edited {
-		t.Fatal("harus Edited")
+		t.Fatal("must be Edited")
 	}
 	if err := lib.Reset("platform-specs"); err != nil {
 		t.Fatal(err)
 	}
 	s, content, _ := lib.Get("platform-specs")
 	if s.Edited || content != orig {
-		t.Fatal("tidak kembali")
+		t.Fatal("was not restored")
 	}
 	if err := lib.Reset("tidak-ada"); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
@@ -350,7 +350,7 @@ func TestBuiltinsAllParse(t *testing.T) {
 			lo, hi = 40, 90
 		}
 		if n < lo || n > hi {
-			t.Errorf("%s: %d baris", s.Name, n)
+			t.Errorf("%s: %d lines", s.Name, n)
 		}
 	}
 	for _, name := range []string{"character-sheet", "visual-style"} {
@@ -407,10 +407,10 @@ func TestContentBlueprintSkill(t *testing.T) {
 		}
 	}
 	if n := strings.Count(c, "\n") + 1; n < 40 || n > 90 {
-		t.Errorf("skill %d baris, harus 40-90", n)
+		t.Errorf("skill is %d lines, must be 40-90", n)
 	}
 	if strings.Contains(c, "Jangan menyalin naskah") {
-		t.Error("larangan lama masih ada")
+		t.Error("old prohibition is still there")
 	}
 }
 
@@ -430,7 +430,7 @@ func TestOldReviewRubricRefreshed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(oldBuiltinSkills["review-rubric"], sha256Hex(old)) {
-		t.Fatal("review-rubric lama tidak terdaftar")
+		t.Fatal("old review-rubric is not registered")
 	}
 	_, root := openTmp(t)
 	md := filepath.Join(root, "review-rubric", "SKILL.md")
@@ -455,7 +455,7 @@ func TestOldPlatformSpecsRefreshed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(oldBuiltinSkills["platform-specs"], sha256Hex(old)) {
-		t.Fatal("platform-specs lama tidak terdaftar")
+		t.Fatal("old platform-specs is not registered")
 	}
 	_, root := openTmp(t)
 	md := filepath.Join(root, "platform-specs", "SKILL.md")
@@ -481,7 +481,7 @@ func TestOldNarrationTTSRefreshed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(oldBuiltinSkills["narration-tts"], sha256Hex(old)) {
-		t.Fatal("narration-tts lama tidak terdaftar")
+		t.Fatal("old narration-tts is not registered")
 	}
 	_, root := openTmp(t)
 	md := filepath.Join(root, "narration-tts", "SKILL.md")
@@ -512,7 +512,7 @@ func TestContentPlanningSkill(t *testing.T) {
 		t.Errorf("isi skill kurang: %q", s.Description)
 	}
 	if strings.Contains(c, `openace fetch`) {
-		t.Error("skill tidak boleh menyuruh memakai fetch (diblokir untuk peran ini)")
+		t.Error("the skill must not tell the role to use fetch (blocked for this role)")
 	}
 }
 
@@ -541,7 +541,7 @@ func TestNewSkillsContent(t *testing.T) {
 	}
 	_, tn, _ := lib.Get("title-narration")
 	if !strings.Contains(tn, `"url"`) || strings.Contains(tn, `{"sources"`) {
-		t.Error("title-narration: sources.json harus larik berisi title, site, url")
+		t.Error("title-narration: sources.json must be an array of title, site, url")
 	}
 	_, c, _ := lib.Get("motion-animation")
 	if !strings.Contains(c, "Root.tsx") || !strings.Contains(c, "jangan disunting") {
@@ -560,12 +560,12 @@ func TestAudioLengthNeverJudged(t *testing.T) {
 		}
 		for _, s := range absent {
 			if strings.Contains(c, s) {
-				t.Errorf("%s masih memuat %q", name, s)
+				t.Errorf("%s still contains %q", name, s)
 			}
 		}
 		for _, s := range present {
 			if !strings.Contains(c, s) {
-				t.Errorf("%s tidak memuat %q", name, s)
+				t.Errorf("%s does not contain %q", name, s)
 			}
 		}
 	}
@@ -581,7 +581,7 @@ func TestBuiltinSkillsAreShellNeutral(t *testing.T) {
 			t.Fatal(err)
 		}
 		if strings.Contains(c, "$OPENACE_BIN") {
-			t.Errorf("%s memuat $OPENACE_BIN", name)
+			t.Errorf("%s contains $OPENACE_BIN", name)
 		}
 	}
 }

@@ -24,7 +24,7 @@ var stopGrace = 3 * time.Second
 // for it with its lock held.
 var injectTimeout = 2 * time.Second
 
-var errNoInput = errors.New("sesi tidak menerima input")
+var errNoInput = errors.New("session does not accept input")
 
 // submitDelay separates a typed line from its closing Enter. Written in one
 // burst, a long line reads as a paste to Claude Code, whose \r then lands in
@@ -47,19 +47,19 @@ func (st starter) StartTask(t store.Task, p store.Production, prompt string) (st
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 	if s.ctx.Err() != nil {
-		return "", fmt.Errorf("%w: server sedang berhenti", pipeline.ErrUnavailable)
+		return "", fmt.Errorf("%w: server is shutting down", pipeline.ErrUnavailable)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	prof, err := s.cfg.Store.GetProfile(ctx, t.ProfileID)
 	if errors.Is(err, store.ErrNotFound) {
-		return "", errors.New("profil tidak ditemukan")
+		return "", errors.New("profile not found")
 	}
 	if err != nil {
 		return "", err
 	}
 	if p.Dir == "" {
-		return "", errors.New("folder produksi belum ada")
+		return "", errors.New("the production folder does not exist yet")
 	}
 	// Agents see their working folder with symlinks resolved, so that is
 	// the folder trusted and run in.
@@ -95,7 +95,7 @@ func (st starter) StopSession(id string, grace bool) {
 func (st starter) Inject(id, text string) error {
 	sess, ok := st.s.cfg.Sessions.Get(id)
 	if !ok {
-		return errors.New("sesi tidak berjalan")
+		return errors.New("session is not running")
 	}
 	return writeWithin(sess.Write, []byte(text), injectTimeout)
 }
@@ -183,7 +183,7 @@ func (s *Server) flushProductions() {
 		}
 		cancel()
 		if err != nil && !errors.Is(err, context.Canceled) {
-			log.Printf("openace: produksi %s: %v", id, err)
+			log.Printf("openace: production %s: %v", id, err)
 		}
 	}
 }
@@ -295,7 +295,7 @@ func (q *changeQueue) close() {
 func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
 	// No upload survives a restart: an unfinished one never resumes.
 	if _, err := s.cfg.Store.FailInterruptedUploads(ctx, errYTInterrupted); err != nil {
-		log.Printf("openace: tandai unggahan YouTube terputus: %v", err)
+		log.Printf("openace: mark YouTube uploads as interrupted: %v", err)
 	}
 	s.recoverDirectors(ctx)
 	e := s.cfg.Pipeline
@@ -303,7 +303,7 @@ func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
 		return func() {}
 	}
 	if err := e.Recover(ctx); err != nil {
-		log.Printf("openace: pulihkan produksi: %v", err)
+		log.Printf("openace: restore productions: %v", err)
 	}
 	s.flushProductions()
 	ctx, cancel := context.WithCancel(ctx)
@@ -318,7 +318,7 @@ func (s *Server) StartPipeline(ctx context.Context) (stop func()) {
 				return
 			case <-t.C:
 				if err := e.Tick(ctx); err != nil && ctx.Err() == nil {
-					log.Printf("openace: tick produksi: %v", err)
+					log.Printf("openace: tick production: %v", err)
 				}
 				s.flushProductions()
 			}

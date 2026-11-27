@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	notTaskSession     = "openace: bukan sesi tugas OpenACE (OPENACE_TASK kosong)"
-	notDirectorSession = "openace: bukan sesi Director OpenACE (OPENACE_SESSION/OPENACE_TOKEN/OPENACE_SOCKET kosong)"
-	notDirector        = "openace: perintah ini hanya untuk Director"
-	askSent            = "pertanyaan terkirim; jawabannya akan diketik ke sesi ini"
+	notTaskSession     = "openace: not an OpenACE task session (OPENACE_TASK is empty)"
+	notDirectorSession = "openace: not an OpenACE Director session (OPENACE_SESSION/OPENACE_TOKEN/OPENACE_SOCKET is empty)"
+	notDirector        = "openace: this command is only for the Director"
+	askSent            = "question sent; the answer will be typed into this session"
 	callWait           = 30 * time.Second
 	toolWait           = 11 * time.Minute
 	renderWait         = 16 * time.Minute
@@ -67,7 +67,7 @@ func Run(cmd string, args []string, env func(string) string, stdout, stderr io.W
 		return 1
 	}
 	if err := req.print(data, stdout); err != nil {
-		fmt.Fprintf(stderr, "openace: respons server tidak terbaca: %v\n", err)
+		fmt.Fprintf(stderr, "openace: server response could not be read: %v\n", err)
 		return 1
 	}
 	return 0
@@ -114,17 +114,17 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 	case "report":
 		fs := newFlags("report", stderr)
 		outcome := fs.String("outcome", "", "done|partly|nothing|blocked|refused|failed")
-		note := fs.String("note", "", "catatan singkat")
+		note := fs.String("note", "", "short note")
 		pos, err := parseFlags(fs, args)
 		if err != nil {
 			return request{}, false
 		}
 		if len(pos) > 0 {
-			usage(stderr, "report: argumen tak dikenal %q", pos[0])
+			usage(stderr, "report: unknown argument %q", pos[0])
 			return request{}, false
 		}
 		if !outcomes[*outcome] {
-			usage(stderr, "report: --outcome wajib, salah satu dari done, partly, nothing, blocked, refused, failed")
+			usage(stderr, "report: --outcome is required, one of done, partly, nothing, blocked, refused, failed")
 			return request{}, false
 		}
 		return request{"report", map[string]any{"outcome": *outcome, "note": *note}, noOutput}, true
@@ -132,7 +132,7 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 	case "ask":
 		q := strings.TrimSpace(strings.Join(args, " "))
 		if q == "" {
-			usage(stderr, "pemakaian: openace ask <pertanyaan>")
+			usage(stderr, "usage: openace ask <question>")
 			return request{}, false
 		}
 		return request{"ask", map[string]any{"question": q}, func(_ []byte, out io.Writer) error {
@@ -169,7 +169,7 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 	case "say":
 		text := strings.TrimSpace(strings.Join(args, " "))
 		if text == "" {
-			usage(stderr, "pesan kosong")
+			usage(stderr, "empty message")
 			return request{}, false
 		}
 		return request{"say", map[string]any{"text": text}, noOutput}, true
@@ -178,7 +178,7 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 
 	case "task":
 		if len(args) != 1 || args[0] != "show" {
-			usage(stderr, "pemakaian: openace task show")
+			usage(stderr, "usage: openace task show")
 			return request{}, false
 		}
 		return request{"task", map[string]any{}, func(data []byte, out io.Writer) error {
@@ -192,26 +192,26 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 			return err
 		}}, true
 	}
-	usage(stderr, "perintah agent tak dikenal %q", cmd)
+	usage(stderr, "unknown agent command %q", cmd)
 	return request{}, false
 }
 
 func parseArtifact(args []string, stderr io.Writer) (request, bool) {
 	if len(args) == 0 {
-		usage(stderr, "pemakaian: openace artifact <put|list|get> ...")
+		usage(stderr, "usage: openace artifact <put|list|get> ...")
 		return request{}, false
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
 	case "put":
 		fs := newFlags("artifact put", stderr)
-		kind := fs.String("kind", "", "jenis artefak")
+		kind := fs.String("kind", "", "artifact kind")
 		pos, err := parseFlags(fs, rest)
 		if err != nil {
 			return request{}, false
 		}
 		if len(pos) != 1 {
-			usage(stderr, "pemakaian: openace artifact put <path> [--kind <k>]")
+			usage(stderr, "usage: openace artifact put <path> [--kind <k>]")
 			return request{}, false
 		}
 		path := pos[0]
@@ -227,7 +227,7 @@ func parseArtifact(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	case "list":
 		if len(rest) != 0 {
-			usage(stderr, "pemakaian: openace artifact list")
+			usage(stderr, "usage: openace artifact list")
 			return request{}, false
 		}
 		return request{"artifact-list", map[string]any{}, func(data []byte, out io.Writer) error {
@@ -250,7 +250,7 @@ func parseArtifact(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	case "get":
 		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-			usage(stderr, "pemakaian: openace artifact get <path>")
+			usage(stderr, "usage: openace artifact get <path>")
 			return request{}, false
 		}
 		return request{"artifact-get", map[string]any{"path": rest[0]}, func(data []byte, out io.Writer) error {
@@ -264,7 +264,7 @@ func parseArtifact(args []string, stderr io.Writer) (request, bool) {
 			return err
 		}}, true
 	}
-	usage(stderr, "artifact: subperintah tak dikenal %q (put, list, get)", sub)
+	usage(stderr, "artifact: unknown subcommand %q (put, list, get)", sub)
 	return request{}, false
 }
 
@@ -290,7 +290,7 @@ func call(sock, action string, body map[string]any) ([]byte, error) {
 	req.Header.Set("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("server OpenACE tidak terjangkau: %v", err)
+		return nil, fmt.Errorf("OpenACE server is unreachable: %v", err)
 	}
 	defer res.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(res.Body, maxResponse))
@@ -301,7 +301,7 @@ func call(sock, action string, body map[string]any) ([]byte, error) {
 		if json.Unmarshal(out, &e) == nil && e.Error != "" {
 			return nil, fmt.Errorf("%s", e.Error)
 		}
-		return nil, fmt.Errorf("ditolak server (status %d)", res.StatusCode)
+		return nil, fmt.Errorf("rejected by the server (status %d)", res.StatusCode)
 	}
 	return out, nil
 }
@@ -333,7 +333,7 @@ func printField(field string) func([]byte, io.Writer) error {
 
 func parseSkill(args []string, stderr io.Writer) (request, bool) {
 	if len(args) != 2 || (args[0] != "show" && args[0] != "path") || strings.HasPrefix(args[1], "-") {
-		usage(stderr, "pemakaian: openace skill <show|path> <nama>")
+		usage(stderr, "usage: openace skill <show|path> <name>")
 		return request{}, false
 	}
 	body := map[string]any{"name": args[1]}
@@ -362,7 +362,7 @@ func parseSkill(args []string, stderr io.Writer) (request, bool) {
 }
 
 func parseTTS(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace tts --in <file> --out <file> [--voice <suara>] [--alignment <file>] | openace tts voices"
+	const use = "usage: openace tts --in <file> --out <file> [--voice <voice>] [--alignment <file>] | openace tts voices"
 	if len(args) == 1 && args[0] == "voices" {
 		return request{"tts-voices", map[string]any{}, func(data []byte, out io.Writer) error {
 			var vs []struct {
@@ -389,10 +389,10 @@ func parseTTS(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	}
 	fs := newFlags("tts", stderr)
-	in := fs.String("in", "", "file teks narasi")
-	outF := fs.String("out", "", "file audio keluaran")
-	voice := fs.String("voice", "", "suara: gemini:<Nama> atau id ElevenLabs")
-	align := fs.String("alignment", "", "file alignment keluaran")
+	in := fs.String("in", "", "narration text file")
+	outF := fs.String("out", "", "output audio file")
+	voice := fs.String("voice", "", "voice: gemini:<Name> or an ElevenLabs id")
+	align := fs.String("alignment", "", "output alignment file")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return request{}, false
@@ -409,7 +409,7 @@ func parseTTS(args []string, stderr io.Writer) (request, bool) {
 		if err := json.Unmarshal(data, &r); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(out, "%s (%.1f dtk)\n", r.Out, r.Seconds)
+		_, err := fmt.Fprintf(out, "%s (%.1f s)\n", r.Out, r.Seconds)
 		return err
 	}}, true
 }
@@ -442,18 +442,18 @@ func parseImage(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	}
 	fs := newFlags("image", stderr)
-	prompt := fs.String("prompt", "", "deskripsi gambar")
-	outF := fs.String("out", "", "file gambar keluaran")
-	size := fs.String("size", "", "ukuran, mis. 1080x1920")
-	engine := fs.String("engine", "", "id mesin gambar")
+	prompt := fs.String("prompt", "", "image description")
+	outF := fs.String("out", "", "output image file")
+	size := fs.String("size", "", "size, e.g. 1080x1920")
+	engine := fs.String("engine", "", "image engine id")
 	var refs listFlag
-	fs.Var(&refs, "ref", "gambar referensi (boleh diulang)")
+	fs.Var(&refs, "ref", "reference image (repeatable)")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return request{}, false
 	}
 	if len(pos) > 0 || *prompt == "" || *outF == "" {
-		usage(stderr, "pemakaian: openace image --prompt <teks> --out <file> [--ref <file>]... [--size WxH] [--engine <id>] | openace image engines")
+		usage(stderr, "usage: openace image --prompt <text> --out <file> [--ref <file>]... [--size WxH] [--engine <id>] | openace image engines")
 		return request{}, false
 	}
 	if refs == nil {
@@ -490,7 +490,7 @@ func printAssets(data []byte, out io.Writer) error {
 }
 
 func parseAsset(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace asset <list|search|show|use|save> ..."
+	const use = "usage: openace asset <list|search|show|use|save> ..."
 	if len(args) == 0 {
 		usage(stderr, "%s", use)
 		return request{}, false
@@ -499,7 +499,7 @@ func parseAsset(args []string, stderr io.Writer) (request, bool) {
 	switch sub {
 	case "list", "search":
 		fs := newFlags("asset "+sub, stderr)
-		kind := fs.String("kind", "", "jenis aset")
+		kind := fs.String("kind", "", "asset kind")
 		pos, err := parseFlags(fs, rest)
 		if err != nil {
 			return request{}, false
@@ -507,21 +507,21 @@ func parseAsset(args []string, stderr io.Writer) (request, bool) {
 		body := map[string]any{"kind": *kind}
 		if sub == "list" {
 			if len(pos) != 0 {
-				usage(stderr, "pemakaian: openace asset list [--kind <k>]")
+				usage(stderr, "usage: openace asset list [--kind <k>]")
 				return request{}, false
 			}
 			return request{"asset-list", body, printAssets}, true
 		}
 		q := strings.TrimSpace(strings.Join(pos, " "))
 		if q == "" {
-			usage(stderr, "pemakaian: openace asset search <kueri> [--kind <k>]")
+			usage(stderr, "usage: openace asset search <query> [--kind <k>]")
 			return request{}, false
 		}
 		body["query"] = q
 		return request{"asset-search", body, printAssets}, true
 	case "show":
 		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-			usage(stderr, "pemakaian: openace asset show <id>")
+			usage(stderr, "usage: openace asset show <id>")
 			return request{}, false
 		}
 		return request{"asset-show", map[string]any{"id": rest[0]}, func(data []byte, out io.Writer) error {
@@ -535,36 +535,36 @@ func parseAsset(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	case "use":
 		fs := newFlags("asset use", stderr)
-		ver := fs.String("version", "", "nomor versi (kosong: terbaru)")
+		ver := fs.String("version", "", "version number (empty: latest)")
 		pos, err := parseFlags(fs, rest)
 		if err != nil {
 			return request{}, false
 		}
 		if len(pos) != 1 {
-			usage(stderr, "pemakaian: openace asset use <id> [--version <n>]")
+			usage(stderr, "usage: openace asset use <id> [--version <n>]")
 			return request{}, false
 		}
 		n := 0
 		if *ver != "" {
 			n, err = strconv.Atoi(*ver)
 			if err != nil || n < 1 {
-				usage(stderr, "asset use: --version harus bilangan bulat positif")
+				usage(stderr, "asset use: --version must be a positive integer")
 				return request{}, false
 			}
 		}
 		return request{"asset-use", map[string]any{"id": pos[0], "version": n}, printField("dir")}, true
 	case "save":
 		fs := newFlags("asset save", stderr)
-		kind := fs.String("kind", "", "jenis aset")
-		name := fs.String("name", "", "nama aset")
-		desc := fs.String("description", "", "deskripsi")
-		tagsF := fs.String("tags", "", "tag dipisah koma")
+		kind := fs.String("kind", "", "asset kind")
+		name := fs.String("name", "", "asset name")
+		desc := fs.String("description", "", "description")
+		tagsF := fs.String("tags", "", "comma-separated tags")
 		files, err := parseFlags(fs, rest)
 		if err != nil {
 			return request{}, false
 		}
 		if *kind == "" || *name == "" || len(files) == 0 {
-			usage(stderr, "pemakaian: openace asset save --kind <k> --name <n> [--description <d>] [--tags a,b] <file>...")
+			usage(stderr, "usage: openace asset save --kind <k> --name <n> [--description <d>] [--tags a,b] <file>...")
 			return request{}, false
 		}
 		tags := []string{}
@@ -581,11 +581,11 @@ func parseAsset(args []string, stderr io.Writer) (request, bool) {
 			if err := json.Unmarshal(data, &r); err != nil {
 				return err
 			}
-			_, err := fmt.Fprintf(out, "%s v%d (draf)\n", r.ID, r.Version)
+			_, err := fmt.Fprintf(out, "%s v%d (draft)\n", r.ID, r.Version)
 			return err
 		}}, true
 	}
-	usage(stderr, "asset: subperintah tak dikenal %q (list, search, show, use, save)", sub)
+	usage(stderr, "asset: unknown subcommand %q (list, search, show, use, save)", sub)
 	return request{}, false
 }
 
@@ -599,7 +599,7 @@ func parseProps(raw string) (map[string]any, bool) {
 }
 
 func parseRender(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace render video [--composition <id>] [--out <file>] [--props <json>] | " +
+	const use = "usage: openace render video [--composition <id>] [--out <file>] [--props <json>] | " +
 		"render still --composition <id> --out <file> [--frame <n>] [--props <json>] | " +
 		"render frames [--in <video> | --composition <id>] [--at 1,5.5 | --count <n>] [--out <file>] | " +
 		"render probe --in <file>"
@@ -613,20 +613,20 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 	var frame, count *int
 	switch sub {
 	case "video", "still":
-		comp = fs.String("composition", "", "id komposisi")
-		outF = fs.String("out", "", "file keluaran")
-		props = fs.String("props", "", "props JSON (objek)")
+		comp = fs.String("composition", "", "composition id")
+		outF = fs.String("out", "", "output file")
+		props = fs.String("props", "", "props JSON (object)")
 		if sub == "still" {
-			frame = fs.Int("frame", 0, "nomor frame")
+			frame = fs.Int("frame", 0, "frame number")
 		}
 	case "frames":
-		in = fs.String("in", "", "video yang diambil framenya")
-		comp = fs.String("composition", "", "id komposisi")
-		at = fs.String("at", "", "detik, dipisah koma")
-		count = fs.Int("count", 0, "jumlah frame merata")
-		outF = fs.String("out", "", "file keluaran")
+		in = fs.String("in", "", "video to take frames from")
+		comp = fs.String("composition", "", "composition id")
+		at = fs.String("at", "", "seconds, comma-separated")
+		count = fs.Int("count", 0, "number of evenly spaced frames")
+		outF = fs.String("out", "", "output file")
 	case "probe":
-		in = fs.String("in", "", "video yang diperiksa")
+		in = fs.String("in", "", "video to inspect")
 	default:
 		usage(stderr, "%s", use)
 		return request{}, false
@@ -641,7 +641,7 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 	}
 	if sub == "probe" {
 		if *in == "" {
-			usage(stderr, "pemakaian: openace render probe --in <file>")
+			usage(stderr, "usage: openace render probe --in <file>")
 			return request{}, false
 		}
 		return request{"render-probe", map[string]any{"in": *in}, func(data []byte, out io.Writer) error {
@@ -666,7 +666,7 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 	if set["props"] {
 		m, ok := parseProps(*props)
 		if !ok {
-			usage(stderr, "render: --props harus berupa objek JSON yang valid")
+			usage(stderr, "render: --props must be a valid JSON object")
 			return request{}, false
 		}
 		body["props"] = m
@@ -679,18 +679,18 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 		}
 		if set["frame"] {
 			if *frame < 0 {
-				usage(stderr, "render: --frame tidak boleh negatif")
+				usage(stderr, "render: --frame must not be negative")
 				return request{}, false
 			}
 			body["frame"] = *frame
 		}
 	case "frames":
 		if set["in"] && set["composition"] {
-			usage(stderr, "render: --in dan --composition tidak boleh dipakai bersamaan")
+			usage(stderr, "render: --in and --composition cannot be used together")
 			return request{}, false
 		}
 		if set["at"] && set["count"] {
-			usage(stderr, "render: --at dan --count tidak boleh dipakai bersamaan")
+			usage(stderr, "render: --at and --count cannot be used together")
 			return request{}, false
 		}
 		if set["in"] {
@@ -701,7 +701,7 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 			for _, p := range strings.Split(*at, ",") {
 				v, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
 				if err != nil || v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-					usage(stderr, "render: --at harus daftar detik dipisah koma, mis. 1,5.5,10")
+					usage(stderr, "render: --at must be a comma-separated list of seconds, e.g. 1,5.5,10")
 					return request{}, false
 				}
 				secs = append(secs, v)
@@ -710,7 +710,7 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 		}
 		if set["count"] {
 			if *count < 1 {
-				usage(stderr, "render: --count harus 1 atau lebih")
+				usage(stderr, "render: --count must be 1 or more")
 				return request{}, false
 			}
 			body["count"] = *count
@@ -733,12 +733,12 @@ func parseRender(args []string, stderr io.Writer) (request, bool) {
 }
 
 func parseFetch(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace fetch <url> [--meta] [--transcript] [--video] [--lang <kode>]"
+	const use = "usage: openace fetch <url> [--meta] [--transcript] [--video] [--lang <code>]"
 	fs := newFlags("fetch", stderr)
-	meta := fs.Bool("meta", false, "ambil metadata")
-	transcript := fs.Bool("transcript", false, "ambil transkrip")
-	video := fs.Bool("video", false, "unduh video")
-	lang := fs.String("lang", "", "bahasa transkrip")
+	meta := fs.Bool("meta", false, "fetch metadata")
+	transcript := fs.Bool("transcript", false, "fetch the transcript")
+	video := fs.Bool("video", false, "download the video")
+	lang := fs.String("lang", "", "transcript language")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return request{}, false
@@ -748,7 +748,7 @@ func parseFetch(args []string, stderr io.Writer) (request, bool) {
 		return request{}, false
 	}
 	if u := strings.ToLower(pos[0]); !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-		usage(stderr, "fetch: URL harus diawali http:// atau https://")
+		usage(stderr, "fetch: URL must start with http:// or https://")
 		return request{}, false
 	}
 	m, t, v := *meta, *transcript, *video
@@ -770,9 +770,9 @@ func parseFetch(args []string, stderr io.Writer) (request, bool) {
 }
 
 func parseTranscribe(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace transcribe <file> [--lang <kode>]"
+	const use = "usage: openace transcribe <file> [--lang <code>]"
 	fs := newFlags("transcribe", stderr)
-	lang := fs.String("lang", "", "bahasa transkrip")
+	lang := fs.String("lang", "", "transcript language")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return request{}, false
@@ -789,16 +789,16 @@ func parseTranscribe(args []string, stderr io.Writer) (request, bool) {
 }
 
 func parseExport(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace export pack --platform <id> [--video <file>] [--slides <glob>] [--alignment <file>]"
+	const use = "usage: openace export pack --platform <id> [--video <file>] [--slides <glob>] [--alignment <file>]"
 	if len(args) == 0 || args[0] != "pack" {
 		usage(stderr, "%s", use)
 		return request{}, false
 	}
 	fs := newFlags("export pack", stderr)
 	platform := fs.String("platform", "", "youtube-shorts|instagram|facebook|tiktok")
-	video := fs.String("video", "", "video sumber (default renders/video.mp4)")
-	slides := fs.String("slides", "", "pola slide (default slides/*.png)")
-	alignment := fs.String("alignment", "", "alignment kata (default audio/alignment.json)")
+	video := fs.String("video", "", "source video (default renders/video.mp4)")
+	slides := fs.String("slides", "", "slide pattern (default slides/*.png)")
+	alignment := fs.String("alignment", "", "word alignment (default audio/alignment.json)")
 	pos, err := parseFlags(fs, args[1:])
 	if err != nil {
 		return request{}, false
@@ -815,7 +815,7 @@ func parseExport(args []string, stderr io.Writer) (request, bool) {
 			continue
 		}
 		if strings.TrimSpace(v) == "" {
-			usage(stderr, "export pack: --%s tidak boleh kosong", name)
+			usage(stderr, "export pack: --%s must not be empty", name)
 			return request{}, false
 		}
 		body[name] = v
@@ -835,7 +835,7 @@ func printIndented(data []byte, out io.Writer) error {
 }
 
 func parseDirector(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace director <status | retry <tahap> --note <catatan> | answer <tahap> <jawaban>>"
+	const use = "usage: openace director <status | retry <stage> --note <note> | answer <stage> <answer>>"
 	if len(args) == 0 {
 		usage(stderr, "%s", use)
 		return request{}, false
@@ -870,17 +870,17 @@ func parseDirector(args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	case "retry":
 		fs := newFlags("director retry", stderr)
-		note := fs.String("note", "", "catatan untuk pengulangan")
+		note := fs.String("note", "", "note for the retry")
 		pos, err := parseFlags(fs, rest)
 		if err != nil {
 			return request{}, false
 		}
 		if len(pos) != 1 {
-			usage(stderr, "pemakaian: openace director retry <tahap> --note <catatan>")
+			usage(stderr, "usage: openace director retry <stage> --note <note>")
 			return request{}, false
 		}
 		if strings.TrimSpace(*note) == "" {
-			usage(stderr, "--note wajib diisi")
+			usage(stderr, "--note is required")
 			return request{}, false
 		}
 		return request{"director-retry", map[string]any{"stage": pos[0], "note": *note}, noOutput}, true
@@ -890,12 +890,12 @@ func parseDirector(args []string, stderr io.Writer) (request, bool) {
 			text = strings.TrimSpace(strings.Join(rest[1:], " "))
 		}
 		if len(rest) < 2 || text == "" || strings.HasPrefix(rest[0], "-") {
-			usage(stderr, "pemakaian: openace director answer <tahap> <jawaban>")
+			usage(stderr, "usage: openace director answer <stage> <answer>")
 			return request{}, false
 		}
 		return request{"director-answer", map[string]any{"stage": rest[0], "text": text}, noOutput}, true
 	}
-	usage(stderr, "director: subperintah tak dikenal %q (status, retry, answer)", sub)
+	usage(stderr, "director: unknown subcommand %q (status, retry, answer)", sub)
 	return request{}, false
 }
 
@@ -903,12 +903,12 @@ func parseDirector(args []string, stderr io.Writer) (request, bool) {
 // folder with no .. segment; otherwise it prints why and returns false.
 func relPath(cmd, p string, stderr io.Writer) bool {
 	if p == "" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") || filepath.IsAbs(p) {
-		usage(stderr, "%s: path harus relatif terhadap folder produksi", cmd)
+		usage(stderr, "%s: path must be relative to the production folder", cmd)
 		return false
 	}
 	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if seg == ".." {
-			usage(stderr, "%s: path tidak boleh berisi ..", cmd)
+			usage(stderr, "%s: path must not contain ..", cmd)
 			return false
 		}
 	}
@@ -928,16 +928,16 @@ func relList(cmd, flagName, v string, stderr io.Writer) ([]string, bool) {
 		}
 	}
 	if len(items) == 0 {
-		usage(stderr, "%s: --%s wajib diisi", cmd, flagName)
+		usage(stderr, "%s: --%s is required", cmd, flagName)
 		return nil, false
 	}
 	return items, true
 }
 
 func parseFrames(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace frames <video> [--count N]"
+	const use = "usage: openace frames <video> [--count N]"
 	fs := newFlags("frames", stderr)
-	count := fs.Int("count", 0, "jumlah frame merata")
+	count := fs.Int("count", 0, "number of evenly spaced frames")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
 		return request{}, false
@@ -949,7 +949,7 @@ func parseFrames(args []string, stderr io.Writer) (request, bool) {
 	set := false
 	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "count" })
 	if set && *count < 1 {
-		usage(stderr, "frames: --count harus 1 atau lebih")
+		usage(stderr, "frames: --count must be 1 or more")
 		return request{}, false
 	}
 	if !relPath("frames", pos[0], stderr) {
@@ -983,11 +983,13 @@ func printCheck(data []byte, out io.Writer) error {
 	var err error
 	switch {
 	case r.Status != "sudah":
+		// The built-in skills compare against "baru"; PR 3 changes it to "new"
+		// together with those skills.
 		_, err = fmt.Fprintln(out, "baru")
 	case r.Result == "same":
-		_, err = fmt.Fprintf(out, "sudah dianalisis: sama dengan %s\n", r.EntryName)
+		_, err = fmt.Fprintf(out, "already analyzed: same as %s\n", r.EntryName)
 	default:
-		_, err = fmt.Fprintf(out, "sudah dianalisis: tersimpan sebagai %s\n", r.EntryName)
+		_, err = fmt.Fprintf(out, "already analyzed: saved as %s\n", r.EntryName)
 	}
 	return err
 }
@@ -999,7 +1001,7 @@ func printSkip(data []byte, out io.Writer) error {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(out, "dilewati: sama dengan %s\n", r.Name)
+	_, err := fmt.Fprintf(out, "skipped: same as %s\n", r.Name)
 	return err
 }
 
@@ -1018,7 +1020,7 @@ func printIDName(data []byte, out io.Writer) error {
 // parseMaster handles `openace copywriting ...` and `openace visual ...`:
 // check, list, save and skip against the master data libraries.
 func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
-	use := "pemakaian: openace " + cmd + " <check|list|save|skip> ..."
+	use := "usage: openace " + cmd + " <check|list|save|skip> ..."
 	if len(args) == 0 {
 		usage(stderr, "%s", use)
 		return request{}, false
@@ -1045,12 +1047,12 @@ func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
 	case "skip":
 		flags("source", "same-as")
 	default:
-		usage(stderr, "%s: subperintah tak dikenal %q (check, list, save, skip)", cmd, sub)
+		usage(stderr, "%s: unknown subcommand %q (check, list, save, skip)", cmd, sub)
 		return request{}, false
 	}
 	var sigs *bool
 	if sub == "list" {
-		sigs = fs.Bool("signatures", false, "tampilkan signature")
+		sigs = fs.Bool("signatures", false, "show signatures")
 	}
 	pos, err := parseFlags(fs, rest)
 	if err != nil {
@@ -1060,14 +1062,14 @@ func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
 	case "check":
 		if len(pos) != 1 || strings.HasPrefix(pos[0], "-") || !relPath(name, pos[0], stderr) {
 			if len(pos) != 1 {
-				usage(stderr, "pemakaian: openace %s check <folder>", cmd)
+				usage(stderr, "usage: openace %s check <folder>", cmd)
 			}
 			return request{}, false
 		}
 		return request{cmd + "-check", map[string]any{"source": pos[0]}, printCheck}, true
 	case "list":
 		if len(pos) != 0 {
-			usage(stderr, "pemakaian: openace %s list [--signatures]", cmd)
+			usage(stderr, "usage: openace %s list [--signatures]", cmd)
 			return request{}, false
 		}
 		if *sigs {
@@ -1088,12 +1090,12 @@ func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
 		}}, true
 	}
 	if len(pos) != 0 {
-		usage(stderr, "pemakaian: openace %s %s ...", cmd, sub)
+		usage(stderr, "usage: openace %s %s ...", cmd, sub)
 		return request{}, false
 	}
 	for n, v := range str {
 		if strings.TrimSpace(*v) == "" {
-			usage(stderr, "%s: --%s wajib diisi", name, n)
+			usage(stderr, "%s: --%s is required", name, n)
 			return request{}, false
 		}
 	}
@@ -1133,13 +1135,13 @@ func parseMaster(cmd string, args []string, stderr io.Writer) (request, bool) {
 
 // parsePlan handles `openace plan save --file plan/plan.json`.
 func parsePlan(args []string, stderr io.Writer) (request, bool) {
-	const use = "pemakaian: openace plan save --file plan/plan.json"
+	const use = "usage: openace plan save --file plan/plan.json"
 	if len(args) == 0 || args[0] != "save" {
 		usage(stderr, "%s", use)
 		return request{}, false
 	}
 	fs := newFlags("plan save", stderr)
-	file := fs.String("file", "", "file rencana")
+	file := fs.String("file", "", "plan file")
 	pos, err := parseFlags(fs, args[1:])
 	if err != nil {
 		return request{}, false
@@ -1158,7 +1160,7 @@ func parsePlan(args []string, stderr io.Writer) (request, bool) {
 		if err := json.Unmarshal(data, &r); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(out, "tersimpan: %d konten\n", r.Saved)
+		_, err := fmt.Fprintf(out, "saved: %d content items\n", r.Saved)
 		return err
 	}}, true
 }

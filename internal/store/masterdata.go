@@ -38,7 +38,7 @@ type Seen struct{ Kind, SourceKey, Result, EntryID, EntryName string }
 // DuplicateStyleError means an entry with the same signature exists.
 type DuplicateStyleError struct{ ID, Name string }
 
-func (e *DuplicateStyleError) Error() string { return "sama dengan " + e.Name }
+func (e *DuplicateStyleError) Error() string { return "same as " + e.Name }
 func (e *DuplicateStyleError) Unwrap() error { return ErrConflict }
 
 // SourceSeenError means the source video was analysed before.
@@ -47,7 +47,7 @@ type SourceSeenError struct {
 	Seen Seen
 }
 
-func (e *SourceSeenError) Error() string { return "video sudah dianalisis: " + e.Key }
+func (e *SourceSeenError) Error() string { return "video already analyzed: " + e.Key }
 func (e *SourceSeenError) Unwrap() error { return ErrConflict }
 
 const (

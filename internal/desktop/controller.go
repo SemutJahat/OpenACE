@@ -14,13 +14,13 @@ import (
 )
 
 // ErrBusy refuses a home switch while work is running.
-var ErrBusy = errors.New("masih ada tugas berjalan")
+var ErrBusy = errors.New("tasks are still running")
 
 // errSwitching refuses a home switch while another one is pending.
-var errSwitching = errors.New("folder data sedang diganti")
+var errSwitching = errors.New("the data folder is being switched")
 
 // errNotRunning refuses a home switch before Launch or after Stop.
-var errNotRunning = errors.New("server belum berjalan")
+var errNotRunning = errors.New("the server is not running")
 
 // defaultRestartDelay is how long UseHome waits before restarting, so the
 // HTTP answer of the request that asked for it reaches the page first.
@@ -97,11 +97,11 @@ func launchConfig(path string) AppConfig {
 	if err == nil {
 		return cfg
 	}
-	log.Printf("openace: app.json tak terbaca, memakai pengaturan bawaan: %v", err)
+	log.Printf("openace: cannot read app.json, using default settings: %v", err)
 	if rerr := os.Rename(path, path+".bad"); rerr != nil {
-		log.Printf("openace: app.json gagal disisihkan: %v", rerr)
+		log.Printf("openace: setting app.json aside failed: %v", rerr)
 	} else {
-		log.Printf("openace: app.json lama disimpan sebagai %s.bad", path)
+		log.Printf("openace: old app.json saved as %s.bad", path)
 	}
 	return AppConfig{}
 }
@@ -119,11 +119,11 @@ func (c *Controller) serve(ctx context.Context, preferred int) (Runner, int, err
 		return nil, 0, err
 	}
 	if cfg, err := LoadConfig(c.ConfigPath); err != nil {
-		log.Printf("openace: app.json tak terbaca: %v", err)
+		log.Printf("openace: cannot read app.json: %v", err)
 	} else if cfg.Port != port {
 		cfg.Port = port
 		if err := SaveConfig(c.ConfigPath, cfg); err != nil {
-			log.Printf("openace: port gagal disimpan: %v", err)
+			log.Printf("openace: saving the port failed: %v", err)
 		}
 	}
 	return r, port, nil
@@ -242,7 +242,7 @@ func (c *Controller) UseHome(dir string) error {
 			if c.OnRestartError != nil {
 				c.OnRestartError(err)
 			} else {
-				log.Printf("openace: ganti folder data: %v", err)
+				log.Printf("openace: switch data folder: %v", err)
 			}
 		}
 	}()
@@ -269,7 +269,7 @@ func (c *Controller) switchHome(old, dir string) error {
 	c.mu.Unlock()
 
 	if err := r.Stop(); err != nil {
-		log.Printf("openace: server lama berhenti dengan galat: %v", err)
+		log.Printf("openace: the old server stopped with an error: %v", err)
 	}
 	prev, hadPrev := os.LookupEnv("OPENACE_HOME")
 	err := os.Setenv("OPENACE_HOME", dir)
@@ -286,10 +286,10 @@ func (c *Controller) switchHome(old, dir string) error {
 	if cfg, lerr := LoadConfig(c.ConfigPath); lerr == nil {
 		cfg.Home = old
 		if serr := SaveConfig(c.ConfigPath, cfg); serr != nil {
-			log.Printf("openace: app.json gagal dikembalikan: %v", serr)
+			log.Printf("openace: restoring app.json failed: %v", serr)
 		}
 	} else {
-		log.Printf("openace: app.json tak terbaca: %v", lerr)
+		log.Printf("openace: cannot read app.json: %v", lerr)
 	}
 	if hadPrev {
 		os.Setenv("OPENACE_HOME", prev)
@@ -298,7 +298,7 @@ func (c *Controller) switchHome(old, dir string) error {
 	}
 	or, oport, oerr := c.serve(ctx, port)
 	if oerr != nil {
-		return errors.Join(err, fmt.Errorf("folder data lama gagal dinyalakan lagi: %w", oerr))
+		return errors.Join(err, fmt.Errorf("restarting the old data folder failed: %w", oerr))
 	}
 	c.started(or, oport)
 	return err
@@ -321,7 +321,7 @@ func (c *Controller) wait() { c.pending.Wait() }
 // cancelled. The dialog cannot be cancelled through ctx.
 func (c *Controller) PickFolder(ctx context.Context) (string, error) {
 	if c.Pick == nil {
-		return "", errors.New("pemilih folder tidak tersedia")
+		return "", errors.New("the folder picker is not available")
 	}
 	return c.Pick()
 }

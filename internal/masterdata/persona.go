@@ -50,7 +50,7 @@ var bareHexRe = regexp.MustCompile(`^#?[0-9A-Fa-f]{6}$`)
 // rejects colors or text that are out of bounds.
 func (p *PersonaIdentity) Clean() error {
 	if len(p.Colors) > 12 {
-		return errors.New("warna maksimal 12")
+		return errors.New("at most 12 colors")
 	}
 	fields := []struct {
 		key string
@@ -66,12 +66,12 @@ func (p *PersonaIdentity) Clean() error {
 	for _, f := range fields {
 		*f.v = strings.TrimSpace(*f.v)
 		if utf8.RuneCountInString(*f.v) > maxPersonaText {
-			return errors.New(f.key + " terlalu panjang")
+			return errors.New(f.key + " is too long")
 		}
 	}
 	p.Voice = strings.TrimSpace(p.Voice)
 	if utf8.RuneCountInString(p.Voice) > 100 || strings.IndexFunc(p.Voice, unicode.IsSpace) >= 0 {
-		return errors.New("suara tidak valid")
+		return errors.New("invalid voice")
 	}
 	for i := range p.Colors {
 		c := &p.Colors[i]
@@ -79,7 +79,7 @@ func (p *PersonaIdentity) Clean() error {
 		c.Role = strings.TrimSpace(c.Role)
 		hex := strings.TrimSpace(c.Hex)
 		if !bareHexRe.MatchString(hex) {
-			return errors.New("warna " + c.Name + ": hex harus #RRGGBB")
+			return errors.New("color " + c.Name + ": hex must be #RRGGBB")
 		}
 		c.Hex = "#" + strings.ToUpper(strings.TrimPrefix(hex, "#"))
 	}

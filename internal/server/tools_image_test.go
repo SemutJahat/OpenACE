@@ -212,7 +212,7 @@ sleep 30`,
 		"session": sess.ID(), "token": sess.Token(), "task": script["id"],
 		"prompt": "kucing", "out": "visual/a.png", "engine": "codex-cli",
 	})
-	if code != http.StatusForbidden || !strings.Contains(body, "peran ini tidak boleh memakai image") {
+	if code != http.StatusForbidden || !strings.Contains(body, "this role may not use image") {
 		t.Fatalf("scriptwriter image: %d %s", code, body)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "visual")); err == nil {
@@ -231,7 +231,7 @@ func TestImageAllowedForAnimator(t *testing.T) {
 	e := newImageEnv(t, nil, nil)
 	it := e.roleTask(t, "animator")
 	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": " ", "out": "design/a.png"}))
-	if code != http.StatusBadRequest || !strings.Contains(body, "prompt tidak boleh kosong") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the prompt must not be empty") {
 		t.Fatalf("animator image: %d %s", code, body)
 	}
 }
@@ -333,7 +333,7 @@ func TestCLIOutputMissing502(t *testing.T) {
 	e.putEngine(t, "noop", map[string]any{"name": "Noop", "kind": "cli", "command": `/bin/sh -c 'exit 0' {out}`})
 	it := e.imageTask(t)
 	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "noop"}))
-	if code != http.StatusBadGateway || !strings.Contains(body, "mesin gambar tidak menghasilkan file") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "the image engine produced no file") {
 		t.Fatalf("%d %s", code, body)
 	}
 	if _, err := os.Stat(filepath.Join(it.dir, "visual", "a.png")); err == nil {
@@ -379,7 +379,7 @@ func TestImageTimeout504(t *testing.T) {
 	it := e.imageTask(t)
 	start := time.Now()
 	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "slow"}))
-	if code != http.StatusGatewayTimeout || !strings.Contains(body, "alat kehabisan waktu") || time.Since(start) > 10*time.Second {
+	if code != http.StatusGatewayTimeout || !strings.Contains(body, "the tool timed out") || time.Since(start) > 10*time.Second {
 		t.Fatalf("%d %s after %v", code, body, time.Since(start))
 	}
 }
@@ -468,21 +468,21 @@ func TestImageValidation(t *testing.T) {
 	}{
 		{"empty prompt", with("prompt", "   "), "prompt"},
 		{"long prompt", with("prompt", strings.Repeat("é", 4001)), "4000"},
-		{"bad size", with("size", "big"), "ukuran"},
-		{"zero size", with("size", "00x00"), "ukuran"},
+		{"bad size", with("size", "big"), "size must be"},
+		{"zero size", with("size", "00x00"), "size must be"},
 		{"too many refs", with("refs", nine), "8"},
-		{"missing ref", with("refs", []string{"refs/none.png"}), "file tidak ada"},
+		{"missing ref", with("refs", []string{"refs/none.png"}), "file does not exist"},
 		{"ref outside", with("refs", []string{"../x.png"}), "path"},
-		{"non-image ref", with("refs", []string{"refs/note.png"}), "PNG, JPEG, atau WebP"},
+		{"non-image ref", with("refs", []string{"refs/note.png"}), "PNG, JPEG, or WebP"},
 		{"big ref", with("refs", []string{"refs/big.png"}), "10 MiB"},
 		{"no out", with("out", ""), "out"},
 		{"bad extension", with("out", "visual/a.gif"), ".png"},
 		{"out outside", with("out", "../a.png"), "path"},
 		{"unknown engine", with("engine", "zzz"), "zzz"},
-		{"cli not png", with("out", "visual/a.jpg"), "mesin CLI hanya bisa menulis .png"},
-		{"no gemini key", with("engine", "gemini"), "kunci gemini belum diisi di halaman Agent"},
+		{"cli not png", with("out", "visual/a.jpg"), "the CLI engine can only write .png"},
+		{"no gemini key", with("engine", "gemini"), "the gemini key is not set on the Agents page"},
 		{"openai refs", map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge", "refs": []string{"refs/a.png"}},
-			"mesin ini tidak mendukung gambar referensi; pakai mesin gemini atau codex-cli"},
+			"this engine does not support reference images; use the gemini or codex-cli engine"},
 	} {
 		code, body := e.agentCall(t, "image", it.body(c.fields))
 		if code != http.StatusBadRequest || !strings.Contains(body, c.want) {
@@ -643,7 +643,7 @@ func TestImageSymlinkSwapMidCall(t *testing.T) {
 	it := e.imageTask(t)
 	dir = it.dir
 	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini"}))
-	if code != http.StatusBadRequest || !strings.Contains(body, "path output berubah selama alat berjalan") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the output path changed while the tool was running") {
 		t.Fatalf("%d %s", code, body)
 	}
 	if got, _ := os.ReadFile(victim); !bytes.Equal(got, content) {
@@ -661,7 +661,7 @@ func TestImageCLIOutputSymlinkMidCall(t *testing.T) {
 		"command": `/bin/sh -c 'cp "$0" "$1"; rm -f "$1"; ln -s "$2" "$1"' ` + writeTestPNG(t) + ` {out} ` + victim})
 	it := e.imageTask(t)
 	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "evil"}))
-	if code != http.StatusBadGateway || !strings.Contains(body, "mesin gambar tidak menghasilkan file") {
+	if code != http.StatusBadGateway || !strings.Contains(body, "the image engine produced no file") {
 		t.Fatalf("%d %s", code, body)
 	}
 	if got, _ := os.ReadFile(victim); !bytes.Equal(got, content) {
@@ -696,7 +696,7 @@ func TestImageOutputFolderSwapMidCall(t *testing.T) {
 	it := e.imageTask(t)
 	dir = it.dir
 	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini"}))
-	if code != http.StatusBadRequest || !strings.Contains(body, "path output berubah selama alat berjalan") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "the output path changed while the tool was running") {
 		t.Fatalf("%d %s", code, body)
 	}
 	if ents, _ := os.ReadDir(outside); len(ents) != 0 {

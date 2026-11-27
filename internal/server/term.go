@@ -81,7 +81,7 @@ func (s *Server) term(w http.ResponseWriter, r *http.Request) {
 			return
 		case frame, ok := <-out:
 			if !ok {
-				c.Close(websocket.StatusNormalClosure, "sesi selesai")
+				c.Close(websocket.StatusNormalClosure, "session ended")
 				return
 			}
 			if err := c.Write(ctx, websocket.MessageBinary, frame); err != nil {
@@ -96,18 +96,18 @@ func (s *Server) term(w http.ResponseWriter, r *http.Request) {
 func (s *Server) termLog(w http.ResponseWriter, r *http.Request, id string) {
 	p, ok := s.cfg.Sessions.LogPath(id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
+		writeError(w, http.StatusNotFound, "session is not running")
 		return
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "sesi tidak berjalan")
+		writeError(w, http.StatusNotFound, "session is not running")
 		return
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxLog))
 	f.Close()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "log sesi tidak terbaca")
+		writeError(w, http.StatusInternalServerError, "session log is unreadable")
 		return
 	}
 	c, err := websocket.Accept(w, r, nil)
@@ -120,5 +120,5 @@ func (s *Server) termLog(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 	}
-	c.Close(websocket.StatusNormalClosure, "sesi selesai")
+	c.Close(websocket.StatusNormalClosure, "session ended")
 }

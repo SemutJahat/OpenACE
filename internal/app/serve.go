@@ -34,7 +34,7 @@ import (
 
 // ErrHomeBusy is returned by Start when another server still answers on the
 // socket in the OpenACE home.
-var ErrHomeBusy = errors.New("server lain sudah berjalan")
+var ErrHomeBusy = errors.New("another server is already running")
 
 // Options says how Start serves. A non-nil Listener is used and Addr is
 // ignored; Stderr receives the server's log lines (nil discards them).
@@ -164,10 +164,10 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	}
 	// Built-in visual styles are added once; a failure is reported, not fatal.
 	if _, err := mdseed.SeedVisual(ctx, st, filepath.Join(home.Dir(), "masterdata")); err != nil {
-		fmt.Fprintf(stderr, "openace: gaya visual bawaan: %v\n", err)
+		fmt.Fprintf(stderr, "openace: built-in visual styles: %v\n", err)
 	}
 	if _, err := mdseed.UpgradeVisual(ctx, st); err != nil {
-		fmt.Fprintf(stderr, "openace: pembaruan gaya visual bawaan: %v\n", err)
+		fmt.Fprintf(stderr, "openace: built-in visual style update: %v\n", err)
 	}
 	if err := lib.UpgradeBuiltinRoles(ctx); err != nil {
 		return nil, err
@@ -223,7 +223,7 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	undo = append(undo, removeSock, func() { hookLn.Close() })
 	go func() {
 		if err := srv.ServeHooks(hookLn); err != nil {
-			fmt.Fprintf(stderr, "openace: socket hook: %v\n", err)
+			fmt.Fprintf(stderr, "openace: hook socket: %v\n", err)
 		}
 	}()
 	// The HTTP port is taken before the pipeline starts any session, so a
@@ -332,7 +332,7 @@ type cleanupStore interface {
 func cleanupCloneProductions(ctx context.Context, st cleanupStore, root string, stderr io.Writer) {
 	done, err := st.GetSetting(ctx, cleanupKey)
 	if err != nil {
-		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
+		fmt.Fprintf(stderr, "openace: removing old Clone & Reproduce productions failed: %v\n", err)
 		return
 	}
 	if done != "" {
@@ -340,28 +340,28 @@ func cleanupCloneProductions(ctx context.Context, st cleanupStore, root string, 
 	}
 	custom, err := customCloneTeam(ctx, st)
 	if err != nil {
-		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
+		fmt.Fprintf(stderr, "openace: removing old Clone & Reproduce productions failed: %v\n", err)
 		return
 	}
 	if custom {
-		fmt.Fprintf(stderr, "openace: produksi Clone & Reproduce lama tidak dihapus: ada team buatanmu dengan id %s\n", cloneTemplate)
+		fmt.Fprintf(stderr, "openace: old Clone & Reproduce productions not removed: you have a team you made uses the id %s\n", cloneTemplate)
 		return
 	}
 	dirs, err := st.DeleteProductionsByTemplate(ctx, cloneTemplate)
 	if err != nil {
-		fmt.Fprintf(stderr, "openace: hapus produksi Clone & Reproduce lama gagal: %v\n", err)
+		fmt.Fprintf(stderr, "openace: removing old Clone & Reproduce productions failed: %v\n", err)
 		return
 	}
 	if err := st.PutSetting(ctx, cleanupKey, time.Now().UTC().Format(time.RFC3339)); err != nil {
-		fmt.Fprintf(stderr, "openace: tanda pembersihan Clone & Reproduce gagal disimpan: %v\n", err)
+		fmt.Fprintf(stderr, "openace: saving the Clone & Reproduce cleanup marker failed: %v\n", err)
 	}
 	if len(dirs) == 0 {
 		return
 	}
-	fmt.Fprintf(stderr, "openace: %d produksi Clone & Reproduce lama dihapus\n", len(dirs))
+	fmt.Fprintf(stderr, "openace: removed %d old Clone & Reproduce productions\n", len(dirs))
 	prods, err := st.ListProductions(ctx)
 	if err != nil {
-		fmt.Fprintf(stderr, "openace: folder produksi Clone & Reproduce dilewati: daftar produksi tak terbaca: %v\n", err)
+		fmt.Fprintf(stderr, "openace: Clone & Reproduce production folders skipped: cannot read the production list: %v\n", err)
 		return
 	}
 	keep := make([]string, 0, len(prods))
@@ -405,7 +405,7 @@ func removeProductionDirs(root string, dirs, keep []string, stderr io.Writer) []
 	if err != nil {
 		for _, d := range dirs {
 			if d != "" {
-				fmt.Fprintf(stderr, "openace: folder %s dilewati: folder produksi tidak terbaca: %v\n", d, err)
+				fmt.Fprintf(stderr, "openace: folder %s skipped: cannot read the production folder: %v\n", d, err)
 			}
 		}
 		return removed
@@ -426,14 +426,14 @@ func removeProductionDirs(root string, dirs, keep []string, stderr io.Writer) []
 		}
 		p, why := productionDirToRemove(realRoot, d, realKeep)
 		if why != "" {
-			fmt.Fprintf(stderr, "openace: folder %s dilewati: %s\n", d, why)
+			fmt.Fprintf(stderr, "openace: folder %s skipped: %s\n", d, why)
 			continue
 		}
 		if err := os.RemoveAll(p); err != nil {
-			fmt.Fprintf(stderr, "openace: folder %s gagal dihapus: %v\n", p, err)
+			fmt.Fprintf(stderr, "openace: removing folder %s failed: %v\n", p, err)
 			continue
 		}
-		fmt.Fprintf(stderr, "openace: folder %s dihapus\n", p)
+		fmt.Fprintf(stderr, "openace: folder %s removed\n", p)
 		removed = append(removed, p)
 	}
 	return removed
@@ -446,31 +446,31 @@ func removeProductionDirs(root string, dirs, keep []string, stderr io.Writer) []
 // is realRoot joined with d's last element, so it has no symlink in it.
 func productionDirToRemove(realRoot, d string, keep []string) (string, string) {
 	if !filepath.IsAbs(d) {
-		return "", "bukan path absolut"
+		return "", "not an absolute path"
 	}
 	c := filepath.Clean(d)
 	fi, err := os.Lstat(c)
 	if err != nil {
-		return "", "tidak ada atau tak terbaca"
+		return "", "missing or unreadable"
 	}
 	if fi.Mode()&os.ModeSymlink != 0 {
 		return "", "symlink"
 	}
 	if !fi.IsDir() {
-		return "", "bukan folder"
+		return "", "not a folder"
 	}
 	parent, err := filepath.EvalSymlinks(filepath.Dir(c))
 	if err != nil || parent != realRoot {
-		return "", "bukan folder langsung di folder produksi"
+		return "", "not a direct child of the production folder"
 	}
 	base := filepath.Base(c)
 	if base == "." || base == ".." || base == string(filepath.Separator) {
-		return "", "bukan folder langsung di folder produksi"
+		return "", "not a direct child of the production folder"
 	}
 	p := filepath.Join(realRoot, base)
 	for _, k := range keep {
 		if k == p || strings.HasPrefix(k, p+string(filepath.Separator)) {
-			return "", "masih dipakai produksi lain"
+			return "", "still used by another production"
 		}
 	}
 	return p, ""

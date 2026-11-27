@@ -34,7 +34,7 @@ func TestParsePostYouTube(t *testing.T) {
 		{"tags total ok", mk("a", "d", []string{strings.Repeat("a", 99), strings.Repeat("b", 99), strings.Repeat("c", 99), strings.Repeat("d", 99), strings.Repeat("e", 99)}), ""},
 		{"tags total 501", mk("a", "d", []string{strings.Repeat("a", 100), strings.Repeat("b", 100), strings.Repeat("c", 100), strings.Repeat("d", 100), strings.Repeat("e", 97)}), "tags"},
 		{"unknown field", []byte(`{"title":"a","description":"","tags":[],"caption":"x"}`), "caption"},
-		{"bad json", []byte(`{`), "post.json tidak sah"},
+		{"bad json", []byte(`{`), "post.json is invalid"},
 		{"too big", []byte(`{"title":"a","description":"` + strings.Repeat("x", 70000) + `"}`), "64"},
 	}
 	for _, c := range cases {
@@ -46,12 +46,12 @@ func TestParsePostYouTube(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !errors.Is(err, ErrInvalidPost) || !strings.Contains(err.Error(), c.want) || !strings.HasPrefix(err.Error(), "post.json tidak sah: ") {
+			if err == nil || !errors.Is(err, ErrInvalidPost) || !strings.Contains(err.Error(), c.want) || !strings.HasPrefix(err.Error(), "post.json is invalid: ") {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
 		})
 	}
-	if _, err := ParsePost("youtube-shorts", mk(strings.Repeat("x", 101), "", nil)); err == nil || !strings.Contains(err.Error(), "title lebih dari 100 karakter") {
+	if _, err := ParsePost("youtube-shorts", mk(strings.Repeat("x", 101), "", nil)); err == nil || !strings.Contains(err.Error(), "title is longer than 100 characters") {
 		t.Fatalf("message: %v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestSRT(t *testing.T) {
 		"badjson":   []byte("nope"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := SRT(data); !errors.Is(err, ErrBadAlignment) || !strings.Contains(err.Error(), "alignment tidak sah") {
+			if _, err := SRT(data); !errors.Is(err, ErrBadAlignment) || !strings.Contains(err.Error(), "invalid alignment") {
 				t.Fatalf("err = %v", err)
 			}
 		})
@@ -338,7 +338,7 @@ func TestPackTooLong(t *testing.T) {
 	f := newFixture(t, 0)
 	os.WriteFile(filepath.Join(f.dir, "old.txt"), []byte("old"), 0o644)
 	_, err := Pack(f.root, "facebook", Post{Caption: "c"}, Media{Video: f.video, VideoSeconds: 91}, f.now)
-	if !errors.Is(err, ErrTooLong) || err.Error() != "video 91 detik melebihi batas facebook 90 detik" {
+	if !errors.Is(err, ErrTooLong) || err.Error() != "video 91 seconds exceeds the facebook limit of 90 seconds" {
 		t.Fatalf("err = %v", err)
 	}
 	if got := strings.Join(f.names(t), ","); got != "old.txt,post.json" {
@@ -359,7 +359,7 @@ func TestPackRefusesSymlink(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(f.dir, "keep.txt"), []byte("k"), 0o644)
 	_, err := Pack(f.root, "youtube-shorts", Post{Title: "J"}, Media{Video: f.video, VideoSeconds: 1}, f.now)
-	if err == nil || !strings.Contains(err.Error(), "folder paket berisi x yang bukan file biasa") || !errors.Is(err, ErrNotRegular) {
+	if err == nil || !strings.Contains(err.Error(), "the package folder contains x, which is not a regular file") || !errors.Is(err, ErrNotRegular) {
 		t.Fatalf("err = %v", err)
 	}
 	if b, _ := os.ReadFile(target); string(b) != "secret" {
@@ -379,14 +379,14 @@ func TestPackRefusesSymlink(t *testing.T) {
 func TestPackYouTubeNeedsVideo(t *testing.T) {
 	f := newFixture(t, 2)
 	_, err := Pack(f.root, "youtube-shorts", Post{Title: "J"}, Media{Slides: f.slides}, f.now)
-	if !errors.Is(err, ErrNeedVideo) || err.Error() != "paket youtube-shorts butuh video" {
+	if !errors.Is(err, ErrNeedVideo) || err.Error() != "the youtube-shorts package needs a video" {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestPackNoMediaAndTooManySlides(t *testing.T) {
 	f := newFixture(t, 0)
-	if _, err := Pack(f.root, "tiktok", Post{Caption: "c"}, Media{}, f.now); !errors.Is(err, ErrNoMedia) || err.Error() != "tidak ada video atau slide untuk dipaketkan" {
+	if _, err := Pack(f.root, "tiktok", Post{Caption: "c"}, Media{}, f.now); !errors.Is(err, ErrNoMedia) || err.Error() != "no video or slides to pack" {
 		t.Fatalf("err = %v", err)
 	}
 	many := make([]string, 21)

@@ -50,7 +50,7 @@ func sameDir(cur, want string) bool {
 func makeJunction(link, target string) error {
 	for _, p := range []string{link, target} {
 		if strings.ContainsAny(p, "\"%!^&|<>\r\n") {
-			return fmt.Errorf("path tidak bisa dipakai untuk junction: %q", p)
+			return fmt.Errorf("the path cannot be used for a junction: %q", p)
 		}
 	}
 	exe := cmdExe()
@@ -66,7 +66,7 @@ func makeJunction(link, target string) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return errors.New("gagal membuat junction node_modules: " + msg)
+		return errors.New("could not create the node_modules junction: " + msg)
 	}
 	return nil
 }

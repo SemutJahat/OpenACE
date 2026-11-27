@@ -11,7 +11,7 @@ import (
 )
 
 // ErrBadURL is a link that is not from an accepted host.
-var ErrBadURL = errors.New("tautan harus dari YouTube, TikTok, atau Instagram")
+var ErrBadURL = errors.New("links must be from YouTube, TikTok, or Instagram")
 
 // allowedHosts are the exact hosts a link may have.
 var allowedHosts = map[string]bool{

@@ -300,7 +300,7 @@ func TestInstallTimesOut(t *testing.T) {
 		t.Fatal("Install did not stop at its deadline")
 	}
 	s := in.Status()
-	if s.State != "failed" || len(s.Log) == 0 || !strings.Contains(s.Log[len(s.Log)-1], "kehabisan waktu") {
+	if s.State != "failed" || len(s.Log) == 0 || !strings.Contains(s.Log[len(s.Log)-1], "timed out") {
 		t.Fatalf("status = %+v", s)
 	}
 	checkOld(t, in.Home)
@@ -310,7 +310,7 @@ func TestInstallUnsupportedOS(t *testing.T) {
 	for _, c := range [][2]string{{"windows", "386"}, {"linux", "386"}, {"freebsd", "amd64"}} {
 		in := &Installer{Home: t.TempDir(), BaseURL: "http://127.0.0.1:1", GOOS: c[0], GOARCH: c[1]}
 		err := in.Install(context.Background())
-		if !errors.Is(err, ErrUnsupportedOS) || err.Error() != "pemasangan otomatis yt-dlp tidak didukung di sistem ini; pasang sendiri" {
+		if !errors.Is(err, ErrUnsupportedOS) || err.Error() != "automatic yt-dlp installation is not supported on this system; install it yourself" {
 			t.Errorf("%v: err = %v", c, err)
 		}
 		if s := in.Status(); s.State != "absent" {
@@ -331,10 +331,10 @@ func TestInstallUnsupportedOS(t *testing.T) {
 func TestInstallLogKeepsLast200(t *testing.T) {
 	in := &Installer{Home: t.TempDir()}
 	for i := range 250 {
-		in.logf("baris %d", i)
+		in.logf("line %d", i)
 	}
 	s := in.Status()
-	if len(s.Log) != 200 || s.Log[0] != "baris 50" || s.Log[199] != "baris 249" {
+	if len(s.Log) != 200 || s.Log[0] != "line 50" || s.Log[199] != "line 249" {
 		t.Fatalf("log = %d lines, first %q", len(s.Log), s.Log[0])
 	}
 }

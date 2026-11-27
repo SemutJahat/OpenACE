@@ -212,7 +212,7 @@ export default function ContentPlanner() {
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>
             {block}
-            {block.includes("halaman Agent") && (
+            {block.includes("Agents page") && (
               <>
                 {" "}
                 <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={openAgents}>

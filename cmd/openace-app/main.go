@@ -68,13 +68,13 @@ func main() {
 	c.Reload = func(url string) {
 		if w := win.Load(); w != nil {
 			if err := w.Page().LoadURL(url); err != nil {
-				log.Printf("openace: muat ulang jendela: %v", err)
+				log.Printf("openace: reload window: %v", err)
 			}
 		}
 	}
 	c.OnRestartError = func(err error) {
 		mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageError,
-			Message: "Folder data gagal diganti.", Detail: err.Error()})
+			Message: "Could not switch the data folder.", Detail: err.Error()})
 	}
 
 	// quitting is set once a quit is going ahead, so closing the window then
@@ -100,8 +100,8 @@ func main() {
 		e.PreventDefault()
 		go func() {
 			res, err := mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageWarning,
-				Message: fmt.Sprintf("Ada %d tugas berjalan. Keluar akan menghentikan semuanya; tugas dilanjutkan saat OpenACE dibuka lagi.", n),
-				Buttons: []string{"Keluar", "Batal"}, DefaultButton: 1, CancelButton: 1})
+				Message: quitMessage(n),
+				Buttons: []string{"Quit", "Cancel"}, DefaultButton: 1, CancelButton: 1})
 			yes := err == nil && res.Button == 0
 			guard.Answered(yes)
 			if yes {
@@ -116,7 +116,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		if err := watchSessionEnd(); err != nil {
-			log.Printf("openace: pantau logout: %v", err)
+			log.Printf("openace: watch logout: %v", err)
 		}
 		// Starting the server and its dialogs block: off the main thread.
 		go func() {
@@ -127,7 +127,7 @@ func main() {
 			w := newWindow(c, &quitting)
 			win.Store(w)
 			if err := newTray(c, showWindow); err != nil {
-				log.Printf("openace: ikon menu bar: %v", err)
+				log.Printf("openace: menu bar icon: %v", err)
 			}
 		}()
 	})
@@ -136,7 +136,7 @@ func main() {
 	// after, so stopping here is what makes it clean.
 	stop := sync.OnceFunc(func() {
 		if err := c.Stop(); err != nil {
-			log.Printf("openace: server berhenti dengan galat: %v", err)
+			log.Printf("openace: the server stopped with an error: %v", err)
 		}
 	})
 	mygo.App.OnQuit(stop)
@@ -176,15 +176,15 @@ func launch(c *desktop.Controller) bool {
 		}
 		if errors.Is(err, app.ErrHomeBusy) {
 			res, derr := mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageWarning,
-				Message: "OpenACE sudah berjalan untuk folder data ini (misalnya `openace serve` di terminal). Hentikan dulu, lalu coba lagi.",
-				Buttons: []string{"Coba lagi", "Keluar"}, CancelButton: 1})
+				Message: "OpenACE is already running for this data folder (for example `openace serve` in a terminal). Stop it first, then try again.",
+				Buttons: []string{"Try again", "Quit"}, CancelButton: 1})
 			if derr == nil && res.Button == 0 {
 				continue
 			}
 			return false
 		}
 		mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageError,
-			Message: "OpenACE gagal dijalankan.", Detail: err.Error()})
+			Message: "OpenACE failed to start.", Detail: err.Error()})
 		return false
 	}
 }
@@ -224,21 +224,21 @@ func openExternal(url string) {
 	}
 	go func() {
 		if err := mygo.Shell.OpenExternal(url); err != nil {
-			log.Printf("openace: buka %s: %v", url, err)
+			log.Printf("openace: open %s: %v", url, err)
 		}
 	}()
 }
 
 // newTray adds the menu bar icon, whose menu shows the window, the number
-// of running tasks and Keluar.
+// of running tasks and Quit.
 func newTray(c *desktop.Controller, showWindow func()) error {
-	busyLabel := func() string { return fmt.Sprintf("%d tugas berjalan", c.Busy()) }
+	busyLabel := func() string { return busyText(c.Busy()) }
 	busy := &mygo.MenuItem{Label: busyLabel(), Disabled: true}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Buka OpenACE", Click: func(*mygo.MenuItem, *mygo.Window) { showWindow() }},
+		{Label: "Open OpenACE", Click: func(*mygo.MenuItem, *mygo.Window) { showWindow() }},
 		busy,
 		mygo.Separator(),
-		{Label: "Keluar", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+		{Label: "Quit", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	})
 	if _, err := mygo.NewTray(mygo.TrayOptions{ID: "main", Icon: trayIcon, IconIsTemplate: true,
 		ToolTip: "OpenACE", Menu: menu}); err != nil {
@@ -250,4 +250,23 @@ func newTray(c *desktop.Controller, showWindow func()) error {
 		}
 	}()
 	return nil
+}
+
+// quitMessage is the quit dialog text for n running tasks.
+func quitMessage(n int) string {
+	if n == 1 {
+		return "1 task is running. Quitting will stop it; it resumes when OpenACE opens again."
+	}
+	return fmt.Sprintf("%d tasks are running. Quitting will stop them all; they resume when OpenACE opens again.", n)
+}
+
+// busyText is the tray label for n running tasks.
+func busyText(n int) string {
+	switch n {
+	case 0:
+		return "No tasks running"
+	case 1:
+		return "1 task running"
+	}
+	return fmt.Sprintf("%d tasks running", n)
 }

@@ -306,7 +306,7 @@ func TestTTSOutputExtensionSwap(t *testing.T) {
 	// The swapped path is the one checked against --in.
 	writeProdFile(t, g.dir, "same.wav", "Hai dunia")
 	code, out = g.tts(t, "in", "same.wav", "out", "same.mp3", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "--out tidak boleh sama dengan --in") {
+	if code != 400 || !strings.Contains(out, "--out must not be the same as --in") {
 		t.Fatalf("same: %d %s", code, out)
 	}
 }
@@ -316,7 +316,7 @@ func TestTTSBadOutputExtension(t *testing.T) {
 	writeProdFile(t, g.dir, "n.txt", "Hai dunia")
 	for _, v := range []string{"gemini:Kore", "v1"} {
 		code, out := g.tts(t, "in", "n.txt", "out", "x.ogg", "voice", v)
-		if code != 400 || !strings.Contains(out, "--out harus berakhiran .mp3 atau .wav") {
+		if code != 400 || !strings.Contains(out, "--out must end in .mp3 or .wav") {
 			t.Fatalf("%s: %d %s", v, code, out)
 		}
 	}
@@ -331,7 +331,7 @@ func TestTTSGeminiNeedsBothKeys(t *testing.T) {
 	g.putGeminiKey(t) // only Gemini
 	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
 	code, out := g.tts(t, "in", "script/narration.json", "out", "suara/n.wav", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "kunci elevenlabs belum diisi") {
+	if code != 400 || !strings.Contains(out, "the elevenlabs key is not set") {
 		t.Fatalf("no elevenlabs key: %d %s", code, out)
 	}
 	if g.gem.count() != 0 || g.sc.calls != 0 {
@@ -343,7 +343,7 @@ func TestTTSGeminiNeedsBothKeys(t *testing.T) {
 	g2.putElevenKey(t) // only ElevenLabs
 	writeProdFile(t, g2.dir, "n.txt", "Hai")
 	code, out = g2.tts(t, "in", "n.txt", "out", "suara/n.wav", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "kunci gemini belum diisi") {
+	if code != 400 || !strings.Contains(out, "the gemini key is not set") {
 		t.Fatalf("no gemini key: %d %s", code, out)
 	}
 	g2.assertNothingWritten(t, g2.tid, g2.dir, "suara")
@@ -353,14 +353,14 @@ func TestTTSGeminiRefusals(t *testing.T) {
 	g := newGemEnv(t, true)
 	writeProdFile(t, g.dir, "bad.json", `{"style":"","lines":[{"text":"Halo <shout> dunia","style":""}]}`)
 	code, out := g.tts(t, "in", "bad.json", "out", "audio/n.wav", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "tag tidak dikenal") {
+	if code != 400 || !strings.Contains(out, "unknown tag") {
 		t.Fatalf("tag: %d %s", code, out)
 	}
 
 	writeProdFile(t, g.dir, "p/narration.json", narrJSON)
 	writeProdFile(t, g.dir, "p/narration.txt", "Halo semua selamat datang\nIni baris tiga\n")
 	code, out = g.tts(t, "in", "p/narration.json", "out", "audio/n.wav", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "narration.json tidak sama dengan narration.txt (baris 2)") {
+	if code != 400 || !strings.Contains(out, "narration.json does not match narration.txt (line 2)") {
 		t.Fatalf("mismatch: %d %s", code, out)
 	}
 	// A matching narration.txt passes; a tag-only line does not break it.
@@ -372,10 +372,10 @@ func TestTTSGeminiRefusals(t *testing.T) {
 
 	writeProdFile(t, g.dir, "long.txt", strings.Repeat("a", 5001))
 	code, out = g.tts(t, "in", "long.txt", "out", "audio/long.wav", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "5.000") {
+	if code != 400 || !strings.Contains(out, "5,000") {
 		t.Fatalf("long: %d %s", code, out)
 	}
-	if code, out = g.tts(t, "in", "long.txt", "out", "audio/long.wav", "voice", "gemini:Nope"); code != 400 || !strings.Contains(out, "suara Gemini tidak dikenal") {
+	if code, out = g.tts(t, "in", "long.txt", "out", "audio/long.wav", "voice", "gemini:Nope"); code != 400 || !strings.Contains(out, "unknown Gemini voice") {
 		t.Fatalf("voice: %d %s", code, out)
 	}
 	if _, err := os.Stat(filepath.Join(g.dir, "audio/n.wav")); !os.IsNotExist(err) {
@@ -415,7 +415,7 @@ func TestTTSGeminiFailuresWriteNothing(t *testing.T) {
 	g.gem.status, g.gem.body = 403, `{"error":{"message":"bad `+geminiKey+`"}}`
 	g.gem.mu.Unlock()
 	code, out = call()
-	if code == 200 || !strings.Contains(out, "kunci Gemini ditolak") || strings.Contains(out, "ElevenLabs") || strings.Contains(out, geminiKey) {
+	if code == 200 || !strings.Contains(out, "the Gemini key was rejected") || strings.Contains(out, "ElevenLabs") || strings.Contains(out, geminiKey) {
 		t.Fatalf("gemini 403: %d %s", code, out)
 	}
 	check("403")
@@ -434,7 +434,7 @@ func TestTTSGeminiFailuresWriteNothing(t *testing.T) {
 	g.gem.status, g.gem.body = 200, `{"steps":[]}`
 	g.gem.mu.Unlock()
 	code, out = call()
-	if code == 200 || !strings.Contains(out, "Gemini tidak mengembalikan audio") {
+	if code == 200 || !strings.Contains(out, "Gemini did not return audio") {
 		t.Fatalf("no audio: %d %s", code, out)
 	}
 	check("noaudio")
@@ -617,7 +617,7 @@ func TestTTSGeminiEmptyWAVRefused(t *testing.T) {
 	g.gem.mu.Unlock()
 	writeProdFile(t, g.dir, "n.txt", "Halo")
 	code, out := g.tts(t, "in", "n.txt", "out", "suara/n.wav", "alignment", "suara/a.json", "voice", "gemini:Kore")
-	if code == 200 || !strings.Contains(out, "Gemini mengembalikan audio yang tidak valid") {
+	if code == 200 || !strings.Contains(out, "Gemini returned invalid audio") {
 		t.Fatalf("tts: %d %s", code, out)
 	}
 	if g.sc.calls != 0 {

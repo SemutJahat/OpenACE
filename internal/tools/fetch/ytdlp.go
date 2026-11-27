@@ -20,20 +20,20 @@ import (
 )
 
 // ErrNoFFmpeg is audio extraction asked for without ffmpeg.
-var ErrNoFFmpeg = errors.New("ffmpeg dibutuhkan untuk transkripsi audio; pasang ffmpeg atau siapkan Remotion")
+var ErrNoFFmpeg = errors.New("ffmpeg is needed to transcribe audio; install ffmpeg or set up Remotion")
 
 // ErrNotSingleVideo is a link to a playlist, channel or other list rather
 // than one video.
-var ErrNotSingleVideo = errors.New("tautan harus menunjuk ke satu video, bukan playlist atau kanal")
+var ErrNotSingleVideo = errors.New("the link must point to a single video, not a playlist or channel")
 
 // ErrLive is a link to a live stream, or to one that has not started: it
 // has no fixed length to check or download.
-var ErrLive = errors.New("siaran langsung tidak bisa diambil; tunggu sampai selesai")
+var ErrLive = errors.New("a live stream cannot be fetched; wait until it ends")
 
 // ErrBadCaptionKey is a caption language key that is not a plain
 // [A-Za-z0-9_-] name (yt-dlp reads --sub-langs as regexes, and the key
 // ends up in the file name).
-var ErrBadCaptionKey = errors.New("kode bahasa subtitle tidak valid")
+var ErrBadCaptionKey = errors.New("invalid subtitle language code")
 
 // captionKeyRe is the shape a caption key must have: no regex syntax, no
 // "-" exclusion prefix, no path parts.
@@ -89,9 +89,9 @@ type Error struct {
 
 func (e *Error) Error() string {
 	if e.Stderr != "" {
-		return "yt-dlp gagal: " + e.Stderr
+		return "yt-dlp failed: " + e.Stderr
 	}
-	return "yt-dlp gagal: " + e.Err.Error()
+	return "yt-dlp failed: " + e.Err.Error()
 }
 
 func (e *Error) Unwrap() error { return e.Err }
@@ -191,7 +191,7 @@ type ytInfo struct {
 func parseMeta(raw []byte) (Meta, error) {
 	var in ytInfo
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return Meta{}, fmt.Errorf("metadata yt-dlp tidak terbaca: %w", err)
+		return Meta{}, fmt.Errorf("could not read the yt-dlp metadata: %w", err)
 	}
 	// A playlist, channel or redirect (--no-playlist does not stop a
 	// playlist-only link) has no single duration and would download many.
@@ -340,7 +340,7 @@ func (r *Runner) Captions(ctx context.Context, url, key string, auto bool, dir s
 	// yt-dlp names a subtitle <output stem>.<key>.<ext>.
 	p := filepath.Join(dir, "captions."+key+".vtt")
 	if !isRegular(p) {
-		return "", errors.New("subtitle tidak terunduh")
+		return "", errors.New("the subtitles were not downloaded")
 	}
 	return p, nil
 }
@@ -358,7 +358,7 @@ func (r *Runner) Audio(ctx context.Context, url, dir string) (string, error) {
 	}
 	p := filepath.Join(dir, "audio.mp3")
 	if !isRegular(p) {
-		return "", errors.New("audio tidak terunduh")
+		return "", errors.New("the audio was not downloaded")
 	}
 	return p, nil
 }
@@ -401,7 +401,7 @@ func (r *Runner) Video(ctx context.Context, url, dir string, onProgress func(per
 	}
 	p := findVideo(dir)
 	if p == "" {
-		return "", errors.New("video tidak terunduh; mungkin lebih dari 500 MB")
+		return "", errors.New("the video was not downloaded; it may be larger than 500 MB")
 	}
 	report(100)
 	return p, nil
