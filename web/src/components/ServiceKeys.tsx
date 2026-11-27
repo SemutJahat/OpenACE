@@ -10,6 +10,7 @@ import {
   type CredentialStatus,
 } from "../api"
 import { moveId, restLine } from "../accounts"
+import { SETUP_CLOSED_EVENT } from "../nav"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -61,6 +62,9 @@ export function Credentials() {
   }, [])
   useEffect(() => {
     load()
+    // Setup's Keys step saves keys too.
+    window.addEventListener(SETUP_CLOSED_EVENT, load)
+    return () => window.removeEventListener(SETUP_CLOSED_EVENT, load)
   }, [load])
 
   const resting = !!creds?.some((c) => c.accounts.some((a) => a.rests.some((r) => r.until)))

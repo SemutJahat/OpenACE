@@ -97,7 +97,7 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 | Tab | Contents |
 |---|---|
 | Profiles | Detected agents and agent profiles (agent, model, arguments). |
-| Service keys | The `gemini` and `openai` keys. |
+| Service keys | The `gemini` and `openai` keys: several labelled accounts per provider, tried in order. |
 | Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (a local OpenAI-compatible server at `127.0.0.1:20133`, not installed by OpenACE), or an engine you add. |
 | Voice | Default narration voice and the TTS/transcription model. |
 | Remotion | Render engine setup and the GPU option (see Render). |
@@ -105,6 +105,8 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 | YouTube | OAuth client and channel connection. |
 
 **Service keys are stored encrypted** (AES-256-GCM) with a key in `<OPENACE_HOME>/secret.key`, so protect that folder. Agents never see the keys: they are not in environment variables, files, prompts, or logs, and the server only uses them when an agent calls `openace tts`, `image`, `fetch`, or `transcribe`.
+
+**Several accounts per key.** Each provider can hold several accounts, used in the listed order. When the provider answers that an account hit its limit, the server rests that account for that use (images, voice, or speech-to-text) and repeats the same call with the next one: 1 minute after a rate limit, 1 hour after a daily quota, and until the key is replaced after the key is refused. Other errors (a bad prompt, a provider outage) are returned at once and never move to the next account. Rests are kept in memory, so a restart clears them. Gemini limits belong to a Google Cloud project, not to a key, so extra Gemini keys only add capacity if they come from different projects.
 
 **Voice.** Narration uses one of the 30 Gemini voices (a `gemini:<Name>` reference). The Gemini key covers the voice, the per-word timing for subtitles (transcription with `gemini-3.5-transcribe`), and the built-in image engine.
 
