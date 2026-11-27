@@ -3,6 +3,7 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -22,6 +23,27 @@ type ptyTerm struct {
 	tty *os.File
 }
 
+// errRedriveOpen is EREDRIVEOPEN (-6), a code internal to the macOS kernel
+// that open("/dev/ptmx") now and then returns while other processes open
+// PTYs at the same moment. Opening again works.
+var errRedriveOpen = syscall.Errno(^uintptr(5))
+
+// ptyOpenTries bounds how often openPTY opens a PTY.
+const ptyOpenTries = 5
+
+// ptyOpen opens a PTY; tests replace it.
+var ptyOpen = pty.Open
+
+// openPTY opens a PTY, opening again on errRedriveOpen.
+func openPTY() (ptmx, tty *os.File, err error) {
+	for try := 0; try < ptyOpenTries; try++ {
+		if ptmx, tty, err = ptyOpen(); !errors.Is(err, errRedriveOpen) {
+			break
+		}
+	}
+	return ptmx, tty, err
+}
+
 // startTerm runs path with argv (argv[0] is the name the program sees) in dir,
 // with env, in a new cols×rows pseudo-terminal.
 func startTerm(path string, argv, env []string, dir string, cols, rows uint16) (term, error) {
@@ -29,7 +51,7 @@ func startTerm(path string, argv, env []string, dir string, cols, rows uint16) (
 	cmd.Args = append([]string(nil), argv...)
 	cmd.Dir = dir
 	cmd.Env = env
-	ptmx, tty, err := pty.Open()
+	ptmx, tty, err := openPTY()
 	if err != nil {
 		return nil, err
 	}
