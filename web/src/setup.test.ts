@@ -49,7 +49,7 @@ test("canContinue requires data, agent and profile", () => {
 
 test("reminderText has text for every step", () => {
   expect(STEPS.every((s) => reminderText(s).length > 0)).toBe(true)
-  expect(reminderText("keys")).toBe("The Gemini key is not set: Gemini voices and the Gemini image engine can't be used yet.")
+  expect(reminderText("keys")).toBe("The Gemini key is not set: narration, transcription and the Gemini image engine can't be used yet.")
 })
 
 test("needsNode recognizes an install command that uses npm", () => {

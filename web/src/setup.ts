@@ -41,7 +41,7 @@ const REMINDERS: Record<SetupStep, string> = {
   data: "The data folder is not confirmed yet.",
   agent: "No agent is installed yet: productions can't run.",
   profile: "No agent profile yet: productions can't run.",
-  keys: "The Gemini key is not set: Gemini voices and the Gemini image engine can't be used yet.",
+  keys: "The Gemini key is not set: narration, transcription and the Gemini image engine can't be used yet.",
   render: "Remotion is not set up: video rendering can't run yet.",
 }
 
