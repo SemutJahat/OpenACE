@@ -58,13 +58,15 @@ const (
 type oauthState struct {
 	verifier, redirect, clientID string
 	at                           time.Time
+	seq                          uint64 // insertion order, set by put
 }
 
 // oauthStates holds the OAuth flows started by connect; the zero value is
 // ready.
 type oauthStates struct {
-	mu sync.Mutex
-	m  map[string]oauthState
+	mu   sync.Mutex
+	m    map[string]oauthState
+	next uint64
 }
 
 func (o *oauthStates) put(key string, st oauthState) {
@@ -78,15 +80,19 @@ func (o *oauthStates) put(key string, st oauthState) {
 			delete(o.m, k)
 		}
 	}
+	// Evict by insertion order, not by at: on Windows the clock is coarse, so
+	// states made in quick succession can share one timestamp.
 	for len(o.m) >= maxOAuthStates {
 		oldest := ""
 		for k, v := range o.m {
-			if oldest == "" || v.at.Before(o.m[oldest].at) {
+			if oldest == "" || v.seq < o.m[oldest].seq {
 				oldest = k
 			}
 		}
 		delete(o.m, oldest)
 	}
+	o.next++
+	st.seq = o.next
 	o.m[key] = st
 }
 
