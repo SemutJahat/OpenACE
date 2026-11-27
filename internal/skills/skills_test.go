@@ -11,8 +11,8 @@ import (
 
 var wantNames = []string{
 	"carousel-design", "character-sheet", "content-blueprint", "content-planning", "copywriting-format", "export-package", "motion-animation", "narration-tts",
-	"platform-specs", "remotion-composition", "research-sources", "review-rubric", "script-short-explainer",
-	"script-short-story", "storyboard-format", "storyboard-timing", "title-narration", "visual-style", "visual-style-analysis",
+	"platform-specs", "reference-breakdown", "remotion-composition", "research-sources", "review-rubric", "script-short-explainer",
+	"script-short-story", "shot-pattern", "shot-pattern-animation", "storyboard-format", "storyboard-timing", "title-narration", "visual-style", "visual-style-analysis",
 }
 
 func openTmp(t *testing.T) (*Library, string) {
@@ -623,5 +623,59 @@ func TestIndonesianSkillRefreshed(t *testing.T) {
 	}
 	if _, content, err := lib.Get("title-narration"); err != nil || content != string(edited) {
 		t.Fatalf("edited skill replaced: err %v", err)
+	}
+}
+
+// The visual-style-analysis from before the reference breakdown is upgraded
+// to the version that runs `openace shots` and writes a Shot pattern.
+func TestUpgradeVisualStyleAnalysis(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "visual-style-analysis-before-breakdown.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, root := openTmp(t)
+	if err := os.WriteFile(filepath.Join(root, "visual-style-analysis", "SKILL.md"), old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("visual-style-analysis")
+	emb, _ := builtinSkillMD("visual-style-analysis")
+	if err != nil || content != string(emb) || s.Edited {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+	for _, want := range []string{"openace shots", "reference-breakdown", "## Shot pattern", "At least one new video"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+// The two new skills credit rea-video and stay within their roles' scope.
+func TestReferenceBreakdownSkills(t *testing.T) {
+	rb, _ := builtinSkillMD("reference-breakdown")
+	for _, want := range []string{"rea-video", "Apache-2.0", "openace shots", "## Shot pattern",
+		"| # | seconds | share of video | narrative role | method | rebuild route | shot size / camera | transition | visual pattern |"} {
+		if !strings.Contains(string(rb), want) {
+			t.Errorf("reference-breakdown missing %q", want)
+		}
+	}
+	sp, _ := builtinSkillMD("shot-pattern")
+	for _, want := range []string{"## Shot pattern", "factor is above 1.5", "factor is below 0.67", "never the hook", "at least one word", "\"route\"", "\"pattern\""} {
+		if !strings.Contains(string(sp), want) {
+			t.Errorf("shot-pattern missing %q", want)
+		}
+	}
+	// The Storyboarder makes no images, so its skill never runs the image tool.
+	if strings.Contains(string(sp), "openace image") {
+		t.Error("shot-pattern runs openace image")
+	}
+	sa, _ := builtinSkillMD("shot-pattern-animation")
+	for _, want := range []string{"## Shot pattern", "openace image --prompt", "--size 1080x1920", "same set as", "animate that scene in code"} {
+		if !strings.Contains(string(sa), want) {
+			t.Errorf("shot-pattern-animation missing %q", want)
+		}
 	}
 }

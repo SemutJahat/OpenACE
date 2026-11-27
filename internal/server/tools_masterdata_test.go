@@ -285,27 +285,45 @@ func TestVisualSaveCollapsesRepeatedSource(t *testing.T) {
 	}
 }
 
-func TestVisualSaveNeedsTwoSources(t *testing.T) {
-	e, root := masterEnv(t)
+func TestVisualSaveOneSource(t *testing.T) {
+	e, _ := masterEnv(t)
 	it := e.roleTask(t, "visual-analyst")
 	visualFiles(t, it)
 	writeProdFile(t, it.dir, "source/youtube-a2/meta.json", `{"platform":"youtube","id":"aaaaaaaaaaa"}`)
-	const msg = "a visual style needs at least 2 source videos with the same look"
-	for name, srcs := range map[string][]string{
-		"one":      {"source/youtube-a"},
-		"repeated": {"source/youtube-a", "source/youtube-a2"},
-	} {
-		code, body := e.agentCall(t, "visual-save", visualBody(it, map[string]any{"sources": srcs}))
-		if code != 400 || !strings.Contains(body, msg) {
-			t.Fatalf("%s: %d %s", name, code, body)
-		}
-	}
-	if ents, _ := os.ReadDir(filepath.Join(root, "visual")); len(ents) != 0 {
-		t.Fatalf("folders %v", ents)
+	code, body := e.agentCall(t, "visual-save", visualBody(it, map[string]any{"sources": []string{"source/youtube-a", "source/youtube-a2"}}))
+	if code != 200 {
+		t.Fatalf("one source: %d %s", code, body)
 	}
 	vs, err := e.srv.cfg.Store.ListVisualStyles(context.Background(), "", "")
-	if err != nil || len(vs) != 0 {
-		t.Fatalf("styles %v %v", vs, err)
+	if err != nil || len(vs) != 1 || len(vs[0].Sources) != 1 || vs[0].ShotPattern {
+		t.Fatalf("styles %+v %v", vs, err)
+	}
+}
+
+const patternStyle = "# Style\n\n## Editing tempo\nfast\n\n## Shot pattern\n| # | seconds |\n|---|---|\n| 1 | 1.2 |\n"
+
+func TestPatternedVisualSharesALook(t *testing.T) {
+	e, _ := masterEnv(t)
+	var last imageTask
+	// Two jobs, the same family and art style, both with a shot pattern.
+	// (Without one, the same look is "same as": TestVisualSaveCopiesFrames.)
+	for _, src := range []string{"source/youtube-a", "source/youtube-b"} {
+		last = e.roleTask(t, "visual-analyst")
+		visualFiles(t, last)
+		writeProdFile(t, last.dir, "analysis/style.md", patternStyle)
+		if code, body := e.agentCall(t, "visual-save", visualBody(last, map[string]any{"sources": []string{src}})); code != 200 {
+			t.Fatalf("%s: %d %s", src, code, body)
+		}
+	}
+	code, body := e.agentCall(t, "visual-list", last.body(map[string]any{}))
+	if code != 200 {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	items := decode[[]struct {
+		Pattern bool `json:"pattern"`
+	}](t, []byte(body))
+	if len(items) != 2 || !items[0].Pattern || !items[1].Pattern {
+		t.Fatalf("list %s", body)
 	}
 }
 
@@ -322,6 +340,8 @@ func TestSkipRecordsSame(t *testing.T) {
 	e, _ := masterEnv(t)
 	it := e.roleTask(t, "visual-analyst")
 	visualFiles(t, it)
+	// Only a style with a shot pattern keeps its sources seen.
+	writeProdFile(t, it.dir, "analysis/style.md", patternStyle)
 	code, body := e.agentCall(t, "visual-save", visualBody(it, nil))
 	if code != 200 {
 		t.Fatalf("save: %d %s", code, body)

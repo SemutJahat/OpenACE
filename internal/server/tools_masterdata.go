@@ -23,11 +23,9 @@ const (
 	mdMaxFrame      = 5 << 20
 	mdMaxFrames     = 12
 	mdMaxSources    = 10
-	// mdMinVisualSources: a visual style is concluded from videos sharing one look.
-	mdMinVisualSources = 2
-	mdMaxName          = 120
-	mdMaxArtStyle      = 80
-	mdMaxSummary       = 1000
+	mdMaxName       = 120
+	mdMaxArtStyle   = 80
+	mdMaxSummary    = 1000
 
 	errNoMasterData = "the master data library is not available yet"
 )
@@ -236,6 +234,8 @@ type mdListItem struct {
 	Signature json.RawMessage `json:"signature"`
 	Family    string          `json:"family,omitempty"`
 	ArtStyle  string          `json:"artStyle,omitempty"`
+	// Pattern marks a visual style with a shot pattern.
+	Pattern bool `json:"pattern,omitempty"`
 }
 
 type mdSaved struct {
@@ -296,7 +296,7 @@ func (s *Server) agentVisualList(w http.ResponseWriter, r *http.Request, b agent
 	}
 	out := make([]mdListItem, 0, len(list))
 	for _, v := range list {
-		out = append(out, mdListItem{ID: v.ID, Name: v.Name, Signature: v.Signature, Family: v.Family, ArtStyle: v.ArtStyle})
+		out = append(out, mdListItem{ID: v.ID, Name: v.Name, Signature: v.Signature, Family: v.Family, ArtStyle: v.ArtStyle, Pattern: v.ShotPattern})
 	}
 	s.agentDone(w, nil, out)
 }
@@ -428,9 +428,6 @@ func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRe
 	if err != nil {
 		return nil, err
 	}
-	if len(srcs) < mdMinVisualSources {
-		return nil, badInput{"a visual style needs at least 2 source videos with the same look"}
-	}
 	if len(in.Frames) < 1 || len(in.Frames) > mdMaxFrames {
 		return nil, badInput{fmt.Sprintf("frames must be 1 to %d files", mdMaxFrames)}
 	}
@@ -483,7 +480,7 @@ func (s *Server) saveVisual(r *http.Request, p store.Production, in visualSaveRe
 	v, err := s.cfg.Store.CreateVisualStyle(r.Context(), store.VisualStyle{
 		Name: name, Summary: summary, Family: family, ArtStyle: art, Signature: raw,
 		SigKey: masterdata.VisualKey(family, art), Style: string(style), Frames: frames,
-		ProductionID: p.ID, Sources: srcs,
+		ProductionID: p.ID, Sources: srcs, ShotPattern: masterdata.HasShotPattern(string(style)),
 	})
 	if err != nil {
 		os.RemoveAll(tmp)

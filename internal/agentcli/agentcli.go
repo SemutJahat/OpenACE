@@ -161,6 +161,8 @@ func parse(cmd string, args []string, stderr io.Writer) (request, bool) {
 		return parseExport(args, stderr)
 	case "frames":
 		return parseFrames(args, stderr)
+	case "shots":
+		return parseShots(args, stderr)
 	case "copywriting", "visual":
 		return parseMaster(cmd, args, stderr)
 	case "plan":
@@ -312,7 +314,7 @@ func waitFor(action string) time.Duration {
 	if action == "tts" || action == "image" || action == "visual-save" {
 		return toolWait
 	}
-	if action == "fetch" || action == "transcribe" || action == "frames" || action == "export-pack" || strings.HasPrefix(action, "render-") {
+	if action == "fetch" || action == "transcribe" || action == "frames" || action == "shots" || action == "export-pack" || strings.HasPrefix(action, "render-") {
 		return renderWait
 	}
 	return callWait
@@ -965,6 +967,39 @@ func parseFrames(args []string, stderr io.Writer) (request, bool) {
 		}
 		fmt.Fprintln(out, r.Dir)
 		for _, f := range r.Files {
+			fmt.Fprintln(out, f)
+		}
+		return nil
+	}}, true
+}
+
+func parseShots(args []string, stderr io.Writer) (request, bool) {
+	const use = "usage: openace shots <video> [--threshold 0.3]"
+	fs := newFlags("shots", stderr)
+	th := fs.Float64("threshold", 0, "scene score that starts a new shot (0.05 to 0.9)")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return request{}, false
+	}
+	if len(pos) != 1 {
+		usage(stderr, "%s", use)
+		return request{}, false
+	}
+	if !relPath("shots", pos[0], stderr) {
+		return request{}, false
+	}
+	return request{"shots", map[string]any{"in": pos[0], "threshold": *th}, func(data []byte, out io.Writer) error {
+		var r struct {
+			Dir      string   `json:"dir"`
+			Count    int      `json:"count"`
+			Overview []string `json:"overview"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, r.Dir)
+		fmt.Fprintf(out, "%d shots\n", r.Count)
+		for _, f := range r.Overview {
 			fmt.Fprintln(out, f)
 		}
 		return nil

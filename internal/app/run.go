@@ -23,7 +23,7 @@ const defaultAddr = "127.0.0.1:7878"
 // agentCommands are the commands agents run; unlike hooks they report failures.
 var agentCommands = map[string]bool{
 	"report": true, "ask": true, "artifact": true, "task": true, "skill": true, "tts": true, "image": true,
-	"asset": true, "render": true, "fetch": true, "transcribe": true, "export": true, "frames": true,
+	"asset": true, "render": true, "fetch": true, "transcribe": true, "export": true, "frames": true, "shots": true,
 	"copywriting": true, "visual": true, "plan": true, "say": true, "director": true,
 }
 
@@ -72,7 +72,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe|export|frames|copywriting|visual|plan|say|director> [flags]")
+	fmt.Fprintln(w, "usage: openace <serve|hook|version|report|ask|artifact|task|skill|tts|image|asset|render|fetch|transcribe|export|frames|shots|copywriting|visual|plan|say|director> [flags]")
 }
 
 // checkLoopbackAddr accepts only host:port with host 127.0.0.1, ::1 or

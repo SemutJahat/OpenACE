@@ -103,6 +103,7 @@ var oldBuiltinSkills = map[string][]string{
 		"8796cd05a1a325f332d0cc105962e7baaf1441157c021548ec08114f2bd026f9", // 1d484a9
 		"3af98f5faa7ec12ceda88a82e6a7e0eb61510724d9d09c34e0c9346694e95d5e", // before shell-neutral commands
 		"6dc4d33880c8bbde9dc5c36647eea02959b834b29b34a10f1f9296bb2c07fd38", // before the English translation
+		"027deb8f756389449b61229898b5e3964265e73d356eec663d3c829d1390c7a7", // before the reference breakdown
 	},
 	// content-planning before shell-neutral commands.
 	"content-planning": {

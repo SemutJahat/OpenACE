@@ -25,7 +25,7 @@ type PromptInput struct {
 
 const skillCommands = "`openace skill show <name>` (the SKILL.md content) and `openace skill path <name>` (the skill folder, for its supporting files)"
 
-const longTools = "`openace image` can take up to 10 minutes, `openace tts` up to 2 minutes, `openace fetch` up to 15 minutes, `openace transcribe` up to 7 minutes, `openace frames` on a long video can take several minutes, and `openace render` takes several minutes. " +
+const longTools = "`openace image` can take up to 10 minutes, `openace tts` up to 2 minutes, `openace fetch` up to 15 minutes, `openace transcribe` up to 7 minutes, `openace frames` and `openace shots` on a long video can take several minutes, and `openace render` takes several minutes. " +
 	"Run all of them with a long command timeout (e.g. a Bash timeout of 1020000 ms). " +
 	"If a command gets cut off, check `openace artifact list` or whether the output file already exists before running it again.\n"
 
