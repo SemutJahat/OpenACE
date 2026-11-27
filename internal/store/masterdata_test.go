@@ -100,9 +100,13 @@ func TestVisualStyleCreateDedupAndDelete(t *testing.T) {
 	if len(a.Sources) != 2 {
 		t.Fatalf("sources %+v", a.Sources)
 	}
-	_, err = s.CreateVisualStyle(ctx, vs("S2", "2D & Anime", "v2", "upload:h"))
+	// A source held by a style with a shot pattern is seen.
+	if _, err := s.CreateVisualStyle(ctx, patterned("P", "pv", "upload:p")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.CreateVisualStyle(ctx, vs("S2", "2D & Anime", "v2", "upload:p"))
 	var seen *store.SourceSeenError
-	if !errors.As(err, &seen) || seen.Key != "upload:h" {
+	if !errors.As(err, &seen) || seen.Key != "upload:p" {
 		t.Fatalf("seen %v", err)
 	}
 	_, err = s.CreateVisualStyle(ctx, vs("S3", "2D & Anime", "v1", "youtube:z"))
@@ -116,7 +120,7 @@ func TestVisualStyleCreateDedupAndDelete(t *testing.T) {
 	if l, err := s.ListVisualStyles(ctx, "", "3D & CGI"); err != nil || len(l) != 1 || l[0].ID != a.ID || len(l[0].Sources) != 2 || len(l[0].Frames) != 1 {
 		t.Fatalf("family %+v %v", l, err)
 	}
-	if l, _ := s.ListVisualStyles(ctx, "", ""); len(l) != 2 {
+	if l, _ := s.ListVisualStyles(ctx, "", ""); len(l) != 3 {
 		t.Fatalf("all %+v", l)
 	}
 	u, err := s.UpdateVisualStyle(ctx, a.ID, "S1b", "sum", "sty")
@@ -174,5 +178,106 @@ func TestProductionKindDefault(t *testing.T) {
 	gb, _ := s.GetProduction(ctx, b.ID)
 	if ga.Kind != "content" || gb.Kind != "visual" || a.Kind != "content" {
 		t.Fatalf("kinds %q %q %q", a.Kind, ga.Kind, gb.Kind)
+	}
+}
+
+func patterned(name, sig string, keys ...string) store.VisualStyle {
+	v := vs(name, "Motion Graphics", sig, keys...)
+	v.ShotPattern = true
+	return v
+}
+
+func TestPatternedStylesShareALook(t *testing.T) {
+	s := openTemp(t)
+	a, err := s.CreateVisualStyle(ctx, patterned("P1", "mg|flat", "youtube:p1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.CreateVisualStyle(ctx, patterned("P2", "mg|flat", "youtube:p2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.SigKey != "mg|flat|pattern:"+a.ID || b.SigKey != "mg|flat|pattern:"+b.ID || !a.ShotPattern {
+		t.Fatalf("keys %q %q", a.SigKey, b.SigKey)
+	}
+	if _, err := s.CreateVisualStyle(ctx, vs("U1", "Motion Graphics", "mg|flat", "youtube:u1")); err != nil {
+		t.Fatalf("first unpatterned: %v", err)
+	}
+	_, err = s.CreateVisualStyle(ctx, vs("U2", "Motion Graphics", "mg|flat", "youtube:u2"))
+	var dup *store.DuplicateStyleError
+	if !errors.As(err, &dup) || dup.Name != "U1" {
+		t.Fatalf("dup %v", err)
+	}
+	got, err := s.GetVisualStyle(ctx, a.ID)
+	if err != nil || !got.ShotPattern {
+		t.Fatalf("read back %+v %v", got, err)
+	}
+}
+
+func TestStaleSeenIsNotSeen(t *testing.T) {
+	s := openTemp(t)
+	u, err := s.CreateVisualStyle(ctx, vs("U", "Motion Graphics", "mg|flat", "youtube:a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.LookupSeen(ctx, "visual", "youtube:a"); ok || err != nil {
+		t.Fatalf("saved onto unpatterned counts as seen: %v %v", ok, err)
+	}
+	if err := s.RecordSeen(ctx, "visual", []string{"youtube:b"}, "same", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.LookupSeen(ctx, "visual", "youtube:b"); ok {
+		t.Fatal("same as unpatterned counts as seen")
+	}
+	p, err := s.CreateVisualStyle(ctx, patterned("P", "mg|flat", "youtube:a", "youtube:b"))
+	if err != nil {
+		t.Fatalf("patterned save over stale rows: %v", err)
+	}
+	sn, ok, err := s.LookupSeen(ctx, "visual", "youtube:a")
+	if !ok || err != nil || sn.EntryID != p.ID {
+		t.Fatalf("seen after save %+v %v %v", sn, ok, err)
+	}
+	old, err := s.GetVisualStyle(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("old style gone: %v", err)
+	}
+	if len(old.Sources) != 0 {
+		t.Fatalf("old style still lists %+v", old.Sources)
+	}
+	_, err = s.CreateVisualStyle(ctx, patterned("P2", "mg|flat", "youtube:a"))
+	var seen *store.SourceSeenError
+	if !errors.As(err, &seen) || seen.Key != "youtube:a" {
+		t.Fatalf("seen %v", err)
+	}
+	// Copywriting keeps its rule: a seen row always counts.
+	if err := s.RecordSeen(ctx, "copywriting", []string{"youtube:c"}, "same", "nope"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.LookupSeen(ctx, "copywriting", "youtube:c"); !ok {
+		t.Fatal("copywriting seen row ignored")
+	}
+}
+
+func TestUpdateKeepsPattern(t *testing.T) {
+	s := openTemp(t)
+	p, err := s.CreateVisualStyle(ctx, patterned("P", "mg|flat", "youtube:a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.UpdateVisualStyle(ctx, p.ID, "P2", "sum", "no heading now")
+	if err != nil || !u.ShotPattern || u.SigKey != p.SigKey {
+		t.Fatalf("update %+v %v", u, err)
+	}
+}
+
+func TestOldStylesAreUnpatterned(t *testing.T) {
+	s := openTemp(t)
+	v, err := s.CreateVisualStyle(ctx, vs("U", "Motion Graphics", "mg|flat", "youtube:a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetVisualStyle(ctx, v.ID)
+	if err != nil || got.ShotPattern || got.SigKey != "mg|flat" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

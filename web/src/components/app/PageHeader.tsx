@@ -14,9 +14,9 @@ export interface PageHeaderProps {
 /** The header every page starts with: title and description left, actions right. */
 export function PageHeader({ title, description, actions, className }: PageHeaderProps) {
   return (
-    <header data-slot="page-header" className={cn("mb-6 flex items-start justify-between gap-4", className)}>
-      <div className="min-w-0 space-y-1">
-        <h1 data-slot="page-header-title" className="truncate text-2xl font-semibold tracking-tight">
+    <header data-slot="page-header" className={cn("mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2", className)}>
+      <div className="min-w-0 flex-1 basis-48 space-y-0.5">
+        <h1 data-slot="page-header-title" className="truncate text-xl font-semibold tracking-tight">
           {title}
         </h1>
         {description && (
@@ -25,7 +25,7 @@ export function PageHeader({ title, description, actions, className }: PageHeade
           </p>
         )}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2 max-sm:flex-1 max-sm:justify-end">{actions}</div>}
     </header>
   )
 }

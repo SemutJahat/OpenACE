@@ -25,7 +25,7 @@ import { Textarea } from "@/components/ui/textarea"
 import SourceVideoInput from "../SourceVideoInput"
 
 const ANALYST: Record<MasterKind, string> = { copywriting: "copy-analyst", visual: "visual-analyst" }
-const MIN_VISUAL = 2
+const MIN_VISUAL = 1
 
 /** "Generate" form: links and reference videos go to the analyst, and the result becomes a job in JobStrip. */
 export default function GenerateDialog({

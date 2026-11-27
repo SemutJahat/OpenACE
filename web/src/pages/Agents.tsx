@@ -72,7 +72,7 @@ export default function Agents() {
   }
 
   return (
-    <div data-ui className="space-y-6">
+    <div data-ui className="space-y-4">
       <PageHeader
         title="Agents"
         description="Installed agents, profiles, service keys and the tools productions rely on."
@@ -85,7 +85,7 @@ export default function Agents() {
       {/* forceMount keeps every tab mounted, so install polling, unsaved edits and the
           YouTube auth link survive a tab switch. */}
       <Tabs defaultValue="profil">
-        <TabsList className="flex-wrap">
+        <TabsList>
           <TabsTrigger value="profil">Profiles</TabsTrigger>
           <TabsTrigger value="kunci">Service keys</TabsTrigger>
           <TabsTrigger value="gambar">Image engines</TabsTrigger>
@@ -95,7 +95,7 @@ export default function Agents() {
           <TabsTrigger value="youtube">YouTube</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profil" forceMount className="space-y-6 data-[state=inactive]:hidden">
+        <TabsContent value="profil" forceMount className="space-y-4 data-[state=inactive]:hidden">
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -115,8 +115,8 @@ export default function Agents() {
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {agents.map((a) => (
-                    <div key={a.id} className="space-y-2 rounded-lg border p-4">
-                      <div className="flex items-center justify-between gap-2">
+                    <div key={a.id} className="min-w-0 space-y-2 rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-semibold">{a.name}</h3>
                         {a.installed ? (
                           <Badge variant="outline" className={readyBadge(true)}>

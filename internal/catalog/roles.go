@@ -22,16 +22,16 @@ var Roles = []Role{
 		Outputs:      []string{"script/narration.txt", "script/sources.json"}, Skills: []string{"title-narration"}},
 	{ID: "storyboarder", Name: "Storyboarder", Goal: "Splits the narration into scenes with timing and visuals for each scene.",
 		Instructions: "Follow the storyboard-timing skill step by step and write script/storyboard.json according to the storyboard-format skill.",
-		Outputs:      []string{"script/storyboard.json"}, Skills: []string{"storyboard-timing", "storyboard-format"}},
+		Outputs:      []string{"script/storyboard.json"}, Skills: []string{"storyboard-timing", "storyboard-format", "shot-pattern"}},
 	{ID: "animator", Name: "Animator", Goal: "Animates the storyboard scenes into the final video with Remotion.",
 		Instructions: "Follow the motion-animation skill step by step and render the result to renders/video.mp4.",
-		Outputs:      []string{"renders/video.mp4"}, Skills: []string{"motion-animation", "remotion-composition", "platform-specs"}},
+		Outputs:      []string{"renders/video.mp4"}, Skills: []string{"motion-animation", "remotion-composition", "platform-specs", "shot-pattern-animation"}},
 	{ID: "copy-analyst", Name: "Copywriting Analyst", Goal: "Breaks down a reference video's script into a reusable copywriting format.",
 		Instructions: "Follow the copywriting-format skill step by step and write analysis/report.md.",
 		Outputs:      []string{"analysis/report.md"}, Skills: []string{"copywriting-format"}},
 	{ID: "visual-analyst", Name: "Visual Analyst", Goal: "Breaks down a reference video's look into a reusable visual style.",
 		Instructions: "Follow the visual-style-analysis skill step by step and write analysis/report.md.",
-		Outputs:      []string{"analysis/report.md"}, Skills: []string{"visual-style-analysis"}},
+		Outputs:      []string{"analysis/report.md"}, Skills: []string{"visual-style-analysis", "reference-breakdown"}},
 	{ID: "scriptwriter", Name: "Scriptwriter", Goal: "Writes the script, splits it into scenes, sets the duration of each scene, and writes the on-screen text within short-form limits.",
 		Instructions: "Write a vertical short-video script based on the research material or blueprint. Start with a strong hook in the first three seconds. Split the script into scenes, each with its own duration and on-screen text. Save the clean script in script/script.md and the scenes in script/storyboard.json. Keep the total duration within short-form limits.",
 		Outputs:      []string{"script/script.md", "script/storyboard.json"}, Skills: []string{"script-short-explainer", "script-short-story", "storyboard-format", "platform-specs"}},
@@ -78,6 +78,16 @@ var Roles = []Role{
 // edited (a chosen default profile does not count), and UpgradeBuiltinRoles
 // replaces it with the current version, keeping that default profile.
 var oldBuiltinRoles = []Role{
+	// Before the reference breakdown.
+	{ID: "storyboarder", Name: "Storyboarder", Goal: "Splits the narration into scenes with timing and visuals for each scene.",
+		Instructions: "Follow the storyboard-timing skill step by step and write script/storyboard.json according to the storyboard-format skill.",
+		Outputs:      []string{"script/storyboard.json"}, Skills: []string{"storyboard-timing", "storyboard-format"}},
+	{ID: "animator", Name: "Animator", Goal: "Animates the storyboard scenes into the final video with Remotion.",
+		Instructions: "Follow the motion-animation skill step by step and render the result to renders/video.mp4.",
+		Outputs:      []string{"renders/video.mp4"}, Skills: []string{"motion-animation", "remotion-composition", "platform-specs"}},
+	{ID: "visual-analyst", Name: "Visual Analyst", Goal: "Breaks down a reference video's look into a reusable visual style.",
+		Instructions: "Follow the visual-style-analysis skill step by step and write analysis/report.md.",
+		Outputs:      []string{"analysis/report.md"}, Skills: []string{"visual-style-analysis"}},
 	// Before the English translation.
 	{ID: "researcher", Name: "Researcher", Goal: "Mencari bahan dari makalah, cerita, berita, dan info terbaru sambil mencatat sumbernya.",
 		Instructions: "Cari bahan yang akurat dan terbaru untuk topik di brief. Utamakan sumber primer seperti makalah, laporan resmi, dan berita tepercaya. Catat setiap sumber lengkap dengan tautan dan tanggal akses. Rangkum temuan terpenting di atas, lalu rinci di bawahnya. Tandai klaim yang belum pasti.",

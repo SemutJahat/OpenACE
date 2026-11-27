@@ -66,7 +66,7 @@ export default function Gallery() {
         </Alert>
       )}
       {loading && (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="aspect-[9/16] rounded-xl" />
           ))}
@@ -75,7 +75,7 @@ export default function Gallery() {
       {!loading && items.length === 0 && !error && (
         <EmptyState icon={ImageIcon} title="Gallery is empty" description="No finished or packaged productions yet." />
       )}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         {items.map(({ production: p, packages }) => (
           <Card key={p.id} className="min-w-0 gap-0 overflow-hidden py-0">
             <div className="aspect-[9/16] bg-muted">

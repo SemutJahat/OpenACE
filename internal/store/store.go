@@ -239,6 +239,8 @@ ALTER TABLE productions ADD COLUMN visual_style_id TEXT NOT NULL DEFAULT '';`,
 	`ALTER TABLE content_plans ADD COLUMN auto_enabled INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE content_plans ADD COLUMN roles TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE plan_items ADD COLUMN schedule_error TEXT NOT NULL DEFAULT '';`,
+	// A visual style made by a reference breakdown holds a Shot pattern.
+	`ALTER TABLE visual_styles ADD COLUMN shot_pattern INTEGER NOT NULL DEFAULT 0;`,
 	// ElevenLabs is gone: Gemini speaks and transcribes.
 	`DELETE FROM credentials WHERE provider = 'elevenlabs';
 DELETE FROM settings WHERE key = 'tts.model';

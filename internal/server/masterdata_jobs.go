@@ -21,17 +21,11 @@ import (
 
 const (
 	// maxJobVideos is how many videos one analysis job may take.
-	maxJobVideos = 10
-	// minVisualVideos is how many videos a visual job needs, before and
-	// after dropping known ones.
-	minVisualVideos = 2
-
-	errJobKind      = "unknown analysis kind"
-	errJobNoVideo   = "add at least one video"
-	errVisualFew    = "a visual style needs at least 2 videos"
-	errVisualFewNew = "a visual style needs at least 2 new videos"
-	errPickProfile  = "choose an agent profile"
-	errNoProfile    = "profile not found"
+	maxJobVideos   = 10
+	errJobKind     = "unknown analysis kind"
+	errJobNoVideo  = "add at least one video"
+	errPickProfile = "choose an agent profile"
+	errNoProfile   = "profile not found"
 
 	reasonDouble  = "duplicate"
 	reasonRunning = "being analyzed"
@@ -180,9 +174,6 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 	case total > maxJobVideos:
 		writeError(w, http.StatusBadRequest, errJobTooMany)
 		return
-	case kind == "visual" && total < minVisualVideos:
-		writeError(w, http.StatusBadRequest, errVisualFew)
-		return
 	}
 	tokens, err := cleanSourceVideoTokens(req.SourceVideos, maxJobVideos)
 	if err != nil {
@@ -262,10 +253,6 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(fresh) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"job": nil, "skipped": skipped})
-		return
-	}
-	if kind == "visual" && len(fresh) < minVisualVideos {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": errVisualFewNew, "skipped": skipped})
 		return
 	}
 

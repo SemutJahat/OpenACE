@@ -95,7 +95,7 @@ export default function YouTubeSettings() {
             {st.connected ? `Connected to channel ${st.channel}` : "Not connected"}
           </p>
         )}
-        {st?.clientSet && <p className="text-sm text-muted-foreground">Client ID: {st.clientId}</p>}
+        {st?.clientSet && <p className="text-sm break-all text-muted-foreground">Client ID: {st.clientId}</p>}
         <div className="grid max-w-md gap-4">
           <div className="grid gap-2">
             <Label htmlFor="yt-client-id">Client ID</Label>
