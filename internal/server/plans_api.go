@@ -317,7 +317,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	var plan store.ContentPlan
 	in := pipeline.NewProduction{
-		Kind: catalog.PlanKind, Language: "id", TeamID: tpl.ID, Roles: map[string]string{catalog.PlannerRole: profile}, Root: root,
+		Kind: catalog.PlanKind, Language: "", TeamID: tpl.ID, Roles: map[string]string{catalog.PlannerRole: profile}, Root: root,
 		Title: fmt.Sprintf("Content plan: %s, %s–%s", persona.Name, req.StartDate, end),
 		Brief: planBrief(persona, cw, vs, req.StartDate, end, req.PerDay, direction),
 		Prepare: func(ctx context.Context, p store.Production) error {
@@ -657,7 +657,7 @@ func (s *Server) patchPlanItem(w http.ResponseWriter, r *http.Request) {
 
 const errPlanItemProduced = "this item has already been produced"
 
-// startPlanItem turns an item into a Judul ke Video production: the body of
+// startPlanItem turns an item into a Title to Video production: the body of
 // the manual button and of the scheduler. A lost race against another start
 // gives 409 errPlanItemProduced; code 0 means it started.
 func (s *Server) startPlanItem(ctx context.Context, it store.PlanItem, plan store.ContentPlan, roles map[string]string) (store.Production, []store.Task, int, string) {
@@ -674,7 +674,7 @@ func (s *Server) startPlanItem(ctx context.Context, it store.PlanItem, plan stor
 	raced := false
 	p, tasks, code, msg := s.startTitleVideo(ctx, titleVideoInput{
 		Title: it.Title, Goal: it.Goal, Date: it.Date, Direction: plan.Direction, PersonaID: plan.PersonaID,
-		CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Language: "id", Roles: roles,
+		CopywritingID: it.CopywritingID, VisualStyleID: it.VisualStyleID, Language: "", Roles: roles,
 		Prepare: func(ctx context.Context, p store.Production) error {
 			var err error
 			if it.Status == store.PlanItemPlanned {

@@ -4,6 +4,6 @@
   "accent": "#ffcc00",
   "font": "sans-serif",
   "slides": [
-    {"image": null, "title": "Judul slide", "body": "Isi slide."}
+    {"image": null, "title": "Slide title", "body": "Slide body."}
   ]
 }

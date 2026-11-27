@@ -134,6 +134,9 @@ func TestCreatePlanStartsJob(t *testing.T) {
 	if r.Plan.PersonaName != "Brand Satu" || r.Plan.CopywritingName != "Hook tanya" || r.Plan.VisualStyleName != "Flat" {
 		t.Fatalf("names: %s", body)
 	}
+	if lang, _ := r.Job["language"].(string); lang != "" {
+		t.Fatalf("plan production language %q, want empty (the persona decides)", lang)
+	}
 	jobID := r.Job["id"].(string)
 	if r.Plan.JobID != jobID {
 		t.Fatalf("jobId %s != %s", r.Plan.JobID, jobID)

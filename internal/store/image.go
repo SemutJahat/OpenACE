@@ -121,6 +121,13 @@ func (s *Store) ReplaceImageEngineCommand(ctx context.Context, id, from, to stri
 	return err
 }
 
+// ReplaceImageEngineName sets engine id's name to to, only while it is still
+// exactly from; a missing engine or an edited name is left alone.
+func (s *Store) ReplaceImageEngineName(ctx context.Context, id, from, to string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE image_engines SET name=? WHERE id=? AND name=?`, to, id, from)
+	return err
+}
+
 // SetDefaultImageEngine makes id the only default engine.
 func (s *Store) SetDefaultImageEngine(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)

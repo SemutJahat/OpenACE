@@ -115,6 +115,7 @@ func (e *testEnv) createProduction(t *testing.T, research, script string) prodRe
 	code, body := e.do(t, "POST", "/api/productions", map[string]any{
 		"title": "Lebah", "brief": "kenapa lebah menari", "teamId": "tim-uji",
 		"platforms": []string{"tiktok"}, "roles": map[string]string{"researcher": research, "scriptwriter": script},
+		"language": "id", // a fixed code keeps caption and alignment tests independent of the API default
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("create production: %d %s", code, body)
@@ -941,4 +942,21 @@ func TestListProductionsPlanKind(t *testing.T) {
 	}
 	code, body = e.do(t, "GET", "/api/productions?kind=bogus", nil)
 	wantCode(t, "bogus", code, body, 400)
+}
+
+// An empty content language defaults to "en"; a given code is kept.
+func TestCreateProductionDefaultLanguage(t *testing.T) {
+	e := newEnv(t)
+	for lang, want := range map[string]string{"": "en", "  ": "en", "id": "id", "pt-BR": "pt-BR"} {
+		code, body := e.do(t, "POST", "/api/productions", map[string]any{
+			"title": "Lebah", "brief": "b", "teamId": "tim-uji", "language": lang,
+			"roles": map[string]string{"researcher": e.namedProfile(t, "r"+lang, "claude"), "scriptwriter": e.namedProfile(t, "s"+lang, "codex")},
+		})
+		if code != http.StatusCreated {
+			t.Fatalf("create %q: %d %s", lang, code, body)
+		}
+		if got := decode[prodResp](t, body).Production["language"]; got != want {
+			t.Errorf("language %q stored as %v, want %q", lang, got, want)
+		}
+	}
 }

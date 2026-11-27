@@ -251,7 +251,7 @@ func TestPrepareProductionRefusesSymlinkedRemotion(t *testing.T) {
 }
 
 // The title-video persona logo in brief/ reaches public/ (staticFile in the
-// Sumber card); the brief's text files stay out.
+// Sources card); the brief's text files stay out.
 func TestSyncPublicCopiesBriefLogo(t *testing.T) {
 	prod := t.TempDir()
 	mustT(t, os.MkdirAll(filepath.Join(prod, "brief", "visual"), 0o755))

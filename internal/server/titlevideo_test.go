@@ -114,6 +114,23 @@ func tvPost(t *testing.T, e *prodEnv, pid, cid, vid, prof string) prodResp {
 	return decode[prodResp](t, body)
 }
 
+// The persona decides the language of a title-to-video production: any
+// language sent with the request is ignored and "" is stored.
+func TestTitleVideoStoresNoLanguage(t *testing.T) {
+	e, _ := tvEnv(t)
+	e.putElevenKey(t)
+	prof := e.profile(t, "claude")
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	code, body := e.do(t, "POST", "/api/productions", map[string]any{"title": "Judul X", "teamId": catalog.TitleVideoTeam,
+		"personaId": pid, "copywritingId": cid, "visualStyleId": vid, "roles": tvRoles(prof), "language": "en"})
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	if lang, _ := decode[prodResp](t, body).Production["language"].(string); lang != "" {
+		t.Fatalf("language %q, want empty", lang)
+	}
+}
+
 func TestTitleVideoBriefFiles(t *testing.T) {
 	e, _ := tvEnv(t)
 	e.putElevenKey(t)

@@ -114,12 +114,12 @@ type directorItem struct {
 func (it directorItem) line() string {
 	prefix := "[OpenACE] "
 	if it.owner {
-		prefix = "[Pemilik] "
+		prefix = "[Owner] "
 	}
 	return prefix + prefixMasks.Replace(oneLine(it.text))
 }
 
-var prefixMasks = strings.NewReplacer("[Pemilik]", "(Pemilik)", "[OpenACE]", "(OpenACE)")
+var prefixMasks = strings.NewReplacer("[Owner]", "(Owner)", "[OpenACE]", "(OpenACE)", "[Pemilik]", "(Pemilik)")
 
 // oneLine is text typed as one line: \r\n, and then every newline or
 // other control character, a space, so it sends no keys to a terminal.
@@ -220,7 +220,7 @@ func deliveryText(lines []string, lost int) string {
 }
 
 func leadIn(n int) string {
-	return fmt.Sprintf("[OpenACE] (%d pemberitahuan lama dilewati)", n)
+	return fmt.Sprintf("[OpenACE] (%d older notices skipped)", n)
 }
 
 // enqueueDirector queues it for pid's Director and delivers at once when the

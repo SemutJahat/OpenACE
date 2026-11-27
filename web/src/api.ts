@@ -164,7 +164,7 @@ export interface NewProduction {
   title: string
   brief: string
   teamId: string
-  language: string
+  language?: string
   platforms: string[]
   roles: Record<string, string>
   imageEngine: string

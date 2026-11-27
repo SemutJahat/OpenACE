@@ -1,80 +1,80 @@
 ---
 name: remotion-composition
-description: "Pakai saat menyusun video atau carousel dengan Remotion di folder remotion/: mengisi video.json atau carousel.json, mengubah komposisi bila perlu, lalu merender lewat openace render."
+description: "Use when assembling a video or carousel with Remotion in the remotion/ folder: filling video.json or carousel.json, changing the composition if needed, then rendering through openace render."
 ---
-# Komposisi Remotion
+# Remotion composition
 
-## Struktur remotion/
+## Structure of remotion/
 ```
-remotion/src/index.ts                  memanggil registerRoot(RemotionRoot)
-remotion/src/Root.tsx                  RemotionRoot: mendaftarkan komposisi Main, Slide, SlideSquare
-remotion/src/types.ts                  tipe data video.json dan carousel.json
-remotion/src/timing.ts                 menghitung frame dari seconds dan fps
-remotion/src/Main.tsx                  video 9:16 dari data/video.json
-remotion/src/Slide.tsx                 slide carousel dari data/carousel.json
-remotion/src/components/Scene.tsx      satu adegan: gambar, gerak, teks layar
-remotion/src/components/Captions.tsx   subtitle dari alignment
+remotion/src/index.ts                  calls registerRoot(RemotionRoot)
+remotion/src/Root.tsx                  RemotionRoot: registers the Main, Slide, SlideSquare compositions
+remotion/src/types.ts                  data types of video.json and carousel.json
+remotion/src/timing.ts                 computes frames from seconds and fps
+remotion/src/Main.tsx                  9:16 video from data/video.json
+remotion/src/Slide.tsx                 carousel slide from data/carousel.json
+remotion/src/components/Scene.tsx      one scene: image, motion, on-screen text
+remotion/src/components/Captions.tsx   subtitles from the alignment
 remotion/src/data/video.json
 remotion/src/data/carousel.json
-remotion/public/                       salinan media produksi (diisi server, jangan diedit)
+remotion/public/                       copy of the production's media (filled by the server, do not edit)
 ```
-Komposisi: `Main` 1080×1920 @30fps; `Slide` 1080×1350 dan `SlideSquare` 1080×1080, satu frame, `index` memilih slide (default 0). Index di luar jangkauan gagal dengan pesan "slide ke-N tidak ada; jumlah slide M".
+Compositions: `Main` 1080×1920 @30fps; `Slide` 1080×1350 and `SlideSquare` 1080×1080, one frame, and `index` chooses the slide (default 0). An out-of-range index fails with the message "slide N does not exist; slide count is M".
 
 ## remotion/src/data/video.json
 ```json
 {"audio":"audio/narration.mp3","alignment":"audio/alignment.json","transitionSeconds":0.4,
  "captions":{"enabled":true,"combineMs":1200},
- "scenes":[{"image":"design/a.png","seconds":4.5,"motion":"zoom-in","text":"teks layar opsional"}]}
+ "scenes":[{"image":"design/a.png","seconds":4.5,"motion":"zoom-in","text":"optional on-screen text"}]}
 ```
-- `audio` adalah berkas audio narasi yang ada (`audio/narration.mp3` atau `audio/narration.wav`); cek dulu mana yang ada. `audio` dan `alignment` boleh `null` (video tanpa narasi atau subtitle).
-- `motion`: `zoom-in`, `zoom-out`, `pan-left`, `pan-right`, atau `none`. `text` boleh dihapus.
-- Durasi video = jumlah `seconds` semua adegan, minimal 1 detik.
+- `audio` is the narration audio file that exists (`audio/narration.mp3` or `audio/narration.wav`); check which one exists first. `audio` and `alignment` may be `null` (a video without narration or subtitles).
+- `motion`: `zoom-in`, `zoom-out`, `pan-left`, `pan-right`, or `none`. `text` may be removed.
+- Video duration = the sum of `seconds` of all scenes, at least 1 second.
 
 ## remotion/src/data/carousel.json
 ```json
 {"background":"#111111","foreground":"#ffffff","accent":"#ffcc00","font":"Poppins, sans-serif",
  "slides":[{"image":"design/slide-1.png","title":"…","body":"…"}]}
 ```
-- `image` boleh `null` untuk slide teks saja. Warna dan font diambil dari `design/style.md`.
-- `layout` (opsional, per slide): `background` (bawaan) memasang gambar penuh satu bingkai dan menaruh judul serta isi di atasnya, di bagian atas dalam margin 80 px, dengan gradasi warna `background` agar teks terbaca. Ini cocok dengan gambar Designer yang menyisakan ruang kosong di atas. `card` menampilkan gambar sebagai kartu membulat dengan teks di bawahnya.
+- `image` may be `null` for a text-only slide. Colors and font come from `design/style.md`.
+- `layout` (optional, per slide): `background` (default) places the image full-frame in one frame and puts the title and body over it, at the top inside an 80 px margin, with a gradient in the `background` color so the text is readable. This fits Designer images that leave empty space at the top. `card` shows the image as a rounded card with the text below it.
 
-## Mengisi data
-1. Baca `script/storyboard.json` dan `design/style.md`. Designer membuat satu gambar per adegan, `design/s1.png`, `design/s2.png`, dan seterusnya sesuai urutan storyboard. Kalau nama lain, pilih gambar di `design/` yang paling cocok dengan visual adegan itu; urutan adegan mengikuti storyboard. Kalau gambar adegan tidak ada sama sekali, report blocked (Composer tidak bisa membuat gambar).
-2. Hitung `seconds` dari `audio/alignment.json`. Petakan kata ke adegan dengan menghitung jumlah kata `narration` tiap adegan storyboard secara berurutan. Adegan i berlangsung dari `start` kata pertamanya sampai `start` kata pertama adegan berikutnya; adegan pertama mulai di 0; adegan terakhir berakhir di `end` kata terakhir ditambah ekor sekitar 0,5 detik. Dengan begitu jumlah `seconds` otomatis sama dengan panjang audio.
-3. Path media selalu relatif ke root produksi (`design/a.png`, `audio/narration.mp3` atau `audio/narration.wav`), bukan `public/...` dan bukan path absolut.
+## Filling the data
+1. Read `script/storyboard.json` and `design/style.md`. The Designer makes one image per scene, `design/s1.png`, `design/s2.png`, and so on in storyboard order. If the names differ, pick the image in `design/` that best matches that scene's visual; the scene order follows the storyboard. If there is no scene image at all, report blocked (the Composer cannot make images).
+2. Compute `seconds` from `audio/alignment.json`. Map words to scenes by counting the words of each storyboard scene's `narration` in order. Scene i runs from the `start` of its first word to the `start` of the first word of the next scene; the first scene starts at 0; the last scene ends at the `end` of the last word plus a tail of about 0.5 seconds. That way the sum of `seconds` automatically equals the audio length.
+3. Media paths are always relative to the production root (`design/a.png`, `audio/narration.mp3` or `audio/narration.wav`), not `public/...` and not absolute paths.
 
-## Kapan mengubah kode React
-Urutan, durasi, gerak, teks, dan warna cukup diatur lewat data. Ubah `Main.tsx`, `Slide.tsx`, atau `components/` hanya kalau brief atau panduan gaya butuh tata letak, efek, atau animasi yang tidak bisa dicapai lewat data.
-Di kode, media wajib dirujuk dengan `staticFile("<path dari root produksi>")`, mis. `staticFile("design/a.png")`: server menyalin media ke `public/` dengan struktur yang sama. Jangan memakai URL internet, path absolut, atau memasang paket baru.
+## When to change the React code
+Order, duration, motion, text, and colors are handled through data alone. Change `Main.tsx`, `Slide.tsx`, or `components/` only when the brief or the style guide needs a layout, effect, or animation that cannot be reached through data.
+In code, media must be referenced with `staticFile("<path from the production root>")`, e.g. `staticFile("design/a.png")`: the server copies the media into `public/` with the same structure. Do not use internet URLs, absolute paths, or install new packages.
 
-## Safe zone 9:16
-Subtitle dan teks layar harus berada di antara 250 px dari atas dan 420 px dari bawah, dengan margin kiri-kanan 80 px. Area di luarnya tertutup tombol dan teks aplikasi.
+## 9:16 safe zone
+Subtitles and on-screen text must sit between 250 px from the top and 420 px from the bottom, with an 80 px left and right margin. The area outside is covered by app buttons and text.
 
-## Video atau carousel
-Kalau Output wajib berisi slides/*.png, ikuti Langkah carousel saja (jangan render video). Selain itu, ikuti Langkah video.
+## Video or carousel
+If the required Output contains slides/*.png, follow the carousel steps only (do not render a video). Otherwise, follow the video steps.
 
-## Langkah video
-1. Isi `remotion/src/data/video.json`.
-2. Cek cepat: `openace render frames --composition Main --count 6` (hasil `renders/contact.png`). Pakai `--at 1,5.5,10` untuk detik tertentu.
-3. Periksa lembar kontak: gambar tiap adegan benar, teks di dalam safe zone, tidak ada frame kosong. Perbaiki lalu ulangi langkah 2.
-4. Render penuh: `openace render video` (default `--composition Main --out renders/video.mp4`).
-5. Cek hasil: `openace render frames --in renders/video.mp4 --count 6`, lalu periksa lagi lembar kontaknya.
-6. Lapor: `openace report --outcome done --note "video N detik, M adegan"`.
+## Video steps
+1. Fill `remotion/src/data/video.json`.
+2. Quick check: `openace render frames --composition Main --count 6` (result `renders/contact.png`). Use `--at 1,5.5,10` for specific seconds.
+3. Inspect the contact sheet: each scene's image is right, the text is inside the safe zone, no empty frames. Fix, then repeat step 2.
+4. Full render: `openace render video` (default `--composition Main --out renders/video.mp4`).
+5. Check the result: `openace render frames --in renders/video.mp4 --count 6`, then inspect its contact sheet again.
+6. Report: `openace report --outcome done --note "video N seconds, M scenes"`.
 
-## Langkah carousel
-1. Baca `design/carousel.md` dari Designer (skill carousel-design). Tiap bagian `## Slide N` menjadi satu entri `slides[]` dengan urutan yang sama: `Judul:` → `title`, `Isi:` → `body`, `Gambar:` → `image` (path apa adanya, mis. `design/slide-1.png`; `null` kalau tidak ada). Pakai teks Designer apa adanya, jangan menulis ulang.
-2. Baca baris `Rasio:`. `4:5` (atau tidak ada) berarti komposisi `Slide` (1080×1350), `1:1` berarti `SlideSquare` (1080×1080).
-3. Ambil `background`, `foreground`, `accent`, dan `font` dari palet dan tipografi di `design/style.md`. Pilih `foreground` yang kontras dengan `background`.
-4. Gambar Designer adalah latar penuh dengan ruang kosong di atas untuk teks, jadi biarkan `layout` bawaan (`background`). Pakai `"layout":"card"` hanya kalau gambarnya ilustrasi kecil yang tidak cocok jadi latar.
-5. Isi `remotion/src/data/carousel.json`.
-6. Render tiap slide, `index` mulai dari 0 dan nama file mulai dari 01:
+## Carousel steps
+1. Read `design/carousel.md` from the Designer (the carousel-design skill). Each `## Slide N` section becomes one `slides[]` entry in the same order: `Title:` → `title`, `Body:` → `body`, `Image:` → `image` (the path as is, e.g. `design/slide-1.png`; `null` if there is none). Use the Designer's text as is, do not rewrite it.
+2. Read the `Ratio:` line. `4:5` (or missing) means the `Slide` composition (1080×1350), `1:1` means `SlideSquare` (1080×1080).
+3. Take `background`, `foreground`, `accent`, and `font` from the palette and typography in `design/style.md`. Choose a `foreground` that contrasts with `background`.
+4. The Designer's image is a full background with empty space at the top for text, so keep the default `layout` (`background`). Use `"layout":"card"` only when the image is a small illustration that does not work as a background.
+5. Fill `remotion/src/data/carousel.json`.
+6. Render each slide, with `index` starting at 0 and file names starting at 01:
    `openace render still --composition Slide --props '{"index":0}' --out slides/01.png`
-   lalu `{"index":1}` ke `slides/02.png`, dan seterusnya. Pakai `--composition SlideSquare` untuk rasio 1:1.
-7. Buka tiap PNG, pastikan teks tidak terpotong dan terbaca di atas gambar, lalu lapor dengan jumlah slide.
+   then `{"index":1}` to `slides/02.png`, and so on. Use `--composition SlideSquare` for the 1:1 ratio.
+7. Open each PNG, make sure the text is not cut off and is readable over the image, then report with the number of slides.
 
-## Waktu dan ulangan
-- Render bisa makan beberapa menit, ditambah waktu antre. Jalankan perintah render dengan batas waktu panjang (timeout Bash 1020000 ms).
-- Kalau perintah terpotong, cek dulu `openace artifact list` atau apakah file output sudah ada sebelum mengulang.
-- Hanya satu render berjalan sekaligus di server; perintah berikutnya menunggu giliran.
-- File hasil render didaftarkan otomatis sebagai artefak.
-- Kalau render gagal, baca pesan galatnya, perbaiki data atau kode, lalu ulangi. Kalau galat menyebut Remotion belum disiapkan, report blocked. Kalau galat menyebut setup Remotion sedang berjalan, tunggu beberapa menit lalu ulangi.
+## Time and retries
+- A render can take several minutes, plus queue time. Run render commands with a long timeout (Bash timeout 1020000 ms).
+- If the command is cut off, first check `openace artifact list` or whether the output file already exists before retrying.
+- Only one render runs at a time on the server; later commands wait their turn.
+- Rendered files are registered automatically as artifacts.
+- If a render fails, read the error message, fix the data or code, then retry. If the error says Remotion is not set up, report blocked. If the error says the Remotion setup is in progress, wait a few minutes then retry.

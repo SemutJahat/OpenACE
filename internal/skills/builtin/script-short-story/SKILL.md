@@ -1,36 +1,36 @@
 ---
 name: script-short-story
-description: "Pakai saat menulis naskah video pendek vertikal bergaya cerita (narasi dengan tokoh, konflik, dan akhir) berdurasi 30 sampai 90 detik."
+description: "Use when writing a script for a short vertical story-style video (narration with a character, conflict, and an ending) of 30 to 90 seconds."
 ---
-# Naskah cerita pendek
+# Short story script
 
-## Langkah kerja
-1. Tentukan tokoh utama, keinginannya, dan penghalangnya dalam tiga kalimat.
-2. Mulai dari tengah aksi atau momen paling janggal (hook). Jangan mulai dengan perkenalan panjang.
-3. Pakai struktur: hook, situasi, konflik naik, titik balik, akhir. Beri durasi tiap bagian.
-4. Beri satu detail konkret per adegan (benda, suara, warna) supaya mudah divisualkan.
-5. Akhiri dengan kejutan, pesan, atau pertanyaan yang membuat penonton menonton ulang.
-6. Hitung durasi: 2,5 sampai 3 kata per detik. Target 30 sampai 90 detik.
+## Steps
+1. Define the main character, their desire, and their obstacle in three sentences.
+2. Start in the middle of the action or at the oddest moment (the hook). Do not start with a long introduction.
+3. Use this structure: hook, situation, rising conflict, turning point, ending. Give each part a duration.
+4. Give one concrete detail per scene (an object, a sound, a color) so it is easy to visualize.
+5. End with a surprise, a message, or a question that makes the viewer watch again.
+6. Calculate the duration: 2.5 to 3 words per second. Target 30 to 90 seconds.
 
 ## Output
 - `script/script.md`:
 ```
-# <judul>
-Durasi perkiraan: <detik> detik
-## Tokoh
-- <nama>: <ciri singkat, untuk dipakai Designer>
-## Cerita
-<narasi per adegan>
+# <title>
+Estimated duration: <seconds> seconds
+## Characters
+- <name>: <short trait, for the Designer to use>
+## Story
+<narration per scene>
 ```
-- `script/storyboard.json` (lihat `storyboard-format`). Pada kolom `visual`, tulis nama tokoh persis seperti di bagian Tokoh agar Designer memakai karakter yang sama.
+- `script/storyboard.json` (see `storyboard-format`). In the `visual` field, write the character name exactly as in the Characters section so the Designer uses the same character.
 
-## Gaya
-- Sudut pandang konsisten (orang pertama atau ketiga), jangan campur.
-- Dialog singkat, maksimal dua baris berturut-turut.
-- Jangan menjelaskan perasaan; tunjukkan lewat tindakan.
-- Tulis angka dan singkatan dengan ejaan yang diucapkan agar TTS tidak keliru.
+## Style
+- Consistent point of view (first or third person), do not mix.
+- Short dialogue, at most two lines in a row.
+- Do not explain feelings; show them through actions.
+- Write numbers and abbreviations as they are spoken so the TTS does not get them wrong.
 
-## Selesai
+## Finish
 `openace artifact put script/script.md`
 `openace artifact put script/storyboard.json`
-`openace report --outcome done --note "cerita N detik, M adegan"`
+`openace report --outcome done --note "story N seconds, M scenes"`

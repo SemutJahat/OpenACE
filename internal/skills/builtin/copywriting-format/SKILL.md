@@ -1,40 +1,40 @@
 ---
 name: copywriting-format
-description: "Pakai saat membedah naskah video referensi (tautan atau unggahan pemilik) menjadi format copywriting yang bisa dipakai ulang, lalu menyimpannya ke Master Data tanpa duplikat."
+description: "Use when breaking down the script of a reference video (a link or an owner's upload) into a reusable copywriting format, then saving it to Master Data without duplicates."
 ---
-# Format copywriting
+# Copywriting format
 
-Kerjakan satu video demi satu video, lalu tulis laporan di akhir.
+Work one video at a time, then write the report at the end.
 
-## Langkah kerja
-1. **Ambil transkrip.** Baca `brief.md` dan daftar sumbernya. Untuk tiap tautan, jalankan `openace fetch <url> --meta --transcript`. Baris pertama keluaran `fetch` adalah folder sumber. Untuk tiap video unggahan, jalankan `openace transcribe <path video>` dengan berkas `source/lokal-*/video.*`; folder sumbernya adalah `source/lokal-*`, folder yang berisi `meta.json`.
-2. **Lewati video yang sudah dikenal.** Jalankan `openace copywriting check <folder sumber>`. Kalau hasilnya bukan `baru`, catat `dilewati: sudah dianalisis` dan lanjut ke video berikutnya.
-3. **Tulis formatnya** di `analysis/<folder>/format.md` dengan bagian berikut, berurutan:
-   - Ringkasan
-   - Hook (3 detik pertama)
-   - Struktur per bagian dengan timing
-   - Pola kalimat dan gaya bahasa
-   - Emosi/pemicu
+## Steps
+1. **Get the transcript.** Read `brief.md` and the list of sources. For each link, run `openace fetch <url> --meta --transcript`. The first line of the `fetch` output is the source folder. For each uploaded video, run `openace transcribe <video path>` with the file `source/lokal-*/video.*`; the source folder is `source/lokal-*`, the folder that holds `meta.json`.
+2. **Skip videos that are already known.** Run `openace copywriting check <source folder>`. If the result is not `new`, note `skipped: already analyzed` and move on to the next video.
+3. **Write the format** in `analysis/<folder>/format.md` with these sections, in order:
+   - Summary
+   - Hook (first 3 seconds)
+   - Structure per part with timing
+   - Sentence patterns and language style
+   - Emotion/trigger
    - CTA
-   - Panjang dan tempo
-   - Template isian
-   - Contoh singkat
-4. **Tulis signature dan transkrip.**
-   - `analysis/<folder>/signature.json` berisi lima kunci: `hookType`, `structure` (daftar nama bagian berurutan), `ctaPattern`, `persuasion`, `length` (`short`, `medium`, atau `long`).
-   - `analysis/<folder>/transcript.md` berisi satu segmen per baris: `[m:ss] teks`.
-5. **Bandingkan dengan koleksi.** Jalankan `openace copywriting list --signatures`. Sama berarti hook type sama, urutan bagian (beat) sama, dan pola CTA sama (abaikan beda huruf besar-kecil dan spasi).
-6. **Lewati atau simpan.**
-   - Kalau sama: `openace copywriting skip --source <folder> --same-as <id>`.
-   - Kalau beda: `openace copywriting save --source <folder> --name "<nama pola>" --language <kode> --signature analysis/<folder>/signature.json --format analysis/<folder>/format.md --transcript analysis/<folder>/transcript.md`.
-   - Beri nama sesuai polanya (mis. "Hook pertanyaan, 3 poin, CTA komentar"), jangan sesuai topiknya.
-7. **Tulis laporan.** `analysis/report.md` memuat satu baris per video: `tersimpan: <nama>`, `dilewati: sudah dianalisis`, `dilewati: sama dengan <nama>`, atau `gagal: <alasan>`.
+   - Length and pacing
+   - Fill-in template
+   - Short example
+4. **Write the signature and transcript.**
+   - `analysis/<folder>/signature.json` holds five keys: `hookType`, `structure` (an ordered list of part names), `ctaPattern`, `persuasion`, `length` (`short`, `medium`, or `long`).
+   - `analysis/<folder>/transcript.md` holds one segment per line: `[m:ss] text`.
+5. **Compare with the collection.** Run `openace copywriting list --signatures`. The same means the same hook type, the same order of parts (beats), and the same CTA pattern (ignore case and spacing differences).
+6. **Skip or save.**
+   - If the same: `openace copywriting skip --source <folder> --same-as <id>`.
+   - If different: `openace copywriting save --source <folder> --name "<pattern name>" --language <code> --signature analysis/<folder>/signature.json --format analysis/<folder>/format.md --transcript analysis/<folder>/transcript.md`.
+   - Name it after the pattern (e.g. "Question hook, 3 points, comment CTA"), not after the topic.
+7. **Write the report.** `analysis/report.md` holds one line per video: `saved: <name>`, `skipped: already analyzed`, `skipped: same as <name>`, or `failed: <reason>`.
 
-## Aturan
-- Tulis temuan dengan bukti waktu (detik), bukan opini.
-- Video yang gagal diambil jangan menghentikan yang lain: catat `gagal: <alasan>` dan lanjut.
-- Kalau `fetch` gagal karena yt-dlp belum dipasang, report blocked dengan pesan agar pemilik memasangnya di halaman Agent.
-- `fetch` bisa makan waktu sampai 15 menit dan `transcribe` sampai 7 menit. Pakai batas waktu perintah yang panjang.
+## Rules
+- Write findings with time evidence (seconds), not opinions.
+- A video that fails to fetch must not stop the others: note `failed: <reason>` and continue.
+- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Agents page.
+- `fetch` can take up to 15 minutes and `transcribe` up to 7 minutes. Use a long command timeout.
 
-## Selesai
+## Finish
 `openace artifact put analysis/report.md`
-`openace report --outcome done --note "analisis copywriting selesai"`
+`openace report --outcome done --note "copywriting analysis done"`

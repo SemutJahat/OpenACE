@@ -101,7 +101,7 @@ func TestGeminiRequestShape(t *testing.T) {
 	dir := t.TempDir()
 	g := Gemini{BaseURL: ts.URL, Key: "kunci-rahasia"}
 	// The bytes are used, never the path.
-	res, err := g.Generate(context.Background(), Request{Prompt: "kucing oranye", Refs: []string{"/nonexistent/ref.png"},
+	res, err := g.Generate(context.Background(), Request{Prompt: "orange cat", Refs: []string{"/nonexistent/ref.png"},
 		RefData: [][]byte{img}, Size: "1080x1920", Out: filepath.Join(dir, "out.png"), Dir: dir, Model: "gemini-x"})
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestGeminiRequestShape(t *testing.T) {
 		t.Fatalf("path %q key %q", c.path, c.key)
 	}
 	parts := c.body["contents"].([]any)[0].(map[string]any)["parts"].([]any)
-	if len(parts) != 2 || parts[0].(map[string]any)["text"] != "kucing oranye" {
+	if len(parts) != 2 || parts[0].(map[string]any)["text"] != "orange cat" {
 		t.Fatalf("parts %v", parts)
 	}
 	inline := parts[1].(map[string]any)["inline_data"].(map[string]any)
@@ -168,12 +168,12 @@ func TestGeminiRejectsNonImageRef(t *testing.T) {
 
 func TestGeminiNoImage(t *testing.T) {
 	long := strings.Repeat("x", 500)
-	ts, _ := geminiServer(t, 200, `{"candidates":[{"content":{"parts":[{"text":"maaf tidak bisa `+long+`"}]}}]}`)
+	ts, _ := geminiServer(t, 200, `{"candidates":[{"content":{"parts":[{"text":"sorry, cannot `+long+`"}]}}]}`)
 	out := filepath.Join(t.TempDir(), "o.png")
 	_, err := Gemini{BaseURL: ts.URL, Key: "k"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: out})
 	var pe ProviderError
 	if !errors.As(err, &pe) || !strings.Contains(err.Error(), "Gemini did not return an image") ||
-		!strings.Contains(err.Error(), "maaf tidak bisa") || len(err.Error()) > 300 {
+		!strings.Contains(err.Error(), "sorry, cannot") || len(err.Error()) > 300 {
 		t.Fatalf("err %v", err)
 	}
 	if _, err := os.Stat(out); err == nil {
@@ -359,14 +359,14 @@ func TestTokenize(t *testing.T) {
 }
 
 func TestCLITemplateExpandsRefs(t *testing.T) {
-	req := Request{Prompt: `kucing "lucu"; $(rm -rf /)`, Refs: []string{"/p/a b.png", "/p/c.png"}, Size: "1080x1920", Out: "/p/visual/o.png", Dir: "/p"}
+	req := Request{Prompt: `cute "cat"; $(rm -rf /)`, Refs: []string{"/p/a b.png", "/p/c.png"}, Size: "1080x1920", Out: "/p/visual/o.png", Dir: "/p"}
 	got, err := Expand(CodexTemplate, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"codex", "exec", "--skip-git-repo-check", "--ephemeral", "-s", "workspace-write", "-C", "/p",
 		"-i", "/p/a b.png", "-i", "/p/c.png", "--",
-		`Buat gambar dengan alat pembuat gambarmu: kucing "lucu"; $(rm -rf /). Ukuran/rasio 1080x1920. Simpan hasilnya sebagai file PNG di /p/visual/o.png. Jawab hanya dengan path file.`}
+		`Create an image with your image-generation tool: cute "cat"; $(rm -rf /). Size/aspect ratio 1080x1920. Save the result as a PNG file at /p/visual/o.png. Reply with only the file path.`}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -422,7 +422,7 @@ while [ $# -gt 0 ]; do if [ "$1" = "--out" ]; then out="$2"; fi; shift; done
 	case "png":
 		body += `cp "` + dir + `/fixture.png" "$out"` + "\n"
 	case "text":
-		body += `echo "bukan gambar" > "$out"` + "\n"
+		body += `echo "not an image" > "$out"` + "\n"
 	case "fail":
 		body += "echo 'kuota habis' >&2\nexit 3\n"
 	case "symlink":
@@ -595,9 +595,45 @@ func TestBuiltins(t *testing.T) {
 	}
 }
 
-// TestUpgradeBuiltinsAddsDashDash: a codex-cli command still equal to the
-// old seed gains "--"; an owner's own command is kept.
+// TestUpgradeBuiltinsAddsDashDash: a codex-cli command still equal to either
+// old seed (without "--", or with the Indonesian prompt) is upgraded; an
+// owner's own command is kept.
 func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
+	ctx := context.Background()
+	for _, oldCmd := range []string{oldCodexTemplate, oldCodexTemplateID} {
+		st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := Builtins()
+		old[1].Command = oldCmd
+		if err := st.SeedImageEngines(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != CodexTemplate {
+			t.Fatalf("not upgraded: %q", e.Command)
+		}
+		e, _ := st.GetImageEngine(ctx, "codex-cli")
+		e.Command = "mytool {prompt} {out}"
+		if err := st.PutImageEngine(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != "mytool {prompt} {out}" {
+			t.Fatalf("owner's command replaced: %q", e.Command)
+		}
+		st.Close()
+	}
+}
+
+// TestUpgradeBuiltinsRenamesBridge: a gemini-bridge row still named
+// "Gemini Bridge (lokal)" is renamed; an owner's own name is kept.
+func TestUpgradeBuiltinsRenamesBridge(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
 	if err != nil {
@@ -605,25 +641,25 @@ func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
 	}
 	defer st.Close()
 	old := Builtins()
-	old[1].Command = oldCodexTemplate
+	old[2].Name = "Gemini Bridge (lokal)"
 	if err := st.SeedImageEngines(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := UpgradeBuiltins(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != CodexTemplate {
-		t.Fatalf("not upgraded: %q", e.Command)
+	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "Gemini Bridge (local)" {
+		t.Fatalf("not renamed: %q", e.Name)
 	}
-	e, _ := st.GetImageEngine(ctx, "codex-cli")
-	e.Command = "mytool {prompt} {out}"
+	e, _ := st.GetImageEngine(ctx, "gemini-bridge")
+	e.Name = "My bridge"
 	if err := st.PutImageEngine(ctx, e); err != nil {
 		t.Fatal(err)
 	}
 	if err := UpgradeBuiltins(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := st.GetImageEngine(ctx, "codex-cli"); e.Command != "mytool {prompt} {out}" {
-		t.Fatalf("owner's command replaced: %q", e.Command)
+	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
+		t.Fatalf("owner's name replaced: %q", e.Name)
 	}
 }

@@ -1078,7 +1078,7 @@ func TestProductionSourceURLsValidated(t *testing.T) {
 		t.Fatal("no session")
 	}
 	code2, out := e.agentCall(t, "task", map[string]any{"session": sess.ID(), "token": sess.Token(), "task": tk["id"]})
-	if code2 != 200 || !strings.Contains(out, "Tautan referensi:") || !strings.Contains(out, "https://www.tiktok.com/@a/video/1") {
+	if code2 != 200 || !strings.Contains(out, "Reference links:") || !strings.Contains(out, "https://www.tiktok.com/@a/video/1") {
 		t.Fatalf("prompt: %d %s", code2, out)
 	}
 	// None given: an empty list, not null.

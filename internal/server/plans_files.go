@@ -28,7 +28,7 @@ func personaMD(p store.Persona) string {
 	for _, f := range []struct{ label, v string }{
 		{"Slogan", id.Slogan}, {"Brand story", id.Story}, {"Vision", id.Vision}, {"Mission", id.Mission},
 		{"Values and culture", id.Culture}, {"Target audience", id.Audience}, {"Products and services", id.Offerings},
-		{"Personality", id.Personality}, {"Tone of voice", id.Tone}, {"Language", id.Language},
+		{"Personality", id.Personality}, {"Tone of voice", id.Tone}, {"Language", personaLanguage(id.Language)},
 		{"Communication style", id.Communication}, {"Behavior", id.Behavior},
 	} {
 		if v := strings.TrimSpace(f.v); v != "" {
@@ -96,4 +96,14 @@ func planBrief(persona store.Persona, cw store.Copywriting, vs store.VisualStyle
 	return fmt.Sprintf("Build a content plan.\n\n- Persona: %s\n- Copywriting: %s\n- Visual style: %s\n- Range: %s to %s\n- Content per day: %d\n- Direction: %s\n\n"+
 		"The files are in the `plan/` folder: `persona.md`, `copywriting.md`, `visual.md`, `slots.json` (slots per day) and `previous.md` (titles already used).\n",
 		persona.Name, cw.Name, vs.Name, start, end, perDay, dir)
+}
+
+// personaLanguage is the Language section of persona.md. It is never empty:
+// prompts tell a persona production to write in the language this section
+// describes.
+func personaLanguage(v string) string {
+	if v = strings.TrimSpace(v); v != "" {
+		return v
+	}
+	return "Not set. Infer the language from the rest of this persona; if it is unclear, use English."
 }

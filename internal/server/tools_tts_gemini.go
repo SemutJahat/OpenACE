@@ -139,10 +139,7 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 	if sttModel = strings.TrimSpace(sttModel); sttModel == "" {
 		sttModel = sttDefaultModel
 	}
-	lang := strings.TrimSpace(p.Language)
-	if lang == "" {
-		lang = "id"
-	}
+	lang := contentLang(p)
 
 	// Gemini and Scribe each get the whole limit.
 	gctx, gcancel := context.WithTimeout(ctx, ttsTimeout)
@@ -255,4 +252,18 @@ func geminiError(ctx context.Context, err error) error {
 		msg = "Gemini: " + msg
 	}
 	return toolFailed{msg}
+}
+
+// contentLang is the language code for the alignment (STT) of a production's
+// narration. A persona production returns "" so Scribe detects the language;
+// any other production uses its language code, "id" when empty (productions
+// from before the default changed).
+func contentLang(p store.Production) string {
+	if p.PersonaID != "" {
+		return ""
+	}
+	if lang := strings.TrimSpace(p.Language); lang != "" {
+		return lang
+	}
+	return "id"
 }

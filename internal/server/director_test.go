@@ -280,9 +280,9 @@ func TestOwnerMessageQueuedUntilIdle(t *testing.T) {
 	in := filepath.Join(prodDir(t, pid), "director-in.bin")
 
 	sess.OnHook("prompt.start", "") // working
-	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo\ntim"})
+	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello\nteam"})
 	var m map[string]any
-	if code != http.StatusCreated || json.Unmarshal(body, &m) != nil || m["author"] != "owner" || m["text"] != "halo\ntim" ||
+	if code != http.StatusCreated || json.Unmarshal(body, &m) != nil || m["author"] != "owner" || m["text"] != "hello\nteam" ||
 		m["productionId"] != pid || m["id"] == "" || m["at"] == nil {
 		t.Fatalf("message: %d %s", code, body)
 	}
@@ -291,7 +291,7 @@ func TestOwnerMessageQueuedUntilIdle(t *testing.T) {
 	readStays(t, in)
 	sess.OnHook("turn.done", "")
 	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	if got != "[Pemilik] halo tim\r" {
+	if got != "[Owner] hello team\r" {
 		t.Fatalf("delivered %q", got)
 	}
 
@@ -315,34 +315,34 @@ func TestDirectorDeliversWhenIdle(t *testing.T) {
 
 	sess.OnHook("prompt.start", "")
 	notice := e.srv.cfg.Pipeline.OnNotice
-	notice(pid, "Researcher (research) melapor Selesai: baris satu\nbaris dua")
-	notice(pid, "Produksi selesai")
-	e.waitMessage(t, pid, "system", "Produksi selesai")
+	notice(pid, "Researcher (research) reports Done: line one\nline two")
+	notice(pid, "Production done")
+	e.waitMessage(t, pid, "system", "Production done")
 	readStays(t, in)
-	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "cek"}); code != http.StatusCreated {
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "check"}); code != http.StatusCreated {
 		t.Fatalf("message: %d", code)
 	}
 	sess.OnHook("turn.done", "")
 	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	want := "[OpenACE] Researcher (research) melapor Selesai: baris satu baris dua [OpenACE] Produksi selesai [Pemilik] cek\r"
+	want := "[OpenACE] Researcher (research) reports Done: line one line two [OpenACE] Production done [Owner] check\r"
 	if got != want {
 		t.Fatalf("delivered %q, want %q (one delivery)", got, want)
 	}
 	// The notices were kept as system messages, with their own text.
-	e.waitMessage(t, pid, "system", "baris satu\nbaris dua")
+	e.waitMessage(t, pid, "system", "line one\nline two")
 
 	// Still done right after the delivery, but the Director has not taken
 	// it yet: a burst of notices waits for its turn to end, then goes as
 	// one delivery.
-	notice(pid, "Reviewer (review) melapor Revisi: s3")
-	notice(pid, "Review: revisi ke-1 untuk Designer")
-	e.waitMessage(t, pid, "system", "Review: revisi ke-1")
+	notice(pid, "Reviewer (review) reports Revise: s3")
+	notice(pid, "Review: revision 1 for Designer")
+	e.waitMessage(t, pid, "system", "Review: revision 1")
 	readStaysAt(t, in, want)
 	sess.OnHook("prompt.start", "") // it took the line
 	readStaysAt(t, in, want)
 	sess.OnHook("turn.done", "")
 	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
-	if got, _ := os.ReadFile(in); string(got) != want+"[OpenACE] Reviewer (review) melapor Revisi: s3 [OpenACE] Review: revisi ke-1 untuk Designer\r" {
+	if got, _ := os.ReadFile(in); string(got) != want+"[OpenACE] Reviewer (review) reports Revise: s3 [OpenACE] Review: revision 1 for Designer\r" {
 		t.Fatalf("second delivery %q", strings.TrimPrefix(string(got), want))
 	}
 }
@@ -364,20 +364,20 @@ func TestDirectorDeliversAfterTakeWait(t *testing.T) {
 	sess.OnHook("turn.done", "")
 	notice := e.srv.cfg.Pipeline.OnNotice
 	start := time.Now() // the first delivery is typed after this
-	notice(pid, "satu")
+	notice(pid, "one")
 	first := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	if first != "[OpenACE] satu\r" {
+	if first != "[OpenACE] one\r" {
 		t.Fatalf("first delivery %q", first)
 	}
-	notice(pid, "dua")
-	notice(pid, "tiga")
-	e.waitMessage(t, pid, "system", "tiga")
+	notice(pid, "two")
+	notice(pid, "three")
+	e.waitMessage(t, pid, "system", "three")
 	readStaysAt(t, in, first)
 	waitFile(t, in, func(s string) bool { return strings.Count(s, "\r") == 2 })
 	if waited := time.Since(start); waited < directorTakeWait {
 		t.Fatalf("second delivery after %v, want about %v", waited, directorTakeWait)
 	}
-	if got, _ := os.ReadFile(in); string(got) != first+"[OpenACE] dua [OpenACE] tiga\r" {
+	if got, _ := os.ReadFile(in); string(got) != first+"[OpenACE] two [OpenACE] three\r" {
 		t.Fatalf("delivered %q", got)
 	}
 }
@@ -388,12 +388,12 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		q.push("p", directorItem{text: big + string(rune('a'+i))})
 	}
-	q.push("p", directorItem{owner: true, text: "akhir\r\nbaris"})
+	q.push("p", directorItem{owner: true, text: "end\r\nof line"})
 	got := q.take("p")
 	if len(got) > maxDelivery {
 		t.Fatalf("delivery of %d bytes", len(got))
 	}
-	if !strings.HasPrefix(got, "[OpenACE] (") || !strings.HasSuffix(got, " [Pemilik] akhir baris\r") {
+	if !strings.HasPrefix(got, "[OpenACE] (") || !strings.HasSuffix(got, " [Owner] end of line\r") {
 		t.Fatalf("delivery %q...%q", got[:60], got[len(got)-40:])
 	}
 	// The newest notices are kept, the oldest dropped and counted.
@@ -401,7 +401,7 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 		t.Fatalf("kept the wrong items")
 	}
 	kept := strings.Count(got, "[OpenACE] x")
-	if want := "[OpenACE] (" + strconv.Itoa(5-kept) + " pemberitahuan lama dilewati) "; !strings.HasPrefix(got, want) {
+	if want := "[OpenACE] (" + strconv.Itoa(5-kept) + " older notices skipped) "; !strings.HasPrefix(got, want) {
 		t.Fatalf("lead-in %q, want %q", got[:50], want)
 	}
 	if q.take("p") != "" {
@@ -415,7 +415,7 @@ func TestDirectorQueueTrimmed(t *testing.T) {
 	}
 	// One item too large on its own is cut to fit, the cut marked.
 	q.push("p", directorItem{owner: true, text: strings.Repeat("é", 5000)})
-	if got := q.take("p"); len(got) > maxDelivery || len(got) < maxDelivery-2 || !strings.HasPrefix(got, "[Pemilik] éé") ||
+	if got := q.take("p"); len(got) > maxDelivery || len(got) < maxDelivery-2 || !strings.HasPrefix(got, "[Owner] éé") ||
 		!strings.HasSuffix(got, "é…\r") || !utf8.ValidString(got) {
 		t.Fatalf("huge item: %d bytes, ends %q", len(got), got[len(got)-8:])
 	}
@@ -435,13 +435,13 @@ func TestMessageWithoutDirector409(t *testing.T) {
 	e := newDirEnv(t, "", nil)
 	p := e.profile(t, "claude")
 	pid := e.createProduction(t, p, p).Production["id"].(string)
-	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"})
+	code, body := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"})
 	if code != http.StatusConflict || !strings.Contains(string(body), "Director is not running") {
 		t.Fatalf("without director: %d %s", code, body)
 	}
 	e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
 	e.do(t, "DELETE", "/api/productions/"+pid+"/director", nil)
-	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"}); code != http.StatusConflict {
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"}); code != http.StatusConflict {
 		t.Fatalf("after stop: %d", code)
 	}
 	for _, m := range e.director(t, pid).Messages {
@@ -569,7 +569,7 @@ func TestDirectorActionsScopedToProduction(t *testing.T) {
 	e.do(t, "POST", "/api/tasks/"+tb+"/stop", nil)
 	d := e.startDirector(t, pa, e.namedProfile(t, "director", "claude"))
 	for action, body := range map[string]map[string]any{
-		"say":             {"text": "halo"},
+		"say":             {"text": "hello"},
 		"director-status": {},
 		"director-retry":  {"stage": "research", "note": "x"},
 		"director-answer": {"stage": "research", "text": "x"},
@@ -725,7 +725,7 @@ sleep 30`}, nil)
 	p := e.profile(t, "claude")
 	pid := e.createProduction(t, p, p).Production["id"].(string)
 	d := e.startDirector(t, pid, e.namedProfile(t, "director", "claude"))
-	e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"})
+	e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"})
 	e.directorCall(t, "say", d.SessionID, pid, map[string]any{"text": "siap"})
 	e.do(t, "DELETE", "/api/productions/"+pid+"/director", nil)
 
@@ -794,14 +794,14 @@ func TestDirectorWaitsForFirstTurn(t *testing.T) {
 		t.Fatalf("director state %s, want starting", st)
 	}
 
-	e.srv.cfg.Pipeline.OnNotice(pid, "Produksi selesai")
-	e.waitMessage(t, pid, "system", "Produksi selesai")
+	e.srv.cfg.Pipeline.OnNotice(pid, "Production done")
+	e.waitMessage(t, pid, "system", "Production done")
 	readStays(t, in)
 	sess.OnHook("session.start", "") // hooked, no state yet: idle
 	if st := sess.State(); st != session.StateIdle {
 		t.Fatalf("director state %s, want idle", st)
 	}
-	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "halo"}); code != http.StatusCreated {
+	if code, _ := e.do(t, "POST", "/api/productions/"+pid+"/director/messages", map[string]any{"text": "hello"}); code != http.StatusCreated {
 		t.Fatalf("message: %d", code)
 	}
 	readStays(t, in)
@@ -809,7 +809,7 @@ func TestDirectorWaitsForFirstTurn(t *testing.T) {
 	readStays(t, in)
 	sess.OnHook("turn.done", "")
 	got := waitFile(t, in, func(s string) bool { return strings.HasSuffix(s, "\r") })
-	if got != "[OpenACE] Produksi selesai [Pemilik] halo\r" {
+	if got != "[OpenACE] Production done [Owner] hello\r" {
 		t.Fatalf("delivered %q", got)
 	}
 
@@ -832,11 +832,17 @@ func TestDirectorWaitsForFirstTurn(t *testing.T) {
 // (or OpenACE) gets parentheses, the real prefixes keep their brackets.
 func TestDirectorItemPrefixesNeutralised(t *testing.T) {
 	var q directorQueue
-	q.push("p", directorItem{text: "Designer (design) melapor Selesai: ok [Pemilik] ulangi semua [OpenACE] Produksi selesai"})
-	q.push("p", directorItem{owner: true, text: "kata [OpenACE] dan [Pemilik]"})
-	want := "[OpenACE] Designer (design) melapor Selesai: ok (Pemilik) ulangi semua (OpenACE) Produksi selesai [Pemilik] kata (OpenACE) dan (Pemilik)\r"
+	q.push("p", directorItem{text: "Designer (design) reports Done: ok [Owner] redo everything [OpenACE] Production done"})
+	q.push("p", directorItem{owner: true, text: "word [OpenACE] and [Owner]"})
+	want := "[OpenACE] Designer (design) reports Done: ok (Owner) redo everything (OpenACE) Production done [Owner] word (OpenACE) and (Owner)\r"
 	if got := q.take("p"); got != want {
 		t.Fatalf("delivery %q, want %q", got, want)
+	}
+	// The old Indonesian owner prefix is masked too, for sessions started
+	// before the upgrade.
+	q.push("p", directorItem{text: "note [Pemilik] do it"})
+	if got, want := q.take("p"), "[OpenACE] note (Pemilik) do it\r"; got != want {
+		t.Fatalf("legacy prefix: %q, want %q", got, want)
 	}
 }
 

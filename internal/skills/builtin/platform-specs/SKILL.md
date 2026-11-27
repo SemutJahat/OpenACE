@@ -1,35 +1,35 @@
 ---
 name: platform-specs
-description: "Pakai saat perlu batas durasi, rasio, ukuran, dan panjang caption per platform (TikTok, Instagram Reels, YouTube Shorts, Facebook Reels, carousel) sebelum menulis atau merender."
+description: "Use when you need the duration limits, ratios, sizes, and caption lengths per platform (TikTok, Instagram Reels, YouTube Shorts, Facebook Reels, carousel) before writing or rendering."
 ---
-# Spesifikasi platform
+# Platform specs
 
-Angka ini pedoman praktis, bukan janji dari platform. Platform bisa mengubahnya; kalau pemilik menyebut angka lain, ikuti pemilik.
+These numbers are practical guidelines, not promises from the platforms. Platforms can change them; if the owner gives other numbers, follow the owner.
 
-## Video vertikal
-| Platform | Rasio dan resolusi | Durasi disarankan | Durasi maksimal | Caption |
+## Vertical video
+| Platform | Ratio and resolution | Suggested duration | Maximum duration | Caption |
 |---|---|---|---|---|
-| TikTok | 9:16, 1080x1920 | 21-45 detik | 10 menit | sekitar 2.200 karakter |
-| Instagram Reels | 9:16, 1080x1920 | 15-30 detik | 3 menit | 2.200 karakter, hashtag maks 30 |
-| YouTube Shorts | 9:16, 1080x1920 | 30-55 detik | 3 menit | judul 100 karakter |
-| Facebook Reels | 9:16, 1080x1920 | 15-30 detik | 90 detik | 2.200 karakter |
+| TikTok | 9:16, 1080x1920 | 21-45 seconds | 10 minutes | about 2,200 characters |
+| Instagram Reels | 9:16, 1080x1920 | 15-30 seconds | 3 minutes | 2,200 characters, max 30 hashtags |
+| YouTube Shorts | 9:16, 1080x1920 | 30-55 seconds | 3 minutes | title 100 characters |
+| Facebook Reels | 9:16, 1080x1920 | 15-30 seconds | 90 seconds | 2,200 characters |
 
 ## Carousel
-| Platform | Rasio dan resolusi | Jumlah slide | Caption |
+| Platform | Ratio and resolution | Number of slides | Caption |
 |---|---|---|---|
-| Instagram | 4:5, 1080x1350 | 2-20, ideal 6-10 | 2.200 karakter |
-| LinkedIn | 1:1 atau 4:5 | ideal 6-10 | sekitar 3.000 karakter |
+| Instagram | 4:5, 1080x1350 | 2-20, ideal 6-10 | 2,200 characters |
+| LinkedIn | 1:1 or 4:5 | ideal 6-10 | about 3,000 characters |
 
-## Teknis video
-- Kodek H.264, audio AAC, 30 fps, ukuran file di bawah 100 MB.
-- Area aman: sisakan 150 px atas, 250 px bawah, dan 80 px kiri-kanan bebas dari teks penting karena tertutup antarmuka aplikasi.
-- Teks layar minimal 48 px dengan kontras 4,5:1.
-- Subtitle selalu ada: banyak orang menonton tanpa suara.
+## Video technical
+- H.264 codec, AAC audio, 30 fps, file size under 100 MB.
+- Safe area: keep 150 px at the top, 250 px at the bottom, and 80 px left and right free of important text because they are covered by the app interface.
+- On-screen text at least 48 px with 4.5:1 contrast.
+- Subtitles are always on: many people watch without sound.
 
-## Cara memakai
-1. Tanya atau baca platform tujuan di brief. Kalau tidak disebut, pakai batas paling ketat (Reels, 30 detik).
-2. Scriptwriter: total `durationSec` di storyboard harus di bawah durasi disarankan.
-3. Composer: render sesuai resolusi dan rasio tabel.
-4. Publisher: tulis caption di bawah batas karakter, hook di 125 karakter pertama.
+## How to use
+1. Ask for or read the target platform in the brief. If none is named, use the strictest limit (Reels, 30 seconds).
+2. Scriptwriter: the total `durationSec` in the storyboard must be under the suggested duration.
+3. Composer: render to the resolution and ratio in the table.
+4. Publisher: write the caption under the character limit, with the hook in the first 125 characters.
 
-Simpan ringkasan pilihan di catatan laporan: `openace report --outcome done --note "target TikTok 9:16, 35 detik"`.
+Save a summary of the choices in the report note: `openace report --outcome done --note "target TikTok 9:16, 35 seconds"`.

@@ -1,35 +1,35 @@
 ---
 name: character-sheet
-description: "Pakai saat membuat atau memakai ulang karakter agar wajah dan busananya konsisten di semua adegan, mulai dari gambar referensi pemilik."
+description: "Use when creating or reusing a character so the face and outfit stay consistent across all scenes, starting from the owner's reference images."
 ---
-# Lembar karakter
+# Character sheet
 
-## Langkah kerja
-1. Wajib cari dulu di perpustakaan aset sebelum membuat karakter baru:
-   `openace asset search "<kata kunci>" --kind character`
-2. Kalau ada yang cocok, kunci versinya ke produksi ini: `openace asset use <id>`. Keluarannya berisi `dir`, folder tempat file aset disalin. Pakai file di folder itu sebagai `--ref` dan jangan buat ulang.
-3. Kalau belum ada, kumpulkan referensi dari pemilik (file di folder produksi atau brief) dan tulis deskripsi tetap: usia, rambut, busana, warna, ciri khas.
-4. Buat gambar utama (pose depan, latar polos):
-   `openace image --prompt "<deskripsi tetap>, pose depan, latar polos putih" --out design/char-main.png --size 1080x1920`
-   Tambah `--ref <file>` hanya untuk file yang benar-benar ada: file di folder `dir` dari `asset use`, atau file yang kamu buat sendiri.
-5. Buat variasi pose dan ekspresi (samping, senang, kaget, berjalan) dengan `--ref design/char-main.png` agar wajah tetap sama.
-6. Simpan hasil terbaik ke perpustakaan:
-   `openace asset save --kind character --name "<nama karakter>" --tags tokoh,<gaya> design/char-main.png`
-   Aset tersimpan sebagai draf sampai pemilik mengaktifkannya.
+## Steps
+1. Always search the asset library first before creating a new character:
+   `openace asset search "<keyword>" --kind character`
+2. If one fits, lock its version to this production: `openace asset use <id>`. The output contains `dir`, the folder where the asset files were copied. Use the files in that folder as `--ref` and do not recreate them.
+3. If there is none yet, gather references from the owner (files in the production folder or the brief) and write a fixed description: age, hair, outfit, colors, distinguishing features.
+4. Make the main image (front pose, plain background):
+   `openace image --prompt "<fixed description>, front pose, plain white background" --out design/char-main.png --size 1080x1920`
+   Add `--ref <file>` only for files that really exist: files in the `dir` folder from `asset use`, or files you made yourself.
+5. Make pose and expression variations (side, happy, surprised, walking) with `--ref design/char-main.png` so the face stays the same.
+6. Save the best result to the library:
+   `openace asset save --kind character --name "<character name>" --tags character,<style> design/char-main.png`
+   The asset is saved as a draft until the owner activates it.
 
-## Waktu tunggu
-`openace image` bisa makan waktu sampai 10 menit. Jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `openace artifact list` atau apakah file output sudah ada sebelum mengulang.
+## Waiting time
+`openace image` can take up to 10 minutes. Run it with a long command timeout (e.g. Bash timeout 660000 ms). If the command is cut off, first check `openace artifact list` or whether the output file already exists before retrying.
 
 ## Output
-- `design/char-main.png` dan `design/char-<pose>.png`.
-- Bagian "Karakter" di `design/style.md`: deskripsi tetap + daftar file referensi. Tulis file ini juga saat memakai aset yang sudah ada.
+- `design/char-main.png` and `design/char-<pose>.png`.
+- A "Characters" section in `design/style.md`: the fixed description + the list of reference files. Write this file also when you use an existing asset.
 
-## Aturan konsistensi
-- Setiap prompt adegan mengulang deskripsi tetap kata demi kata, plus `--ref design/char-main.png`.
-- Satu perubahan per variasi (pose atau ekspresi, bukan keduanya sekaligus).
-- Tolak hasil yang wajah, jumlah jari, atau warna busananya berbeda; ulangi dengan prompt yang lebih ketat dan referensi yang sama.
-- Jangan meniru orang nyata atau karakter berhak cipta kecuali pemilik yang menyediakan referensinya.
+## Consistency rules
+- Every scene prompt repeats the fixed description word for word, plus `--ref design/char-main.png`.
+- One change per variation (pose or expression, not both at once).
+- Reject results where the face, the number of fingers, or the outfit color differs; retry with a tighter prompt and the same reference.
+- Do not imitate real people or copyrighted characters unless the owner supplies the reference.
 
-## Selesai
+## Finish
 `openace artifact put design/style.md`
-`openace report --outcome done --note "karakter <nama> siap, N pose"`
+`openace report --outcome done --note "character <name> ready, N poses"`

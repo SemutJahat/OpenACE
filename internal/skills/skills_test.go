@@ -356,7 +356,7 @@ func TestBuiltinsAllParse(t *testing.T) {
 	for _, name := range []string{"character-sheet", "visual-style"} {
 		_, c, _ := lib.Get(name)
 		if !strings.Contains(c, `openace asset search`) || !strings.Contains(c, `openace asset save`) {
-			t.Errorf("%s kurang asset search/save", name)
+			t.Errorf("%s lacks asset search/save", name)
 		}
 	}
 }
@@ -377,12 +377,12 @@ func TestRemotionCompositionSkill(t *testing.T) {
 		`staticFile("design/`, "250 px", "420 px", "80 px",
 		`openace render frames --composition Main --count 6`, `openace render video`,
 		`openace render frames --in renders/video.mp4`, `--composition Slide --props '{"index":`,
-		"SlideSquare", "1020000", "Langkah carousel saja", "slide ke-N tidak ada; jumlah slide M",
-		"timing.ts", "types.ts", "registerRoot(RemotionRoot)", "ekor",
-		"design/carousel.md", "Rasio:", `"layout":"card"`, "## Video atau carousel", `openace artifact list`, "report",
+		"SlideSquare", "1020000", "follow the carousel steps only", "slide N does not exist; slide count is M",
+		"timing.ts", "types.ts", "registerRoot(RemotionRoot)", "tail",
+		"design/carousel.md", "Ratio:", `"layout":"card"`, "## Video or carousel", `openace artifact list`, "report",
 	} {
 		if !strings.Contains(c, w) {
-			t.Errorf("skill kurang %q", w)
+			t.Errorf("skill missing %q", w)
 		}
 	}
 }
@@ -399,11 +399,11 @@ func TestContentBlueprintSkill(t *testing.T) {
 	}
 	for _, w := range []string{
 		`openace fetch`, `openace transcribe`, "source/lokal-", "meta.json", "transcript.json",
-		"[m:ss]", "## Asal", "Diambil dari luar: <url>", "yt-dlp", "halaman Agent", "--meta --transcript",
+		"[m:ss]", "## Origin", "Taken from outside: <url>", "yt-dlp", "Agents page", "--meta --transcript",
 		"source/transcript.md", "source/blueprint.md",
 	} {
 		if !strings.Contains(c, w) {
-			t.Errorf("skill kurang %q", w)
+			t.Errorf("skill missing %q", w)
 		}
 	}
 	if n := strings.Count(c, "\n") + 1; n < 40 || n > 90 {
@@ -508,8 +508,8 @@ func TestContentPlanningSkill(t *testing.T) {
 	if _, _, err := validate(c); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(c, "plan save --file plan/plan.json") || !strings.Contains(s.Description, "Pakai saat") {
-		t.Errorf("isi skill kurang: %q", s.Description)
+	if !strings.Contains(c, "plan save --file plan/plan.json") || !strings.Contains(s.Description, "Use when") {
+		t.Errorf("skill content missing: %q", s.Description)
 	}
 	if strings.Contains(c, `openace fetch`) {
 		t.Error("the skill must not tell the role to use fetch (blocked for this role)")
@@ -519,13 +519,13 @@ func TestContentPlanningSkill(t *testing.T) {
 func TestNewSkillsContent(t *testing.T) {
 	lib, _ := openTmp(t)
 	want := map[string][]string{
-		"title-narration": {"brief/item.md", "script/narration.txt", "script/sources.json", "15–30", "30–60", "60–90", "2,3 kata per detik", "maksimal 5",
+		"title-narration": {"brief/item.md", "script/narration.txt", "script/sources.json", "15–30", "30–60", "60–90", "2.3 words per second", "at most 5",
 			"script/narration.json", "<short pause>", "<long pause>", "<breath>", "<laugh>", "<chuckle>", "<sigh>", "<gasp>", "gemini:"},
-		"storyboard-timing": {"audio/alignment.json", "start", "end", "0,5 detik", "script/storyboard.json"},
+		"storyboard-timing": {"audio/alignment.json", "start", "end", "0.5 seconds", "script/storyboard.json"},
 		"motion-animation": {"brief/visual.md", "Frame rate (fixed)", "brief/persona.md", "motion.json", "src/scenes/index.ts",
 			"--composition Motion", "render frames", "sans-serif", "Root.tsx", "audio/narration.wav"},
-		"narration-tts": {"script/narration.txt", "brief/voice.txt", "brief/item.md", "juga saat file itu sudah ada",
-			"audio/narration.wav", "script/narration.json", "sampai 4 menit", "narration.json tidak sama dengan narration.txt", "brief/persona.md", "tanpa `--voice`", "`.mp3` atau `.wav`"},
+		"narration-tts": {"script/narration.txt", "brief/voice.txt", "brief/item.md", "also when that file already exists",
+			"audio/narration.wav", "script/narration.json", "up to 4 minutes", "narration.json does not match narration.txt", "brief/persona.md", "without `--voice`", "`.mp3` or `.wav`"},
 		"remotion-composition": {"audio/narration.wav"},
 	}
 	for name, subs := range want {
@@ -535,7 +535,7 @@ func TestNewSkillsContent(t *testing.T) {
 		}
 		for _, w := range subs {
 			if !strings.Contains(c, w) {
-				t.Errorf("%s kurang %q", name, w)
+				t.Errorf("%s missing %q", name, w)
 			}
 		}
 	}
@@ -544,8 +544,8 @@ func TestNewSkillsContent(t *testing.T) {
 		t.Error("title-narration: sources.json must be an array of title, site, url")
 	}
 	_, c, _ := lib.Get("motion-animation")
-	if !strings.Contains(c, "Root.tsx") || !strings.Contains(c, "jangan disunting") {
-		t.Error("motion-animation: Root.tsx jangan disunting")
+	if !strings.Contains(c, "Root.tsx") || !strings.Contains(c, "Do not edit `Root.tsx`") {
+		t.Error("motion-animation: must say not to edit Root.tsx")
 	}
 }
 
@@ -569,8 +569,8 @@ func TestAudioLengthNeverJudged(t *testing.T) {
 			}
 		}
 	}
-	check("narration-tts", []string{"10 persen"}, []string{"Durasi tidak dibatasi"})
-	check("review-rubric", []string{"Durasi sesuai batas platform", "durasi sesuai platform"}, []string{"Durasi bukan alasan", "`revisi`"})
+	check("narration-tts", []string{"10 persen", "10 percent"}, []string{"The duration is not limited"})
+	check("review-rubric", []string{"Durasi sesuai batas platform", "durasi sesuai platform", "within the platform limit"}, []string{"Duration is not a reason", "`revisi`"})
 }
 
 func TestBuiltinSkillsAreShellNeutral(t *testing.T) {
@@ -583,5 +583,45 @@ func TestBuiltinSkillsAreShellNeutral(t *testing.T) {
 		if strings.Contains(c, "$OPENACE_BIN") {
 			t.Errorf("%s contains $OPENACE_BIN", name)
 		}
+	}
+}
+
+// An untouched Indonesian built-in skill from before the English translation
+// is replaced with the English version; an edited one is kept.
+func TestIndonesianSkillRefreshed(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "title-narration-id.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(oldBuiltinSkills["title-narration"], sha256Hex(old)) {
+		t.Fatal("Indonesian title-narration is not registered")
+	}
+	_, root := openTmp(t)
+	md := filepath.Join(root, "title-narration", "SKILL.md")
+	if err := os.WriteFile(md, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("title-narration")
+	emb, _ := builtinSkillMD("title-narration")
+	if err != nil || content != string(emb) || s.Edited || content == string(old) {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+
+	edited := append(append([]byte{}, old...), "\nCatatan pemilik.\n"...)
+	_, root = openTmp(t)
+	md = filepath.Join(root, "title-narration", "SKILL.md")
+	if err := os.WriteFile(md, edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err = Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, content, err := lib.Get("title-narration"); err != nil || content != string(edited) {
+		t.Fatalf("edited skill replaced: err %v", err)
 	}
 }
