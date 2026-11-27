@@ -66,6 +66,7 @@ var oldBuiltinSkills = map[string][]string{
 		"ed6163dfec5805946772e3491d0b334f9cd9e768c03f388d67dd6458ab2ee251", // before free audio length
 		"7408bec2055dc0256f8ed7cbd18f74c801151a378914e585233230e03ef14d72", // before shell-neutral commands
 		"42868d1480744ad3f7deb59e000a6f9e8783211d8f8a4f5db4f4db6dd90f6719", // before the English translation
+		"fb3ae253bfb462044de19406bcd8a4e56cc734174ba33f2f0703f272572e408e", // before ElevenLabs was removed: MP3 for ElevenLabs voices
 	},
 	// platform-specs before Plan 7: no Facebook Reels row.
 	"platform-specs": {

@@ -499,6 +499,37 @@ func TestOldNarrationTTSRefreshed(t *testing.T) {
 	}
 }
 
+// The narration-tts from before ElevenLabs was removed (MP3 for ElevenLabs
+// voices) is replaced when untouched; the new one is Gemini only.
+func TestElevenLabsNarrationTTSRefreshed(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "narration-tts-elevenlabs.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(oldBuiltinSkills["narration-tts"], sha256Hex(old)) {
+		t.Fatal("the ElevenLabs narration-tts is not registered")
+	}
+	_, root := openTmp(t)
+	md := filepath.Join(root, "narration-tts", "SKILL.md")
+	if err := os.WriteFile(md, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, content, err := lib.Get("narration-tts")
+	emb, _ := builtinSkillMD("narration-tts")
+	if err != nil || content != string(emb) || s.Edited || !s.Builtin || content == string(old) {
+		t.Fatalf("skill %+v err %v", s, err)
+	}
+	for _, bad := range []string{"ElevenLabs", "narration.mp3"} {
+		if strings.Contains(content, bad) {
+			t.Errorf("narration-tts still mentions %q", bad)
+		}
+	}
+}
+
 func TestContentPlanningSkill(t *testing.T) {
 	lib, _ := openTmp(t)
 	s, c, err := lib.Get("content-planning")
@@ -525,7 +556,7 @@ func TestNewSkillsContent(t *testing.T) {
 		"motion-animation": {"brief/visual.md", "Frame rate (fixed)", "brief/persona.md", "motion.json", "src/scenes/index.ts",
 			"--composition Motion", "render frames", "sans-serif", "Root.tsx", "audio/narration.wav"},
 		"narration-tts": {"script/narration.txt", "brief/voice.txt", "brief/item.md", "also when that file already exists",
-			"audio/narration.wav", "script/narration.json", "up to 4 minutes", "narration.json does not match narration.txt", "brief/persona.md", "without `--voice`", "`.mp3` or `.wav`"},
+			"audio/narration.wav", "script/narration.json", "up to 4 minutes", "narration.json does not match narration.txt", "brief/persona.md", "without `--voice`", "gemini:"},
 		"remotion-composition": {"audio/narration.wav"},
 	}
 	for name, subs := range want {
