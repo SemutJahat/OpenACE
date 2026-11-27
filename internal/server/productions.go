@@ -427,7 +427,7 @@ func (s *Server) createProduction(w http.ResponseWriter, r *http.Request) {
 	}
 	lang := strings.TrimSpace(req.Language)
 	if lang == "" {
-		lang = "id"
+		lang = "en"
 	}
 	root, err := productionsRoot()
 	if err != nil {

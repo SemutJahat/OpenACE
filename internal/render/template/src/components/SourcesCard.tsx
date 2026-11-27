@@ -4,11 +4,12 @@ import {SAFE, type MotionSource, type Theme} from '../types';
 
 type Props = {
   sources: MotionSource[];
+  title?: string;
   logo: string;
   theme: Theme; // fonts already resolved
 };
 
-export const SourcesCard: React.FC<Props> = ({sources, logo, theme}) => {
+export const SourcesCard: React.FC<Props> = ({sources, title, logo, theme}) => {
   // A logo that fails to load is hidden instead of cancelling the render:
   // with onError, Remotion calls it after the retries, and unmounting the
   // <Img> releases its delayRender handle.
@@ -34,7 +35,7 @@ export const SourcesCard: React.FC<Props> = ({sources, logo, theme}) => {
           marginBottom: 48,
         }}
       >
-        Sumber
+        {title && title.trim() !== '' ? title : 'Sources'}
       </div>
       {sources.map((s, i) => (
         <div
@@ -49,7 +50,7 @@ export const SourcesCard: React.FC<Props> = ({sources, logo, theme}) => {
           src={staticFile(logo)}
           maxRetries={1}
           onError={() => {
-            console.warn(`logo tidak bisa dimuat, kartu Sumber tanpa logo: ${logo}`);
+            console.warn(`cannot load the logo, Sources card without logo: ${logo}`);
             setLogoFailed(true);
           }}
           style={{marginTop: 48, maxWidth: 360, maxHeight: 160, objectFit: 'contain', alignSelf: 'flex-start'}}

@@ -1,25 +1,25 @@
-# Temuan template Remotion (Plan 4, Task 1)
+# Remotion template findings (Plan 4, Task 1)
 
-Tanggal: 2026-11-21. macOS arm64, Node v26.8.2, Remotion 4.0.545.
+Date: 2026-11-21. macOS arm64, Node v26.8.2, Remotion 4.0.545.
 
-## Hasil uji nyata (testdata/)
-- `video`: MP4 h264 yuv420p 1080x1920 30 fps + aac 48 kHz stereo (`npx remotion ffprobe`), 159 frame untuk dua adegan 2,5 s + 2,8 s. Event progres: `bundling` -> `rendering` -> `encoding` -> `done`.
-- `still` (`Slide`, index 1): PNG 1080x1350. `stills` (frame 0, 45, scale 0,25): dua PNG 270x480.
-- Subtitle tersorot per kata, teks layar dan subtitle di dalam safe zone (250 px atas, 420 px bawah, 80 px samping).
+## Real test results (testdata/)
+- `video`: MP4 h264 yuv420p 1080x1920 30 fps + aac 48 kHz stereo (`npx remotion ffprobe`), 159 frames for two scenes of 2.5 s + 2.8 s. Progress events: `bundling` -> `rendering` -> `encoding` -> `done`.
+- `still` (`Slide`, index 1): PNG 1080x1350. `stills` (frames 0 and 45, scale 0.25): two PNGs of 270x480.
+- Subtitles highlighted word by word; on-screen text and subtitles inside the safe zone (250 px top, 420 px bottom, 80 px sides).
 
-## Waktu
-- Render pertama (bundling + unduh Chrome Headless Shell): sekitar 37 detik.
-- Render berikutnya, 5,3 detik video: sekitar 11 detik total (bundling ikut dihitung; bundle dibuat ulang tiap panggilan).
+## Timing
+- First render (bundling + Chrome Headless Shell download): about 37 seconds.
+- Later renders, 5.3 seconds of video: about 11 seconds in total (bundling included; the bundle is rebuilt on every call).
 
 ## Chrome Headless Shell
-- Lokasi: `<template>/node_modules/.remotion/chrome-headless-shell/mac-arm64/chrome-headless-shell-mac-arm64/` (di dalam `node_modules` template, bukan di home). Ikut hilang bila `node_modules` dihapus.
+- Location: `<template>/node_modules/.remotion/chrome-headless-shell/mac-arm64/chrome-headless-shell-mac-arm64/` (inside the template's `node_modules`, not in the home folder). It is lost when `node_modules` is deleted.
 
-## Symlink `node_modules` (Step 6): BERHASIL
-- Salinan `src/`, `package.json`, `tsconfig.json`, `remotion.config.ts` di folder lain (`out/prod/remotion/`) dengan `node_modules` berupa symlink ke `node_modules` template. `render.mjs` dijalankan dari `<template>/scripts/` dengan **cwd = folder template**, `entry` menunjuk ke `src/index.ts` salinan, `publicDir` terpisah. Hasil: sukses, MP4 454 KB, 11,5 detik, Chrome yang sama dipakai (tidak diunduh ulang).
-- **Syarat cwd:** dengan cwd lain (mis. `/`) render gagal: `ENOENT: mkdir '/.remotion'`. Remotion memakai cwd untuk menemukan folder `.remotion`/Chrome, jadi sisi Go wajib menjalankan proses dengan `cmd.Dir = <home>/remotion-template`.
-- `render.mjs` harus dijalankan dari salinan template bersama (import `@remotion/*` diselesaikan relatif ke lokasi skrip), bukan dari salinan produksi.
+## `node_modules` symlink (Step 6): WORKS
+- A copy of `src/`, `package.json`, `tsconfig.json` and `remotion.config.ts` in another folder (`out/prod/remotion/`), with `node_modules` as a symlink to the template's `node_modules`. `render.mjs` runs from `<template>/scripts/` with **cwd = the template folder**, `entry` points at the copy's `src/index.ts`, and `publicDir` is separate. Result: success, 454 KB MP4, 11.5 seconds, the same Chrome reused (not downloaded again).
+- **cwd requirement:** with any other cwd (for example `/`) the render fails: `ENOENT: mkdir '/.remotion'`. Remotion uses the cwd to find the `.remotion` folder and Chrome, so the Go side must run the process with `cmd.Dir = <home>/remotion-template`.
+- `render.mjs` must run from the shared template copy (the `@remotion/*` imports resolve relative to the script's location), not from the production copy.
 
-## Catatan
-- Data komposisi (`video`, `carousel`) dioper lewat `inputProps` (`{"video":{...}}`, `{"carousel":{...},"index":n}`); tanpa inputProps dipakai `src/data/*.json` sebagai default.
-- npm memberi peringatan `install-scripts` untuk esbuild; tidak menghalangi render.
-- Linux belum diuji.
+## Notes
+- Composition data (`video`, `carousel`) is passed through `inputProps` (`{"video":{...}}`, `{"carousel":{...},"index":n}`); without inputProps, `src/data/*.json` is the default.
+- npm warns about `install-scripts` for esbuild; it does not block rendering.
+- Linux is not tested yet.

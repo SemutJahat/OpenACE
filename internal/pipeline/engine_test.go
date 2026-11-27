@@ -1226,7 +1226,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	p := r.newProd(t, "tim-uji")
 	prompt := r.lastPrompt(t)
 	for _, w := range []string{"research-sources", "Cara mencari dan mencatat sumber.",
-		`openace skill show <nama>`, `openace skill path <nama>`} {
+		`openace skill show <name>`, `openace skill path <name>`} {
 		if !strings.Contains(prompt, w) {
 			t.Errorf("prompt lacks %q:\n%s", w, prompt)
 		}
@@ -1240,7 +1240,7 @@ func TestPromptListsRoleSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{`openace skill show <nama>`, `openace skill path <nama>`} {
+	for _, w := range []string{`openace skill show <name>`, `openace skill path <name>`} {
 		if !strings.Contains(string(instr), w) {
 			t.Errorf("CLAUDE.md lacks %q", w)
 		}
@@ -1487,7 +1487,7 @@ func TestRetryWithNoteInPrompt(t *testing.T) {
 	r := newRig(t, 0)
 	p := r.newProd(t, "tim-uji")
 	res := r.task(t, p.ID, "research")
-	if strings.Contains(r.lastPrompt(t), "## Catatan untuk percobaan ini") {
+	if strings.Contains(r.lastPrompt(t), "## Note for this attempt") {
 		t.Fatal("first prompt has a note")
 	}
 	if err := r.e.Report(ctx, res.SessionID, res.ID, "partly", "setengah"); err != nil {
@@ -1502,7 +1502,7 @@ func TestRetryWithNoteInPrompt(t *testing.T) {
 	if got.RetryNote != note || got.Attempt != 2 {
 		t.Fatalf("%+v", got)
 	}
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+note) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+note) {
 		t.Fatalf("prompt:\n%s", pr)
 	}
 	if ev := lastEvent(t, r, res.ID, "retry"); ev != "attempt 2" {
@@ -1518,7 +1518,7 @@ func TestRetryWithNoteInPrompt(t *testing.T) {
 	if got := r.task(t, p.ID, "research"); got.RetryNote != "" || got.Attempt != 3 {
 		t.Fatalf("%+v", got)
 	}
-	if pr := r.lastPrompt(t); strings.Contains(pr, "## Catatan untuk percobaan ini") {
+	if pr := r.lastPrompt(t); strings.Contains(pr, "## Note for this attempt") {
 		t.Fatalf("prompt keeps the note:\n%s", pr)
 	}
 }
@@ -1664,7 +1664,7 @@ func TestNewProductionAnalysisKind(t *testing.T) {
 		t.Fatalf("analysis/: %v", err)
 	}
 	instr, _ := os.ReadFile(filepath.Join(p.Dir, "CLAUDE.md"))
-	if !strings.Contains(string(instr), "Hasil analisis ditulis di analysis/.") {
+	if !strings.Contains(string(instr), "Write analysis results in analysis/.") {
 		t.Errorf("instructions: %s", instr)
 	}
 

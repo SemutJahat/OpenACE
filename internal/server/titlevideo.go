@@ -119,12 +119,8 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	if err != nil {
 		return fail(http.StatusInternalServerError, "production folder: "+err.Error())
 	}
-	lang := strings.TrimSpace(in.Language)
-	if lang == "" {
-		lang = "id"
-	}
 	np := pipeline.NewProduction{
-		Title: in.Title, Brief: titleVideoBrief(in, persona, cw, vs), TeamID: tpl.ID, Kind: "content", Language: lang,
+		Title: in.Title, Brief: titleVideoBrief(in, persona, cw, vs), TeamID: tpl.ID, Kind: "content", Language: "", // the persona decides the language
 		PersonaID: persona.ID, CopywritingID: cw.ID, VisualStyleID: vs.ID, ImageEngine: strings.TrimSpace(in.ImageEngine),
 		Platforms: in.Platforms, Roles: roles, Root: root,
 		Prepare: func(ctx context.Context, p store.Production) error {
@@ -184,7 +180,7 @@ func (s *Server) writeTitleVideoBrief(p store.Production, in titleVideoInput, pe
 		fmt.Fprintf(&item, "Publish date: %s\n", in.Date)
 	}
 	if d := strings.TrimSpace(in.Direction); d != "" {
-		fmt.Fprintf(&item, "Arahan: %s\n", d)
+		fmt.Fprintf(&item, "Direction: %s\n", d)
 	}
 	for name, content := range map[string]string{
 		"item.md": item.String(), "persona.md": personaMD(persona), "copywriting.md": copywritingMD(cw),

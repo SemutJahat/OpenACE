@@ -652,3 +652,20 @@ func TestTTSGeminiStoppedBeforeScribe(t *testing.T) {
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
+
+func TestContentLang(t *testing.T) {
+	for _, tc := range []struct {
+		p    store.Production
+		want string
+	}{
+		{store.Production{PersonaID: "p", Language: "en"}, ""},
+		{store.Production{PersonaID: "p"}, ""},
+		{store.Production{Language: "en"}, "en"},
+		{store.Production{Language: " pt-BR "}, "pt-BR"},
+		{store.Production{}, "id"},
+	} {
+		if got := contentLang(tc.p); got != tc.want {
+			t.Errorf("contentLang(%+v) = %q, want %q", tc.p, got, tc.want)
+		}
+	}
+}

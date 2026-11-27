@@ -306,7 +306,7 @@ func (s *Server) startMasterJob(w http.ResponseWriter, r *http.Request) {
 	rels := s.planSourceVideos(ctx, newVids)
 	in := pipeline.NewProduction{
 		Kind: kind, Title: fmt.Sprintf("%s analysis: %d %s", kind, len(fresh), videoWord(len(fresh))),
-		Brief: jobBrief(kind, newURLs, newVids, skipped, name), TeamID: tpl.ID, Language: "id",
+		Brief: jobBrief(kind, newURLs, newVids, skipped, name), TeamID: tpl.ID, Language: "en",
 		SourceURLs: newURLs, SourceVideos: rels, Roles: map[string]string{roleID: profile}, Root: root,
 		Prepare: func(ctx context.Context, p store.Production) error {
 			// With the engine's lock held, so a job started since the check

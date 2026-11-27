@@ -468,7 +468,7 @@ func TestProductionMovesSourceVideos(t *testing.T) {
 		t.Fatal("no session")
 	}
 	code2, out := e.agentCall(t, "task", map[string]any{"session": sess.ID(), "token": sess.Token(), "task": tk["id"]})
-	if code2 != 200 || !strings.Contains(out, "Video referensi (unggahan pemilik):") || !strings.Contains(out, rel) {
+	if code2 != 200 || !strings.Contains(out, "Reference videos (uploaded by the owner):") || !strings.Contains(out, rel) {
 		t.Fatalf("prompt: %d %s", code2, out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md")); !strings.Contains(string(b), rel) {

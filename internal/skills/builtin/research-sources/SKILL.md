@@ -1,34 +1,34 @@
 ---
 name: research-sources
-description: "Pakai saat mencari bahan konten dari makalah, cerita, berita, dan info terbaru sambil mencatat sumber yang bisa diperiksa ulang."
+description: "Use when gathering content material from papers, stories, news, and recent information while recording sources that can be checked again."
 ---
-# Riset dan sumber
+# Research and sources
 
-## Langkah kerja
-1. Tulis ulang topik dan sudut pandang dalam satu kalimat. Kalau brief kurang jelas, tanya lewat `openace ask "..."`.
-2. Cari minimal 5 sumber dari jenis berbeda: makalah atau data primer, berita terbaru, penjelasan ahli, dan satu sumber yang berseberangan.
-3. Catat tiap klaim bersama sumbernya. Klaim tanpa sumber ditandai `(belum terverifikasi)`.
-4. Utamakan sumber terbaru. Tulis tanggal terbit dan tanggal kamu mengaksesnya.
-5. Pisahkan fakta, angka, dan opini. Angka harus lengkap dengan satuan dan tahun.
-6. Pilih 3 sampai 5 fakta paling kuat sebagai bahan hook dan isi.
+## Steps
+1. Restate the topic and angle in one sentence. If the brief is unclear, ask with `openace ask "..."`.
+2. Find at least 5 sources of different kinds: a paper or primary data, recent news, an expert explanation, and one opposing source.
+3. Record each claim together with its source. Mark a claim without a source `(unverified)`.
+4. Prefer the most recent sources. Write the publication date and the date you accessed it.
+5. Separate facts, numbers, and opinions. A number must come with its unit and year.
+6. Pick the 3 to 5 strongest facts as material for the hook and the body.
 
 ## Output: `research/research.md`
 ```
-# Riset: <topik>
-## Ringkasan (maks 5 kalimat)
-## Fakta kunci
-- <fakta> (sumber: [1])
-## Sudut cerita yang disarankan
-## Hal yang masih ragu
-## Sumber
-[1] <judul>, <penerbit>, <tanggal terbit>, <url>
+# Research: <topic>
+## Summary (max 5 sentences)
+## Key facts
+- <fact> (source: [1])
+## Suggested story angle
+## Open doubts
+## Sources
+[1] <title>, <publisher>, <publication date>, <url>
 ```
 
-## Aturan
-- Jangan mengarang sumber, angka, atau kutipan.
-- Kutipan langsung maksimal satu kalimat pendek; sisanya parafrase.
-- Tandai konten yang punya hak cipta jelas supaya Scriptwriter tidak menyalinnya.
+## Rules
+- Never invent sources, numbers, or quotes.
+- A direct quote is at most one short sentence; paraphrase the rest.
+- Mark content with a clear copyright so the Scriptwriter does not copy it.
 
-## Selesai
-Simpan file lalu daftarkan: `openace artifact put research/research.md`.
-Laporkan: `openace report --outcome done --note "riset selesai, N sumber"`.
+## Finish
+Save the file, then register it: `openace artifact put research/research.md`.
+Report: `openace report --outcome done --note "research done, N sources"`.

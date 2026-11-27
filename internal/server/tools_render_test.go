@@ -152,7 +152,7 @@ func (e *prodEnv) roleTask(t *testing.T, role string) imageTask {
 	code, body := e.do(t, "PUT", "/api/teams/"+team, map[string]any{"name": "Render " + role, "contentType": "video",
 		"stages": []map[string]any{{"id": "s", "role": role}}, "roles": map[string]string{role: p}})
 	wantCode(t, "put team", code, body, 200)
-	code, body = e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b", "teamId": team, "platforms": []string{"tiktok"}})
+	code, body = e.do(t, "POST", "/api/productions", map[string]any{"title": "Lebah", "brief": "b", "teamId": team, "platforms": []string{"tiktok"}, "language": "id"})
 	wantCode(t, "create production", code, body, 201)
 	r := decode[prodResp](t, body)
 	tk := r.Tasks[0]

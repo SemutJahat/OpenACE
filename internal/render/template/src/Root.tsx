@@ -17,7 +17,7 @@ const carousel = carouselJson as CarouselData;
 const motion = motionJson as MotionData;
 // Remotion checks a composition's fps when it is registered, before
 // calculateMetadata runs. A bad motion.json fps is registered as FPS here so
-// calculateMotion's validateMotion reports it in Indonesian instead.
+// calculateMotion's validateMotion reports it in English instead.
 const motionFps = Number.isInteger(motion.fps) && motion.fps >= 24 && motion.fps <= 60 ? motion.fps : FPS;
 
 export const toCaptions = (alignment: Alignment): Caption[] =>
@@ -35,7 +35,7 @@ const calculateMain: CalculateMetadataFunction<MainProps> = async ({props}) => {
   let pages: MainProps['pages'] = [];
   if (v.captions.enabled && v.alignment) {
     const res = await fetch(staticFile(v.alignment));
-    if (!res.ok) throw new Error(`alignment tidak bisa dibaca: ${v.alignment} (${res.status})`);
+    if (!res.ok) throw new Error(`cannot read alignment: ${v.alignment} (${res.status})`);
     const alignment = (await res.json()) as Alignment;
     pages = createTikTokStyleCaptions({
       captions: toCaptions(alignment),
@@ -54,7 +54,7 @@ const calculateMotion: CalculateMetadataFunction<MotionProps> = async ({props}) 
   let pages: MotionProps['pages'] = [];
   if (m.captions.enabled && m.alignment) {
     const res = await fetch(staticFile(m.alignment));
-    if (!res.ok) throw new Error(`alignment tidak bisa dibaca: ${m.alignment} (${res.status})`);
+    if (!res.ok) throw new Error(`cannot read alignment: ${m.alignment} (${res.status})`);
     const alignment = (await res.json()) as Alignment;
     pages = createTikTokStyleCaptions({
       captions: toCaptions(alignment),
@@ -72,7 +72,7 @@ const calculateSlide: CalculateMetadataFunction<SlideProps> = ({props}) => {
   const n = props.carousel.slides.length;
   const i = props.index;
   if (!Number.isInteger(i) || i < 0 || i >= n) {
-    throw new Error(`slide ke-${i} tidak ada; jumlah slide ${n}`);
+    throw new Error(`slide ${i} does not exist; slide count is ${n}`);
   }
   return {};
 };

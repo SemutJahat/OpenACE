@@ -983,9 +983,7 @@ func printCheck(data []byte, out io.Writer) error {
 	var err error
 	switch {
 	case r.Status != "sudah":
-		// The built-in skills compare against "baru"; PR 3 changes it to "new"
-		// together with those skills.
-		_, err = fmt.Fprintln(out, "baru")
+		_, err = fmt.Fprintln(out, "new")
 	case r.Result == "same":
 		_, err = fmt.Fprintf(out, "already analyzed: same as %s\n", r.EntryName)
 	default:

@@ -59,6 +59,7 @@ export type MotionData = {
   theme: Theme;
   logo: string; // "" = no logo
   sources: MotionSource[];
+  sourcesTitle?: string; // title of the sources card; blank or absent = "Sources"
   endCardSeconds: number;
 };
 

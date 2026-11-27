@@ -82,7 +82,7 @@ function NewProduction({
   const [imageEngine, setImageEngine] = useState("")
   const [assetIds, setAssetIds] = useState<string[]>([])
   const thumbs = useAssetThumbs(assets)
-  const [language, setLanguage] = useState("id")
+  const [language, setLanguage] = useState("en")
   const [platforms, setPlatforms] = useState<string[]>([])
   const [roles, setRoles] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
@@ -129,7 +129,7 @@ function NewProduction({
     try {
       const map: Record<string, string> = {}
       for (const r of roleIds) map[r] = profileFor(r)
-      const res = await createProduction({ title, brief, teamId, language, platforms, roles: map, imageEngine, assetIds, ...(directorProfileId ? { directorProfileId } : {}), ...(titleVideo ? { goal: goal.trim(), personaId, copywritingId, visualStyleId } : {}) })
+      const res = await createProduction({ title, brief, teamId, ...(titleVideo ? {} : { language }), platforms, roles: map, imageEngine, assetIds, ...(directorProfileId ? { directorProfileId } : {}), ...(titleVideo ? { goal: goal.trim(), personaId, copywritingId, visualStyleId } : {}) })
       toast.success("Production created")
       onCreated(res.production.id)
     } catch (err) {
@@ -211,10 +211,14 @@ function NewProduction({
             </SelectContent>
           </Select>
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor="prod-language">Content language</Label>
-          <Input id="prod-language" value={language} onChange={(e) => setLanguage(e.target.value)} required />
-        </div>
+        {titleVideo ? (
+          <p className="self-end pb-2 text-sm text-muted-foreground">The persona's language is used.</p>
+        ) : (
+          <div className="grid gap-2">
+            <Label htmlFor="prod-language">Content language</Label>
+            <Input id="prod-language" value={language} onChange={(e) => setLanguage(e.target.value)} required />
+          </div>
+        )}
       </div>
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Platform</legend>

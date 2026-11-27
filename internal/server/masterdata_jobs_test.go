@@ -99,6 +99,9 @@ func TestJobDuplicateLinkForms(t *testing.T) {
 	if urls, _ := r.Job["sourceUrls"].([]any); len(urls) != 1 || urls[0] != "https://youtu.be/dQw4w9WgXcQ" {
 		t.Fatalf("sourceUrls %v", r.Job["sourceUrls"])
 	}
+	if r.Job["language"] != "en" {
+		t.Fatalf("job language %v, want en", r.Job["language"])
+	}
 }
 
 func TestJobPartialSkipBrief(t *testing.T) {

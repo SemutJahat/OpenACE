@@ -1,38 +1,38 @@
 ---
 name: narration-tts
-description: "Pakai saat mengubah naskah menjadi audio narasi (MP3 untuk ElevenLabs, WAV untuk Gemini) dengan timestamp per kata (alignment.json) lewat perintah openace tts."
+description: "Use when turning a script into narration audio (MP3 for ElevenLabs, WAV for Gemini) with per-word timestamps (alignment.json) using the openace tts command."
 ---
-# Narasi TTS
+# Narration TTS
 
-## Langkah kerja
-1. Lihat suara yang tersedia: `openace tts voices`. Kolomnya `voice_id`, nama, label. Pakai suara default kalau pemilik tidak menyebut yang lain.
-2. Kalau `brief/item.md` ada (alur Judul ke Video), narasi sudah ditulis Penulis Narasi: pakai `script/narration.txt` apa adanya. Kalau tidak ada, ambil narasi dari `script/storyboard.json` (kolom `narration`, urut `id`) dan gabung menjadi `script/narration.txt`, juga saat file itu sudah ada. Satu kalimat per baris.
-3. Bersihkan teks: tulis angka, singkatan, dan simbol dengan ejaan yang diucapkan (`2025` jadi "dua ribu dua puluh lima", `%` jadi "persen").
-4. Baca `brief/voice.txt`. Buat audio dan alignment dalam satu panggilan:
-   - Suara ElevenLabs (isi tidak diawali `gemini:`, atau tidak ada suara Gemini): `openace tts --in script/narration.txt --out audio/narration.mp3 --alignment audio/alignment.json`
-   - Suara Gemini (isi diawali `gemini:`): `openace tts --in script/narration.json --out audio/narration.wav --alignment audio/alignment.json --voice $(cat brief/voice.txt)`
-   Untuk ElevenLabs, kalau `brief/voice.txt` ada dan tidak kosong, tambahkan `--voice $(cat brief/voice.txt)`. Pakai `--voice <voice_id>` untuk suara tertentu lain.
-   Path audio sebenarnya diambil dari `out` di respons alat (ekstensi bisa disesuaikan alat dengan penyedia suara), dan dipakai di langkah berikutnya.
-   `openace tts` bisa makan waktu sampai 4 menit: jalankan dengan batas waktu perintah yang panjang (mis. timeout Bash 660000 ms). Kalau perintah terpotong, cek dulu `openace artifact list` atau apakah file audio narasi sudah ada sebelum mengulang.
-   Cadangan untuk suara Gemini:
-   - `script/narration.json` tidak ada: buat sendiri dari `script/narration.txt`, dengan kata yang persis sama. Gaya dasar (`style`) diambil dari nada persona di `brief/persona.md`, tambahkan gaya per baris (`lines[].style`) di momen yang berubah emosinya, dan tag jeda seperlunya (tag yang boleh: `<short pause>`, `<long pause>`, `<breath>`, `<laugh>`, `<chuckle>`, `<sigh>`, `<gasp>`; kira-kira maksimal satu per kalimat; gaya maksimal 8 kata). Isi narasi tidak berubah. Tag hanya di `script/narration.json`, jangan di `script/narration.txt`.
-   - Alat menolak dengan `narration.json tidak sama dengan narration.txt`: `script/narration.txt` adalah sumber kebenaran. Susun ulang `lines[].text` dari baris `script/narration.txt`, pertahankan gaya dan tag yang masih cocok, lalu ulangi perintah sekali. Kalau masih ditolak, report `partly` dengan pesan galatnya.
-   - `brief/voice.txt` kosong atau tidak ada: jalankan `--in script/narration.txt` tanpa `--voice`, dan ambil path audio dari `out`; server memakai suara default `tts.voice`.
-5. Catat durasi file audio narasi (`.mp3` atau `.wav`) untuk laporan. Durasi tidak dibatasi: jangan bandingkan dengan target panjang atau storyboard, dan jangan report `partly` karena durasi.
-6. Dengarkan atau cek `audio/alignment.json`: setiap kata punya `start` dan `end` yang naik terus.
+## Steps
+1. See the available voices: `openace tts voices`. The columns are `voice_id`, name, label. Use the default voice if the owner names no other.
+2. If `brief/item.md` exists (the Title to Video flow), the narration was already written by the Narration Writer: use `script/narration.txt` as is. If it does not exist, take the narration from `script/storyboard.json` (the `narration` field, in `id` order) and join it into `script/narration.txt`, also when that file already exists. One sentence per line.
+3. Clean the text: write numbers, abbreviations, and symbols as they are spoken, in the content language (in English, `2025` becomes "twenty twenty-five" and `%` becomes "percent").
+4. Read `brief/voice.txt`. Make the audio and alignment in one call:
+   - ElevenLabs voice (the content does not start with `gemini:`, or there is no Gemini voice): `openace tts --in script/narration.txt --out audio/narration.mp3 --alignment audio/alignment.json`
+   - Gemini voice (the content starts with `gemini:`): `openace tts --in script/narration.json --out audio/narration.wav --alignment audio/alignment.json --voice $(cat brief/voice.txt)`
+   For ElevenLabs, if `brief/voice.txt` exists and is not empty, add `--voice $(cat brief/voice.txt)`. Use `--voice <voice_id>` for another specific voice.
+   The actual audio path is taken from `out` in the tool's response (the tool may adjust the extension to the voice provider), and is used in the next steps.
+   `openace tts` can take up to 4 minutes: run it with a long command timeout (e.g. Bash timeout 660000 ms). If the command is cut off, first check `openace artifact list` or whether the narration audio file already exists before retrying.
+   Fallbacks for a Gemini voice:
+   - `script/narration.json` does not exist: make it yourself from `script/narration.txt`, with exactly the same words. Take the base style (`style`) from the persona's tone in `brief/persona.md`, add a per-line style (`lines[].style`) at moments where the emotion changes, and pause tags as needed (allowed tags: `<short pause>`, `<long pause>`, `<breath>`, `<laugh>`, `<chuckle>`, `<sigh>`, `<gasp>`; roughly at most one per sentence; a style of at most 8 words). The narration content does not change. Tags only in `script/narration.json`, never in `script/narration.txt`.
+   - The tool rejects with `narration.json does not match narration.txt`: `script/narration.txt` is the source of truth. Rebuild `lines[].text` from the lines of `script/narration.txt`, keep the styles and tags that still fit, then repeat the command once. If it is still rejected, report `partly` with its error message.
+   - `brief/voice.txt` is empty or missing: run `--in script/narration.txt` without `--voice`, and take the audio path from `out`; the server uses the default voice `tts.voice`.
+5. Note the duration of the narration audio file (`.mp3` or `.wav`) for the report. The duration is not limited: do not compare it with the length target or the storyboard, and do not report `partly` because of duration.
+6. Listen to or check `audio/alignment.json`: every word has a `start` and an `end` that keep increasing.
 
 ## Output
-- `audio/narration.mp3` (ElevenLabs) atau `audio/narration.wav` (Gemini)
+- `audio/narration.mp3` (ElevenLabs) or `audio/narration.wav` (Gemini)
 - `audio/alignment.json`:
 ```json
-{"words":[{"text":"Tahukah","start":0.0,"end":0.42}],"characters":{}}
+{"words":[{"text":"Did","start":0.0,"end":0.42}],"characters":{}}
 ```
-Kolom `words` dipakai untuk subtitle; `characters` adalah data asli dari penyedia.
+The `words` field is used for subtitles; `characters` is the raw data from the provider.
 
-## Aturan
-- Maksimal 5.000 karakter per panggilan. Naskah lebih panjang dibagi per adegan: `audio/s1.mp3`, `audio/s2.mp3`.
-- Jangan mengubah isi narasi tanpa sepengetahuan Scriptwriter.
-- Kalau perintah gagal, laporkan pesan galatnya apa adanya; jangan mencoba kunci atau layanan lain.
+## Rules
+- At most 5,000 characters per call. A longer script is split per scene: `audio/s1.mp3`, `audio/s2.mp3`.
+- Do not change the narration content without the Scriptwriter's knowledge.
+- If the command fails, report its error message as is; do not try other keys or services.
 
-## Selesai
-`openace report --outcome done --note "narasi N detik, M kata"`
+## Finish
+`openace report --outcome done --note "narration N seconds, M words"`

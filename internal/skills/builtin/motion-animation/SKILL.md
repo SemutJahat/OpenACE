@@ -1,33 +1,34 @@
 ---
 name: motion-animation
-description: "Pakai saat membuat video motion graphics dengan Remotion dari storyboard bertimestamp: mengisi motion.json, menulis komponen adegan, dan merender komposisi Motion."
+description: "Use when making a motion graphics video with Remotion from a timestamped storyboard: filling motion.json, writing the scene components, and rendering the Motion composition."
 ---
-# Animasi motion graphics
+# Motion graphics animation
 
-## Langkah kerja
-1. Baca `brief/visual.md` dan ambil fps dari bagian "# Frame rate (fixed)" (mis. "24 fps"). Tanpa bagian itu, pakai 30. fps harus bilangan bulat 24–60.
-2. Warna: pakai warna di bagian `## Warna` `brief/persona.md`; bila kosong, pakai palet dari `brief/visual.md`.
-   Urutkan `theme.colors` dengan aksen utama persona di depan: `colors[0]` adalah warna aksen (kata subtitle yang aktif dan sorotan), `colors[1]` adalah latar kartu "Sumber" dan adegan contoh (cadangan `#101820`).
-   Jangan pakai `colors[0]` sebagai latar penuh adegan di belakang area subtitle: kata subtitle yang aktif memakai warna itu dan jadi tidak terbaca.
-3. Font: pakai nama `- Judul:` dan `- Isi:` di bagian `## Font` `brief/persona.md` (heading dan body); bila kosong, ikuti font di gaya visual; bila keduanya tidak menyebut font, pakai `sans-serif`.
-4. Tulis `remotion/src/data/motion.json` dari `script/storyboard.json`, `audio/alignment.json`, dan `script/sources.json`:
-   `{"fps":30,"audio":"audio/narration.mp3","alignment":"audio/alignment.json","scenes":[{"id":"s1","start":0,"end":3.2}],"captions":{"enabled":true,"combineMs":800},"theme":{"colors":["#112233"],"headingFont":"Poppins","bodyFont":"Inter"},"logo":"brief/logo.png","sources":[{"title":"…","site":"…"}],"endCardSeconds":3.5}`
-   Nilai `audio` adalah berkas audio narasi yang ada di `audio/` (`audio/narration.mp3` atau `audio/narration.wav`); cek dulu mana yang ada, contoh di atas memakai `audio/narration.mp3`.
-   `captions` (`{"enabled":true,"combineMs":800}`) dan `endCardSeconds` (3.5) adalah nilai tetap: salin apa adanya. `sources` di sini hanya `title` dan `site` (tanpa `url`). Adegan harus bersambung dari 0 (`start` sama dengan `end` sebelumnya). `logo` hanya bila ada `brief/logo.*`. `sources` maksimal 5; tanpa sumber, tidak ada kartu penutup.
-5. Tulis satu komponen per adegan di `remotion/src/scenes/` dan daftarkan di `src/scenes/index.ts` dengan kunci `id` adegan. Isi adegan dari `onScreenText` dan `visual` adegan itu di storyboard. Komponen menerima `{durationInFrames, theme}`. `Root.tsx` jangan disunting.
-   Opsional: gambar atau tekstur latar boleh dibuat dengan `openace image` (simpan di `design/`, rujuk dengan `staticFile("design/<nama>.png")`).
-6. Kerjakan satu adegan sekali, lalu cek: `openace render frames --composition Motion --at <detik>`. Perbaiki sebelum lanjut.
-7. Render penuh: `openace render video --composition Motion`, lalu cek hasilnya dengan `openace render frames --in renders/video.mp4 --count 6`.
-8. Laporkan font yang jatuh ke `sans-serif` (tidak termuat) di catatan akhir.
+## Steps
+1. Read `brief/visual.md` and take the fps from the "# Frame rate (fixed)" section (e.g. "24 fps"). Without that section, use 30. fps must be an integer from 24 to 60.
+2. Colors: use the colors in the `## Colors` section of `brief/persona.md`; if empty, use the palette from `brief/visual.md`.
+   Order `theme.colors` with the persona's main accent first: `colors[0]` is the accent color (the active subtitle word and highlights), `colors[1]` is the background of the "Sources" card and of example scenes (fallback `#101820`).
+   Do not use `colors[0]` as the full background of a scene behind the subtitle area: the active subtitle word uses that color and becomes unreadable.
+3. Fonts: use the names `- Heading:` and `- Body:` in the `## Font` section of `brief/persona.md` (heading and body); if empty, follow the font in the visual style; if neither names a font, use `sans-serif`.
+4. Write `remotion/src/data/motion.json` from `script/storyboard.json`, `audio/alignment.json`, and `script/sources.json`:
+   `{"fps":30,"audio":"audio/narration.mp3","alignment":"audio/alignment.json","scenes":[{"id":"s1","start":0,"end":3.2}],"captions":{"enabled":true,"combineMs":800},"theme":{"colors":["#112233"],"headingFont":"Poppins","bodyFont":"Inter"},"logo":"brief/logo.png","sources":[{"title":"…","site":"…"}],"sourcesTitle":"Sources","endCardSeconds":3.5}`
+   The `audio` value is the narration audio file that exists in `audio/` (`audio/narration.mp3` or `audio/narration.wav`); check which one exists first, the example above uses `audio/narration.mp3`.
+   `captions` (`{"enabled":true,"combineMs":800}`) and `endCardSeconds` (3.5) are fixed values: copy them as is. `sources` here is only `title` and `site` (no `url`). Scenes must be contiguous from 0 (`start` equals the previous `end`). `logo` only when `brief/logo.*` exists. `sources` has at most 5; without sources, there is no closing card.
+   When the video has sources, set `sourcesTitle` (the title of the closing sources card, default `Sources`) in the content language, e.g. "Sources" in English; leave it out when there are no sources.
+5. Write one component per scene in `remotion/src/scenes/` and register it in `src/scenes/index.ts` with the scene's `id` as the key. Fill the scene from that scene's `onScreenText` and `visual` in the storyboard. A component receives `{durationInFrames, theme}`. Do not edit `Root.tsx`.
+   Optional: background images or textures may be made with `openace image` (save them in `design/`, reference them with `staticFile("design/<name>.png")`).
+6. Work on one scene at a time, then check: `openace render frames --composition Motion --at <seconds>`. Fix before moving on.
+7. Full render: `openace render video --composition Motion`, then check the result with `openace render frames --in renders/video.mp4 --count 6`.
+8. Report any font that fell back to `sans-serif` (not loaded) in the final note.
 
 ## Output
 - `remotion/src/data/motion.json`, `remotion/src/scenes/*.tsx`, `src/scenes/index.ts`
 - `renders/video.mp4`
 
-## Aturan
-- Subtitle kata per kata dan kartu "Sumber" digambar oleh komposisi sendiri dari alignment dan `sources`; jangan menulisnya di komponen adegan.
-- Jangan menyunting `Root.tsx` atau file komposisi di luar `src/scenes/` dan `motion.json`.
-- Render bisa makan beberapa menit: pakai batas waktu panjang (timeout Bash 1020000 ms). Kalau galat menyebut Remotion belum disiapkan, report blocked.
+## Rules
+- The word-by-word subtitles and the "Sources" card are drawn by the composition itself from the alignment and `sources`; do not write them in the scene components.
+- Do not edit `Root.tsx` or composition files outside `src/scenes/` and `motion.json`.
+- A render can take several minutes: use a long timeout (Bash timeout 1020000 ms). If an error says Remotion is not set up, report blocked.
 
-## Selesai
-`openace report --outcome done --note "N adegan, D detik, fps F"`
+## Finish
+`openace report --outcome done --note "N scenes, D seconds, fps F"`

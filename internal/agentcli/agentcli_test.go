@@ -743,7 +743,7 @@ func TestPrintCheck(t *testing.T) {
 	cases := map[string]string{
 		`{"status":"sudah","result":"same","entryName":"X"}`:  "already analyzed: same as X\n",
 		`{"status":"sudah","result":"saved","entryName":"Y"}`: "already analyzed: saved as Y\n",
-		`{"status":"baru"}`: "baru\n",
+		`{"status":"baru"}`: "new\n",
 	}
 	for in, want := range cases {
 		var out bytes.Buffer

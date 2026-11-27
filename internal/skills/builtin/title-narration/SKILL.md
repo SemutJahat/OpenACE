@@ -1,55 +1,55 @@
 ---
 name: title-narration
-description: "Pakai saat menulis narasi video dari judul dan hasil riset, beserta daftar sumbernya (script/narration.txt dan script/sources.json)."
+description: "Use when writing video narration from a title and the research results, together with its list of sources (script/narration.txt and script/sources.json)."
 ---
-# Narasi dari judul
+# Narration from a title
 
-## Langkah kerja
-1. Baca `brief/item.md` (judul, `Goal:`, dan bila ada `Tanggal tayang:` dan `Arahan:`), `brief/persona.md`, `brief/copywriting.md`, dan `research/research.md`.
-2. Tentukan target panjang dari `length` di `brief/copywriting.md`: short 15–30 detik, medium 30–60 detik, long 60–90 detik. Kalau `length` kosong atau lain, pakai 30–60 detik.
-3. Hitung jumlah kata: target detik dikali 2,3 kata per detik. Contoh: 30–60 detik berarti sekitar 69–138 kata.
-4. Tulis narasi dengan bahasa dan nada persona, mengikuti format di `brief/copywriting.md` (pembuka, isi, penutup). Pakai hanya fakta dari riset; patuhi `Goal:` dan `Arahan:`.
-5. Tulis angka, singkatan, dan simbol seperti diucapkan (`2025` jadi "dua ribu dua puluh lima", `%` jadi "persen"). Satu kalimat per baris.
-6. Hitung kata di `script/narration.txt` (`wc -w`). Di luar target? Pangkas atau tambah, ulangi sampai masuk rentang.
-7. Kalau `brief/voice.txt` diawali `gemini:`, tulis juga `script/narration.json` (lihat "Naskah ekspresif" di bawah) setelah `script/narration.txt` selesai dan masuk rentang.
-8. Tulis `script/sources.json`: hanya sumber yang benar-benar dipakai narasi, urut dari yang paling banyak dipakai, maksimal 5.
+## Steps
+1. Read `brief/item.md` (title, `Goal:`, and if present `Publish date:` and `Direction:`), `brief/persona.md`, `brief/copywriting.md`, and `research/research.md`.
+2. Set the length target from `length` in `brief/copywriting.md`: short 15–30 seconds, medium 30–60 seconds, long 60–90 seconds. If `length` is empty or anything else, use 30–60 seconds.
+3. Calculate the word count: target seconds times 2.3 words per second. Example: 30–60 seconds means about 69–138 words.
+4. Write the narration in the persona's language and tone, following the format in `brief/copywriting.md` (opening, body, closing). Use only facts from the research; obey `Goal:` and `Direction:`.
+5. Write numbers, abbreviations, and symbols as they are spoken, in the persona's language (in English, `2025` becomes "twenty twenty-five" and `%` becomes "percent"). One sentence per line.
+6. Count the words in `script/narration.txt` (`wc -w`). Outside the target? Trim or add, and repeat until it is in range.
+7. If `brief/voice.txt` starts with `gemini:`, also write `script/narration.json` (see "Expressive script" below) after `script/narration.txt` is finished and in range.
+8. Write `script/sources.json`: only the sources the narration actually used, ordered from most used, at most 5.
 
 ## Output
-- `script/narration.txt`: teks narasi saja, tanpa judul, tanda waktu, catatan, atau tag.
-- `script/narration.json`: hanya untuk suara Gemini, lihat di bawah.
-- `script/sources.json`, ditampilkan sebagai judul dan situs:
+- `script/narration.txt`: the narration text only, with no title, timestamps, notes, or tags.
+- `script/narration.json`: only for the Gemini voice, see below.
+- `script/sources.json`, shown as a title and site:
 ```json
-[{"title":"Judul artikel","site":"situs.com","url":"https://situs.com/artikel"}]
+[{"title":"Article title","site":"site.com","url":"https://site.com/article"}]
 ```
-Larik kosong `[]` bila tidak ada sumber yang dipakai. Isi 0–5 butir, tiap butir punya `title`, `site`, dan `url`.
+An empty array `[]` if no source was used. It holds 0–5 items, each with `title`, `site`, and `url`.
 
-## Naskah ekspresif (hanya untuk suara Gemini)
-Berlaku kalau `brief/voice.txt` diawali `gemini:`. `script/narration.txt` tetap ditulis seperti biasa (teks polos, tanpa tag). Tulis juga `script/narration.json`:
+## Expressive script (only for the Gemini voice)
+Applies when `brief/voice.txt` starts with `gemini:`. `script/narration.txt` is still written as usual (plain text, no tags). Also write `script/narration.json`:
 ```json
 {
-  "style": "hangat, bercerita, sedikit antusias",
+  "style": "warm, storytelling, slightly enthusiastic",
   "lines": [
-    {"text": "Tahukah kamu <short pause> bahwa lebah bisa mengenali wajah?", "style": "penasaran, pelan"},
-    {"text": "Ini bukan dongeng.", "style": "tegas"}
+    {"text": "Did you know <short pause> that bees can recognize faces?", "style": "curious, soft"},
+    {"text": "This is not a fairy tale.", "style": "firm"}
   ]
 }
 ```
-- `style` (wajib) adalah gaya dasar, diturunkan dari nada persona di `brief/persona.md` dan format di `brief/copywriting.md`.
-- `lines[].style` (opsional) hanya untuk momen yang berubah emosinya: kejutan, ketegangan, humor, penutup.
-- Tag yang boleh dipakai hanya: `<short pause>`, `<long pause>`, `<breath>`, `<laugh>`, `<chuckle>`, `<sigh>`, `<gasp>`. Pakai seperlunya, kira-kira maksimal satu tag per kalimat. Tag lain ditolak oleh alat.
-- Gaya dibuat singkat, maksimal 8 kata.
-- Setelah tag dibuang dan spasi dirapikan, `lines[].text` harus sama persis, baris per baris, dengan `script/narration.txt`. Periksa sebelum selesai; alat menolak kalau tidak cocok.
-- Hitungan kata untuk target durasi memakai `script/narration.txt`, jadi tag tidak ikut terhitung.
-- Tag hanya boleh ada di `script/narration.json`, jangan di `script/narration.txt`.
+- `style` (required) is the base style, derived from the persona's tone in `brief/persona.md` and the format in `brief/copywriting.md`.
+- `lines[].style` (optional) is only for moments where the emotion changes: surprise, tension, humor, the closing.
+- The only tags allowed are: `<short pause>`, `<long pause>`, `<breath>`, `<laugh>`, `<chuckle>`, `<sigh>`, `<gasp>`. Use them as needed, roughly at most one tag per sentence. Other tags are rejected by the tool.
+- Keep styles short, at most 8 words.
+- After the tags are removed and the spaces tidied, `lines[].text` must match `script/narration.txt` exactly, line by line. Check before finishing; the tool rejects it if they do not match.
+- The word count for the duration target uses `script/narration.txt`, so tags are not counted.
+- Tags may only be in `script/narration.json`, never in `script/narration.txt`.
 
-## Aturan
-- Jangan menulis klaim yang tidak ada di `research/research.md`.
-- Jangan menyalin kalimat sumber; tulis ulang dengan kata sendiri.
-- Daftar sumber maksimal 5 dan tidak boleh memuat sumber yang tidak dipakai.
-- Jangan memakai `openace fetch`; bahan sudah ada di folder riset.
+## Rules
+- Do not write claims that are not in `research/research.md`.
+- Do not copy source sentences; rewrite them in your own words.
+- The source list is at most 5 and must not contain sources that were not used.
+- Do not use `openace fetch`; the material is already in the research folder.
 
-## Selesai
+## Finish
 `openace artifact put script/narration.txt`
 `openace artifact put script/sources.json`
-Kalau menulis `script/narration.json`: `openace artifact put script/narration.json`
-`openace report --outcome done --note "narasi N kata, M sumber"`
+If you wrote `script/narration.json`: `openace artifact put script/narration.json`
+`openace report --outcome done --note "narration N words, M sources"`

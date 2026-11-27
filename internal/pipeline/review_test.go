@@ -293,12 +293,12 @@ func TestRunRevisionRetriesNamedRole(t *testing.T) {
 	if err := r.e.Schedule(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+wantNote) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+wantNote) {
 		t.Fatalf("design prompt:\n%s", pr)
 	}
 	r.finish(t, p, "design")
 	wantStatus(t, r.task(t, p.ID, "review"), "running")
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+wantReviewNote) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+wantReviewNote) {
 		t.Fatalf("review prompt:\n%s", pr)
 	}
 }
@@ -636,11 +636,11 @@ func TestReviseKeepsNotesForDownstreamNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.finish(t, p, "research")
-	if pr := r.lastPrompt(t); strings.Contains(pr, "## Catatan untuk percobaan ini") {
+	if pr := r.lastPrompt(t); strings.Contains(pr, "## Note for this attempt") {
 		t.Fatalf("script prompt has a note:\n%s", pr)
 	}
 	r.finish(t, p, "script")
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+designNote) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+designNote) {
 		t.Fatalf("design prompt:\n%s", pr)
 	}
 }
@@ -904,7 +904,7 @@ func TestReviseRootWithUndoneDepsToBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, r.task(t, p.ID, "script"), "running")
-	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Catatan untuk percobaan ini\n"+note) {
+	if pr := r.lastPrompt(t); !strings.Contains(pr, "## Note for this attempt\n"+note) {
 		t.Fatalf("script prompt:\n%s", pr)
 	}
 }
