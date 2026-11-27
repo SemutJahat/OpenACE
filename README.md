@@ -1,176 +1,182 @@
 # OpenACE
 
-*Open Agentic Creator Environment.* Aplikasi lokal yang menjalankan agent CLI (Claude Code, Codex, Antigravity CLI, OpenCode) sebagai satu kru untuk membuat konten pendek 9:16, dari riset sampai video jadi dan paket unggah. Rancangan lengkap ada di [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
+*Open Agentic Creator Environment.* A local app that runs CLI agents (Claude Code, Codex, Antigravity CLI, OpenCode) as one crew to make short 9:16 content, from research to the finished video and upload package. The full design is in [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
 
-## Mulai
+## Getting started
 
-**Prasyarat**
+**Prerequisites**
 
-- CLI agent yang mau dipakai, sudah kamu pasang dan login sendiri. OpenACE tidak memasang atau me-login-kan agent.
-- Node.js 18+ untuk render (bisa dipasang dari tombol **Pasang Node** di halaman Agent).
-- Untuk build dari sumber: Go 1.27 dan Node 22+.
+- The agent CLIs you want to use, installed and signed in by you. OpenACE does not install agents or sign you in to them.
+- Node.js 18+ for rendering (can be installed with the **Install Node** button on the Agents page).
+- To build from source: Go 1.27 and Node 22+.
 
-**Aplikasi desktop**
+**Desktop app**
 
-- **macOS:** `make app` menghasilkan `OpenACE.app` dan `.dmg` di `build/darwin-universal/`. Build ini belum dinotarisasi, jadi buka pertama kali dengan klik kanan → **Buka**.
-- **Windows (amd64 dan arm64):** installer ada di [GitHub Releases](https://github.com/SemutJahat/OpenACE/releases) untuk tiap tag versi, atau build sendiri dengan `make app-windows` (butuh NSIS). Installer tidak butuh hak administrator. Build belum ditandatangani, jadi di SmartScreen klik **More info** → **Run anyway**.
+- **macOS:** `make app` produces `OpenACE.app` and a `.dmg` in `build/darwin-universal/`. This build is not notarized, so on first launch right-click → **Open**.
+- **Windows (amd64 and arm64):** installers are on [GitHub Releases](https://github.com/SemutJahat/OpenACE/releases) for each version tag, or build one yourself with `make app-windows` (requires NSIS). The installer does not need administrator rights. The build is not signed, so in SmartScreen click **More info** → **Run anyway**.
 
-Saat pertama dibuka, aplikasi memandu enam langkah: folder data, deteksi agent, profil, kunci Gemini, pasang Node, dan siapkan Remotion. Menutup jendela tidak mematikan OpenACE; aplikasi tetap jalan di tray supaya produksi terus berjalan. Keluar lewat menu tray.
+On first launch the app walks you through six steps: data folder, agent detection, profile, Gemini key, install Node, and set up Remotion. Closing the window does not stop OpenACE; the app keeps running in the tray so productions continue. Quit from the tray menu.
 
-**Dari sumber**
+**From source**
 
 ```sh
-make build        # build UI lalu binary Go dengan UI tertanam
-./openace serve   # buka http://127.0.0.1:7878
+make build        # build the UI, then the Go binary with the UI embedded
+./openace serve   # open http://127.0.0.1:7878
 ```
 
 ```sh
-make dev          # server Go + Vite dev server (Vite meneruskan /api ke :7878)
-make test         # go test ./... dan vitest
+make dev          # Go server + Vite dev server (Vite proxies /api to :7878)
+make test         # go test ./... and vitest
 ```
 
-`openace serve --addr host:port` mengganti alamat; hanya loopback yang diterima.
+`openace serve --addr host:port` changes the address; only loopback is accepted.
 
-**Lokasi data.** Semua data (database, produksi, skill, log) ada di `~/.openace`, atau di `OPENACE_HOME` kalau diisi. Satu folder data hanya dilayani satu server pada satu waktu. Untuk mencoba tanpa menyentuh data asli:
+**Data location.** All data (database, productions, skills, logs) lives in `~/.openace`, or in `OPENACE_HOME` if it is set. Only one server can serve a data folder at a time. To try things without touching your real data:
 
 ```sh
 OPENACE_HOME=$(mktemp -d) ./openace serve
 ```
 
-## Cara kerja
+## How it works
 
-**Produksi** adalah satu pekerjaan membuat satu konten. Saat membuat produksi kamu memilih team, bahasa, platform, profil agent per peran, mesin gambar, dan aset. Tiap peran di team menjadi satu tugas di papan kanban, dan tiap tugas dijalankan oleh satu sesi agent di folder produksi `<OPENACE_HOME>/productions/<id>/`.
+A **Production** is one job that makes one piece of content. When you create a production you choose the team, language, platform, agent profile per role, image engine, and assets. Each role in the team becomes one task on the kanban board, and each task is run by one agent session in the production folder `<OPENACE_HOME>/productions/<id>/`.
 
-**Team bawaan**
+**Language.** New productions default to English content (`en`). You can set any language code per production, and a production made from a persona writes in the persona's language.
 
-| Team | Alur |
+**Built-in teams**
+
+| Team | Flow |
 |---|---|
-| Judul ke Video | Researcher → Penulis Narasi → Narrator (suara + alignment kata) → Storyboarder → Animator (adegan Remotion, render `renders/video.mp4`) → Reviewer → Publisher |
-| Carousel | Researcher → Scriptwriter → Designer (gambar slide) → Composer (render `slides/*.png`) → Reviewer → Publisher |
+| Title to Video | Researcher → Narration Writer → Narrator (voice + word alignment) → Storyboarder → Animator (Remotion scenes, renders `renders/video.mp4`) → Reviewer → Publisher |
+| Carousel | Researcher → Scriptwriter → Designer (slide images) → Composer (renders `slides/*.png`) → Reviewer → Publisher |
 
-Team, peran (instruksi, output wajib, profil default, skill), dan skill bisa diubah atau ditambah di halaman **Team**, **Peran**, dan **Skill**. Skill bawaan yang sudah kamu ubah tidak pernah ditimpa; **Kembalikan ke bawaan** mengembalikannya.
+You can change or add teams, roles (instructions, required outputs, default profile, skills), and skills on the **Teams**, **Roles**, and **Skills** pages. Built-in skills you have edited are never overwritten; **Restore built-in version** brings the original back.
 
-**Kolom papan:** Backlog, Antre, Dikerjakan, Butuh kamu, Review, Selesai, Gagal. Klik kartu untuk melihat terminal live, laporan, artefak (dengan preview), dan riwayat, serta untuk **Setujui**, **Hentikan**, atau **Ulangi** (bisa dengan catatan dan profil lain).
+**Board columns:** Backlog, Queued, In progress, Needs you, Review, Done, Failed. Click a card to see the live terminal, report, artifacts (with preview), and history, and to **Approve**, **Stop**, or **Retry** (optionally with a note and a different profile).
 
-**Aturan mesin**
+**Engine rules**
 
-- **Selesai ditentukan OpenACE, bukan agent.** Laporan `done` baru dihitung selesai kalau semua output wajib peran itu ada. Kalau kurang, kartu masuk Butuh kamu.
-- Laporan `partly`, `nothing`, `blocked`, `refused`, pertanyaan agent (`openace ask`), atau giliran yang selesai tanpa laporan memindahkan kartu ke **Butuh kamu**. Jawabanmu diketik ke terminal agent.
-- **Paling banyak 3 agent berjalan bersamaan** di semua produksi; sisanya antre.
-- **Tidak ada retry otomatis.** Ulangi mengembalikan tugas itu ke Antre dan semua tugas sesudahnya ke Backlog.
-- Server mati di tengah produksi: setelah nyala lagi, tugas yang sesinya hilang masuk Butuh kamu dan antrean dijadwalkan ulang.
+- **OpenACE decides when a task is done, not the agent.** A `done` report only counts as done when all of the role's required outputs exist. If any is missing, the card moves to Needs you.
+- A `partly`, `nothing`, `blocked`, or `refused` report, an agent question (`openace ask`), or a turn that ends without a report moves the card to **Needs you**. Your answer is typed into the agent's terminal.
+- **At most 3 agents run at the same time** across all productions; the rest wait in the queue.
+- **No automatic retries.** Retry puts that task back in Queued and every later task back in Backlog.
+- If the server stops in the middle of a production, then after it starts again, tasks whose session was lost move to Needs you and the queue is rescheduled.
 
-**Reviewer.** Reviewer menilai hasil (skor isi, visual, teknis) dan menulis `review.json`. Kalau `revisi`, kamu memilih **Jalankan revisi** (tugas peran yang disebut diulang dengan catatan perbaikan), **Setujui apa adanya**, atau **Ulangi dengan catatan**; tidak ada batas ronde. Kalau `lolos`, produksi menunggu **persetujuan akhir** darimu. Setelah disetujui, aset draf produksi itu menjadi aktif dan Publisher mulai.
+**Reviewer.** The Reviewer scores the result (content, visual, technical) and writes `review.json`. If the verdict is `revisi` (revise), you choose **Run revision** (the named role's task is repeated with the fix notes), **Approve as is**, or **Retry with a note**; there is no limit on rounds. If the verdict is `lolos` (pass), the production waits for your **final approval**. Once approved, the production's draft assets become active and the Publisher starts.
 
-**Director** (opsional) adalah satu sesi agent per produksi yang memantau produksi dan bisa kamu ajak chat lewat tombol **Director** di papan. Ia menerima laporan pekerja dan bisa mengulang tugas (`director retry`) atau menjawab pertanyaan pekerja, tetapi tidak menulis file produksi. Director tidak dihitung dalam batas 3 agent.
+**Director** (optional) is one agent session per production that watches the production and that you can chat with using the **Director** button on the board. It receives worker reports and can retry tasks (`director retry`) or answer worker questions, but it does not write production files. The Director does not count toward the 3-agent limit.
 
-## Fitur
+## Features
 
-### Master Data, Persona, dan Content Planner
+### Master Data, Personas, and Content Planner
 
-- **Copywriting** dan **Visual** menganalisis video referensi (link YouTube, TikTok, Instagram) menjadi format naskah dan gaya visual yang bisa dipakai ulang. Paling banyak 10 video per analisis; video dan format yang sudah ada dilewati.
-- **Persona** menyimpan identitas brand: warna, font, logo, dan suara narasi.
-- **Content Planner** menyusun kalender ide konten per persona: pilih persona, copywriting, gaya visual, rentang tanggal, dan jumlah konten per hari, lalu agent mengisi judul dan tujuan tiap tanggal. Item bisa diubah selama statusnya `direncanakan`. **Buat video** memulai produksi Judul ke Video dari item itu.
-- **Jadwal otomatis** membuat produksi dari item yang sudah waktunya (saat itu juga, atau X hari sebelum tanggalnya). Jumlah produksi terjadwal yang berjalan bersamaan diatur di sheet **Rencana** (1 sampai 5). Kalau ada yang menahan (mis. kunci kosong, suara belum dipilih), banner menjelaskan sebabnya dan jadwal lanjut sendiri setelah diperbaiki. Persetujuan akhir tetap di tanganmu.
+- **Copywriting** and **Visual** analyze reference videos (YouTube, TikTok, Instagram links) into reusable script formats and visual styles. At most 10 videos per analysis; videos and formats that already exist are skipped.
+- **Personas** store brand identity: colors, fonts, logo, and narration voice.
+- **Content Planner** builds a calendar of content ideas per persona: pick a persona, copywriting, visual style, date range, and number of items per day, and the agent fills in a title and goal for each date. Items can be edited while their status is `Planned`. **Make video** starts a Title to Video production from that item.
+- **Auto schedule** creates productions from items that are due (right away, or X days before their date). The number of scheduled productions running at once is set in the **Plans** sheet (1 to 5). If something is holding it back (for example an empty key or no voice chosen), a banner explains why, and the schedule continues by itself once it is fixed. Final approval stays with you.
 
-### Aset
+### Assets
 
-Perpustakaan karakter, lokasi, logo, audio, dan materi lain yang dipakai ulang antar produksi. Tiap perubahan menambah versi. Aset yang dipilih di produksi disalin ke `assets/<id>/v<n>/` dan versinya dikunci, jadi perubahan sesudahnya tidak mengubah produksi yang berjalan. Aset buatan agent berstatus **draf** sampai kamu aktifkan (atau sampai produksinya disetujui).
+A library of characters, locations, logos, audio, and other material reused across productions. Every change adds a version. Assets selected in a production are copied to `assets/<id>/v<n>/` and their version is locked, so later changes do not affect a running production. Assets made by an agent stay **Draft** until you activate them (or until their production is approved).
 
-### Ekspor dan YouTube
+### Export and YouTube
 
-Publisher menulis teks tiap platform (`youtube-shorts`, `instagram`, `facebook`, `tiktok`) ke `export/<platform>/post.json`, lalu `openace export pack` memeriksa batas platform dan durasi video dan menyusun paketnya (video atau slide, teks, `subtitles.srt`). Dari tombol **Ekspor** di papan, tiap paket bisa diunduh sebagai zip. Halaman **Galeri** menampilkan semua produksi yang selesai.
+The Publisher writes the text for each platform (`youtube-shorts`, `instagram`, `facebook`, `tiktok`) to `export/<platform>/post.json`, then `openace export pack` checks platform limits and video duration and builds the package (video or slides, text, `subtitles.srt`). From the **Export** button on the board, each package can be downloaded as a zip. The **Gallery** page shows all finished productions.
 
-**Publisher tidak pernah mengunggah.** Unggahan YouTube Shorts hanya terjadi kalau kamu mengkliknya di panel Ekspor (Private atau Unlisted). Penyiapan sekali:
+**The Publisher never uploads.** A YouTube Shorts upload only happens when you click it in the Export panel (Private or Unlisted). One-time setup:
 
-1. Buat proyek di Google Cloud Console dan aktifkan YouTube Data API v3.
-2. Atur OAuth consent screen dan tambahkan akunmu sebagai test user.
-3. Buat OAuth client bertipe **Desktop app**.
-4. Di halaman Agent → YouTube, isi Client ID dan Client Secret, lalu **Sambungkan**.
+1. Create a project in Google Cloud Console and enable the YouTube Data API v3.
+2. Configure the OAuth consent screen and add your account as a test user.
+3. Create an OAuth client of type **Desktop app**.
+4. On the Agents page → YouTube, enter the Client ID and Client Secret, then **Connect**.
 
-Consent screen dalam mode Testing membuat sambungan kedaluwarsa setelah 7 hari, dan proyek yang belum diaudit Google hanya bisa mengunggah sebagai Private. Instagram, Facebook, dan TikTok diunggah manual dari zip.
+A consent screen in Testing mode makes the connection expire after 7 days, and a project that Google has not audited can only upload as Private. Instagram, Facebook, and TikTok are uploaded manually from the zip.
 
-### Halaman Agent
+### Agents page
 
-| Tab | Isi |
+| Tab | Contents |
 |---|---|
-| Profil | Agent yang terdeteksi dan profil agent (agent, model, argumen). |
-| Kunci layanan | Kunci `gemini`, `elevenlabs`, dan `openai`. |
-| Mesin gambar | `gemini` (default, API Gemini), `codex-cli` (memakai kuota akun Codex-mu), `gemini-bridge` (server lokal kompatibel OpenAI di `127.0.0.1:20133`, tidak dipasang OpenACE), atau mesin buatanmu. |
-| Suara | Suara narasi default dan model TTS/transkripsi. |
-| Remotion | Setup mesin render dan opsi GPU (lihat Render). |
-| Unduh video | Pasang atau perbarui yt-dlp, dan status ffmpeg. |
-| YouTube | OAuth client dan sambungan kanal. |
+| Profiles | Detected agents and agent profiles (agent, model, arguments). |
+| Service keys | The `gemini`, `elevenlabs`, and `openai` keys. |
+| Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (a local OpenAI-compatible server at `127.0.0.1:20133`, not installed by OpenACE), or an engine you add. |
+| Voice | Default narration voice and the TTS/transcription model. |
+| Remotion | Render engine setup and the GPU option (see Render). |
+| Download videos | Install or update yt-dlp, and ffmpeg status. |
+| YouTube | OAuth client and channel connection. |
 
-**Kunci layanan disimpan terenkripsi** (AES-256-GCM) dengan kunci di `<OPENACE_HOME>/secret.key`, jadi jaga folder itu. Agent tidak pernah melihat kunci: kunci tidak ada di variabel lingkungan, file, prompt, maupun log, dan hanya dipakai server saat agent memanggil `openace tts`, `image`, `fetch`, atau `transcribe`.
+**Service keys are stored encrypted** (AES-256-GCM) with a key in `<OPENACE_HOME>/secret.key`, so protect that folder. Agents never see the keys: they are not in environment variables, files, prompts, or logs, and the server only uses them when an agent calls `openace tts`, `image`, `fetch`, or `transcribe`.
 
-**Suara.** Rujukan `gemini:<Nama>` memakai salah satu dari 30 suara Gemini; selain itu dianggap ID suara ElevenLabs. Kunci ElevenLabs tetap wajib untuk suara Gemini, karena waktu per kata untuk subtitle diambil dari transkripsi ElevenLabs Scribe.
+**Voice.** A `gemini:<Name>` reference uses one of the 30 Gemini voices; anything else is treated as an ElevenLabs voice ID. An ElevenLabs key is still required for Gemini voices, because per-word timing for subtitles comes from ElevenLabs Scribe transcription.
 
 ### Render (Remotion)
 
-Render dijalankan server, bukan agent. Agent mengisi data komposisi atau mengubah kode React di folder `remotion/` produksinya, lalu memanggil `openace render`.
+Rendering is run by the server, not by agents. Agents fill in the composition data or edit the React code in the production's `remotion/` folder, then call `openace render`.
 
-- **Setup sekali:** tekan **Siapkan Remotion** di halaman Agent. Ini mengunduh paket Remotion (~200 MB) dan Chrome Headless Shell (~140 MB) ke `<OPENACE_HOME>/remotion-template/`. Status **Perlu disiapkan ulang** muncul kalau versi paketnya berubah.
-- **Komposisi:** `Motion` (Judul ke Video: adegan animasi, subtitle per kata, kartu sumber), `Main` (adegan gambar dengan gerak), `Slide` 1080×1350 dan `SlideSquare` 1080×1080 (carousel). Teks dijaga di safe zone 9:16.
-- **Satu render sekaligus** di seluruh server. Batas waktu: video 900 detik, still 120 detik, frames 180 detik.
-- **GPU (opsional, macOS):** saklar **Pakai GPU untuk render** di tab Remotion memakai VideoToolbox untuk encode dan GPU untuk menggambar frame di Chrome. Default mati. Untuk video biasa tidak lebih cepat (waktu render habis untuk menangkap frame di Chrome) dan file jadi sekitar 3× lebih besar; berguna untuk komposisi berat 3D/WebGL. Di Linux dan Windows render selalu memakai CPU.
-- **Windows arm64:** render butuh Node x64 dari tombol **Pasang Node** (berjalan lewat emulasi), karena Remotion hanya punya compositor x64 untuk Windows.
+- **One-time setup:** press **Set up Remotion** on the Agents page. This downloads the Remotion package (~200 MB) and Chrome Headless Shell (~140 MB) to `<OPENACE_HOME>/remotion-template/`. A **Needs setup again** status appears when the package version changes.
+- **Compositions:** `Motion` (Title to Video: animated scenes, per-word subtitles, source cards), `Main` (image scenes with motion), `Slide` 1080×1350 and `SlideSquare` 1080×1080 (carousel). Text is kept inside the 9:16 safe zone.
+- **One render at a time** across the whole server. Time limits: video 900 seconds, still 120 seconds, frames 180 seconds.
+- **GPU (optional, macOS):** the **Use the GPU for rendering** switch on the Remotion tab uses VideoToolbox for encoding and the GPU to draw frames in Chrome. Off by default. It is not faster for ordinary videos (render time goes to capturing frames in Chrome) and files come out about 3× larger; it helps with heavy 3D/WebGL compositions. On Linux and Windows, rendering always uses the CPU.
+- **Windows arm64:** rendering needs x64 Node from the **Install Node** button (it runs under emulation), because Remotion only has an x64 compositor for Windows.
 
-**Lisensi Remotion:** gratis untuk individu dan perusahaan sampai 3 karyawan; perusahaan yang lebih besar perlu lisensi. Lihat <https://www.remotion.dev/license>.
+**Remotion license:** free for individuals and companies of up to 3 employees; larger companies need a license. See <https://www.remotion.dev/license>.
 
-### Unduh video
+### Download videos
 
-`openace fetch <url>` mengambil metadata, transkrip, dan video dari link YouTube, TikTok, atau Instagram ke `source/<platform>-<id>/`. Transkrip diambil dari subtitle platform; kalau tidak ada, audio ditranskrip lewat ElevenLabs Scribe. `openace transcribe <file>` mentranskrip video atau audio di folder produksi.
+`openace fetch <url>` gets metadata, transcript, and video from a YouTube, TikTok, or Instagram link into `source/<platform>-<id>/`. The transcript comes from the platform's subtitles; if there are none, the audio is transcribed with ElevenLabs Scribe. `openace transcribe <file>` transcribes a video or audio file in the production folder.
 
-- Butuh **yt-dlp** (pasang dari halaman Agent; binary resmi dicek SHA-256-nya) dan **ffmpeg** (dari sistem, atau bawaan Remotion).
-- yt-dlp dijalankan tanpa cookie browser, jadi konten yang butuh login (sering terjadi di Instagram) tidak bisa diambil.
-- **Risiko:** mengunggah ulang konten orang lain bisa terkena klaim hak cipta, dan mengunduh dari YouTube melanggar ketentuan layanannya. Kamu yang memutuskan pemakaiannya; OpenACE mencatat asal tiap file dari luar.
+- Requires **yt-dlp** (install it from the Agents page; the official binary's SHA-256 is checked) and **ffmpeg** (from the system, or the one bundled with Remotion).
+- yt-dlp runs without browser cookies, so content that needs a login (common on Instagram) cannot be fetched.
+- **Risk:** re-uploading other people's content can draw copyright claims, and downloading from YouTube violates its terms of service. How you use it is your decision; OpenACE records the origin of every outside file.
 
-## Perintah `openace` untuk agent
+## `openace` commands for agents
 
-Perintah ini dipanggil agent dari dalam sesi tugas; OpenACE mengisi variabel sesinya dan menaruh `openace` di PATH sesi. Izin alat mengikuti skill peran: peran tanpa skill yang disyaratkan ditolak (403).
+Agents call these commands from inside a task session; OpenACE fills in the session variables and puts `openace` on the session's PATH. Tool permissions follow the role's skills: a role without the required skill is refused (403).
 
-| Perintah | Fungsi |
+| Command | Purpose |
 |---|---|
-| `report --outcome <done\|partly\|nothing\|blocked\|refused\|failed> [--note]` | Melaporkan hasil tugas. |
-| `ask <pertanyaan>` | Bertanya ke pemilik; kartu pindah ke Butuh kamu. |
-| `task show` | Menampilkan lagi prompt tugas. |
-| `artifact put <path>` / `list` / `get <path>` | Mendaftarkan dan melihat artefak produksi. |
-| `skill show <nama>` / `skill path <nama>` | Membaca skill milik peran tugas. |
-| `tts --in <file> --out <file> [--voice] [--alignment <file>]` / `tts voices` | Teks ke suara (Gemini atau ElevenLabs), opsional dengan alignment kata. |
-| `image --prompt <teks> --out <file> [--ref <file>]... [--size WxH] [--engine <id>]` / `image engines` | Membuat gambar. |
-| `render video` / `render still` / `render frames` / `render probe` | Render MP4, render satu frame PNG, lembar kontak beberapa frame, dan info media. |
-| `fetch <url>` / `transcribe <file>` / `frames <video>` | Mengambil video dari luar, mentranskrip, dan mengambil frame untuk analisis. |
-| `copywriting ...` / `visual ...` / `plan save` | Menyimpan hasil analisis Master Data dan rencana Content Planner. |
-| `asset list\|search\|show\|use\|save` | Mencari, memakai, dan menyimpan aset. |
-| `export pack --platform <id>` | Menyusun paket ekspor satu platform. |
-| `say` / `director status\|retry\|answer` | Khusus sesi Director. |
+| `report --outcome <done\|partly\|nothing\|blocked\|refused\|failed> [--note]` | Report the task result. |
+| `ask <question>` | Ask the owner; the card moves to Needs you. |
+| `task show` | Show the task prompt again. |
+| `artifact put <path>` / `list` / `get <path>` | Register and view production artifacts. |
+| `skill show <name>` / `skill path <name>` | Read the skills of the task's role. |
+| `tts --in <file> --out <file> [--voice] [--alignment <file>]` / `tts voices` | Text to speech (Gemini or ElevenLabs), optionally with word alignment. |
+| `image --prompt <text> --out <file> [--ref <file>]... [--size WxH] [--engine <id>]` / `image engines` | Generate an image. |
+| `render video` / `render still` / `render frames` / `render probe` | Render an MP4, render a single PNG frame, make a contact sheet of several frames, and show media info. |
+| `fetch <url>` / `transcribe <file>` / `frames <video>` | Fetch an outside video, transcribe it, and extract frames for analysis. |
+| `copywriting ...` / `visual ...` / `plan save` | Save Master Data analysis results and Content Planner plans. |
+| `asset list\|search\|show\|use\|save` | Find, use, and save assets. |
+| `export pack --platform <id>` | Build the export package for one platform. |
+| `say` / `director status\|retry\|answer` | Director sessions only. |
 
-`openace hook` dipanggil hook agent untuk melapor status sesi, dan `openace version` menampilkan versi. Exit code: 0 sukses, 1 ditolak atau gagal, 2 salah pakai.
+`openace hook` is called by agent hooks to report session status, and `openace version` prints the version. Exit codes: 0 success, 1 refused or failed, 2 misuse.
 
-## Yang OpenACE ubah di konfigurasi agent milikmu
+## What OpenACE changes in your agent configuration
 
-Supaya sesi berjalan tanpa prompt yang tidak bisa dijawab, OpenACE menulis ke file konfigurasi agent **hanya untuk folder buatannya sendiri** (`<OPENACE_HOME>/sessions` dan `<OPENACE_HOME>/productions`), dan hanya saat agent itu dipakai:
+So that sessions run without prompts nobody can answer, OpenACE writes to agent configuration files **only for the folders it created itself** (`<OPENACE_HOME>/sessions` and `<OPENACE_HOME>/productions`), and only while that agent is in use:
 
-- **Claude Code:** menandai kedua folder itu dipercaya di `~/.claude.json` (atau `$CLAUDE_CONFIG_DIR/.claude.json`).
-- **Antigravity CLI:** menambahkan folder sesi dan produksi ke `trustedWorkspaces` di `~/.gemini/antigravity-cli/settings.json`, lalu membuang entri yang foldernya sudah tidak ada.
-- **Codex:** menulis `trusted_hash` untuk perintah hook OpenACE ke `~/.codex/config.toml` (atau `$CODEX_HOME/config.toml`).
+- **Claude Code:** marks both folders as trusted in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`).
+- **Antigravity CLI:** adds the session and production folders to `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`, and removes entries whose folder no longer exists.
+- **Codex:** writes a `trusted_hash` for the OpenACE hook command to `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`).
 
-Folder yang kamu pilih sendiri tidak pernah dipercaya otomatis. Satu hal tetap harus kamu lakukan sendiri: preset Claude Code memakai `--dangerously-skip-permissions`, dan persetujuan mode itu harus kamu terima sekali (mis. jalankan `claude --dangerously-skip-permissions` di terminal lalu setujui). OpenACE tidak pernah menerimanya atas namamu.
+Folders you choose yourself are never trusted automatically. One thing you still have to do yourself: the Claude Code preset uses `--dangerously-skip-permissions`, and you must accept that mode's prompt once (for example, run `claude --dangerously-skip-permissions` in a terminal and accept). OpenACE never accepts it on your behalf.
 
-Di Windows, Claude Code butuh Git for Windows, dan hook hanya dipasang untuk Claude Code.
+On Windows, Claude Code needs Git for Windows, and hooks are only installed for Claude Code.
 
-## Keterbatasan
+## Limitations
 
-- Preset OpenCode ada, tetapi belum diuji.
-- Render Remotion belum diuji di Linux.
-- Hanya YouTube Shorts yang bisa diunggah langsung; platform lain lewat zip.
-- Reviewer tidak menonton video; ia menilai dari info media, lembar kontak frame, dan file teks.
-- Musik latar dan efek suara belum ada di data komposisi (bisa lewat kode React).
-- Batas 3 agent paralel belum bisa diubah dari UI.
-- Peran, team, atau skill bawaan yang kamu hapus muncul lagi setelah server dinyalakan ulang.
-- Batas waktu Bash yang panjang hanya diatur untuk Claude Code; Codex dan Antigravity bisa memotong `openace render` yang lama lalu mengulanginya.
+- An OpenCode preset exists but is untested.
+- Remotion rendering is untested on Linux.
+- Only YouTube Shorts can be uploaded directly; other platforms go through the zip.
+- The Reviewer does not watch the video; it judges from media info, frame contact sheets, and text files.
+- Background music and sound effects are not in the composition data yet (possible through React code).
+- The 3-agent parallel limit cannot be changed from the UI yet.
+- Built-in roles, teams, or skills that you delete come back after the server restarts.
+- The long Bash timeout is only set for Claude Code; Codex and Antigravity may cut off a long `openace render` and then repeat it.
 
-## Atribusi
+## Language
 
-Preset agent, definisi hook, dan pembacaan PATH login shell diadaptasi dari enowX (lisensi MIT). Teks lisensinya ada di [`third_party/enowx/LICENSE`](third_party/enowx/LICENSE).
+The UI, server messages, CLI output, and agent prompts are written in English. New work should keep it that way: do not add new Indonesian text. Some internal identifiers remain Indonesian on purpose (for example some team IDs and the board column keys such as `antre` and `dikerjakan`, and the `direncanakan` status). They must not be renamed.
+
+## Attribution
+
+Agent presets, hook definitions, and login-shell PATH reading are adapted from enowX (MIT license). Its license text is in [`third_party/enowx/LICENSE`](third_party/enowx/LICENSE).
