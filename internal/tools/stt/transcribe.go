@@ -135,6 +135,7 @@ type answerAnnotation struct {
 
 func parseAnswer(data []byte) (Result, error) {
 	var out struct {
+		Status       string `json:"status"`
 		LanguageCode string `json:"language_code"`
 		Language     string `json:"language"`
 		Steps        []struct {
@@ -147,6 +148,10 @@ func parseAnswer(data []byte) (Result, error) {
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
 		return Result{}, errors.New("transcription failed: invalid response")
+	}
+	// A partial answer would silently cut the subtitles short.
+	if out.Status != "" && out.Status != "completed" {
+		return Result{}, errors.New("transcription failed: the answer is " + out.Status)
 	}
 	r := Result{Language: out.LanguageCode}
 	if r.Language == "" {
@@ -176,8 +181,12 @@ func parseAnswer(data []byte) (Result, error) {
 	return r, nil
 }
 
-// parseOffset reads "0.100s", "12s" or a JSON number, in seconds.
+// parseOffset reads "0.100s", "12s" or a JSON number, in seconds. An absent
+// or null offset is 0 (proto3 JSON leaves zero values out).
 func parseOffset(raw json.RawMessage) (float64, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, nil
+	}
 	var n float64
 	if err := json.Unmarshal(raw, &n); err == nil {
 		return n, nil

@@ -163,3 +163,31 @@ func TestLanguageCode(t *testing.T) {
 		}
 	}
 }
+
+// An absent or null offset is zero (proto3 JSON leaves zero values out);
+// it never fails the whole transcription.
+func TestTranscribeAbsentOffsetIsZero(t *testing.T) {
+	srv, _ := fakeGemini(t, 200, `{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","annotations":[
+{"type":"word_info","text":"Halo","end_offset":"0.4s"},
+{"type":"word_info","text":"semua","start_offset":null,"end_offset":"1s"}]}]}]}`)
+	res, err := (&Client{BaseURL: srv.URL}).Transcribe(context.Background(), "k", "", "", writeAudio(t, "a.mp3", []byte("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Words) != 2 || res.Words[0] != (Word{"Halo", 0, 0.4}) || res.Words[1] != (Word{"semua", 0, 1}) {
+		t.Fatalf("words %+v", res.Words)
+	}
+}
+
+// An answer that is not completed is refused, never taken as the whole
+// transcription.
+func TestTranscribeIncompleteRefused(t *testing.T) {
+	for _, status := range []string{"incomplete", "in_progress", "failed"} {
+		srv, _ := fakeGemini(t, 200, `{"status":"`+status+`","steps":[{"type":"model_output","content":[{"type":"text","annotations":[
+{"type":"word_info","text":"Halo","start_offset":"0s","end_offset":"0.4s"}]}]}]}`)
+		_, err := (&Client{BaseURL: srv.URL}).Transcribe(context.Background(), "k", "", "", writeAudio(t, "a.mp3", []byte("x")))
+		if err == nil || err.Error() != "transcription failed: the answer is "+status {
+			t.Errorf("%s: got %v", status, err)
+		}
+	}
+}
