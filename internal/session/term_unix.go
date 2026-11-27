@@ -15,6 +15,11 @@ import (
 type ptyTerm struct {
 	cmd  *exec.Cmd
 	ptmx *os.File
+	// tty is our descriptor of the PTY's slave side, held until the process
+	// was reaped. On macOS the master reads EOF, dropping output not read
+	// yet, once the last slave descriptor is closed: a program that prints
+	// and exits at once would otherwise often lose its output.
+	tty *os.File
 }
 
 // startTerm runs path with argv (argv[0] is the name the program sees) in dir,
@@ -24,11 +29,23 @@ func startTerm(path string, argv, env []string, dir string, cols, rows uint16) (
 	cmd.Args = append([]string(nil), argv...)
 	cmd.Dir = dir
 	cmd.Env = env
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
+	ptmx, tty, err := pty.Open()
 	if err != nil {
 		return nil, err
 	}
-	return &ptyTerm{cmd: cmd, ptmx: ptmx}, nil
+	if err := pty.Setsize(ptmx, &pty.Winsize{Cols: cols, Rows: rows}); err != nil {
+		_ = ptmx.Close()
+		_ = tty.Close()
+		return nil, err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	if err := cmd.Start(); err != nil {
+		_ = ptmx.Close()
+		_ = tty.Close()
+		return nil, err
+	}
+	return &ptyTerm{cmd: cmd, ptmx: ptmx, tty: tty}, nil
 }
 
 func (t *ptyTerm) Read(p []byte) (int, error)  { return t.ptmx.Read(p) }
@@ -38,8 +55,11 @@ func (t *ptyTerm) Resize(cols, rows uint16) error {
 	return pty.Setsize(t.ptmx, &pty.Winsize{Cols: cols, Rows: rows})
 }
 
+// Wait reaps the process, then lets go of our slave descriptor: Read
+// returns what is left and then an error once no child holds the terminal.
 func (t *ptyTerm) Wait() int {
 	_ = t.cmd.Wait()
+	_ = t.tty.Close()
 	return exitCode(t.cmd.ProcessState)
 }
 
