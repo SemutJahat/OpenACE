@@ -262,7 +262,9 @@ export default function Roles() {
                 <AgentAvatar name={r.name} />
                 <div className="min-w-0 flex-1 space-y-2">
                   <div>
-                    <div className="truncate font-medium">{r.name}</div>
+                    <div className="truncate font-medium" title={r.name}>
+                      {r.name}
+                    </div>
                     <p className="line-clamp-2 text-sm text-muted-foreground">{r.goal || "No goal"}</p>
                   </div>
                   <div className="flex flex-wrap gap-1">

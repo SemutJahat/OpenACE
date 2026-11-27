@@ -314,7 +314,7 @@ export default function VisualPage() {
         description="Visual styles from viral videos, ready to reuse."
         actions={
           <>
-            <div className="relative min-w-0 flex-1 sm:flex-none">
+            <div className="relative min-w-48 flex-1 sm:min-w-0 sm:flex-none">
               <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
                 value={search}

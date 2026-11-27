@@ -33,11 +33,11 @@ import SetupReminder from "./components/SetupReminder"
 import { getSetup, listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
-import { OPEN_AGENTS_EVENT, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT, OPEN_SETUP_EVENT, takePendingSetupStep } from "./nav"
+import { needsYouLabel, OPEN_AGENTS_EVENT, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT, OPEN_SETUP_EVENT, takePendingSetupStep, totalNeedsYou } from "./nav"
 import type { SetupStatus, SetupStep } from "./setup"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Toaster } from "@/components/ui/sonner"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import type { StatusIcon } from "@/statusMeta"
@@ -97,10 +97,6 @@ const VIEWS: Record<Page, () => React.ReactElement> = {
   sessions: Sessions,
 }
 
-function needsYouLabel(n: number): string {
-  return `${n} ${n === 1 ? "needs" : "need"} you`
-}
-
 /**
  * The page list, shared by the full sidebar, the icon rail (compact) and the
  * phone drawer, so items, counts and aria-current stay identical in all three.
@@ -118,7 +114,7 @@ function NavList({
 }) {
   return (
     <nav
-      className={cn("flex flex-1 flex-col overflow-y-auto", compact ? "items-center gap-2 px-2 py-2" : "gap-4 px-3 py-2")}
+      className={cn("flex flex-1 flex-col overflow-y-auto", compact ? "items-center gap-2 px-1.5 py-2" : "gap-4 px-3 py-2")}
       aria-label="Main navigation"
     >
       {NAV.map((g, gi) => (
@@ -196,7 +192,7 @@ function NavList({
 /** The phone drawer closes itself once the window is wide enough for the rail or sidebar. */
 function useCloseOnWide(open: boolean, close: () => void) {
   useEffect(() => {
-    if (!open) return
+    if (!open || typeof window.matchMedia !== "function") return
     const mq = window.matchMedia("(min-width: 768px)")
     const onChange = () => mq.matches && close()
     mq.addEventListener("change", onChange)
@@ -287,26 +283,27 @@ export default function App() {
     setPage(p)
     setNavOpen(false)
   }
-  const totalNeedsYou = Object.values(needsYou).reduce((a, n) => a + (n ?? 0), 0)
+  const needsYouTotal = totalNeedsYou(needsYou)
   const View = VIEWS[page]
   return (
     <TooltipProvider>
       <div className="flex h-screen flex-col overflow-hidden md:flex-row">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 text-sidebar-foreground md:hidden">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="relative"
-            aria-label={totalNeedsYou > 0 ? `Open navigation, ${needsYouLabel(totalNeedsYou)}` : "Open navigation"}
-            onClick={() => setNavOpen(true)}
-          >
-            <HamburgerMenuIcon />
-            {totalNeedsYou > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-amber-500" aria-hidden="true" />}
-          </Button>
-          <Logo className="size-6" />
-          <span className="text-sm font-semibold tracking-tight">OpenACE</span>
-        </header>
         <Sheet open={navOpen} onOpenChange={setNavOpen}>
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 text-sidebar-foreground md:hidden">
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="relative"
+                aria-label={needsYouTotal > 0 ? `Open navigation, ${needsYouLabel(needsYouTotal)}` : "Open navigation"}
+              >
+                <HamburgerMenuIcon />
+                {needsYouTotal > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-amber-500" aria-hidden="true" />}
+              </Button>
+            </SheetTrigger>
+            <Logo className="size-6" />
+            <span className="text-sm font-semibold tracking-tight">OpenACE</span>
+          </header>
           <SheetContent
             side="left"
             aria-describedby={undefined}

@@ -386,7 +386,9 @@ export default function Assets() {
               }}
             >
               <AssetThumb asset={a} file={thumbs[thumbKey(a)]} />
-              <span className="truncate text-sm font-medium">{a.name}</span>
+              <span className="truncate text-sm font-medium" title={a.name}>
+                {a.name}
+              </span>
               <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{kindLabel(a.kind)}</span>
                 <AssetStatusBadge status={a.status} />
