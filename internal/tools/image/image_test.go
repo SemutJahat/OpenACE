@@ -674,6 +674,8 @@ func TestImageAccountFault(t *testing.T) {
 	}{
 		{429, `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: generate_requests_per_day"}}`, apifault.Quota, "Gemini replied 429: Quota exceeded for metric: generate_requests_per_day"},
 		{429, `{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"slow down"}}`, apifault.Rate, "Gemini replied 429: slow down"},
+		{429, geminiQuotaBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), apifault.Rate, ""},
+		{429, geminiQuotaBody("GenerateRequestsPerDayPerProjectPerModel-FreeTier"), apifault.Quota, ""},
 		{403, `{"error":{"code":403,"message":"forbidden"}}`, apifault.Refused, "the Gemini key was rejected"},
 		{400, `{"error":{"code":400,"message":"bad prompt"}}`, apifault.None, "Gemini replied 400: bad prompt"},
 		{500, `{"error":{"code":500,"message":"boom"}}`, apifault.None, "Gemini replied 500: boom"},
@@ -683,7 +685,7 @@ func TestImageAccountFault(t *testing.T) {
 		_, err := Gemini{BaseURL: ts.URL, Key: "AIza-very-secret"}.Generate(context.Background(), Request{Prompt: "p", Size: "1080x1920", Out: filepath.Join(t.TempDir(), "o.png")})
 		var f apifault.Faulter
 		var pe ProviderError
-		if !errors.As(err, &f) || f.AccountFault() != tc.want || !errors.As(err, &pe) || pe.Msg != tc.msg || err.Error() != tc.msg {
+		if !errors.As(err, &f) || f.AccountFault() != tc.want || !errors.As(err, &pe) || (tc.msg != "" && (pe.Msg != tc.msg || err.Error() != tc.msg)) {
 			t.Errorf("%d: %v", tc.status, err)
 		}
 	}
@@ -698,4 +700,10 @@ func TestImageAccountFault(t *testing.T) {
 	if !errors.As(err, &f) || f.AccountFault() != apifault.Quota {
 		t.Fatalf("openai: %v", err)
 	}
+}
+
+// geminiQuotaBody is a Gemini 429 as it really comes: the same message for
+// every limit, with the limit named only in the QuotaFailure violation.
+func geminiQuotaBody(quotaID string) string {
+	return `{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"` + quotaID + `","quotaValue":"15"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"26s"}]}}`
 }

@@ -218,6 +218,7 @@ type APIError struct {
 	Reason string
 	msg    string
 	detail string // the provider's message, without the key
+	quota  string // the quota ids the answer names, for AccountFault only
 }
 
 func (e *APIError) Error() string { return e.msg }
@@ -228,7 +229,7 @@ func (e *APIError) Unwrap() error { return ProviderError{e.msg} }
 // AccountFault says whether the answer is about the account (its key or
 // its limits).
 func (e *APIError) AccountFault() apifault.Kind {
-	return apifault.Classify(e.Status, e.Reason, e.detail)
+	return apifault.Classify(e.Status, e.Reason, e.detail+" "+e.quota)
 }
 
 // apiError maps a provider's non-2xx answer to an APIError naming the
@@ -267,7 +268,7 @@ func apiError(provider string, status int, body []byte, key string) error {
 		}
 	}
 	detail := redact(msg, key)
-	e := &APIError{Status: status, Reason: reason, detail: detail}
+	e := &APIError{Status: status, quota: apifault.QuotaIDs(body), Reason: reason, detail: detail}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		e.msg = "the " + provider + " key was rejected"
 		return e

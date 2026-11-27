@@ -246,3 +246,20 @@ func TestCredentialSkipsRestingAccount(t *testing.T) {
 		t.Fatalf("%q %v", k, err)
 	}
 }
+
+// A call that started with the old key and fails after the key was
+// replaced does not rest the account: its new key is untried.
+func TestWithAccountReplacedMidCallNotRested(t *testing.T) {
+	e := secretsEnv(t)
+	id := e.addAccount(t, "gemini", "A", "k1")
+	err := e.srv.WithAccount(context.Background(), "gemini", useImage, func(key string) error {
+		e.srv.accounts.forget(id) // the owner replaces the key meanwhile
+		return fault{apifault.Refused, "refused"}
+	})
+	if err == nil {
+		t.Fatal("want the fault back")
+	}
+	if r := e.srv.accounts.activeRests(id); len(r) != 0 {
+		t.Fatalf("rested after replace: %v", r)
+	}
+}

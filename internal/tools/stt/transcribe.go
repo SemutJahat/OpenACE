@@ -65,6 +65,7 @@ type APIError struct {
 	Reason string
 	msg    string
 	detail string // the provider's message, without the key
+	quota  string // the quota ids the answer names, for AccountFault only
 }
 
 func (e *APIError) Error() string { return e.msg }
@@ -72,7 +73,7 @@ func (e *APIError) Error() string { return e.msg }
 // AccountFault says whether the answer is about the account (its key or
 // its limits).
 func (e *APIError) AccountFault() apifault.Kind {
-	return apifault.Classify(e.Status, e.Reason, e.detail)
+	return apifault.Classify(e.Status, e.Reason, e.detail+" "+e.quota)
 }
 
 // Transcribe sends the audio file to Gemini Transcribe with word
@@ -259,7 +260,7 @@ func statusError(status int, body []byte, key string) error {
 		(status == http.StatusBadRequest && strings.Contains(strings.ToLower(v.Error.Message), "api key not valid"))
 	detail := strings.Join(strings.Fields(scrub(v.Error.Message, key)), " ")
 	if status == http.StatusUnauthorized || status == http.StatusForbidden || badKey {
-		return &APIError{Status: status, Reason: reason, msg: "the Gemini key was refused", detail: detail}
+		return &APIError{Status: status, quota: apifault.QuotaIDs(body), Reason: reason, msg: "the Gemini key was refused", detail: detail}
 	}
 	raw := detail
 	if detail == "" {
@@ -268,5 +269,5 @@ func statusError(status int, body []byte, key string) error {
 	if utf8.RuneCountInString(detail) > 200 {
 		detail = string([]rune(detail)[:200])
 	}
-	return &APIError{Status: status, Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("transcription failed: %d %s", status, detail)), detail: raw}
+	return &APIError{Status: status, quota: apifault.QuotaIDs(body), Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("transcription failed: %d %s", status, detail)), detail: raw}
 }

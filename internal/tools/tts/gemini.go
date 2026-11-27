@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"openace/internal/tools/apifault"
 )
 
 // DefaultGeminiBaseURL is the Gemini API.
@@ -174,7 +176,7 @@ func geminiStatusError(status int, body []byte, key string) error {
 			break
 		}
 	}
-	rejected := &APIError{Status: status, Reason: reason, msg: "the Gemini key was rejected", detail: detail}
+	rejected := &APIError{Status: status, quota: apifault.QuotaIDs(body), Reason: reason, msg: "the Gemini key was rejected", detail: detail}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return rejected
 	}
@@ -193,5 +195,5 @@ func geminiStatusError(status int, body []byte, key string) error {
 		shown = http.StatusText(status)
 	}
 	shown = truncate(shown, 200)
-	return &APIError{Status: status, Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("Gemini: %d %s", status, shown)), detail: detail}
+	return &APIError{Status: status, quota: apifault.QuotaIDs(body), Reason: reason, msg: strings.TrimSpace(fmt.Sprintf("Gemini: %d %s", status, shown)), detail: detail}
 }

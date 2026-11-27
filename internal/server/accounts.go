@@ -42,20 +42,45 @@ type accountPool struct {
 	now   func() time.Time
 	rests map[string]map[string]accountRest // account id -> use -> rest
 	used  map[string]time.Time
+	// gen counts forget calls per account: a call that started before its
+	// key was replaced must not rest the new key.
+	gen map[string]uint64
 }
 
 func newAccountPool() *accountPool {
-	return &accountPool{now: time.Now, rests: map[string]map[string]accountRest{}, used: map[string]time.Time{}}
+	return &accountPool{now: time.Now, rests: map[string]map[string]accountRest{}, used: map[string]time.Time{}, gen: map[string]uint64{}}
 }
 
 func (r accountRest) activeAt(now time.Time) bool {
 	return r.Kind == apifault.Refused || now.Before(r.Until)
 }
 
+// generation is account id's forget count, read before a call so the
+// call's fault can be dropped (restIf) when the key changed meanwhile.
+func (p *accountPool) generation(id string) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.gen[id]
+}
+
+// restIf rests account id for use unless it was forgotten (its key replaced
+// or the account deleted) since generation g was read.
+func (p *accountPool) restIf(id, use string, kind apifault.Kind, msg string, g uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.gen[id] == g {
+		p.restLocked(id, use, kind, msg)
+	}
+}
+
 // rest marks account id as resting for use, for as long as kind says.
 func (p *accountPool) rest(id, use string, kind apifault.Kind, msg string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.restLocked(id, use, kind, msg)
+}
+
+func (p *accountPool) restLocked(id, use string, kind apifault.Kind, msg string) {
 	r := accountRest{Kind: kind, Message: msg}
 	switch kind {
 	case apifault.Rate:
@@ -112,6 +137,7 @@ func (p *accountPool) forget(id string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.rests, id)
+	p.gen[id]++
 }
 
 // fmtWait is a short wait: "42s" under a minute, else whole minutes
@@ -199,6 +225,7 @@ func (s *Server) WithAccount(ctx context.Context, provider, use string, call fun
 			return fmt.Errorf("the %s key cannot be opened: %w", provider, err)
 		}
 		tried[id] = true
+		g := s.accounts.generation(id)
 		err = call(string(plain))
 		if err == nil {
 			s.accounts.markUsed(id)
@@ -212,7 +239,7 @@ func (s *Server) WithAccount(ctx context.Context, provider, use string, call fun
 		if kind == apifault.None || ctx.Err() != nil {
 			return err
 		}
-		s.accounts.rest(id, use, kind, err.Error())
+		s.accounts.restIf(id, use, kind, err.Error(), g)
 		last = err
 	}
 }

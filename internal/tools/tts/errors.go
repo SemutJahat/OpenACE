@@ -17,6 +17,7 @@ type APIError struct {
 	Reason string
 	msg    string
 	detail string // the provider's message, without the key
+	quota  string // the quota ids the answer names, for AccountFault only
 }
 
 func (e *APIError) Error() string { return e.msg }
@@ -24,7 +25,7 @@ func (e *APIError) Error() string { return e.msg }
 // AccountFault says whether the answer is about the account (its key or
 // its limits).
 func (e *APIError) AccountFault() apifault.Kind {
-	return apifault.Classify(e.Status, e.Reason, e.detail)
+	return apifault.Classify(e.Status, e.Reason, e.detail+" "+e.quota)
 }
 
 // Word is one whitespace-separated word with its timing, in seconds.

@@ -202,6 +202,8 @@ func TestTranscribeAccountFault(t *testing.T) {
 	}{
 		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: requests_per_day SECRETKEY"}}`, apifault.Quota},
 		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"slow down"}}`, apifault.Rate},
+		{429, geminiQuotaBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), apifault.Rate},
+		{429, geminiQuotaBody("GenerateRequestsPerDayPerProjectPerModel-FreeTier"), apifault.Quota},
 		{401, `{}`, apifault.Refused},
 		{500, `{}`, apifault.None},
 	}
@@ -213,4 +215,10 @@ func TestTranscribeAccountFault(t *testing.T) {
 			t.Errorf("%d: %v", tc.status, err)
 		}
 	}
+}
+
+// geminiQuotaBody is a Gemini 429 as it really comes: the same message for
+// every limit, with the limit named only in the QuotaFailure violation.
+func geminiQuotaBody(quotaID string) string {
+	return `{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"` + quotaID + `","quotaValue":"15"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"26s"}]}}`
 }
