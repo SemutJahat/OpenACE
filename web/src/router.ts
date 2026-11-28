@@ -50,26 +50,43 @@ export function routeHash(r: Route): string {
   return r.page === "board" ? `#/board/${encodeURIComponent(r.id)}` : `#/${r.page}`
 }
 
-// In-app navigations since load: lets goBack know whether history.back() stays inside the app.
-let depth = 0
+// Each in-app navigation stores its position in history.state ({ oaIdx }), so goBack
+// knows from the current entry (also after browser Back/Forward) whether back stays in the app.
+const listeners = new Set<() => void>()
+const notify = () => listeners.forEach((l) => l())
 
-export function navigate(r: Route): void {
-  depth++
-  window.location.hash = routeHash(r)
+const histIdx = (): number => {
+  const idx = (window.history.state as { oaIdx?: unknown } | null)?.oaIdx
+  return typeof idx === "number" ? idx : 0
 }
 
+/** Go to a route as a new history entry. Navigating to the current hash is a no-op. */
+export function navigate(r: Route): void {
+  const hash = routeHash(r)
+  if (window.location.hash === hash) return
+  window.history.pushState({ oaIdx: histIdx() + 1 }, "", hash)
+  notify() // pushState does not fire hashchange
+}
+
+/** Back to the previous in-app page; with none, replace the current entry with fallback (default page). */
 export function goBack(fallback?: Route): void {
-  if (depth > 0) {
-    depth--
+  if (histIdx() > 0) {
     window.history.back()
     return
   }
-  navigate(fallback ?? { page: DEFAULT_PAGE })
+  window.history.replaceState({ oaIdx: 0 }, "", routeHash(fallback ?? { page: DEFAULT_PAGE }))
+  notify()
 }
 
 function subscribe(cb: () => void): () => void {
+  listeners.add(cb)
   window.addEventListener("hashchange", cb)
-  return () => window.removeEventListener("hashchange", cb)
+  window.addEventListener("popstate", cb)
+  return () => {
+    listeners.delete(cb)
+    window.removeEventListener("hashchange", cb)
+    window.removeEventListener("popstate", cb)
+  }
 }
 
 const getHash = () => window.location.hash

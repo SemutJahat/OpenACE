@@ -6,16 +6,37 @@ let router: RouterModule
 let loc: { hash: string }
 let back: ReturnType<typeof vi.fn>
 
+// A small in-memory session history: pushState/replaceState/back behave like a browser's.
 beforeEach(async () => {
   loc = { hash: "" }
-  back = vi.fn()
+  const entries: { hash: string; state: unknown }[] = [{ hash: "", state: null }]
+  let i = 0
+  back = vi.fn(() => {
+    if (i === 0) return
+    i--
+    loc.hash = entries[i].hash
+  })
   vi.stubGlobal("window", {
     location: loc,
-    history: { back },
+    history: {
+      get state() {
+        return entries[i].state
+      },
+      pushState(state: unknown, _t: string, url: string) {
+        entries.length = i + 1
+        entries.push({ hash: url, state })
+        i++
+        loc.hash = url
+      },
+      replaceState(state: unknown, _t: string, url: string) {
+        entries[i] = { hash: url, state }
+        loc.hash = url
+      },
+      back,
+    },
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   })
-  // Fresh module per test so the in-app depth counter starts at 0.
   vi.resetModules()
   router = await import("./router")
 })
@@ -73,8 +94,26 @@ describe("goBack", () => {
     expect(loc.hash).toBe("#/voice")
     router.goBack()
     expect(back).toHaveBeenCalledTimes(1)
+    expect(loc.hash).toBe("")
     router.goBack({ page: "keys" })
     expect(back).toHaveBeenCalledTimes(1)
+    expect(loc.hash).toBe("#/keys")
+  })
+
+  it("does not leave the app after browser Back returned to the entry page (stale depth)", () => {
+    loc.hash = "#/board/x" // direct link
+    router.navigate({ page: "quota" })
+    window.history.back() // browser Back, on the board again
+    router.goBack({ page: "productions" })
+    expect(back).toHaveBeenCalledTimes(1) // only the browser Back above
+    expect(loc.hash).toBe("#/productions")
+  })
+
+  it("navigating to the current hash adds no entry and does not enable back", () => {
+    loc.hash = "#/quota"
+    router.navigate({ page: "quota" })
+    router.goBack({ page: "keys" })
+    expect(back).not.toHaveBeenCalled()
     expect(loc.hash).toBe("#/keys")
   })
 })
