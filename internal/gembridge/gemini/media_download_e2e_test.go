@@ -4753,3 +4753,35 @@ func TestT4_E2E_PoolFailoverRecoveryRedirectAndQuotaAudit(t *testing.T) {
 		t.Fatalf("expected authuser=2 on both qpEbW (%v) and GraphQL (%v)", sawRPCAuth2, sawGQLAuth2)
 	}
 }
+
+// TestDownloadMediaFollowsGgDlRedirectToFife: the real image URL on
+// lh3.googleusercontent.com/gg-dl/ answers 302 to work.fife.usercontent.google.com.
+func TestDownloadMediaFollowsGgDlRedirectToFife(t *testing.T) {
+	doer := &e2eGeminiDoer{
+		fn: func(req *fhttp.Request, _ string) (*fhttp.Response, error) {
+			if req.URL.Host == "lh3.googleusercontent.com" {
+				return &fhttp.Response{
+					StatusCode: 302,
+					Header:     fhttp.Header{"Location": []string{"https://work.fife.usercontent.google.com/rd-gg-dl/a"}},
+					Body:       io.NopCloser(bytes.NewReader(nil)),
+				}, nil
+			}
+			return &fhttp.Response{
+				StatusCode: 200,
+				Header:     fhttp.Header{"Content-Type": []string{"image/png"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte("PNGDATA"))),
+			}, nil
+		},
+	}
+	ac := e2eNewAccountClient("a1", "SAPISID=sap1; __Secure-1PSID=psid1", "", doer)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	data, ct, err := ac.DownloadMedia(ctx, "https://lh3.googleusercontent.com/gg-dl/a", "")
+	if err != nil || string(data) != "PNGDATA" || ct != "image/png" {
+		t.Fatalf("DownloadMedia = %q %q %v", data, ct, err)
+	}
+	reqs := doer.Recorded()
+	if len(reqs) != 2 || reqs[0].Cookie != "" || reqs[1].Host != "work.fife.usercontent.google.com" {
+		t.Fatalf("requests %+v", reqs)
+	}
+}

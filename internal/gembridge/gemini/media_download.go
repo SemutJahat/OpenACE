@@ -29,7 +29,7 @@ func mediaURL(raw string, base *url.URL) (*url.URL, bool) {
 		return nil, false
 	}
 	host := strings.ToLower(u.Hostname())
-	if host != "gemini.google.com" && host != "contribution.usercontent.google.com" &&
+	if host != "gemini.google.com" && !strings.HasSuffix(host, ".usercontent.google.com") &&
 		host != "googleusercontent.com" && !strings.HasSuffix(host, ".googleusercontent.com") &&
 		host != "googlevideo.com" && !strings.HasSuffix(host, ".googlevideo.com") {
 		return nil, false

@@ -84,3 +84,10 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
     header only when the URL starts with `<base>/v1/media/`. The rewrite skips (`rewriteFrameMedia` and the image
     stream loop) use new `isOwnMediaURL` (same prefix test) instead of `strings.Contains(url, "/v1/media/")`, so a
     foreign URL that merely contains `/v1/media/` is proxied and never receives the key.
+12. `gemini/media_download.go`: `mediaURL` allows any https host ending in `.usercontent.google.com` instead of only
+    `contribution.usercontent.google.com`. A generated image's URL (`lh3.googleusercontent.com/gg-dl/<token>`)
+    answers 302 to `work.fife.usercontent.google.com/rd-gg-dl/<token>`, which upstream's list rejected ("media
+    redirect is not an allowed HTTPS URL", HTTP 502 from `/v1/media/<id>` and `/v1/images/generations`). The other
+    rules are unchanged (https, no userinfo, port empty or 443). The account cookie is sent to hosts ending in
+    `.google.com`, as before, so the redirected fetch carries it. New test `gemini/media_url_test.go`, and an e2e
+    regression (`TestDownloadMediaFollowsGgDlRedirectToFife`).
