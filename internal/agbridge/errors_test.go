@@ -21,6 +21,8 @@ func TestClassify(t *testing.T) {
 		reset  time.Duration
 	}{
 		{"quota capped", 429, quotaBody, nil, classQuota, 24 * time.Hour},
+		{"quota exhausted without delay", 429, `{"error":{"code":429,"message":"Individual quota reached.","status":"RESOURCE_EXHAUSTED","details":[{"reason":"QUOTA_EXHAUSTED"}]}}`, nil, classBareLimit, 0},
+		{"prose milliseconds", 429, `{"error":{"code":429,"message":"Too many requests, try again in 500ms","status":"RESOURCE_EXHAUSTED"}}`, nil, classBareLimit, 0},
 		{"bare resource exhausted", 429, `{"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}`, nil, classBareLimit, 0},
 		{"rate limit with retryDelay", 429, `{"error":{"code":429,"message":"slow down","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"45s"}]}}`, nil, classRateLimit, 45 * time.Second},
 		{"rate limit under 30s is bare", 429, `{"error":{"code":429,"message":"slow","status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"10s"}]}}`, nil, classBareLimit, 0},

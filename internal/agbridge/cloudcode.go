@@ -36,6 +36,9 @@ type cloudClient struct {
 	manifestURL string
 	pollEvery   time.Duration
 
+	modelTimeout time.Duration // per host, fetchModels
+	quotaTimeout time.Duration // per host, quotaSummary
+
 	mu  sync.RWMutex
 	ver string
 }
@@ -45,6 +48,7 @@ func newCloudClient(o Options) *cloudClient {
 	c := &cloudClient{
 		hc: o.httpClient, base: o.cloudBase, sandbox: o.cloudSandbox,
 		manifestURL: o.manifestURL, pollEvery: o.pollEvery, ver: pinnedVersion,
+		modelTimeout: 3 * time.Second, quotaTimeout: 10 * time.Second,
 	}
 	if c.hc == nil {
 		c.hc = &http.Client{}
@@ -164,7 +168,7 @@ func (c *cloudClient) do(ctx context.Context, method, url, token, accept string,
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("cloud code: request failed")
+		return nil, errNetwork
 	}
 	if resp.StatusCode/100 != 2 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
@@ -205,11 +209,17 @@ func shouldFailOver(err error) bool {
 	return true
 }
 
-// rpcFailover tries production, then the sandbox host.
-func (c *cloudClient) rpcFailover(ctx context.Context, rpcName, token string, body any, extra map[string]string) ([]byte, error) {
-	b, err := c.rpc(ctx, c.base, rpcName, token, body, extra)
+// rpcFailover tries production, then the sandbox host, each attempt with its
+// own timeout so a hanging production host still fails over.
+func (c *cloudClient) rpcFailover(ctx context.Context, per time.Duration, rpcName, token string, body any, extra map[string]string) ([]byte, error) {
+	try := func(base string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, per)
+		defer cancel()
+		return c.rpc(ctx, base, rpcName, token, body, extra)
+	}
+	b, err := try(c.base)
 	if err != nil && c.sandbox != "" && ctx.Err() == nil && shouldFailOver(err) {
-		return c.rpc(ctx, c.sandbox, rpcName, token, body, extra)
+		return try(c.sandbox)
 	}
 	return b, err
 }
@@ -417,13 +427,11 @@ func fraction(frac *float64, reset time.Time) float64 {
 
 // fetchModels lists the models the account can use, with per-model quota.
 func (c *cloudClient) fetchModels(ctx context.Context, token, project string) ([]remoteModel, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	body := map[string]string{}
 	if project != "" {
 		body["project"] = project
 	}
-	b, err := c.rpcFailover(ctx, "fetchAvailableModels", token, body, nil)
+	b, err := c.rpcFailover(ctx, c.modelTimeout, "fetchAvailableModels", token, body, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -496,14 +504,12 @@ func (b bucket) windowKind() string {
 // quotaSummary reads the account-wide quota windows (the only quota a
 // free-tier account has).
 func (c *cloudClient) quotaSummary(ctx context.Context, token, project string) ([]quotaGroup, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	body := map[string]string{}
 	if project != "" {
 		body["project"] = project
 	}
 	extra := map[string]string{"x-client-name": "antigravity", "x-client-version": c.version()}
-	b, err := c.rpcFailover(ctx, "retrieveUserQuotaSummary", token, body, extra)
+	b, err := c.rpcFailover(ctx, c.quotaTimeout, "retrieveUserQuotaSummary", token, body, extra)
 	if err != nil {
 		return nil, err
 	}

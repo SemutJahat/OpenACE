@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// errNetwork marks a refused, reset or otherwise failed connection.
+var errNetwork = errors.New("cloud code: connection failed")
+
 // maxCooldown caps every stated reset.
 const maxCooldown = 24 * time.Hour
 
@@ -38,7 +41,7 @@ func (e *upstreamError) Error() string {
 }
 
 var (
-	proseDelay = regexp.MustCompile(`(?i)(?:resets? in|reset after|try again in)\s+((?:\d+(?:\.\d+)?\s*[hms]\s*)+)`)
+	proseDelay = regexp.MustCompile(`(?i)(?:resets? in|reset after|try again in)\s+((?:\d+(?:\.\d+)?\s*(?:ms|h|m|s)\s*)+)`)
 	proseStamp = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z`)
 )
 
@@ -191,7 +194,7 @@ func classify(err error) (errClass, time.Duration) {
 	var ue *upstreamError
 	if !errors.As(err, &ue) {
 		var ne net.Error
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		if errors.Is(err, errNetwork) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) ||
 			(errors.As(err, &ne) && ne.Timeout()) {
 			return classTransient, 0
 		}
@@ -219,11 +222,11 @@ func classify(err error) (errClass, time.Duration) {
 		!hasAny(text, "per minute", "perminute")
 	switch {
 	case ue.Status == http.StatusTooManyRequests:
-		if ue.Reason == "QUOTA_EXHAUSTED" {
-			return classQuota, delay
-		}
 		if delay < 30*time.Second {
 			return classBareLimit, 0
+		}
+		if ue.Reason == "QUOTA_EXHAUSTED" {
+			return classQuota, delay
 		}
 		if quotaWords {
 			return classQuota, delay

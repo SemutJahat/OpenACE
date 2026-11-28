@@ -28,7 +28,8 @@ func readJSON(t *testing.T, r *http.Request) map[string]any {
 	var m map[string]any
 	if len(b) > 0 {
 		if err := json.Unmarshal(b, &m); err != nil {
-			t.Fatalf("bad request body %q: %v", b, err)
+			t.Errorf("bad request body %q: %v", b, err)
+			return nil
 		}
 	}
 	return m
@@ -324,5 +325,44 @@ func TestStreamFailsOverToSandbox(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "secret") {
 		t.Errorf("error leaks body: %v", err)
+	}
+}
+
+func TestModelsFailOverWhenProductionHangs(t *testing.T) {
+	release := make(chan struct{})
+	prod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer prod.Close()
+	defer close(release)
+	sb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"models":{"m":{"displayName":"M"}}}`)
+	}))
+	defer sb.Close()
+	c := testCloud(prod.URL, sb.URL, "")
+	c.modelTimeout = 50 * time.Millisecond
+	ms, err := c.fetchModels(context.Background(), "tok", "p")
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("ms=%v err=%v", ms, err)
+	}
+}
+
+func TestDroppedConnectionIsTransient(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	defer srv.Close()
+	_, err := testCloud(srv.URL, "", "").stream(context.Background(), "tok", []byte(`{}`), "text/event-stream")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if c, _ := classify(err); c != classTransient {
+		t.Errorf("class = %d, want transient (err %v)", c, err)
 	}
 }
