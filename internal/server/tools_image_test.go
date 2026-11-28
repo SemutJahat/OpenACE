@@ -758,7 +758,7 @@ func TestBridgeImageEngineUsesEmbedded(t *testing.T) {
 	it := e.imageTask(t)
 	for i, base := range []string{"", "http://127.0.0.1:20133"} {
 		// The built-in row (""), and a row still on the old external gsb.
-		e.putEngine(t, "gemini-bridge", map[string]any{"name": "Gemini Bridge (local)", "kind": "api", "provider": "openai", "baseUrl": base})
+		e.putEngine(t, "gemini-bridge", map[string]any{"name": "Antigravity bridge (local)", "kind": "api", "provider": "openai", "baseUrl": base})
 		out := fmt.Sprintf("visual/b%d.png", i)
 		code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": out, "engine": "gemini-bridge"}))
 		if code != http.StatusOK || strings.Contains(body, "test-bridge-key") {
@@ -804,7 +804,7 @@ func TestBridgeImageEngineOff(t *testing.T) {
 		})
 		it := e.imageTask(t)
 		code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge"}))
-		if code != http.StatusBadGateway || !strings.Contains(body, "The Gemini bridge is not running.") {
+		if code != http.StatusBadGateway || !strings.Contains(body, "The Antigravity bridge is not running.") {
 			t.Fatalf("%s: %d %s", c.name, code, body)
 		}
 	}

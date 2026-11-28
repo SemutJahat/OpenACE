@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"openace/internal/agbridge"
 	"openace/internal/catalog"
-	"openace/internal/gembridge"
 	"openace/internal/home"
 	"openace/internal/mdseed"
 	"openace/internal/pipeline"
@@ -55,7 +55,7 @@ type Running struct {
 	srv     *server.Server
 	httpSrv *http.Server
 	hookLn  net.Listener
-	bridge  *gembridge.Bridge // nil when the Gemini bridge did not start
+	bridge  *agbridge.Bridge // nil when the Antigravity bridge did not start
 	cancel  context.CancelFunc
 
 	removeSock   func()
@@ -90,8 +90,11 @@ func (r *Running) Stop() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = r.httpSrv.Shutdown(shutdownCtx)
+		// Only after HTTP: a request may still use the bridge (a sign-in, a
+		// refresh, a response), and Close waits only for the bridge's own
+		// goroutines.
 		if r.bridge != nil {
-			_ = r.bridge.Close()
+			r.bridge.Close()
 		}
 		// Tasks whose sessions end now are left to Recover at the next start,
 		// rather than failed for exiting without a report.
@@ -219,12 +222,12 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
 		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google},
 		Desktop: opts.Desktop}
-	// The Gemini bridge runs in-process; its account files are sealed with
-	// the secrets box. A failure only leaves the bridge off.
+	// The Antigravity bridge runs in-process; its account files are sealed
+	// with the secrets box. A failure only leaves the bridge off.
 	gb := startBridge(ctx, st, box, stderr)
 	if gb != nil {
 		cfg.Bridge = gb
-		undo = append(undo, func() { gb.Close() })
+		undo = append(undo, gb.Close)
 	}
 	srv = server.New(cfg)
 	undo = append(undo, srv.Close)
@@ -274,21 +277,24 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	return r, nil
 }
 
-// startBridge starts the Gemini bridge in <home>/gemini-bridge with the
-// stored account order, or logs why not and returns nil.
-func startBridge(ctx context.Context, st *store.Store, box *secrets.Box, stderr io.Writer) *gembridge.Bridge {
+// The secrets box seals the bridge's account files.
+var _ agbridge.Sealer = (*secrets.Box)(nil)
+
+// startBridge starts the Antigravity bridge in <home>/antigravity-bridge
+// with the stored account order, or logs why not and returns nil.
+func startBridge(ctx context.Context, st *store.Store, box *secrets.Box, stderr io.Writer) *agbridge.Bridge {
 	rows, err := st.ListBridgeAccounts(ctx)
 	if err != nil {
-		fmt.Fprintf(stderr, "openace: Gemini bridge not started: cannot read the account order: %v\n", err)
+		fmt.Fprintf(stderr, "openace: Antigravity bridge not started: cannot read the account order: %v\n", err)
 		return nil
 	}
 	order := make([]string, len(rows))
 	for i, r := range rows {
 		order[i] = r.ID
 	}
-	gb, err := gembridge.Start(ctx, gembridge.Options{Home: filepath.Join(home.Dir(), "gemini-bridge"), Sealer: box, Order: order})
+	gb, err := agbridge.Start(ctx, agbridge.Options{Home: filepath.Join(home.Dir(), "antigravity-bridge"), Sealer: box, Order: order})
 	if err != nil {
-		fmt.Fprintf(stderr, "openace: Gemini bridge not started: %v\n", err)
+		fmt.Fprintf(stderr, "openace: Antigravity bridge not started: %v\n", err)
 		return nil
 	}
 	return gb

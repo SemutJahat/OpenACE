@@ -15,6 +15,19 @@ import (
 	"openace/internal/desktop"
 )
 
+// TestMain keeps the Antigravity bridge that app.Start runs off the network:
+// its version check at start goes through a proxy that refuses at once.
+// Requests to loopback addresses, the tests' own, are never proxied.
+func TestMain(m *testing.M) {
+	for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY"} {
+		os.Setenv(k, "http://127.0.0.1:1")
+	}
+	for _, k := range []string{"NO_PROXY", "no_proxy"} {
+		os.Unsetenv(k)
+	}
+	os.Exit(m.Run())
+}
+
 // shortDir is a folder with a short path: Unix socket paths are limited to
 // about 104 bytes on macOS, which t.TempDir() can exceed.
 func shortDir(t *testing.T) string {

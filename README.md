@@ -98,7 +98,7 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 |---|---|
 | Profiles | Detected agents and agent profiles (agent, model, arguments). |
 | Service keys | The `gemini` and `openai` keys: several labelled accounts per provider, tried in order. |
-| Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (the Gemini bridge built into OpenACE, see Gemini (bridge) below), or an engine you add. |
+| Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (the Antigravity bridge built into OpenACE, default model `gemini-4-neon`, see Antigravity (bridge) below), or an engine you add. |
 | Voice | Default narration voice and the TTS/transcription model. |
 | Remotion | Render engine setup and the GPU option (see Render). |
 | Download videos | Install or update yt-dlp, and ffmpeg status. |
@@ -110,26 +110,28 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 
 **Voice.** Narration uses one of the 30 Gemini voices (a `gemini:<Name>` reference). The Gemini key covers the voice, the per-word timing for subtitles (transcription with `gemini-3.5-transcribe`), and the built-in image engine.
 
-### Gemini (bridge) agent
+### Antigravity (bridge) agent
 
-**Gemini (bridge)** is an agent preset that runs the Codex CLI with your Google accounts as the model. OpenACE embeds a copy of [gemini-stealth-bridge](https://github.com/azrinaldi/gemini-stealth-bridge) and serves it on its own address under `/bridge/v1/`. Only agents OpenACE starts can use it: the bridge key is random per server start and is passed to the agent only as the environment variable `OPENACE_BRIDGE_KEY`.
+**Antigravity (bridge)** is an agent preset that runs the Codex CLI as the hands and your Google accounts as the model. OpenACE has a built-in bridge that signs in to Google with the Antigravity client's own sign-in and talks to Antigravity's backend (Google Cloud Code). It is served on OpenACE's own address under `/bridge/v1/`. Only agents OpenACE starts can use it: the bridge key is random per server start and is passed to the agent only as the environment variable `OPENACE_BRIDGE_KEY`.
 
+- It uses the same quota as Antigravity on those accounts: what the bridge uses is no longer available in Antigravity itself, and the other way round.
 - Codex must be installed. Codex's own login and quota are not used.
-- There is no effort setting. The models offered are the ones your Google accounts support.
-- The Image engines tab's `gemini-bridge` engine uses the same built-in bridge (no separate install, no port 20133). An engine whose address was left at the old `http://127.0.0.1:20133` also uses the built-in bridge; any other address is called as an external OpenAI-compatible server.
+- Codex makes file edits through its shell tool: Codex 0.171 sends no `apply_patch` tool for these models.
+- There is no effort setting. The models offered are the ones your Google accounts can use in Antigravity, and Codex is told each model's context window.
+- The Image engines tab's `gemini-bridge` engine uses the same built-in bridge (no separate install, no port 20133). Image generation defaults to `gemini-4-neon`; set another model, for example `gemini-3.1-flash-image`, in the engine's Model field. An engine whose address was left at the old `http://127.0.0.1:20133` also uses the built-in bridge; any other address is called as an external OpenAI-compatible server.
 
 **Google accounts** (Agents page). Add as many accounts as you like:
 
-- **Add account** opens a separate browser window on this computer where you sign in to Google yourself. It needs Chrome, Chromium, Brave or Edge, has a 5-minute limit, and can be cancelled. Adding accounts needs a local browser, so it does not work on a headless server for now.
-- Statuses: **Ready**, **Resting until …** (quota used up), **Needs sign-in** (Google ended the session), **Blocked**.
-- Quota refreshes when the page opens, every 60 seconds, and with **Refresh**.
+- **Add account**: type a label and press Add account. OpenACE opens Google's sign-in page in your system browser; sign in and allow access. The browser then shows "Signed in. You can close this tab and return to OpenACE." and the account appears. A sign-in has a 5-minute limit, only one runs at a time, and it can be cancelled.
+- While a sign-in waits, OpenACE listens for Google's answer on `127.0.0.1:51121`, the address the Antigravity client uses. If that port is busy (for example while Antigravity's own login runs), or the browser runs on another computer, the answer cannot reach OpenACE: copy the address the browser landed on (it starts with `http://127.0.0.1:51121/oauth-callback`, even if the page does not load) and paste it into **Paste the address you landed on**. The link **Open the sign-in page** opens the same page again if no browser window appeared.
+- Statuses: **Ready**, **Resting until …** (quota used up; Gemini and Claude/GPT models rest separately), **Needs sign-in** (Google ended the sign-in), **Blocked** (for example, Google asks you to verify the account, or its Antigravity project could not be set up), each with its reason.
+- The page updates every 60 seconds. The bridge reads models and quota from Google every 30 minutes and when you press **Refresh**.
 - The order is the order of use: the first account is used until it runs out, then the next (fill-first).
-- **Sign in again** replaces the sign-in of an existing account. **Delete** removes the stored sign-in.
-- Sign-ins are stored encrypted with the same `secret.key` as service keys, under `<OPENACE_HOME>/gemini-bridge/`. They never reach the UI, logs, prompts, or the agent.
+- **Sign in again** renews the sign-in of an existing account; signing in with a different Google account is refused and changes nothing. **Delete** removes the stored sign-in.
+- Sign-ins are sealed with the same `secret.key` as service keys and stored under `<OPENACE_HOME>/antigravity-bridge/`. They never reach the UI, logs, prompts, or the agent.
+- The old Gemini web bridge is gone. Its folder `<OPENACE_HOME>/gemini-bridge/` is no longer used and can be deleted; add your accounts again with **Add account**.
 
 **Waiting for quota.** When every account that can serve a pipeline task's model is out, the task waits ("Waiting for Google quota, resumes at …") instead of failing. One minute after the reset it resumes by itself and continues from the files already written. **Retry now** and **Stop** still work, and the wait survives a restart. Only pipeline tasks wait: a Director or a manual session just shows the error.
-
-Credit: the bridge is gemini-stealth-bridge by its author, MIT licence, version v0.4.5 (commit 075da54), copied into `internal/gembridge` with its licence kept there (see `internal/gembridge/UPSTREAM.md` for the changes).
 
 ### Render (Remotion)
 

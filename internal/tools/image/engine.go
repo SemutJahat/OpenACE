@@ -78,9 +78,12 @@ const oldCodexTemplate = `codex exec --skip-git-repo-check --ephemeral -s worksp
 // before the English-only change; a stored command equal to it is upgraded.
 const oldCodexTemplateID = `codex exec --skip-git-repo-check --ephemeral -s workspace-write -C {dir} {refs_flags} -- "Buat gambar dengan alat pembuat gambarmu: {prompt}. Ukuran/rasio {size}. Simpan hasilnya sebagai file PNG di {out}. Jawab hanya dengan path file."`
 
-// oldBridgeName is the built-in Gemini Bridge name before the English-only
-// change; only a row still named exactly this is renamed.
-const oldBridgeName = "Gemini Bridge (lokal)"
+// bridgeName is the built-in name of the gemini-bridge engine.
+const bridgeName = "Antigravity bridge (local)"
+
+// oldBridgeNames are its built-in names before: in Indonesian, then for the
+// Gemini web bridge. Only a row still named exactly one of them is renamed.
+var oldBridgeNames = []string{"Gemini Bridge (lokal)", "Gemini Bridge (local)"}
 
 // UpgradeBuiltins replaces built-in engine commands and names the owner never
 // edited with their current versions.
@@ -90,17 +93,23 @@ func UpgradeBuiltins(ctx context.Context, st *store.Store) error {
 			return err
 		}
 	}
-	return st.ReplaceImageEngineName(ctx, "gemini-bridge", oldBridgeName, "Gemini Bridge (local)")
+	for _, old := range oldBridgeNames {
+		if err := st.ReplaceImageEngineName(ctx, "gemini-bridge", old, bridgeName); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Builtins are the engines seeded on first start; gemini is the default.
 // gemini-bridge has no base URL: the server points it at the embedded
-// Gemini bridge.
+// Antigravity bridge. It has no model either, so the bridge's default
+// (gemini-4-neon) applies until the owner sets one.
 func Builtins() []store.ImageEngine {
 	return []store.ImageEngine{
 		{ID: "gemini", Name: "Gemini", Kind: "api", Provider: "gemini", Model: DefaultGeminiModel, IsDefault: true},
 		{ID: "codex-cli", Name: "Codex CLI", Kind: "cli", Command: CodexTemplate},
-		{ID: "gemini-bridge", Name: "Gemini Bridge (local)", Kind: "api", Provider: "openai"},
+		{ID: "gemini-bridge", Name: bridgeName, Kind: "api", Provider: "openai"},
 	}
 }
 

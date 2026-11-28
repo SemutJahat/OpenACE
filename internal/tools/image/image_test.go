@@ -637,7 +637,9 @@ func TestBuiltins(t *testing.T) {
 				t.Fatalf("%+v", e)
 			}
 		case "gemini-bridge":
-			if e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "" || e.Model != "" {
+			// No model: the bridge's own default (gemini-4-neon) applies
+			// until the owner sets one.
+			if e.Name != "Antigravity bridge (local)" || e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "" || e.Model != "" {
 				t.Fatalf("%+v", e)
 			}
 		}
@@ -681,35 +683,38 @@ func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
 }
 
 // TestUpgradeBuiltinsRenamesBridge: a gemini-bridge row still named
-// "Gemini Bridge (lokal)" is renamed; an owner's own name is kept.
+// "Gemini Bridge (lokal)" or "Gemini Bridge (local)" is renamed; an owner's
+// own name is kept.
 func TestUpgradeBuiltinsRenamesBridge(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	old := Builtins()
-	old[2].Name = "Gemini Bridge (lokal)"
-	if err := st.SeedImageEngines(ctx, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := UpgradeBuiltins(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "Gemini Bridge (local)" {
-		t.Fatalf("not renamed: %q", e.Name)
-	}
-	e, _ := st.GetImageEngine(ctx, "gemini-bridge")
-	e.Name = "My bridge"
-	if err := st.PutImageEngine(ctx, e); err != nil {
-		t.Fatal(err)
-	}
-	if err := UpgradeBuiltins(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
-		t.Fatalf("owner's name replaced: %q", e.Name)
+	for _, oldName := range []string{"Gemini Bridge (lokal)", "Gemini Bridge (local)"} {
+		st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := Builtins()
+		old[2].Name = oldName
+		if err := st.SeedImageEngines(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "Antigravity bridge (local)" {
+			t.Fatalf("%q not renamed: %q", oldName, e.Name)
+		}
+		e, _ := st.GetImageEngine(ctx, "gemini-bridge")
+		e.Name = "My bridge"
+		if err := st.PutImageEngine(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
+			t.Fatalf("owner's name replaced: %q", e.Name)
+		}
+		st.Close()
 	}
 }
 

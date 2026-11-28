@@ -18,34 +18,34 @@ import (
 	"testing"
 	"time"
 
+	"openace/internal/agbridge"
 	"openace/internal/agent"
-	"openace/internal/gembridge"
 	"openace/internal/store"
 )
 
-// fakeBridge is a Bridge with no network, browser or gsb behind it.
+// fakeBridge is a Bridge with no network, browser or Google behind it.
 type fakeBridge struct {
 	mu sync.Mutex
 
-	accounts []gembridge.Account
-	models   []gembridge.Model
+	accounts []agbridge.Account
+	models   []agbridge.Model
 
-	loginHeader  string
-	loginErr     error
-	loginWait    bool          // Login waits for its context to end
-	loginStarted chan struct{} // closed when a waiting Login starts
+	startErr    error
+	loginSeq    int
+	logins      map[string]chan struct{} // open sign-ins; closed by CancelLogin
+	startedFor  []string                 // the account id of each StartLogin
+	waitAs      agbridge.Account         // what WaitLogin returns (and adds)
+	waitErr     error
+	waitBlock   bool          // WaitLogin waits for its context or a cancel
+	waitStarted chan struct{} // closed when a blocking WaitLogin starts
+	codeErr     error
+	codes       []string // what SubmitLoginCode got
+	cancelled   []string
+	refreshErr  error
+	deleteErr   error
 
-	importAs     gembridge.Account // what Import returns (and adds)
-	importErr    error
-	importForErr error
-	refreshErr   error
-	deleteErr    error
-
-	imports    int
-	importFors int
-	headers    []string
-	orders     [][]string
-	deleted    []string
+	orders  [][]string
+	deleted []string
 
 	hits    int
 	gotAuth string
@@ -73,16 +73,16 @@ func (f *fakeBridge) Handler() http.Handler {
 
 func (f *fakeBridge) Key() string { return "test-bridge-key" }
 
-func (f *fakeBridge) Accounts() []gembridge.Account {
+func (f *fakeBridge) Accounts() []agbridge.Account {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]gembridge.Account(nil), f.accounts...)
+	return append([]agbridge.Account(nil), f.accounts...)
 }
 
-func (f *fakeBridge) Models() []gembridge.Model {
+func (f *fakeBridge) Models() []agbridge.Model {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]gembridge.Model(nil), f.models...)
+	return append([]agbridge.Model(nil), f.models...)
 }
 
 func (f *fakeBridge) WaitUntil(model string) (time.Time, bool) {
@@ -103,56 +103,97 @@ func (f *fakeBridge) setWait(at time.Time, ok bool) {
 }
 
 // setAccounts replaces the accounts.
-func (f *fakeBridge) setAccounts(a ...gembridge.Account) {
+func (f *fakeBridge) setAccounts(a ...agbridge.Account) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.accounts = a
 }
 
-func (f *fakeBridge) Login(ctx context.Context) (string, error) {
-	if f.loginWait {
-		if f.loginStarted != nil {
-			close(f.loginStarted)
-		}
-		<-ctx.Done()
-		return "", fmt.Errorf("Google sign-in not finished: %w", ctx.Err())
-	}
-	return f.loginHeader, f.loginErr
-}
-
-func (f *fakeBridge) Import(ctx context.Context, h string) (gembridge.Account, error) {
+func (f *fakeBridge) StartLogin(ctx context.Context, accountID string) (agbridge.LoginStart, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.imports++
-	f.headers = append(f.headers, h)
-	if f.importErr != nil {
-		return gembridge.Account{}, f.importErr
+	if f.startErr != nil {
+		return agbridge.LoginStart{}, f.startErr
+	}
+	if accountID != "" && !slices.ContainsFunc(f.accounts, func(a agbridge.Account) bool { return a.ID == accountID }) {
+		return agbridge.LoginStart{}, fmt.Errorf("account %q: %w", accountID, agbridge.ErrUnknownAccount)
+	}
+	f.loginSeq++
+	id := fmt.Sprintf("login-%d", f.loginSeq)
+	if f.logins == nil {
+		f.logins = map[string]chan struct{}{}
+	}
+	f.logins[id] = make(chan struct{})
+	f.startedFor = append(f.startedFor, accountID)
+	return agbridge.LoginStart{ID: id, AuthURL: "https://accounts.example/auth?state=s-" + id, Listening: true}, nil
+}
+
+func (f *fakeBridge) SubmitLoginCode(loginID, pasted string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.logins[loginID]; !ok {
+		return agbridge.ErrUnknownLogin
+	}
+	if f.codeErr != nil {
+		return f.codeErr
+	}
+	f.codes = append(f.codes, pasted)
+	return nil
+}
+
+func (f *fakeBridge) WaitLogin(ctx context.Context, loginID string) (agbridge.Account, error) {
+	f.mu.Lock()
+	cancelled, ok := f.logins[loginID]
+	block, started := f.waitBlock, f.waitStarted
+	f.mu.Unlock()
+	if !ok {
+		return agbridge.Account{}, agbridge.ErrUnknownLogin
+	}
+	defer func() {
+		f.mu.Lock()
+		delete(f.logins, loginID)
+		f.mu.Unlock()
+	}()
+	if block {
+		if started != nil {
+			close(started)
+		}
+		select {
+		case <-ctx.Done():
+			return agbridge.Account{}, ctx.Err()
+		case <-cancelled:
+			return agbridge.Account{}, agbridge.ErrLoginCancelled
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.waitErr != nil {
+		return agbridge.Account{}, f.waitErr
 	}
 	for i, a := range f.accounts {
-		if a.ID == f.importAs.ID {
-			f.accounts[i] = f.importAs
-			return f.importAs, nil
+		if a.ID == f.waitAs.ID {
+			f.accounts[i] = f.waitAs
+			return f.waitAs, nil
 		}
 	}
-	f.accounts = append(f.accounts, f.importAs)
-	return f.importAs, nil
+	f.accounts = append(f.accounts, f.waitAs)
+	return f.waitAs, nil
 }
 
-func (f *fakeBridge) ImportFor(ctx context.Context, id, h string) (gembridge.Account, error) {
+func (f *fakeBridge) CancelLogin(loginID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.importFors++
-	f.headers = append(f.headers, h)
-	if f.importForErr != nil {
-		return gembridge.Account{}, f.importForErr
+	ch, ok := f.logins[loginID]
+	if !ok {
+		return agbridge.ErrUnknownLogin
 	}
-	for _, a := range f.accounts {
-		if a.ID == id {
-			a.Status = gembridge.StatusReady
-			return a, nil
-		}
+	select {
+	case <-ch:
+	default:
+		close(ch)
 	}
-	return gembridge.Account{}, fmt.Errorf("account %q: %w", id, gembridge.ErrUnknownAccount)
+	f.cancelled = append(f.cancelled, loginID)
+	return nil
 }
 
 func (f *fakeBridge) Delete(id string) error {
@@ -168,7 +209,7 @@ func (f *fakeBridge) Delete(id string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("account %q: %w", id, gembridge.ErrUnknownAccount)
+	return fmt.Errorf("account %q: %w", id, agbridge.ErrUnknownAccount)
 }
 
 func (f *fakeBridge) SetOrder(ids []string) {
@@ -209,6 +250,13 @@ type bridgeAccountOut struct {
 	LastUsedAt *string `json:"lastUsedAt"`
 }
 
+// loginOut is the answer of POST /api/bridge/logins.
+type loginOut struct {
+	ID        string `json:"id"`
+	AuthURL   string `json:"authUrl"`
+	Listening bool   `json:"listening"`
+}
+
 func bridgeRows(t *testing.T, e *testEnv) []store.BridgeAccount {
 	t.Helper()
 	rows, err := e.st.ListBridgeAccounts(context.Background())
@@ -229,28 +277,57 @@ func errorText(t *testing.T, body []byte) string {
 	return v.Error
 }
 
-func alice() gembridge.Account {
+func alice() agbridge.Account {
 	used := time.Date(2026, 11, 28, 9, 30, 0, 0, time.UTC)
-	return gembridge.Account{ID: "acct-alice", Email: "alice@example.com", Status: gembridge.StatusReady,
+	return agbridge.Account{ID: "acct-alice", Email: "alice@example.com", Status: agbridge.StatusReady,
 		Models:   []string{"gemini-3-pro"},
-		Quota:    []gembridge.Quota{{Label: "Pro", Remaining: 3, Total: 5, ResetAt: time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)}},
+		Quota:    []agbridge.Quota{{Label: "Pro", Remaining: 3, Total: 5, ResetAt: time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)}},
 		LastUsed: &used}
 }
 
-func TestBridgeAccountsNoCookies(t *testing.T) {
+// startLogin starts a sign-in with body and returns its id.
+func startLogin(t *testing.T, e *testEnv, body map[string]string) string {
+	t.Helper()
+	code, out := e.do(t, "POST", "/api/bridge/logins", body)
+	if code != http.StatusCreated {
+		t.Fatalf("start login: %d %s", code, out)
+	}
+	var l loginOut
+	if err := json.Unmarshal(out, &l); err != nil || l.ID == "" {
+		t.Fatalf("start login body %s: %v", out, err)
+	}
+	return l.ID
+}
+
+// secretWords are what no bridge answer, event or log line may carry: the
+// fake's token texts, the bridge key and names of secret fields.
+var secretWords = []string{"zzz", "test-bridge-key", "ya29", "token", "cookie", "secret"}
+
+func hasSecret(b []byte) bool {
+	low := strings.ToLower(string(b))
+	return slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(low, w) })
+}
+
+func TestBridgeAccountsNoSecrets(t *testing.T) {
 	logs := captureLog(t)
-	f := &fakeBridge{loginHeader: "SAPISID=zzz; __Secure-1PSID=zzz", importAs: alice()}
+	f := &fakeBridge{waitAs: alice()}
 	e := bridgeEnv(t, f)
 	evs, unsub := e.srv.events.subscribe()
 	defer unsub()
 
-	code, body := e.do(t, "POST", "/api/bridge/accounts", map[string]string{"label": " Main "})
+	var bodies [][]byte
+	code, body := e.do(t, "POST", "/api/bridge/logins", map[string]string{"label": " Main "})
 	if code != http.StatusCreated {
-		t.Fatalf("add: %d %s", code, body)
+		t.Fatalf("start: %d %s", code, body)
 	}
-	if len(f.headers) != 1 || !strings.Contains(f.headers[0], "SAPISID=zzz") {
-		t.Fatalf("import got %q", f.headers)
+	bodies = append(bodies, body)
+	var l loginOut
+	json.Unmarshal(body, &l)
+	code, body = e.do(t, "POST", "/api/bridge/logins/"+l.ID+"/wait", nil)
+	if code != http.StatusCreated {
+		t.Fatalf("wait: %d %s", code, body)
 	}
+	bodies = append(bodies, body)
 	var a bridgeAccountOut
 	if err := json.Unmarshal(body, &a); err != nil {
 		t.Fatal(err)
@@ -258,7 +335,6 @@ func TestBridgeAccountsNoCookies(t *testing.T) {
 	if a.ID != "acct-alice" || a.Label != "Main" || a.Email != "alice@example.com" {
 		t.Fatalf("account %s", body)
 	}
-	bodies := [][]byte{body}
 	code, body = e.do(t, "GET", "/api/bridge/accounts", nil)
 	if code != 200 {
 		t.Fatalf("list: %d %s", code, body)
@@ -272,51 +348,308 @@ func TestBridgeAccountsNoCookies(t *testing.T) {
 		len(list[0].Quota) != 1 || list[0].Quota[0].ResetAt == nil || *list[0].Quota[0].ResetAt != "2026-11-29T00:00:00Z" {
 		t.Fatalf("list %s", body)
 	}
-	if strings.Contains(strings.ToLower(string(body)), "cookie") {
-		t.Fatalf("cookie field in %s", body)
-	}
 
-	// A failing import whose text carries cookies and a gsb hint.
-	f.importErr = errors.New("probe failed for SAPISID=zzz; run gsb --login")
-	code, body = e.do(t, "POST", "/api/bridge/accounts", map[string]string{"label": "Other"})
-	if code != http.StatusBadGateway {
-		t.Fatalf("failed import: %d %s", code, body)
+	// Failures whose texts carry token remnants are answered with fixed text.
+	leak := errors.New("token exchange failed: refresh_token=zzz access ya29.zzz key test-bridge-key")
+	id := startLogin(t, e, map[string]string{"label": "Other"})
+	f.mu.Lock()
+	f.codeErr = leak
+	f.mu.Unlock()
+	code, body = e.do(t, "POST", "/api/bridge/logins/"+id+"/code", map[string]string{"url": "http://127.0.0.1:51121/oauth-callback?code=zzz"})
+	if code != http.StatusBadRequest {
+		t.Fatalf("failed code: %d %s", code, body)
 	}
 	bodies = append(bodies, body)
-	f.importErr = nil
-	code, body = e.do(t, "POST", "/api/bridge/accounts/acct-alice/signin", nil)
-	if code != 200 {
-		t.Fatalf("signin: %d %s", code, body)
+	f.mu.Lock()
+	f.waitErr = leak
+	f.mu.Unlock()
+	code, body = e.do(t, "POST", "/api/bridge/logins/"+id+"/wait", nil)
+	if code != http.StatusBadGateway {
+		t.Fatalf("failed wait: %d %s", code, body)
+	}
+	bodies = append(bodies, body)
+	f.mu.Lock()
+	f.startErr, f.refreshErr = leak, leak
+	f.mu.Unlock()
+	code, body = e.do(t, "POST", "/api/bridge/logins", map[string]string{"label": "Third"})
+	if code < 400 {
+		t.Fatalf("failed start: %d %s", code, body)
+	}
+	bodies = append(bodies, body)
+	code, body = e.do(t, "POST", "/api/bridge/accounts/refresh", nil)
+	if code != http.StatusBadGateway {
+		t.Fatalf("failed refresh: %d %s", code, body)
 	}
 	bodies = append(bodies, body)
 
 	for _, b := range bodies {
-		if bytes.Contains(b, []byte("zzz")) || bytes.Contains(b, []byte("gsb")) {
-			t.Fatalf("secret or gsb text in response %s", b)
+		if hasSecret(b) {
+			t.Fatalf("secret in response %s", b)
 		}
 	}
 	for done := false; !done; {
 		select {
 		case ev := <-evs:
-			if bytes.Contains(ev, []byte("zzz")) {
-				t.Fatalf("cookie in event %s", ev)
+			if hasSecret(ev) {
+				t.Fatalf("secret in event %s", ev)
 			}
 		default:
 			done = true
 		}
 	}
-	if strings.Contains(logs.String(), "zzz") || strings.Contains(logs.String(), "gsb") {
+	if hasSecret([]byte(logs.String())) {
 		t.Fatalf("secret in log: %s", logs.String())
 	}
 }
 
-func TestBridgeAddCancelled(t *testing.T) {
-	f := &fakeBridge{loginWait: true, loginStarted: make(chan struct{}), importAs: alice()}
+func TestBridgeLoginStartAndWait(t *testing.T) {
+	f := &fakeBridge{waitAs: alice()}
 	e := bridgeEnv(t, f)
+	code, body := e.do(t, "POST", "/api/bridge/logins", map[string]string{"label": "Work"})
+	if code != http.StatusCreated {
+		t.Fatalf("start: %d %s", code, body)
+	}
+	var l loginOut
+	if err := json.Unmarshal(body, &l); err != nil || l.ID != "login-1" || l.AuthURL != "https://accounts.example/auth?state=s-login-1" || !l.Listening {
+		t.Fatalf("start body %s", body)
+	}
+	if !reflect.DeepEqual(f.startedFor, []string{""}) {
+		t.Fatalf("started for %q", f.startedFor)
+	}
+	code, body = e.do(t, "POST", "/api/bridge/logins/"+l.ID+"/wait", nil)
+	if code != http.StatusCreated {
+		t.Fatalf("wait: %d %s", code, body)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if want := []string{"email", "id", "label", "lastUsedAt", "models", "quota", "reason", "status"}; !slices.Equal(keys, want) {
+		t.Fatalf("item fields %q, want %q", keys, want)
+	}
+	if fields["id"] != "acct-alice" || fields["label"] != "Work" || fields["status"] != agbridge.StatusReady {
+		t.Fatalf("item %s", body)
+	}
+	if rows := bridgeRows(t, e); len(rows) != 1 || rows[0].ID != "acct-alice" || rows[0].Label != "Work" {
+		t.Fatalf("rows %v", rows)
+	}
+	if got := f.lastOrder(); !reflect.DeepEqual(got, []string{"acct-alice"}) {
+		t.Fatalf("order %v", got)
+	}
+	// The login is over: waiting on it again is 404.
+	if code, body := e.do(t, "POST", "/api/bridge/logins/"+l.ID+"/wait", nil); code != http.StatusNotFound {
+		t.Fatalf("second wait: %d %s", code, body)
+	}
+
+	// The same Google account added again keeps its label.
+	id := startLogin(t, e, map[string]string{"label": "Second"})
+	code, body = e.do(t, "POST", "/api/bridge/logins/"+id+"/wait", nil)
+	var a bridgeAccountOut
+	json.Unmarshal(body, &a)
+	if code != http.StatusOK || a.Label != "Work" {
+		t.Fatalf("known email: %d %s", code, body)
+	}
+	if rows := bridgeRows(t, e); len(rows) != 1 || rows[0].Label != "Work" {
+		t.Fatalf("rows %v", rows)
+	}
+
+	// A new account needs a label.
+	for _, body := range []map[string]string{{}, {"label": ""}, {"label": "   "}, {"label": strings.Repeat("x", 61)}} {
+		code, out := e.do(t, "POST", "/api/bridge/logins", body)
+		if code != 400 || errorText(t, out) != "Give the account a label." {
+			t.Fatalf("label %q: %d %s", body, code, out)
+		}
+	}
+	if len(f.startedFor) != 2 {
+		t.Fatalf("started without a label: %q", f.startedFor)
+	}
+}
+
+func TestBridgeLoginSignInAgain(t *testing.T) {
+	signedIn := alice()
+	signedIn.Status = agbridge.StatusReady
+	stale := alice()
+	stale.Status = agbridge.StatusNeedsSignIn
+	f := &fakeBridge{accounts: []agbridge.Account{stale}, waitAs: signedIn}
+	e := bridgeEnv(t, f)
+	if err := e.st.AddBridgeAccount(context.Background(), "acct-alice", "Main"); err != nil {
+		t.Fatal(err)
+	}
+	id := startLogin(t, e, map[string]string{"account": "acct-alice"})
+	if !reflect.DeepEqual(f.startedFor, []string{"acct-alice"}) {
+		t.Fatalf("started for %q", f.startedFor)
+	}
+	code, body := e.do(t, "POST", "/api/bridge/logins/"+id+"/wait", nil)
+	var a bridgeAccountOut
+	if err := json.Unmarshal(body, &a); err != nil || code != http.StatusOK {
+		t.Fatalf("wait: %d %s", code, body)
+	}
+	if a.ID != "acct-alice" || a.Label != "Main" || a.Status != agbridge.StatusReady {
+		t.Fatalf("item %s", body)
+	}
+	if rows := bridgeRows(t, e); len(rows) != 1 || rows[0].Label != "Main" {
+		t.Fatalf("rows %v", rows)
+	}
+	code, body = e.do(t, "POST", "/api/bridge/logins", map[string]string{"account": "nobody"})
+	if code != http.StatusNotFound {
+		t.Fatalf("unknown account: %d %s", code, body)
+	}
+}
+
+func TestBridgeLoginErrors(t *testing.T) {
+	logs := captureLog(t)
+	const leak = "invalid_grant refresh_token=zzz"
+	for _, tc := range []struct {
+		name string
+		err  error
+		code int
+		want string
+	}{
+		{"timeout", agbridge.ErrLoginTimeout, 408, "Sign-in timed out after 5 minutes."},
+		{"cancelled", fmt.Errorf("login: %w", agbridge.ErrLoginCancelled), 409, "Sign-in was cancelled."},
+		{"rejected", agbridge.ErrLoginRejected, 502, "Google did not accept that sign-in. Try again."},
+		{"other account", &agbridge.OtherAccountError{Email: "bob@example.com"}, 409,
+			"You signed in as bob@example.com. Sign in with the account you are replacing."},
+		{"wrapped other account", fmt.Errorf("wait: %w", &agbridge.OtherAccountError{Email: "Bob.B@Example.org"}), 409,
+			"You signed in as Bob.B@Example.org. Sign in with the account you are replacing."},
+		{"unknown login", agbridge.ErrUnknownLogin, 404, "not found"},
+		{"other error", errors.New(leak), 502, "Google did not accept that sign-in. Try again."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeBridge{accounts: []agbridge.Account{alice()}, waitAs: alice(), waitErr: tc.err}
+			e := bridgeEnv(t, f)
+			if err := e.st.AddBridgeAccount(context.Background(), "acct-alice", "Main"); err != nil {
+				t.Fatal(err)
+			}
+			id := startLogin(t, e, map[string]string{"account": "acct-alice"})
+			code, out := e.do(t, "POST", "/api/bridge/logins/"+id+"/wait", nil)
+			if code != tc.code || errorText(t, out) != tc.want {
+				t.Fatalf("%d %s, want %d %q", code, out, tc.code, tc.want)
+			}
+			if rows := bridgeRows(t, e); len(rows) != 1 || rows[0].Label != "Main" {
+				t.Fatalf("store rows %v", rows)
+			}
+		})
+	}
+	t.Run("busy", func(t *testing.T) {
+		f := &fakeBridge{startErr: agbridge.ErrLoginBusy}
+		e := bridgeEnv(t, f)
+		code, out := e.do(t, "POST", "/api/bridge/logins", map[string]string{"label": "Main"})
+		if code != 409 || errorText(t, out) != "Another sign-in is already waiting." {
+			t.Fatalf("%d %s", code, out)
+		}
+	})
+	t.Run("start failed", func(t *testing.T) {
+		f := &fakeBridge{startErr: errors.New(leak)}
+		e := bridgeEnv(t, f)
+		code, out := e.do(t, "POST", "/api/bridge/logins", map[string]string{"label": "Main"})
+		if code != 500 || errorText(t, out) != "Could not start the sign-in." {
+			t.Fatalf("%d %s", code, out)
+		}
+	})
+	t.Run("unknown wait", func(t *testing.T) {
+		e := bridgeEnv(t, &fakeBridge{})
+		code, out := e.do(t, "POST", "/api/bridge/logins/nope/wait", nil)
+		if code != 404 || errorText(t, out) != "not found" {
+			t.Fatalf("%d %s", code, out)
+		}
+	})
+	t.Run("refresh", func(t *testing.T) {
+		e := bridgeEnv(t, &fakeBridge{refreshErr: errors.New(leak)})
+		code, out := e.do(t, "POST", "/api/bridge/accounts/refresh", nil)
+		if code != 502 || errorText(t, out) != "Could not refresh Google quota." {
+			t.Fatalf("%d %s", code, out)
+		}
+		e = bridgeEnv(t, &fakeBridge{})
+		if code, out := e.do(t, "POST", "/api/bridge/accounts/refresh", nil); code != http.StatusNoContent {
+			t.Fatalf("refresh: %d %s", code, out)
+		}
+	})
+	if hasSecret([]byte(logs.String())) {
+		t.Fatalf("secret in log: %s", logs.String())
+	}
+}
+
+func TestBridgeLoginCodeAndCancel(t *testing.T) {
+	f := &fakeBridge{waitAs: alice()}
+	e := bridgeEnv(t, f)
+	id := startLogin(t, e, map[string]string{"label": "Main"})
+	landing := "http://127.0.0.1:51121/oauth-callback?state=s-" + id + "&code=4/abc"
+	code, body := e.do(t, "POST", "/api/bridge/logins/"+id+"/code", map[string]string{"url": landing})
+	if code != http.StatusNoContent || !reflect.DeepEqual(f.codes, []string{landing}) {
+		t.Fatalf("code: %d %s %q", code, body, f.codes)
+	}
+	f.mu.Lock()
+	f.codeErr = fmt.Errorf("paste: %w", agbridge.ErrStateMismatch)
+	f.mu.Unlock()
+	code, body = e.do(t, "POST", "/api/bridge/logins/"+id+"/code", map[string]string{"url": landing})
+	if code != 400 || errorText(t, body) != "That address is from another sign-in. Use the newest one." {
+		t.Fatalf("state mismatch: %d %s", code, body)
+	}
+	if code, body := e.do(t, "POST", "/api/bridge/logins/nope/code", map[string]string{"url": landing}); code != 404 {
+		t.Fatalf("unknown code: %d %s", code, body)
+	}
+
+	// Cancel while the UI waits: the wait answers 409, the cancel 204.
+	f.mu.Lock()
+	f.waitBlock, f.waitStarted = true, make(chan struct{})
+	started := f.waitStarted
+	f.mu.Unlock()
+	type result struct {
+		code int
+		body []byte
+	}
+	waited := make(chan result, 1)
+	go func() {
+		res, err := http.Post(e.ts.URL+"/api/bridge/logins/"+id+"/wait", "application/json", nil)
+		if err != nil {
+			waited <- result{}
+			return
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		waited <- result{res.StatusCode, b}
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait never started")
+	}
+	if code, body := e.do(t, "DELETE", "/api/bridge/logins/"+id, nil); code != http.StatusNoContent {
+		t.Fatalf("cancel: %d %s", code, body)
+	}
+	var r result
+	select {
+	case r = <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("wait did not end after cancel")
+	}
+	if r.code != http.StatusConflict || errorText(t, r.body) != "Sign-in was cancelled." {
+		t.Fatalf("wait after cancel: %d %s", r.code, r.body)
+	}
+	if !reflect.DeepEqual(f.cancelled, []string{id}) {
+		t.Fatalf("cancelled %q", f.cancelled)
+	}
+	if code, body := e.do(t, "DELETE", "/api/bridge/logins/"+id, nil); code != http.StatusNotFound {
+		t.Fatalf("cancel again: %d %s", code, body)
+	}
+	if rows := bridgeRows(t, e); len(rows) != 0 {
+		t.Fatalf("store rows %v", rows)
+	}
+}
+
+func TestBridgeWaitClientLeft(t *testing.T) {
+	f := &fakeBridge{waitAs: alice(), waitBlock: true, waitStarted: make(chan struct{})}
+	e := bridgeEnv(t, f)
+	id := startLogin(t, e, map[string]string{"label": "Main"})
 	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest("POST", "/api/bridge/accounts", strings.NewReader(`{"label":"Main"}`)).WithContext(ctx)
+	req := httptest.NewRequest("POST", "/api/bridge/logins/"+id+"/wait", nil).WithContext(ctx)
 	req.Host = "127.0.0.1:7878"
-	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	done := make(chan struct{})
 	go func() {
@@ -324,9 +657,9 @@ func TestBridgeAddCancelled(t *testing.T) {
 		close(done)
 	}()
 	select {
-	case <-f.loginStarted:
+	case <-f.waitStarted:
 	case <-time.After(5 * time.Second):
-		t.Fatal("login never started")
+		t.Fatal("wait never started")
 	}
 	cancel()
 	select {
@@ -334,158 +667,31 @@ func TestBridgeAddCancelled(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("handler did not return after the client left")
 	}
-	if f.imports != 0 || f.importFors != 0 {
-		t.Fatalf("imported after cancel: %d %d", f.imports, f.importFors)
+	if len(f.Accounts()) != 0 {
+		t.Fatalf("added after the client left: %v", f.Accounts())
 	}
 	if rows := bridgeRows(t, e); len(rows) != 0 {
 		t.Fatalf("store rows %v", rows)
 	}
 }
 
-func TestBridgeAddKnownEmail(t *testing.T) {
-	f := &fakeBridge{loginHeader: "SAPISID=x", importAs: alice()}
+func TestBridgeOldRoutesGone(t *testing.T) {
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}, waitAs: alice()}
 	e := bridgeEnv(t, f)
-	code, body := e.do(t, "POST", "/api/bridge/accounts", map[string]string{"label": "First"})
-	if code != http.StatusCreated {
-		t.Fatalf("first: %d %s", code, body)
+	if code, body := e.do(t, "POST", "/api/bridge/accounts", map[string]string{"label": "Main"}); code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST accounts: %d %s", code, body)
 	}
-	code, body = e.do(t, "POST", "/api/bridge/accounts", map[string]string{"label": "Second"})
-	if code != http.StatusOK {
-		t.Fatalf("second: %d %s", code, body)
+	if code, body := e.do(t, "POST", "/api/bridge/accounts/acct-alice/signin", nil); code < 400 {
+		t.Fatalf("POST signin: %d %s", code, body)
 	}
-	var a bridgeAccountOut
-	json.Unmarshal(body, &a)
-	if a.Label != "First" {
-		t.Fatalf("label %q", a.Label)
-	}
-	rows := bridgeRows(t, e)
-	if len(rows) != 1 || rows[0].Label != "First" {
-		t.Fatalf("rows %v", rows)
-	}
-	if got := f.lastOrder(); !reflect.DeepEqual(got, []string{"acct-alice"}) {
-		t.Fatalf("order %v", got)
-	}
-	for _, l := range []string{"", "   ", strings.Repeat("x", 61)} {
-		code, body := e.do(t, "POST", "/api/bridge/accounts", map[string]string{"label": l})
-		if code != 400 || errorText(t, body) != "Give the account a label." {
-			t.Fatalf("label %q: %d %s", l, code, body)
-		}
-	}
-}
-
-func TestBridgeSigninOtherEmail(t *testing.T) {
-	f := &fakeBridge{loginHeader: "SAPISID=x", accounts: []gembridge.Account{alice()},
-		importForErr: fmt.Errorf("%w: %s", gembridge.ErrOtherAccount, "bob@example.com")}
-	e := bridgeEnv(t, f)
-	if err := e.st.AddBridgeAccount(context.Background(), "acct-alice", "Main"); err != nil {
-		t.Fatal(err)
-	}
-	code, body := e.do(t, "POST", "/api/bridge/accounts/acct-alice/signin", nil)
-	if code != http.StatusConflict {
-		t.Fatalf("%d %s", code, body)
-	}
-	if got := errorText(t, body); got != "That window signed in as another Google account (bob@example.com)." {
-		t.Fatalf("message %q", got)
-	}
-	if f.imports != 0 || len(f.Accounts()) != 1 || f.Accounts()[0].ID != "acct-alice" {
-		t.Fatalf("bridge changed: imports %d, %v", f.imports, f.Accounts())
-	}
-	rows := bridgeRows(t, e)
-	if len(rows) != 1 || rows[0].ID != "acct-alice" || rows[0].Label != "Main" {
-		t.Fatalf("rows %v", rows)
-	}
-	code, body = e.do(t, "POST", "/api/bridge/accounts/nobody/signin", nil)
-	if code != http.StatusNotFound {
-		t.Fatalf("unknown id: %d %s", code, body)
-	}
-}
-
-func TestBridgeOtherAccountEmail(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		want string
-	}{
-		{fmt.Errorf("%w: %s", gembridge.ErrOtherAccount, "bob@example.com"), "bob@example.com"},
-		{fmt.Errorf("import: %w", fmt.Errorf("%w: %s", gembridge.ErrOtherAccount, "Bob.B@Example.org")), "Bob.B@Example.org"},
-		{fmt.Errorf("%w: %s", gembridge.ErrOtherAccount, "unknown email"), ""},
-		{fmt.Errorf("%w: %s", gembridge.ErrOtherAccount, "a@b c SAPISID=zzz"), ""},
-		{gembridge.ErrOtherAccount, ""},
-	} {
-		if got := otherAccountEmail(tc.err); got != tc.want {
-			t.Errorf("%q: got %q, want %q", tc.err, got, tc.want)
-		}
-	}
-	f := &fakeBridge{loginHeader: "SAPISID=x", accounts: []gembridge.Account{alice()},
-		importForErr: fmt.Errorf("%w: %s", gembridge.ErrOtherAccount, "unknown email")}
-	e := bridgeEnv(t, f)
-	code, body := e.do(t, "POST", "/api/bridge/accounts/acct-alice/signin", nil)
-	if code != http.StatusConflict || errorText(t, body) != "That window signed in as another Google account." {
-		t.Fatalf("%d %s", code, body)
-	}
-}
-
-func TestBridgeErrorMapping(t *testing.T) {
-	logs := captureLog(t)
-	const hint = "gsb --login SAPISID=zzz"
-	for _, tc := range []struct {
-		name string
-		edit func(f *fakeBridge)
-		path string
-		code int
-		want string
-	}{
-		{"no browser", func(f *fakeBridge) { f.loginErr = gembridge.ErrNoBrowser }, "/api/bridge/accounts", 400,
-			"Install Google Chrome, Chromium, Brave or Edge to add an account."},
-		{"timeout", func(f *fakeBridge) {
-			f.loginErr = fmt.Errorf("Google sign-in not finished: %w", context.DeadlineExceeded)
-		}, "/api/bridge/accounts", 400, "Sign-in timed out after 5 minutes."},
-		{"busy", func(f *fakeBridge) { f.loginErr = gembridge.ErrLoginBusy }, "/api/bridge/accounts", 409,
-			"Another sign-in window is already open."},
-		{"other login error", func(f *fakeBridge) { f.loginErr = errors.New(hint) }, "/api/bridge/accounts", 502,
-			"Google did not accept that sign-in. Try again."},
-		{"no session", func(f *fakeBridge) { f.importErr = gembridge.ErrNoSession }, "/api/bridge/accounts", 400,
-			"No Google sign-in was found in that window."},
-		{"import error", func(f *fakeBridge) { f.importErr = errors.New(hint) }, "/api/bridge/accounts", 502,
-			"Google did not accept that sign-in. Try again."},
-		{"signin no session", func(f *fakeBridge) { f.importForErr = gembridge.ErrNoSession }, "/api/bridge/accounts/acct-alice/signin", 400,
-			"No Google sign-in was found in that window."},
-		{"signin timeout", func(f *fakeBridge) {
-			f.loginErr = fmt.Errorf("Google sign-in not finished: %w", context.DeadlineExceeded)
-		}, "/api/bridge/accounts/acct-alice/signin", 400, "Sign-in timed out after 5 minutes."},
-		{"importfor error", func(f *fakeBridge) { f.importForErr = errors.New(hint) }, "/api/bridge/accounts/acct-alice/signin", 502,
-			"Google did not accept that sign-in. Try again."},
-		{"refresh error", func(f *fakeBridge) { f.refreshErr = errors.New(hint) }, "/api/bridge/accounts/refresh", 502,
-			"Could not refresh Google quota."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeBridge{loginHeader: "SAPISID=zzz", importAs: alice(), accounts: []gembridge.Account{alice()}}
-			tc.edit(f)
-			e := bridgeEnv(t, f)
-			code, out := e.do(t, "POST", tc.path, map[string]string{"label": "Main"})
-			if code != tc.code || errorText(t, out) != tc.want {
-				t.Fatalf("%d %s, want %d %q", code, out, tc.code, tc.want)
-			}
-			if bytes.Contains(out, []byte("gsb")) || bytes.Contains(out, []byte("zzz")) {
-				t.Fatalf("gsb text in %s", out)
-			}
-			if rows := bridgeRows(t, e); len(rows) != 0 {
-				t.Fatalf("store rows %v", rows)
-			}
-		})
-	}
-	if strings.Contains(logs.String(), "zzz") || strings.Contains(logs.String(), "gsb") {
-		t.Fatalf("secret in log: %s", logs.String())
-	}
-	f := &fakeBridge{}
-	e := bridgeEnv(t, f)
-	if code, body := e.do(t, "POST", "/api/bridge/accounts/refresh", nil); code != http.StatusNoContent {
-		t.Fatalf("refresh: %d %s", code, body)
+	if rows := bridgeRows(t, e); len(rows) != 0 {
+		t.Fatalf("store rows %v", rows)
 	}
 }
 
 func TestBridgeOrderPushed(t *testing.T) {
-	bob := gembridge.Account{ID: "acct-bob", Email: "bob@example.com", Status: gembridge.StatusReady}
-	f := &fakeBridge{accounts: []gembridge.Account{alice(), bob}}
+	bob := agbridge.Account{ID: "acct-bob", Email: "bob@example.com", Status: agbridge.StatusReady}
+	f := &fakeBridge{accounts: []agbridge.Account{alice(), bob}}
 	e := bridgeEnv(t, f)
 	ctx := context.Background()
 	e.st.AddBridgeAccount(ctx, "acct-alice", "Alice")
@@ -534,7 +740,7 @@ func TestBridgeOrderPushed(t *testing.T) {
 }
 
 func TestBridgeDelete(t *testing.T) {
-	f := &fakeBridge{accounts: []gembridge.Account{alice()}}
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}}
 	e := bridgeEnv(t, f)
 	ctx := context.Background()
 	e.st.AddBridgeAccount(ctx, "acct-alice", "Alice")
@@ -565,7 +771,7 @@ func TestBridgeDelete(t *testing.T) {
 	}
 	// A failing file removal keeps the row and says nothing of the cause.
 	f.mu.Lock()
-	f.accounts = []gembridge.Account{alice()}
+	f.accounts = []agbridge.Account{alice()}
 	f.deleteErr = errors.New("remove /secret/path: gsb permission denied")
 	f.mu.Unlock()
 	e.st.AddBridgeAccount(ctx, "acct-alice", "Alice")
@@ -579,7 +785,7 @@ func TestBridgeDelete(t *testing.T) {
 }
 
 func TestBridgeListAddsMissingRows(t *testing.T) {
-	f := &fakeBridge{accounts: []gembridge.Account{alice()}}
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}}
 	e := bridgeEnv(t, f)
 	e.st.AddBridgeAccount(context.Background(), "orphan", "Old")
 	code, body := e.do(t, "GET", "/api/bridge/accounts", nil)
@@ -590,7 +796,7 @@ func TestBridgeListAddsMissingRows(t *testing.T) {
 	if err := json.Unmarshal(body, &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[0].ID != "orphan" || list[0].Status != gembridge.StatusNeedsSignIn || list[0].Models == nil || list[0].Quota == nil ||
+	if len(list) != 2 || list[0].ID != "orphan" || list[0].Status != agbridge.StatusNeedsSignIn || list[0].Models == nil || list[0].Quota == nil ||
 		list[1].ID != "acct-alice" || list[1].Label != "alice@example.com" {
 		t.Fatalf("list %s", body)
 	}
@@ -664,8 +870,10 @@ func TestBridgeNilIs503(t *testing.T) {
 	e := newEnv(t)
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/bridge/accounts"},
-		{"POST", "/api/bridge/accounts"},
-		{"POST", "/api/bridge/accounts/x/signin"},
+		{"POST", "/api/bridge/logins"},
+		{"POST", "/api/bridge/logins/x/wait"},
+		{"POST", "/api/bridge/logins/x/code"},
+		{"DELETE", "/api/bridge/logins/x"},
 		{"PATCH", "/api/bridge/accounts/x"},
 		{"PUT", "/api/bridge/accounts/order"},
 		{"DELETE", "/api/bridge/accounts/x"},
@@ -674,7 +882,7 @@ func TestBridgeNilIs503(t *testing.T) {
 		{"POST", "/bridge/v1/chat/completions"},
 	} {
 		code, body := e.do(t, c.method, c.path, map[string]string{"label": "x"})
-		if code != http.StatusServiceUnavailable || errorText(t, body) != "The Gemini bridge is not running." {
+		if code != http.StatusServiceUnavailable || errorText(t, body) != "The Antigravity bridge is not running." {
 			t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
 		}
 	}
@@ -706,20 +914,20 @@ func TestLaunchForBridgeErrors(t *testing.T) {
 	e := newEnvWith(t, func(c *Config) {
 		c.LaunchOverride = func(store.AgentProfile, string) agent.Launch { return agent.Launch{Argv: []string{"x"}} }
 	})
-	check(e.srv, prof, "The Gemini bridge is not running.")
+	check(e.srv, prof, "The Antigravity bridge is not running.")
 
 	f := &fakeBridge{}
 	e = bridgeEnv(t, f)
 	e.srv.SetAddr("127.0.0.1:7878")
 	check(e.srv, prof, "Add a Google account on the Agents page first.")
-	f.accounts = []gembridge.Account{alice()}
+	f.accounts = []agbridge.Account{alice()}
 	check(e.srv, store.AgentProfile{AgentID: "gemini-bridge"}, "Pick a model for this profile.")
 	check(e.srv, prof, "No Google account can use gemini-3-pro. Pick another model or add an account that has it.")
 }
 
 func TestLaunchForBridgeArgv(t *testing.T) {
 	fakeCodex(t)
-	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}}}
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}, models: []agbridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}}}
 	e := bridgeEnv(t, f)
 	e.srv.SetAddr("127.0.0.1:7878")
 	l, err := e.srv.launchFor(store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro", ExtraArgs: []string{"--foo"}}, "halo")
@@ -739,6 +947,10 @@ func TestLaunchForBridgeArgv(t *testing.T) {
 	if !slices.Contains(l.Env, "OPENACE_BRIDGE_KEY=test-bridge-key") {
 		t.Fatalf("env %q", l.Env)
 	}
+	// A model without a known context window gets 1000000.
+	if !strings.Contains(argv, "-c\x00model_context_window=1000000\x00") {
+		t.Fatalf("context window: %q", l.Argv)
+	}
 	// The key reaches Codex only through its environment.
 	if strings.Contains(argv, "test-bridge-key") {
 		t.Fatalf("key in argv: %q", l.Argv)
@@ -748,10 +960,23 @@ func TestLaunchForBridgeArgv(t *testing.T) {
 			t.Fatalf("key in launch file %s", name)
 		}
 	}
+
+	// The chosen model's context window is passed on.
+	f.mu.Lock()
+	f.models = []agbridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro", ContextWindow: 250000}, {ID: "claude-x", ContextWindow: 64000}}
+	f.mu.Unlock()
+	l, err = e.srv.launchFor(store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}, "halo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv = strings.Join(l.Argv, "\x00")
+	if !strings.Contains(argv, "-c\x00model_context_window=250000\x00") || strings.Contains(argv, "1000000") {
+		t.Fatalf("context window: %q", l.Argv)
+	}
 }
 
 func TestAgentModelsBridge(t *testing.T) {
-	f := &fakeBridge{models: []gembridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}, {ID: "gemini-3-flash", Label: "Flash"}}}
+	f := &fakeBridge{models: []agbridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}, {ID: "gemini-3-flash", Label: "Flash"}}}
 	e := bridgeEnv(t, f)
 	code, body := e.do(t, "GET", "/api/agents/gemini-bridge/models", nil)
 	var r struct {
@@ -796,7 +1021,7 @@ func TestListAgentsBridgeNote(t *testing.T) {
 	if n["gemini-bridge"] != "Add a Google account to use this agent." || n["codex"] != "" {
 		t.Fatalf("%v", n)
 	}
-	f.accounts = []gembridge.Account{alice()}
+	f.accounts = []agbridge.Account{alice()}
 	if n = notes(); n["gemini-bridge"] != "" {
 		t.Fatalf("%v", n)
 	}
@@ -804,10 +1029,10 @@ func TestListAgentsBridgeNote(t *testing.T) {
 
 func TestLaunchForBridgeUnsetAddr(t *testing.T) {
 	fakeCodex(t)
-	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}, models: []agbridge.Model{{ID: "gemini-3-pro"}}}
 	e := bridgeEnv(t, f) // SetAddr not called
 	_, err := e.srv.launchFor(store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}, "halo")
-	if err == nil || err.Error() != "The Gemini bridge is not running." {
+	if err == nil || err.Error() != "The Antigravity bridge is not running." {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -818,10 +1043,10 @@ func TestLaunchForBridgeOverride(t *testing.T) {
 	}
 	prof := store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}
 	e := newEnvWith(t, func(c *Config) { c.LaunchOverride = override })
-	if _, err := e.srv.launchFor(prof, "halo"); err == nil || err.Error() != "The Gemini bridge is not running." {
+	if _, err := e.srv.launchFor(prof, "halo"); err == nil || err.Error() != "The Antigravity bridge is not running." {
 		t.Fatalf("got %v", err)
 	}
-	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}, models: []agbridge.Model{{ID: "gemini-3-pro"}}}
 	e = newEnvWith(t, func(c *Config) { c.LaunchOverride = override; c.Bridge = f })
 	e.srv.SetAddr("127.0.0.1:7878")
 	l, err := e.srv.launchFor(prof, "halo")
@@ -853,7 +1078,7 @@ func bridgeProdEnv(t *testing.T, f *fakeBridge) (*testEnv, string) {
 }
 
 func TestBridgeTaskNoAccountsNeedsYou(t *testing.T) {
-	f := &fakeBridge{models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	f := &fakeBridge{models: []agbridge.Model{{ID: "gemini-3-pro"}}}
 	e, gb := bridgeProdEnv(t, f)
 	p := e.createProduction(t, gb, e.profile(t, "codex"))
 	var res string
@@ -873,7 +1098,7 @@ func TestBridgeTaskNoAccountsNeedsYou(t *testing.T) {
 
 func TestBridgeTaskWaitsForQuota(t *testing.T) {
 	at := time.Date(2026, 11, 28, 10, 52, 0, 0, time.UTC)
-	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}, models: []agbridge.Model{{ID: "gemini-3-pro"}}}
 	f.setWait(at, true)
 	e, gb := bridgeProdEnv(t, f)
 	p := e.createProduction(t, gb, e.profile(t, "codex"))
@@ -906,21 +1131,21 @@ func TestBridgeQuotaNote(t *testing.T) {
 	if n := e.srv.quotaNote(task); n != "" {
 		t.Fatalf("no accounts: %q", n)
 	}
-	f.setAccounts(gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn},
-		gembridge.Account{ID: "b", Status: gembridge.StatusBlocked, Reason: "restricted by Google"})
+	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusNeedsSignIn},
+		agbridge.Account{ID: "b", Status: agbridge.StatusBlocked, Reason: "restricted by Google"})
 	if n := e.srv.quotaNote(task); n != "Needs sign-in" {
 		t.Fatalf("%q", n)
 	}
-	f.setAccounts(gembridge.Account{ID: "b", Status: gembridge.StatusBlocked, Reason: "restricted by Google"},
-		gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn, Reason: "Google rejected the saved sign-in"})
+	f.setAccounts(agbridge.Account{ID: "b", Status: agbridge.StatusBlocked, Reason: "restricted by Google"},
+		agbridge.Account{ID: "a", Status: agbridge.StatusNeedsSignIn, Reason: "Google rejected the saved sign-in"})
 	if n := e.srv.quotaNote(task); n != "restricted by Google" {
 		t.Fatalf("%q", n)
 	}
-	f.setAccounts(gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn}, alice())
+	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusNeedsSignIn}, alice())
 	if n := e.srv.quotaNote(task); n != "" {
 		t.Fatalf("one ready account: %q", n)
 	}
-	f.setAccounts(gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn})
+	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusNeedsSignIn})
 	if n := e.srv.quotaNote(store.Task{ProfileID: e.profile(t, "codex")}); n != "" {
 		t.Fatalf("codex profile: %q", n)
 	}

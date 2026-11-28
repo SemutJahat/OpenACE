@@ -382,8 +382,9 @@ func imageKeyProvider(e store.ImageEngine) string {
 func (s *Server) imageEngineWith(e store.ImageEngine, key string) (image.Engine, time.Duration, error) {
 	switch {
 	case usesEmbeddedBridge(e):
-		// The embedded bridge gets its own key, never a stored one; the
-		// key also unlocks its media URLs when it answers with a URL only.
+		// The embedded Antigravity bridge gets its own key, never a stored
+		// one. It answers b64_json; should an image come as a URL on the
+		// bridge's own address, the key also unlocks it.
 		base := s.bridgeBase()
 		if s.cfg.Bridge == nil || base == "" {
 			return nil, 0, toolFailed{errBridgeOff}
