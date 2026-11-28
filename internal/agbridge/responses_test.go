@@ -692,3 +692,43 @@ func TestSessionStore(t *testing.T) {
 		t.Errorf("integer seed: %q", got)
 	}
 }
+
+const notFoundBody = `{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}`
+
+// A request whose own attempts failed without a real limit answers 502, so
+// Codex retries instead of ending the turn as out of quota.
+func TestResponsesOwnFailuresGive502(t *testing.T) {
+	check := func(t *testing.T, w *httptest.ResponseRecorder) {
+		t.Helper()
+		e := errorBody(t, w)
+		if w.Code != 502 || e["type"] != "server_error" || e["code"] != "server_error" || e["message"] != "Google did not answer. Try again." {
+			t.Fatalf("%d %v", w.Code, e)
+		}
+	}
+	t.Run("both 404", func(t *testing.T) {
+		f, br, a, b := twoAccounts(t)
+		f.script(a, httpErr(404, notFoundBody))
+		f.script(b, httpErr(404, notFoundBody))
+		check(t, post(br, reqBody(neon, "")))
+		if f.callsOf(a) != 1 || f.callsOf(b) != 1 {
+			t.Errorf("calls a=%d b=%d", f.callsOf(a), f.callsOf(b))
+		}
+	})
+	t.Run("three empty streams", func(t *testing.T) {
+		f, br, a := oneAccount(t)
+		f.script(a, sse(), sse(), sse())
+		check(t, post(br, reqBody(neon, "")))
+		if f.callsOf(a) != 3 {
+			t.Errorf("calls a=%d", f.callsOf(a))
+		}
+	})
+	t.Run("cooled plus 404", func(t *testing.T) {
+		f, br, a, b := twoAccounts(t)
+		br.report(mustPick(t, br, neon, nil), neon, quotaErr(40*time.Minute)) // a rests 40 min
+		f.script(b, httpErr(404, notFoundBody))
+		check(t, post(br, reqBody(neon, "")))
+		if f.callsOf(a) != 0 || f.callsOf(b) != 1 {
+			t.Errorf("calls a=%d b=%d", f.callsOf(a), f.callsOf(b))
+		}
+	})
+}

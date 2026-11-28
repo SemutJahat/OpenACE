@@ -152,12 +152,20 @@ type openItem struct {
 func (rr *responseRun) serve() {
 	tried := map[string]bool{}
 	attempts, switches := 0, 0
+	unanswered := false // an attempt failed without a real limit (classOther, classTransient)
 	for attempts < maxAttempts {
 		if switches > 0 && !rr.sleep(backoff(switches)) {
 			return
 		}
 		l, err := rr.b.pick(rr.ctx, rr.model, tried)
 		if err != nil {
+			var out *allOutError
+			if errors.As(err, &out) && unanswered {
+				// Our own attempts found no limit: let Codex retry rather
+				// than end the turn as out of quota.
+				rr.refuse(http.StatusBadGateway, "server_error", "server_error", "server_error", "Google did not answer. Try again.", 0)
+				return
+			}
 			rr.pickFailed(err)
 			return
 		}
@@ -180,6 +188,8 @@ func (rr *responseRun) serve() {
 				rr.refuse(http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "server_error",
 					"Google refused the request as invalid.", 0)
 				return
+			case classOther, classTransient:
+				unanswered = true
 			}
 			break
 		}
