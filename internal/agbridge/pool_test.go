@@ -718,6 +718,11 @@ func TestStartLoadsAccounts(t *testing.T) {
 	if len(got) != 2 || got[0].ID != a || got[1].ID != b {
 		t.Fatalf("accounts: %+v", got)
 	}
+	// The version refresh follows the first model refresh.
+	deadline := time.Now().Add(5 * time.Second)
+	for f.manifestCalls.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if f.manifestCalls.Load() != 1 {
 		t.Fatalf("version refresh at start: %d", f.manifestCalls.Load())
 	}
@@ -1037,5 +1042,71 @@ func TestImageKeySeparateFromText(t *testing.T) {
 		if until, ok := br.WaitUntil(k); !ok || !until.Equal(f.clock.now().Add(3*time.Hour)) {
 			t.Fatalf("%s: %v %v", k, until, ok)
 		}
+	}
+}
+
+// The first model read does not wait for a slow auto-updater manifest.
+func TestFirstRefreshBeforeManifest(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	t.Cleanup(slow.Close)
+	f.opts.manifestURL = slow.URL + "/manifest"
+	start := time.Now()
+	br := f.start(id)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("first refresh took %v", d)
+	}
+	if len(br.Models()) == 0 {
+		t.Fatal("no models after the first refresh")
+	}
+}
+
+// A failed model read is retried after 1 minute, doubling up to the normal
+// refresh interval, instead of waiting 30 minutes.
+func TestModelReadRetriedSooner(t *testing.T) {
+	b := &Bridge{}
+	for n, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 3: 4 * time.Minute,
+		5: 16 * time.Minute, 6: 30 * time.Minute, 64: 30 * time.Minute} {
+		if got := b.modelRetryDelay(n); got != want {
+			t.Errorf("delay(%d) = %v, want %v", n, got, want)
+		}
+	}
+
+	a := acctA()
+	a.models = "not json"
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	f.opts.modelRetryFirst = 40 * time.Millisecond
+	br := f.start(id)
+	if len(br.Models()) != 0 {
+		t.Fatalf("models known after a failed read: %v", br.Models())
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for f.modelCalls.Load() < 3 { // the first read and two retries
+		if time.Now().After(deadline) {
+			t.Fatalf("model read not retried: %d calls", f.modelCalls.Load())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.mu.Lock()
+	a.models = modelsJSON("gemini-4-neon-high")
+	f.mu.Unlock()
+	for len(br.Models()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("models still unknown")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	calls := f.modelCalls.Load()
+	time.Sleep(300 * time.Millisecond)
+	if n := f.modelCalls.Load(); n != calls {
+		t.Errorf("retried after a good read: %d calls, then %d", calls, n)
 	}
 }

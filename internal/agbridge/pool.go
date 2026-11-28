@@ -13,6 +13,7 @@ import (
 const (
 	tokenMargin       = 5 * time.Minute  // refresh an access token with less left
 	defaultRefresh    = 30 * time.Minute // models and quota
+	defaultModelRetry = time.Minute      // first retry of a failed model read
 	defaultVersion    = 24 * time.Hour   // User-Agent version
 	quotaDefaultRest  = time.Hour        // a quota error with no stated reset
 	bareLimitRest     = 2 * time.Minute
@@ -75,9 +76,11 @@ type acct struct {
 	needsSignIn bool
 	blocked     string // verification reason
 
-	models      []remoteModel
-	modelsKnown bool
-	groups      []quotaGroup
+	models       []remoteModel
+	modelsKnown  bool
+	modelFails   int       // model reads failed in a row
+	modelRetryAt time.Time // wall clock: when the loop retries a failed model read
+	groups       []quotaGroup
 	cool        map[string]cooldown // by model id as requested
 	aside       time.Time           // whole account (transient errors)
 	lastReread  time.Time           // last bare-limit quota re-read
@@ -450,6 +453,78 @@ func (b *Bridge) refreshEvery() time.Duration {
 	return defaultRefresh
 }
 
+// modelRetryDelay is the wait before retrying an account's model read after
+// n failures in a row: 1 minute, doubling, capped at the refresh interval.
+func (b *Bridge) modelRetryDelay(n int) time.Duration {
+	first := defaultModelRetry
+	if b.opts.modelRetryFirst > 0 {
+		first = b.opts.modelRetryFirst
+	}
+	limit := b.refreshEvery()
+	d := first
+	for i := 1; i < n && d < limit; i++ {
+		d *= 2
+	}
+	return min(d, limit)
+}
+
+// noteModelReadLocked records whether a's model read worked; a failure
+// schedules a retry and wakes the loop to plan it. Caller holds b.mu.
+func (b *Bridge) noteModelReadLocked(a *acct, ok bool) {
+	if ok {
+		a.modelFails, a.modelRetryAt = 0, time.Time{}
+		return
+	}
+	a.modelFails++
+	a.modelRetryAt = time.Now().Add(b.modelRetryDelay(a.modelFails))
+	select {
+	case b.retryWake <- struct{}{}:
+	default:
+	}
+}
+
+// refreshable is false for an account no refresh reaches (it needs sign-in or
+// its setup failed). Caller holds b.mu.
+func (a *acct) refreshable() bool { return !a.needsSignIn && !a.setupFailed() }
+
+// nextModelRetry is how long until the earliest planned model-read retry.
+func (b *Bridge) nextModelRetry() (time.Duration, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var at time.Time
+	for _, a := range b.accts {
+		if a.modelFails > 0 && a.refreshable() {
+			at = earlier(at, a.modelRetryAt)
+		}
+	}
+	if at.IsZero() {
+		return 0, false
+	}
+	return max(time.Until(at), 0), true
+}
+
+// retryModels refreshes every account whose model-read retry is due.
+func (b *Bridge) retryModels(ctx context.Context) {
+	b.mu.Lock()
+	now := time.Now()
+	var due []*acct
+	for _, a := range b.accts {
+		if a.modelFails > 0 && a.refreshable() && !a.modelRetryAt.After(now) {
+			due = append(due, a)
+		}
+	}
+	b.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, a := range due {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b.refreshAccount(ctx, a, false)
+		}()
+	}
+	wg.Wait()
+}
+
 func (b *Bridge) versionEvery() time.Duration {
 	if b.opts.versionEvery > 0 {
 		return b.opts.versionEvery
@@ -462,7 +537,7 @@ func (b *Bridge) versionEvery() time.Duration {
 // Google lists the models again. It reports whether either read worked.
 func (b *Bridge) refreshAccount(ctx context.Context, a *acct, unblock bool) bool {
 	b.mu.Lock()
-	skip := a.needsSignIn || a.setupFailed()
+	skip := !a.refreshable()
 	project := a.file.Project
 	b.mu.Unlock()
 	if skip {
@@ -470,6 +545,11 @@ func (b *Bridge) refreshAccount(ctx context.Context, a *acct, unblock bool) bool
 	}
 	tok, err := b.accessToken(ctx, a)
 	if err != nil {
+		b.mu.Lock()
+		if b.accts[a.id] == a && a.refreshable() && ctx.Err() == nil {
+			b.noteModelReadLocked(a, false)
+		}
+		b.mu.Unlock()
 		return false
 	}
 	models, merr := b.cloud.fetchModels(ctx, tok, project)
@@ -478,6 +558,9 @@ func (b *Bridge) refreshAccount(ctx context.Context, a *acct, unblock bool) bool
 	defer b.mu.Unlock()
 	if b.accts[a.id] != a {
 		return false
+	}
+	if merr == nil || ctx.Err() == nil {
+		b.noteModelReadLocked(a, merr == nil)
 	}
 	if merr == nil {
 		a.models, a.modelsKnown = models, true
@@ -515,7 +598,7 @@ func (b *Bridge) refreshAll(ctx context.Context, unblock bool) (tried, ok int) {
 	b.mu.Lock()
 	var list []*acct
 	for _, id := range b.orderedLocked() {
-		if a := b.accts[id]; !a.needsSignIn && !a.setupFailed() {
+		if a := b.accts[id]; a.refreshable() {
 			list = append(list, a)
 		}
 	}
@@ -537,25 +620,43 @@ func (b *Bridge) refreshAll(ctx context.Context, unblock bool) (tried, ok int) {
 	return len(list), ok
 }
 
-// loop refreshes the User-Agent version and every account's models and quota
-// at start, then on their intervals, until the bridge closes.
+// loop refreshes every account's models and quota and then the User-Agent
+// version at start (the models first: the manifest may be slow), then on
+// their intervals, until the bridge closes. A failed model read is retried
+// sooner, as modelRetryDelay plans.
 func (b *Bridge) loop() {
 	defer close(b.loopDone)
-	b.cloud.refreshVersion(b.ctx)
 	b.refreshAll(b.ctx, false)
 	close(b.firstRefresh)
+	b.cloud.refreshVersion(b.ctx)
 	models := time.NewTicker(b.refreshEvery())
 	defer models.Stop()
 	version := time.NewTicker(b.versionEvery())
 	defer version.Stop()
+	retry := time.NewTimer(0)
+	defer retry.Stop()
+	plan := func() {
+		if d, ok := b.nextModelRetry(); ok {
+			retry.Reset(d)
+		} else {
+			retry.Stop()
+		}
+	}
+	plan()
 	for {
 		select {
 		case <-b.ctx.Done():
 			return
 		case <-models.C:
 			b.refreshAll(b.ctx, false)
+			plan()
 		case <-version.C:
 			b.cloud.refreshVersion(b.ctx)
+		case <-b.retryWake:
+			plan()
+		case <-retry.C:
+			b.retryModels(b.ctx)
+			plan()
 		}
 	}
 }

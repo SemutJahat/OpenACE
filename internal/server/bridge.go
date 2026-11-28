@@ -566,12 +566,16 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 	if p.Model == "" {
 		return nil, nil, errors.New("Pick a model for this profile.")
 	}
-	models := b.Models()
-	i := slices.IndexFunc(models, func(m agbridge.Model) bool { return m.ID == p.Model })
-	if i < 0 {
-		return nil, nil, errors.New("No Google account can use " + p.Model + ". Pick another model or add an account that has it.")
+	// With no model list known yet (Google has not answered a model read),
+	// the bridge decides per request; launch with the default window.
+	window := 0
+	if models := b.Models(); len(models) > 0 {
+		i := slices.IndexFunc(models, func(m agbridge.Model) bool { return m.ID == p.Model })
+		if i < 0 {
+			return nil, nil, errors.New("No Google account can use " + p.Model + ". Pick another model or add an account that has it.")
+		}
+		window = models[i].ContextWindow
 	}
-	window := models[i].ContextWindow
 	if window <= 0 {
 		window = bridgeDefaultContext
 	}

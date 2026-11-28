@@ -540,6 +540,31 @@ func TestResponsesUnknownModel400(t *testing.T) {
 	}
 }
 
+// unknownList is one account whose model list could not be read.
+func unknownList(t *testing.T) (*agFixture, *Bridge, *fakeAccount) {
+	f := newAgFixture(t, acctA())
+	a := f.accts["rt-a"]
+	a.models = "not json"
+	f.opts.modelRetryFirst = time.Hour
+	br := f.start(f.seed(a, "free-tier"))
+	if len(br.Models()) != 0 {
+		t.Fatalf("models known: %v", br.Models())
+	}
+	return f, br, a
+}
+
+// While an account's model list is unknown, pick decides (as WaitUntil
+// assumes): the request is not refused as model_not_found.
+func TestResponsesUnknownModelListStillServes(t *testing.T) {
+	f, br, a := unknownList(t)
+	f.script(a, sse(finishFrame(`{"text":"ok"}`, "STOP")))
+	w := post(br, reqBody(neon, ""))
+	evs := parseSSE(t, w.Body.String())
+	if w.Code != 200 || len(find(evs, "response.completed")) != 1 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestResponsesEmptyInput400(t *testing.T) {
 	_, br, _ := oneAccount(t)
 	for _, body := range []string{`{"model":"gemini-4-neon","input":[]}`, `{"model":"gemini-4-neon"}`, `not json`} {

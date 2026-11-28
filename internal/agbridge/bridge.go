@@ -44,8 +44,9 @@ type Options struct {
 	loginTimeout time.Duration      // sign-in limit; zero means 5 minutes
 
 	now          func() time.Time // clock for cooldowns, quota windows and token expiry
-	refreshEvery time.Duration    // model and quota refresh; zero means 30 minutes
-	versionEvery time.Duration    // User-Agent version refresh; zero means 24 hours
+	refreshEvery    time.Duration    // model and quota refresh; zero means 30 minutes
+	modelRetryFirst time.Duration    // first retry of a failed model read, doubling; zero means 1 minute
+	versionEvery    time.Duration    // User-Agent version refresh; zero means 24 hours
 
 	inProgressEvery time.Duration // response.in_progress while waiting for Google; zero means 60 s
 	firstChunkLimit time.Duration // wait for Google's first meaningful chunk; zero means 200 s
@@ -104,6 +105,7 @@ type Bridge struct {
 
 	loopDone     chan struct{}  // closed when the background loop has stopped
 	firstRefresh chan struct{}  // closed after the refresh at start
+	retryWake    chan struct{}  // a model read failed: the loop plans its retry
 	rereads      sync.WaitGroup // bare-limit quota re-reads in flight (tests wait on it)
 	closed       bool           // set by Close under mu; no owned goroutine starts after it
 	owned        sync.WaitGroup // token refreshes and quota re-reads; Close waits for them
@@ -134,7 +136,7 @@ func Start(ctx context.Context, o Options) (*Bridge, error) {
 	b := &Bridge{
 		opts: o, key: hex.EncodeToString(raw), cloud: newCloudClient(o),
 		accts: map[string]*acct{}, gens: map[string]uint64{}, order: append([]string(nil), o.Order...),
-		loopDone: make(chan struct{}), firstRefresh: make(chan struct{}),
+		loopDone: make(chan struct{}), firstRefresh: make(chan struct{}), retryWake: make(chan struct{}, 1),
 	}
 	if err := b.loadPool(); err != nil {
 		return nil, err

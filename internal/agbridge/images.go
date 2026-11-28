@@ -80,7 +80,7 @@ func (b *Bridge) handleImages(w http.ResponseWriter, r *http.Request) {
 		model = DefaultImageModel
 	}
 	// Models() hides image-only models, so they pass by name.
-	if !b.offers(model) && !imageOnly(model) && model != DefaultImageModel {
+	if !b.mayOffer(model) && !imageOnly(model) && model != DefaultImageModel {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "model_not_found", "No Google account can use "+model+".", 0)
 		return
 	}

@@ -60,6 +60,23 @@ func (b *Bridge) offers(model string) bool {
 	return false
 }
 
+// mayOffer is offers, or true while a usable account's model list is not
+// known yet: pick then decides, as it treats such an account as one that may
+// serve the model.
+func (b *Bridge) mayOffer(model string) bool {
+	if b.offers(model) {
+		return true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, a := range b.accts {
+		if a.usable() && !a.modelsKnown {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *Bridge) inProgressEvery() time.Duration {
 	if b.opts.inProgressEvery > 0 {
 		return b.opts.inProgressEvery
@@ -102,7 +119,7 @@ func (b *Bridge) handleResponses(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "The request has no input.", 0)
 		return
 	}
-	if !b.offers(req.Model) {
+	if !b.mayOffer(req.Model) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "model_not_found", "No Google account can use "+req.Model+".", 0)
 		return
 	}

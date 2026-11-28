@@ -922,7 +922,26 @@ func TestLaunchForBridgeErrors(t *testing.T) {
 	check(e.srv, prof, "Add a Google account on the Agents page first.")
 	f.accounts = []agbridge.Account{alice()}
 	check(e.srv, store.AgentProfile{AgentID: "gemini-bridge"}, "Pick a model for this profile.")
+	f.models = []agbridge.Model{{ID: "gemini-3-flash"}}
 	check(e.srv, prof, "No Google account can use gemini-3-pro. Pick another model or add an account that has it.")
+}
+
+// While no model list is known yet (Google did not answer the first read),
+// the bridge decides per request, so the launch goes ahead with the default
+// context window.
+func TestLaunchForBridgeModelsUnknown(t *testing.T) {
+	fakeCodex(t)
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}}
+	e := bridgeEnv(t, f)
+	e.srv.SetAddr("127.0.0.1:7878")
+	l, err := e.srv.launchFor(store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}, "halo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(l.Argv, "\x00")
+	if !strings.Contains(argv, `model="gemini-3-pro"`) || !strings.Contains(argv, "-c\x00model_context_window=1000000\x00") {
+		t.Fatalf("argv %q", l.Argv)
+	}
 }
 
 func TestLaunchForBridgeArgv(t *testing.T) {

@@ -196,6 +196,15 @@ func TestImagesAllCandidates(t *testing.T) {
 	}
 }
 
+func TestImagesUnknownModelListStillServes(t *testing.T) {
+	f, br, a := unknownList(t)
+	f.script(a, sse(imageFrame("QUJD")))
+	w := postImages(br, `{"prompt":"cat","model":"gemini-3-pro"}`)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestImagesStallRotates(t *testing.T) {
 	f, br, a, b := twoAccountsWith(t, shortLimits)
 	f.script(a, stalled())
