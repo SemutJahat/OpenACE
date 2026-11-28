@@ -521,7 +521,7 @@ func (s *Server) refreshBridge(w http.ResponseWriter, r *http.Request) {
 // fit for the user.
 func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err error) {
 	b := s.cfg.Bridge
-	if b == nil {
+	if b == nil || s.bridgeBase() == "" {
 		return nil, nil, errors.New(errBridgeOff)
 	}
 	if len(b.Accounts()) == 0 {

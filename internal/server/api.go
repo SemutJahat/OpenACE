@@ -285,8 +285,11 @@ func (s *Server) launchFor(p store.AgentProfile, prompt string) (agent.Launch, e
 		if extra, env, err = s.bridgeLaunch(p); err != nil {
 			return agent.Launch{}, err
 		}
-	} else if s.cfg.LaunchOverride != nil {
-		return s.cfg.LaunchOverride(p, prompt), nil
+	}
+	if s.cfg.LaunchOverride != nil {
+		l := s.cfg.LaunchOverride(p, prompt)
+		l.Env = append(l.Env[:len(l.Env):len(l.Env)], env...)
+		return l, nil
 	}
 	launch := agent.BuildLaunch(preset, p.Model, p.Effort, prompt, extra)
 	launch.Env = append(launch.Env, env...)

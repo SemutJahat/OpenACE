@@ -769,3 +769,34 @@ func TestListAgentsBridgeNote(t *testing.T) {
 		t.Fatalf("%v", n)
 	}
 }
+
+func TestLaunchForBridgeUnsetAddr(t *testing.T) {
+	fakeCodex(t)
+	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	e := bridgeEnv(t, f) // SetAddr not called
+	_, err := e.srv.launchFor(store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}, "halo")
+	if err == nil || err.Error() != "The Gemini bridge is not running." {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLaunchForBridgeOverride(t *testing.T) {
+	override := func(store.AgentProfile, string) agent.Launch {
+		return agent.Launch{Argv: []string{"fake-agent"}, Env: []string{"A=1"}}
+	}
+	prof := store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}
+	e := newEnvWith(t, func(c *Config) { c.LaunchOverride = override })
+	if _, err := e.srv.launchFor(prof, "halo"); err == nil || err.Error() != "The Gemini bridge is not running." {
+		t.Fatalf("got %v", err)
+	}
+	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	e = newEnvWith(t, func(c *Config) { c.LaunchOverride = override; c.Bridge = f })
+	e.srv.SetAddr("127.0.0.1:7878")
+	l, err := e.srv.launchFor(prof, "halo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(l.Argv, []string{"fake-agent"}) || !slices.Contains(l.Env, "A=1") || !slices.Contains(l.Env, "OPENACE_BRIDGE_KEY=test-bridge-key") {
+		t.Fatalf("got %+v", l)
+	}
+}
