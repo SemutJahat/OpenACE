@@ -88,7 +88,7 @@ func TestStartCreatesHome(t *testing.T) {
 	b := startTest(t)
 	for _, d := range []string{b.opts.Home, filepath.Join(b.opts.Home, "accounts")} {
 		st, err := os.Stat(d)
-		if err != nil || !st.IsDir() || st.Mode().Perm() != 0o700 {
+		if err != nil || !st.IsDir() || !permOK(st.Mode(), 0o700) {
 			t.Fatalf("%s: %v %v", d, st, err)
 		}
 	}

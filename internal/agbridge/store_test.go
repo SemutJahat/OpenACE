@@ -21,7 +21,7 @@ func TestAccountFileSealedRoundTrip(t *testing.T) {
 	}
 	p := filepath.Join(b.opts.Home, "accounts", id+".json")
 	st, err := os.Stat(p)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || !permOK(st.Mode(), 0o600) {
 		t.Fatalf("stat: %v %v", st, err)
 	}
 	raw, _ := os.ReadFile(p)
