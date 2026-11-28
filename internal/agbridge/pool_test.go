@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -59,6 +60,21 @@ type poolFixture struct {
 	tokenDelay  time.Duration
 
 	tokenCalls, modelCalls, quotaCalls, manifestCalls atomic.Int64
+	block                                             atomic.Bool // token and quota calls hang until the client gives up
+}
+
+// hang holds a call while block is set, until the client cancels it.
+func (f *poolFixture) hang(r *http.Request) bool {
+	if !f.block.Load() {
+		return false
+	}
+	// The server notices the client hanging up only once the body is read.
+	io.Copy(io.Discard, r.Body)
+	select {
+	case <-r.Context().Done():
+	case <-time.After(5 * time.Second):
+	}
+	return true
 }
 
 func newPoolFixture(t *testing.T, accts ...*fakeAccount) *poolFixture {
@@ -100,6 +116,9 @@ func (f *poolFixture) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(404)
 	case "/token":
 		f.tokenCalls.Add(1)
+		if f.hang(r) {
+			return
+		}
 		r.ParseForm()
 		f.mu.Lock()
 		status, body, delay := f.tokenStatus, f.tokenBody, f.tokenDelay
@@ -129,6 +148,9 @@ func (f *poolFixture) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 	case "/v1internal:retrieveUserQuotaSummary":
 		f.quotaCalls.Add(1)
+		if f.hang(r) {
+			return
+		}
 		a := f.byAccess(r)
 		if a == nil {
 			w.WriteHeader(401)
@@ -717,11 +739,34 @@ func TestLastUsedOnSuccess(t *testing.T) {
 	}
 }
 
+// countingRT counts the bridge's outgoing HTTP calls on the client side. The
+// fake server's own counters can rise after Close for a request that was sent
+// before it (the client gives up on cancel, the handler runs later), so
+// "nothing after Close" is checked here. linger keeps a call counted as in
+// flight a little after it returns, so a goroutine Close did not wait for is
+// seen.
+type countingRT struct {
+	started, inflight atomic.Int64
+	linger            time.Duration
+}
+
+func (c *countingRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.started.Add(1)
+	c.inflight.Add(1)
+	defer func() {
+		time.Sleep(c.linger)
+		c.inflight.Add(-1)
+	}()
+	return http.DefaultTransport.RoundTrip(r)
+}
+
 func TestCloseStopsBackground(t *testing.T) {
 	f := newPoolFixture(t, acctA())
 	f.seed(f.accts["rt-a"], "free-tier")
 	f.opts.refreshEvery = 5 * time.Millisecond
 	f.opts.versionEvery = 5 * time.Millisecond
+	rt := &countingRT{linger: 10 * time.Millisecond}
+	f.opts.httpClient = &http.Client{Transport: rt}
 	br := f.start()
 	deadline := time.Now().Add(5 * time.Second)
 	for f.modelCalls.Load() < 3 || f.manifestCalls.Load() < 3 {
@@ -736,12 +781,64 @@ func TestCloseStopsBackground(t *testing.T) {
 	default:
 		t.Fatal("Close returned before the loop stopped")
 	}
-	m, v := f.modelCalls.Load(), f.manifestCalls.Load()
+	if n := rt.inflight.Load(); n != 0 {
+		t.Fatalf("%d calls still in flight after Close", n)
+	}
+	n := rt.started.Load()
 	time.Sleep(50 * time.Millisecond)
-	if f.modelCalls.Load() != m || f.manifestCalls.Load() != v {
+	if rt.started.Load() != n {
 		t.Fatal("background work after Close")
 	}
 	br.Close()
+}
+
+func TestCloseWaitsForOwnedWork(t *testing.T) {
+	f := newPoolFixture(t, acctA())
+	f.seed(f.accts["rt-a"], "free-tier")
+	rt := &countingRT{linger: 20 * time.Millisecond}
+	f.opts.httpClient = &http.Client{Transport: rt}
+	br := f.start()
+	l := mustPick(t, br, "gemini-4-neon", nil)
+	base := rt.started.Load()
+	f.block.Store(true) // token and quota calls now hang until the client gives up
+
+	// A token refresh flight (the token has 1 minute left) and a bare-limit
+	// quota re-read, both hanging when Close is called.
+	f.clock.advance(59 * time.Minute)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	picked := make(chan error, 1)
+	go func() {
+		_, err := br.pick(ctx, "claude-sonnet-4-6", nil) // not the model the report below cools
+		picked <- err
+	}()
+	br.report(l, "gemini-4-neon", bareErr())
+	deadline := time.Now().Add(5 * time.Second)
+	for rt.started.Load() < base+2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("calls did not start: %d", rt.started.Load()-base)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	br.Close()
+	if n := rt.inflight.Load(); n != 0 {
+		t.Fatalf("Close returned with %d owned calls in flight", n)
+	}
+	cancel()
+	<-picked
+
+	// After Close nothing new starts: a fresh flight or re-read is refused.
+	n := rt.started.Load()
+	f.clock.advance(2 * time.Minute)
+	if _, err := br.accessToken(context.Background(), br.accts[l.id]); !errors.Is(err, errClosed) {
+		t.Fatalf("token after Close: %v", err)
+	}
+	br.report(l, "gemini-4-neon", bareErr())
+	br.rereads.Wait()
+	time.Sleep(20 * time.Millisecond)
+	if rt.started.Load() != n {
+		t.Fatal("a call started after Close")
+	}
 }
 
 func TestRefreshKeepsOldValuesOnFailure(t *testing.T) {

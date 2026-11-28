@@ -99,7 +99,9 @@ type Bridge struct {
 
 	loopDone     chan struct{}  // closed when the background loop has stopped
 	firstRefresh chan struct{}  // closed after the refresh at start
-	rereads      sync.WaitGroup // bare-limit quota re-reads in flight
+	rereads      sync.WaitGroup // bare-limit quota re-reads in flight (tests wait on it)
+	closed       bool           // set by Close under mu; no owned goroutine starts after it
+	owned        sync.WaitGroup // token refreshes and quota re-reads; Close waits for them
 }
 
 // Start creates Home and its accounts folder, loads the accounts and returns
@@ -140,13 +142,35 @@ func Start(ctx context.Context, o Options) (*Bridge, error) {
 // Key is the bearer key for Handler. It is never logged.
 func (b *Bridge) Key() string { return b.key }
 
-// Close stops background work and waits for the background loop to end. It
-// is safe to call twice.
+// Close stops background work and waits for every goroutine the bridge owns
+// (the loop, token refreshes, quota re-reads), so none calls Google after
+// Close returns. It is safe to call twice.
 func (b *Bridge) Close() {
 	b.closeOnce.Do(func() {
+		b.mu.Lock()
+		b.closed = true // after this no goroutine is added to owned
+		b.mu.Unlock()
 		b.cancel()
 		<-b.loopDone
+		b.owned.Wait()
 	})
+}
+
+// errClosed is returned for work asked of a closed bridge.
+var errClosed = errors.New("agbridge: bridge closed")
+
+// goOwnedLocked starts f as a goroutine Close waits for. It returns false,
+// starting nothing, once the bridge is closed. Caller holds b.mu.
+func (b *Bridge) goOwnedLocked(f func()) bool {
+	if b.closed {
+		return false
+	}
+	b.owned.Add(1)
+	go func() {
+		defer b.owned.Done()
+		f()
+	}()
+	return true
 }
 
 // Handler serves /bridge/v1/... after checking the bridge key.

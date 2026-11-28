@@ -283,8 +283,12 @@ func (b *Bridge) accessToken(ctx context.Context, a *acct) (string, error) {
 	f := a.flight
 	if f == nil {
 		f = &tokenFlight{done: make(chan struct{})}
+		refresh := a.file.RefreshToken
+		if !b.goOwnedLocked(func() { b.runRefresh(a, f, refresh) }) {
+			b.mu.Unlock()
+			return "", errClosed
+		}
 		a.flight = f
-		go b.runRefresh(a, f, a.file.RefreshToken)
 	}
 	b.mu.Unlock()
 	select {
@@ -401,9 +405,12 @@ func (b *Bridge) report(l lease, key string, err error) {
 		// 0%, its window keeps the account out for longer.
 		a.cool[key] = cooldown{until: now.Add(bareLimitRest)}
 		if now.Sub(a.lastReread) >= bareRereadEvery {
-			a.lastReread = now
 			b.rereads.Add(1)
-			go b.rereadQuota(a, l.token, l.project)
+			if b.goOwnedLocked(func() { b.rereadQuota(a, l.token, l.project) }) {
+				a.lastReread = now
+			} else {
+				b.rereads.Done()
+			}
 		}
 	case classCapacity:
 		a.cool[key] = cooldown{until: now.Add(capacityRest)}
