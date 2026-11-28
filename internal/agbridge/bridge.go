@@ -23,11 +23,18 @@ type Sealer interface {
 	Open([]byte) ([]byte, error)
 }
 
-// Options configures Start. Later tasks add unexported test hooks here.
+// Options configures Start. The unexported fields are test hooks; zero
+// values mean production.
 type Options struct {
 	Home   string   // bridge folder, created with mode 0700
 	Sealer Sealer   // seals account files; required
 	Order  []string // account ids in the user's preferred order
+
+	cloudBase    string        // Cloud Code production host
+	cloudSandbox string        // Cloud Code sandbox host (empty with a custom cloudBase disables failover)
+	manifestURL  string        // auto-updater manifest
+	httpClient   *http.Client  // client for Cloud Code and the manifest
+	pollEvery    time.Duration // onboarding poll interval
 }
 
 // Account statuses.
@@ -69,6 +76,7 @@ type Bridge struct {
 	cancel    context.CancelFunc
 	closeOnce sync.Once
 	storeMu   sync.Mutex
+	cloud     *cloudClient
 }
 
 // Start creates Home and its accounts folder and returns a bridge with a
@@ -94,7 +102,7 @@ func Start(ctx context.Context, o Options) (*Bridge, error) {
 		return nil, errors.New("agbridge: key")
 	}
 	_, cancel := context.WithCancel(ctx)
-	return &Bridge{opts: o, key: hex.EncodeToString(raw), cancel: cancel}, nil
+	return &Bridge{opts: o, key: hex.EncodeToString(raw), cancel: cancel, cloud: newCloudClient(o)}, nil
 }
 
 // Key is the bearer key for Handler. It is never logged.
