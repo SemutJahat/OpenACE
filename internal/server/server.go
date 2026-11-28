@@ -105,6 +105,9 @@ type Config struct {
 	// Desktop is set by the desktop app; nil (serve mode) turns the
 	// onboarding off and answers the home routes 404.
 	Desktop Desktop
+	// Bridge is the in-process Gemini bridge, served at /bridge/; nil makes
+	// the bridge routes answer 503 "The Gemini bridge is not running.".
+	Bridge Bridge
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -206,6 +209,10 @@ type Server struct {
 	// janitorDone is closed once the loop deleting expired uploads has
 	// stopped; nil without UploadsRoot.
 	janitorDone chan struct{}
+
+	// addrMu guards addr, the HTTP listener's host:port (see SetAddr).
+	addrMu sync.Mutex
+	addr   string
 }
 
 // procWaitLimit bounds how long Close waits for renders and setups to kill

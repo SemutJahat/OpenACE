@@ -49,8 +49,11 @@ var (
 	// ErrOtherAccount means ImportFor got a sign-in for a different Google
 	// account; the error text names that account's email.
 	ErrOtherAccount = errors.New("that sign-in is for another Google account")
-	// errLoginBusy means a Login is already waiting for the user.
-	errLoginBusy = errors.New("a Google sign-in window is already open")
+	// ErrLoginBusy means a Login is already waiting for the user.
+	ErrLoginBusy = errors.New("a Google sign-in window is already open")
+	// ErrUnknownAccount means no loaded account has the id given to Delete
+	// or ImportFor.
+	ErrUnknownAccount = server.ErrAccountNotFound
 )
 
 // Browser login hooks; tests replace them so no browser is launched.
@@ -285,7 +288,7 @@ func (b *Bridge) Login(ctx context.Context) (string, error) {
 		return "", ErrNoBrowser
 	}
 	if !b.loginBusy.CompareAndSwap(false, true) {
-		return "", errLoginBusy
+		return "", ErrLoginBusy
 	}
 	defer b.loginBusy.Store(false)
 	lctx, cancel := context.WithTimeout(ctx, loginTimeout)
@@ -318,7 +321,7 @@ func (b *Bridge) ImportFor(ctx context.Context, id, cookieHeader string) (Accoun
 		}
 	}
 	if !known {
-		return Account{}, fmt.Errorf("account %q not found", id)
+		return Account{}, fmt.Errorf("account %q: %w", id, ErrUnknownAccount)
 	}
 	return b.importAccount(ctx, cookieHeader, func(email, gotID string) error {
 		if gotID == id {

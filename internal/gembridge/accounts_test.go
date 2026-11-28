@@ -550,8 +550,8 @@ func TestDeleteRemovesFile(t *testing.T) {
 	if ids := accountIDs(b); !reflect.DeepEqual(ids, []string{"bob"}) {
 		t.Fatalf("accounts %v", ids)
 	}
-	if err := b.Delete("alice"); err == nil {
-		t.Fatal("second delete succeeded")
+	if err := b.Delete("alice"); !errors.Is(err, ErrUnknownAccount) {
+		t.Fatalf("second delete: %v", err)
 	}
 }
 
@@ -574,8 +574,8 @@ func TestImportForOtherAccount(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Join(b.opts.Home, "accounts")); len(entries) != 1 {
 		t.Fatalf("accounts dir has %d entries", len(entries))
 	}
-	if _, err := b.ImportFor(context.Background(), "nobody", hdr("alice", "x")); err == nil {
-		t.Fatal("import for unknown id succeeded")
+	if _, err := b.ImportFor(context.Background(), "nobody", hdr("alice", "x")); !errors.Is(err, ErrUnknownAccount) {
+		t.Fatalf("import for unknown id: %v", err)
 	}
 }
 

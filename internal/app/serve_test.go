@@ -110,6 +110,48 @@ func TestStartUsesGivenListener(t *testing.T) {
 	}
 }
 
+// TestStartServesBridge: the Gemini bridge runs in <home>/gemini-bridge and
+// answers on the given listener, behind its key.
+func TestStartServesBridge(t *testing.T) {
+	dir := shortHome(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Start(context.Background(), Options{Listener: ln})
+	if err != nil {
+		ln.Close()
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if r.bridge == nil {
+		t.Fatal("bridge not started")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "gemini-bridge")); err != nil || !fi.IsDir() {
+		t.Fatalf("bridge home: %v", err)
+	}
+	resp, err := http.Get(r.URL() + "bridge/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Read to the end, so the next request reuses this connection rather
+	// than leaving a new, unused one that Shutdown waits 5 s for.
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET bridge/v1/models without key: %d, want 401", resp.StatusCode)
+	}
+	resp, err = http.Get(r.URL() + "api/bridge/accounts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "[]" {
+		t.Fatalf("GET api/bridge/accounts: %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestStartLinksCommand(t *testing.T) {
 	needsUnix(t)
 	dir := shortHome(t)
