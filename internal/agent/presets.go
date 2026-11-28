@@ -63,6 +63,17 @@ var Presets = []Preset{
 		Homepage:  "https://antigravity.google/docs/cli/",
 	},
 	{
+		// Codex pointed at the embedded Antigravity bridge: its own login is
+		// not used, and the bridge has no reasoning-effort setting. The id
+		// stays gemini-bridge, which stored profiles and engines use.
+		ID: "gemini-bridge", Name: "Antigravity (bridge)", Command: "codex",
+		SkipPermissions: []string{"--dangerously-bypass-approvals-and-sandbox"},
+		ModelFlag:       []string{"-c", `model="%s"`},
+		Install:         "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+		InstallWindows:  "npm install -g @openai/codex",
+		Homepage:        "https://github.com/openai/codex",
+	},
+	{
 		ID: "opencode", Name: "OpenCode", Command: "opencode",
 		PromptFlag:      []string{"--prompt"},
 		SkipPermissions: []string{"--auto"},

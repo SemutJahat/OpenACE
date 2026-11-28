@@ -253,6 +253,10 @@ INSERT INTO credential_accounts (id, provider, label, value, position, created_a
 	SELECT lower(hex(randomblob(8))), provider, 'Default', value, 0, updated_at, updated_at
 	FROM credentials WHERE provider IN ('gemini', 'openai');
 DELETE FROM credentials WHERE provider IN ('gemini', 'openai');`,
+	// Labels and order for the Google accounts of the Gemini bridge.
+	`CREATE TABLE bridge_accounts (id TEXT PRIMARY KEY, label TEXT NOT NULL, position INTEGER NOT NULL);`,
+	// A task can wait until a time (for Google quota) before it runs.
+	`ALTER TABLE tasks ADD COLUMN wait_until TEXT;`,
 }
 
 type Store struct {

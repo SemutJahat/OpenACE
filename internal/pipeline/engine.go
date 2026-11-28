@@ -27,6 +27,10 @@ const (
 	StatusNeedsYou = "needs_you"
 	StatusDone     = "done"
 	StatusFailed   = "failed"
+	// StatusWaitingQuota is a task on a Gemini (bridge) profile waiting for
+	// a Google account's quota to come back: it holds no session nor a
+	// parallel slot, and resumes by itself at WaitUntil plus a minute.
+	StatusWaitingQuota = "waiting_quota"
 )
 
 // Production statuses.
@@ -49,7 +53,16 @@ const (
 	noteAwaitApproval    = "waiting for the owner's final approval"
 	noteAwaitRevision    = "Reviewer asked for a revision, waiting for the owner's decision"
 	noteApproved         = "approved by the owner"
+	noteQuotaWait        = "waiting for Google quota"
+	// noteGoogleAccounts prefixes the bridge's reason on a turn that ended
+	// while no Google account could be used.
+	noteGoogleAccounts = "Google accounts: "
 )
+
+// resumeNoteQuota is the retry note of a task resumed after waiting for
+// Google quota.
+const resumeNoteQuota = "Your previous turn was cut off because every Google account ran out of quota. " +
+	"Continue from the files already written in this production folder; do not start over."
 
 // MaxAnswerBytes is the longest answer the owner may type into a session.
 const MaxAnswerBytes = 8 << 10
@@ -59,6 +72,17 @@ const (
 	// turnDoneGrace is how long a running task's session may sit in "done"
 	// without a report before the task needs the owner.
 	turnDoneGrace = 30 * time.Second
+	// quotaResumeAfter is how long after the quota reset a waiting task
+	// resumes.
+	quotaResumeAfter = time.Minute
+	// quotaStall is how long QuotaWait may hold, without a break, for a
+	// running task before its turn counts as ended: on a 429 Codex keeps
+	// "working", and no turn can progress while every account is resting,
+	// whatever its terminal shows.
+	quotaStall = 2 * time.Minute
+	// quotaUnknownWait is how long a task waits when the bridge gives no
+	// usable reset time (zero, or already past).
+	quotaUnknownWait = 5 * time.Minute
 )
 
 // Errors returned by the engine. An unknown task ID returns store.ErrNotFound.
@@ -79,7 +103,7 @@ var outcomeLabels = map[string]string{"done": "Done", "partly": "Partly done", "
 
 // statusLabels are the task statuses as the owner reads them in the history.
 var statusLabels = map[string]string{StatusBacklog: "Backlog", StatusQueued: "Queued", StatusRunning: "In progress",
-	StatusNeedsYou: "Needs you", StatusDone: "Done", StatusFailed: "Failed"}
+	StatusNeedsYou: "Needs you", StatusDone: "Done", StatusFailed: "Failed", StatusWaitingQuota: "Waiting for quota"}
 
 // productionSubdirs are created in every production folder.
 var productionSubdirs = []string{"assets", "source", "research", "script", "design", "audio", "remotion", "renders", "export"}
@@ -116,11 +140,24 @@ type Engine struct {
 	// (reports, questions, tasks needing attention, reviews, production
 	// done). It is called with the mutex held and must not call the Engine;
 	// nil means none.
-	OnNotice    func(productionID, text string)
+	OnNotice func(productionID, text string)
+	// QuotaWait says whether task t must wait for Google quota, and until
+	// when: its profile runs on the Gemini bridge and every Google account
+	// that supports its model is resting. Called with the mutex held; it
+	// must not call the Engine. nil means tasks never wait.
+	QuotaWait func(t store.Task) (until time.Time, ok bool)
+	// QuotaNote is what to add to the note of task t whose turn ended
+	// without a report while no Google account can be used (every one needs
+	// a sign-in or is blocked); "" adds nothing. Called with the mutex held;
+	// nil adds nothing.
+	QuotaNote   func(t store.Task) string
 	mu          sync.Mutex
 	doneSince   map[string]time.Time // session ID -> when its turn ended (done, or idle after working)
 	seenWorking map[string]bool      // sessions seen "working"; only then does idle mean turn ended
 	toolCalls   map[string]int       // session ID -> tool calls (tts, image...) in progress
+	// quotaSince is, per running task ID, the first Tick since which
+	// QuotaWait has held without a break (see stalledForQuota).
+	quotaSince map[string]time.Time
 }
 
 // NewProduction is the input of Engine.NewProduction.
@@ -145,6 +182,26 @@ func (e *Engine) now() time.Time {
 		return e.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+func (e *Engine) quotaWait(t store.Task) (time.Time, bool) {
+	if e.QuotaWait == nil {
+		return time.Time{}, false
+	}
+	return e.QuotaWait(t)
+}
+
+// waitQuota puts t in waiting_quota until until, or for quotaUnknownWait
+// when until is zero or not after now (a reset the bridge could not read
+// would otherwise resume and wait again at every Tick). Its session, if
+// any, must already be stopped; its ID stays so the log can still be shown.
+func (e *Engine) waitQuota(ctx context.Context, t store.Task, until time.Time) error {
+	if now := e.now(); !until.After(now) {
+		until = now.Add(quotaUnknownWait)
+	}
+	until = until.UTC()
+	t.Status, t.Note, t.Question, t.WaitUntil = StatusWaitingQuota, noteQuotaWait, "", &until
+	return e.save(ctx, t, "status", "Waiting for Google quota until "+until.Format(time.RFC3339))
 }
 
 func (e *Engine) maxParallel() int {
@@ -445,6 +502,13 @@ func (e *Engine) depsDone(ctx context.Context, t store.Task) (bool, error) {
 // needs the owner, with the error in its note, or stays queued when the
 // Starter is unavailable.
 func (e *Engine) start(ctx context.Context, t store.Task) (bool, error) {
+	// No session that can only fail: the task waits for the quota instead,
+	// without a session (an empty SessionID marks that this attempt never
+	// had one).
+	if until, ok := e.quotaWait(t); ok {
+		t.SessionID = ""
+		return false, e.waitQuota(ctx, t, until)
+	}
 	sid, err := e.launch(ctx, t)
 	if errors.Is(err, ErrUnavailable) {
 		return false, nil
@@ -458,7 +522,7 @@ func (e *Engine) start(ctx context.Context, t store.Task) (bool, error) {
 		return false, nil
 	}
 	now := e.now()
-	t.Status, t.SessionID, t.StartedAt, t.EndedAt = StatusRunning, sid, &now, nil
+	t.Status, t.SessionID, t.StartedAt, t.EndedAt, t.WaitUntil = StatusRunning, sid, &now, nil, nil
 	e.clearDone(sid)
 	return true, e.save(ctx, t, "status", statusText(StatusRunning, ""))
 }
@@ -1147,7 +1211,10 @@ func (e *Engine) SessionChanged(ctx context.Context, sessionID, state string, ex
 }
 
 // Tick is called periodically: running tasks whose session finished its turn
-// more than 30 seconds ago without a report need the owner. Then it schedules.
+// more than 30 seconds ago without a report need the owner, or wait for
+// Google quota when every Google account their model needs is resting; so
+// does a running task for which QuotaWait has held for quotaStall. Waiting
+// tasks whose time came resume. Then it schedules.
 func (e *Engine) Tick(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1164,13 +1231,127 @@ func (e *Engine) Tick(ctx context.Context) error {
 		if !ok || t.Status != StatusRunning {
 			continue
 		}
+		if until, ok := e.quotaWait(t); ok {
+			if err := e.stopForQuota(ctx, t, until); err != nil {
+				return err
+			}
+			continue
+		}
 		t.Status, t.Note = StatusNeedsYou, noteTurnDone
+		if e.QuotaNote != nil {
+			if why := e.QuotaNote(t); why != "" {
+				t.Note = addNote(t.Note, noteGoogleAccounts+why)
+			}
+		}
 		if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
 			return err
 		}
 		e.noticeTask(ctx, t, "needs attention: "+t.Note)
 	}
+	if err := e.stalledForQuota(ctx, now); err != nil {
+		return err
+	}
+	if err := e.resumeWaiting(ctx, now); err != nil {
+		return err
+	}
 	return e.schedule(ctx)
+}
+
+// stopForQuota kills running task t's session at once and puts t in
+// waiting_quota until until.
+func (e *Engine) stopForQuota(ctx context.Context, t store.Task, until time.Time) error {
+	e.forget(t.SessionID)
+	e.Starter.StopSession(t.SessionID, false)
+	return e.waitQuota(ctx, t, until)
+}
+
+// stalledForQuota stops, for the quota, each running task for which
+// QuotaWait has held at every Tick for quotaStall: the first Tick it held
+// is kept in memory and dropped whenever it does not hold, the task stops
+// running, or the task's session waits on an OpenACE tool call (the window
+// restarts once the call ends). A restart loses the times, which only
+// restarts the windows.
+func (e *Engine) stalledForQuota(ctx context.Context, now time.Time) error {
+	if e.QuotaWait == nil {
+		return nil
+	}
+	running, err := e.Store.ListTasksByStatus(ctx, StatusRunning)
+	if err != nil {
+		return err
+	}
+	since := map[string]time.Time{}
+	defer func() { e.quotaSince = since }()
+	for _, t := range running {
+		if t.SessionID == "" || e.toolCalls[t.SessionID] > 0 {
+			continue
+		}
+		until, ok := e.quotaWait(t)
+		if !ok {
+			continue
+		}
+		first, seen := e.quotaSince[t.ID]
+		if !seen {
+			first = now
+		}
+		if now.Sub(first) < quotaStall {
+			since[t.ID] = first
+			continue
+		}
+		if err := e.stopForQuota(ctx, t, until); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resumeWaiting resumes each waiting_quota task whose WaitUntil plus
+// quotaResumeAfter has come: one that never had a session this attempt goes
+// back to queued; one whose session was cut off is retried on its own
+// profile, as RetryWithNote does, with the resume note added to its retry
+// note (once). The tasks after it keep their retry notes (a Reviewer's
+// revision notes, the re-review note). The caller schedules.
+func (e *Engine) resumeWaiting(ctx context.Context, now time.Time) error {
+	waiting, err := e.Store.ListTasksByStatus(ctx, StatusWaitingQuota)
+	if err != nil {
+		return err
+	}
+	for _, t := range waiting {
+		if t.WaitUntil != nil && now.Before(t.WaitUntil.Add(quotaResumeAfter)) {
+			continue
+		}
+		if t.SessionID == "" {
+			t.Status, t.Note, t.WaitUntil = StatusQueued, "", nil
+			if err := e.save(ctx, t, "status", statusText(StatusQueued, "")); err != nil {
+				return err
+			}
+			continue
+		}
+		all, err := e.Store.ListTasks(ctx, t.ProductionID)
+		if err != nil {
+			return err
+		}
+		notes := map[string]string{t.ID: withResumeNote(t.RetryNote)}
+		for _, d := range downstream(all, t.ID) {
+			notes[d.ID] = d.RetryNote
+		}
+		if err := e.revise(ctx, all, notes, "", func(r *store.Task) string {
+			return fmt.Sprintf("attempt %d", r.Attempt)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// withResumeNote is note with resumeNoteQuota added, unless it has it.
+func withResumeNote(note string) string {
+	switch {
+	case note == "":
+		return resumeNoteQuota
+	case strings.Contains(note, resumeNoteQuota):
+		return note
+	}
+	return note + "\n\n" + resumeNoteQuota
 }
 
 // Retry is RetryWithNote with an empty note.
@@ -1178,7 +1359,7 @@ func (e *Engine) Retry(ctx context.Context, taskID, profileID string) error {
 	return e.RetryWithNote(ctx, taskID, profileID, "")
 }
 
-// RetryWithNote sends a needs_you, failed or done task back to queued with
+// RetryWithNote sends a needs_you, waiting_quota, failed or done task back to queued with
 // attempt+1, a cleared report, note as its retry note (empty clears it) and
 // optionally another profile. Every task after it in the DAG (transitively)
 // returns to backlog with its retry note cleared and its live session
@@ -1191,7 +1372,7 @@ func (e *Engine) RetryWithNote(ctx context.Context, taskID, profileID, note stri
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusNeedsYou && t.Status != StatusFailed && t.Status != StatusDone {
+	if t.Status != StatusNeedsYou && t.Status != StatusWaitingQuota && t.Status != StatusFailed && t.Status != StatusDone {
 		return ErrConflict
 	}
 	all, err := e.Store.ListTasks(ctx, t.ProductionID)
@@ -1248,6 +1429,7 @@ func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]
 		t.Outcome, t.Note, t.Question = "", "", ""
 		t.StartedAt, t.EndedAt = nil, nil
 		t.RetryNote, t.AwaitingApproval, t.PendingReview = note, false, ""
+		t.WaitUntil = nil
 		ready, err := e.depsDone(ctx, t)
 		if err != nil {
 			return err
@@ -1276,7 +1458,7 @@ func (e *Engine) revise(ctx context.Context, all []store.Task, notes map[string]
 		}
 		stopLive(t)
 		t.Status, t.Outcome, t.Note, t.Question = StatusBacklog, "", "", ""
-		t.StartedAt, t.EndedAt = nil, nil
+		t.StartedAt, t.EndedAt, t.WaitUntil = nil, nil, nil
 		t.RetryNote, t.AwaitingApproval, t.PendingReview = note, false, ""
 		if err := e.save(ctx, t, "status", statusText(StatusBacklog, "previous task retried")); err != nil {
 			return err
@@ -1316,8 +1498,8 @@ func downstream(all []store.Task, id string) []store.Task {
 	return out
 }
 
-// Stop ends a running or needs_you task on the owner's request: its session is
-// killed at once (no report grace) and the task fails.
+// Stop ends a running, needs_you or waiting_quota task on the owner's
+// request: its session is killed at once (no report grace) and the task fails.
 func (e *Engine) Stop(ctx context.Context, taskID string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1325,14 +1507,14 @@ func (e *Engine) Stop(ctx context.Context, taskID string) error {
 	if err != nil {
 		return err
 	}
-	if t.Status != StatusRunning && t.Status != StatusNeedsYou {
+	if t.Status != StatusRunning && t.Status != StatusNeedsYou && t.Status != StatusWaitingQuota {
 		return ErrConflict
 	}
 	return e.failStopped(ctx, t)
 }
 
 // Cancel ends a task that is not finished, for the owner dropping its job: a
-// running or needs_you task behaves like Stop, a queued or backlog task fails
+// running, needs_you or waiting_quota task behaves like Stop, a queued or backlog task fails
 // at once, and a done or failed task is left as it is.
 func (e *Engine) Cancel(ctx context.Context, taskID string) error {
 	e.mu.Lock()
@@ -1350,13 +1532,14 @@ func (e *Engine) Cancel(ctx context.Context, taskID string) error {
 // failStopped kills t's session, fails it as stopped by the owner and runs the
 // schedule. The caller holds e.mu.
 func (e *Engine) failStopped(ctx context.Context, t store.Task) error {
-	if t.SessionID != "" {
+	// A waiting task's session was already stopped.
+	if t.SessionID != "" && t.Status != StatusWaitingQuota {
 		e.forget(t.SessionID)
 		e.Starter.StopSession(t.SessionID, false)
 	}
 	now := e.now()
 	t.Status, t.Note, t.Question, t.EndedAt = StatusFailed, noteStopped, "", &now
-	t.AwaitingApproval, t.PendingReview = false, ""
+	t.AwaitingApproval, t.PendingReview, t.WaitUntil = false, "", nil
 	if err := e.save(ctx, t, "status", statusText(t.Status, t.Note)); err != nil {
 		return err
 	}
@@ -1444,7 +1627,7 @@ func (e *Engine) Approve(ctx context.Context, taskID string) error {
 // is gone need the owner (note "session lost when the server stopped"); then schedules.
 // Session IDs stay, so the saved logs can still be shown. It is idempotent:
 // needs_you tasks without a session, or whose note already says the session
-// ended, are left alone.
+// ended, are left alone, and so are waiting_quota tasks: Tick resumes them.
 func (e *Engine) Recover(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()

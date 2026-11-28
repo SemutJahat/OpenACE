@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"openace/internal/agbridge"
 	"openace/internal/catalog"
 	"openace/internal/gdrive"
 	"openace/internal/home"
@@ -55,6 +56,7 @@ type Running struct {
 	srv     *server.Server
 	httpSrv *http.Server
 	hookLn  net.Listener
+	bridge  *agbridge.Bridge // nil when the Antigravity bridge did not start
 	cancel  context.CancelFunc
 
 	removeSock   func()
@@ -89,6 +91,12 @@ func (r *Running) Stop() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = r.httpSrv.Shutdown(shutdownCtx)
+		// Only after HTTP: a request may still use the bridge (a sign-in, a
+		// refresh, a response), and Close waits only for the bridge's own
+		// goroutines.
+		if r.bridge != nil {
+			r.bridge.Close()
+		}
 		// Tasks whose sessions end now are left to Recover at the next start,
 		// rather than failed for exiting without a report.
 		r.stopPipeline()
@@ -210,12 +218,20 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	// The video download (fetch) finds yt-dlp (managed in <home>/bin first) and
 	// ffmpeg; the managed yt-dlp is installed only when the owner asks.
 	// Reference videos wait in <home>/uploads until a production takes them.
-	srv = server.New(server.Config{Store: st, Sessions: mgr, Bin: bin, CommandLinkError: linkErr, Web: web.Dist, Pipeline: engine, Secrets: box,
+	cfg := server.Config{Store: st, Sessions: mgr, Bin: bin, CommandLinkError: linkErr, Web: web.Dist, Pipeline: engine, Secrets: box,
 		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm, Node: in,
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
 		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google},
 		Drive:   &gdrive.Client{EP: gdrive.Google},
-		Desktop: opts.Desktop})
+		Desktop: opts.Desktop}
+	// The Antigravity bridge runs in-process; its account files are sealed
+	// with the secrets box. A failure only leaves the bridge off.
+	gb := startBridge(ctx, st, box, stderr)
+	if gb != nil {
+		cfg.Bridge = gb
+		undo = append(undo, gb.Close)
+	}
+	srv = server.New(cfg)
 	undo = append(undo, srv.Close)
 
 	hookLn, removeSock, err := listenSocket(sock)
@@ -237,6 +253,9 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 		}
 	}
 	undo = append(undo, func() { httpLn.Close() })
+	// Agents reach the bridge on the address the listener really got (the
+	// desktop app may fall back to a random port).
+	srv.SetAddr(httpLn.Addr().String())
 	// Once agents can reach the socket: recover what the last run left,
 	// start queued tasks, and check turns every few seconds.
 	stopPipeline := srv.StartPipeline(ctx)
@@ -245,7 +264,7 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	r := &Running{
 		url: "http://" + httpLn.Addr().String() + "/", st: st, mgr: mgr, srv: srv, httpSrv: httpSrv,
-		hookLn: hookLn, cancel: cancel, removeSock: removeSock, stopPipeline: stopPipeline,
+		hookLn: hookLn, bridge: gb, cancel: cancel, removeSock: removeSock, stopPipeline: stopPipeline,
 		served: make(chan error, 1), done: make(chan error, 1),
 	}
 	go func() { r.served <- httpSrv.Serve(httpLn) }()
@@ -258,6 +277,29 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 	}()
 	ok = true
 	return r, nil
+}
+
+// The secrets box seals the bridge's account files.
+var _ agbridge.Sealer = (*secrets.Box)(nil)
+
+// startBridge starts the Antigravity bridge in <home>/antigravity-bridge
+// with the stored account order, or logs why not and returns nil.
+func startBridge(ctx context.Context, st *store.Store, box *secrets.Box, stderr io.Writer) *agbridge.Bridge {
+	rows, err := st.ListBridgeAccounts(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "openace: Antigravity bridge not started: cannot read the account order: %v\n", err)
+		return nil
+	}
+	order := make([]string, len(rows))
+	for i, r := range rows {
+		order[i] = r.ID
+	}
+	gb, err := agbridge.Start(ctx, agbridge.Options{Home: filepath.Join(home.Dir(), "antigravity-bridge"), Sealer: box, Order: order})
+	if err != nil {
+		fmt.Fprintf(stderr, "openace: Antigravity bridge not started: %v\n", err)
+		return nil
+	}
+	return gb
 }
 
 // Serve runs the server on addr until ctx ends or HTTP stops, then ends

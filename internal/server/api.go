@@ -29,11 +29,15 @@ type agentInfo struct {
 	SignIn    string `json:"signIn"`
 	Install   string `json:"install"`
 	Homepage  string `json:"homepage"`
+	// Note says why the agent cannot be used yet, when that is not a
+	// missing CLI.
+	Note string `json:"note,omitempty"`
 }
 
 // listAgents reports each preset and whether its CLI is installed.
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	out := make([]agentInfo, len(agent.Presets))
+	noAccounts := s.cfg.Bridge == nil || len(s.cfg.Bridge.Accounts()) == 0
 	var wg sync.WaitGroup
 	for i, p := range agent.Presets {
 		wg.Add(1)
@@ -43,6 +47,9 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 			out[i] = agentInfo{
 				ID: p.ID, Name: p.Name, Installed: path != "", Path: path, Version: version,
 				SignIn: strings.Join(p.SignIn, " "), Install: p.InstallFor(runtime.GOOS), Homepage: p.Homepage,
+			}
+			if p.ID == "gemini-bridge" && noAccounts {
+				out[i].Note = "Add a Google account to use this agent."
 			}
 		}()
 	}
@@ -151,7 +158,22 @@ func (s *Server) agentModels(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown agent")
 		return
 	}
-	ms, source, err := agent.ListModels(r.Context(), preset)
+	var (
+		ms     []agent.Model
+		source string
+		err    error
+	)
+	if preset.ID == "gemini-bridge" {
+		// The models the signed-in Google accounts can serve.
+		source = "bridge"
+		if s.cfg.Bridge != nil {
+			for _, m := range s.cfg.Bridge.Models() {
+				ms = append(ms, agent.Model{ID: m.ID, Label: m.Label})
+			}
+		}
+	} else {
+		ms, source, err = agent.ListModels(r.Context(), preset)
+	}
 	type modelJSON struct {
 		ID    string `json:"id"`
 		Label string `json:"label"`
@@ -256,14 +278,25 @@ func (s *Server) launchFor(p store.AgentProfile, prompt string) (agent.Launch, e
 	if !ok {
 		return agent.Launch{}, errors.New("unknown agent: " + p.AgentID)
 	}
-	if s.cfg.LaunchOverride != nil {
-		return s.cfg.LaunchOverride(p, prompt), nil
+	extra := p.ExtraArgs
+	var env []string
+	if preset.ID == "gemini-bridge" {
+		var err error
+		if extra, env, err = s.bridgeLaunch(p); err != nil {
+			return agent.Launch{}, err
+		}
 	}
-	launch := agent.BuildLaunch(preset, p.Model, p.Effort, prompt, p.ExtraArgs)
+	if s.cfg.LaunchOverride != nil {
+		l := s.cfg.LaunchOverride(p, prompt)
+		l.Env = append(l.Env[:len(l.Env):len(l.Env)], env...)
+		return l, nil
+	}
+	launch := agent.BuildLaunch(preset, p.Model, p.Effort, prompt, extra)
+	launch.Env = append(launch.Env, env...)
 	if _, err := exec.LookPath(launch.Argv[0]); err != nil {
 		return agent.Launch{}, errors.New(launch.Argv[0] + " not found in PATH")
 	}
-	if preset.ID == "codex" && agent.HooksFor(preset.ID, runtime.GOOS) {
+	if (preset.ID == "codex" || preset.ID == "gemini-bridge") && agent.HooksFor(preset.ID, runtime.GOOS) {
 		// Codex runs the hooks in its -c flags only once trusted.
 		if err := agent.TrustCodexHooks(""); err != nil {
 			log.Printf("openace: %v", err)

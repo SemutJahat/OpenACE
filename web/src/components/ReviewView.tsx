@@ -63,7 +63,7 @@ export default function ReviewView({
   if (!review) return <EmptyState icon={CheckCircledIcon} title="No readable review.json yet." />
 
   const roleTask = (roleId: string) => (roleId === "reviewer" ? undefined : tasks.find((t) => t.roleId === roleId))
-  const previous = ["queued", "running", "backlog"].includes(task.status)
+  const previous = ["queued", "running", "backlog", "waiting_quota"].includes(task.status)
   const pass = review.decision === "lolos"
 
   return (

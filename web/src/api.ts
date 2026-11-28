@@ -10,6 +10,8 @@ export interface AgentInfo {
   signIn: string
   install: string
   homepage: string
+  /** A hint shown on the agent card, e.g. why the bridge is off. */
+  note?: string
 }
 
 export interface Profile {
@@ -37,7 +39,7 @@ export interface AgentModel {
 
 export interface AgentModels {
   models: AgentModel[]
-  source: "cli" | "preset" | "none"
+  source: "cli" | "preset" | "bridge" | "none"
   error?: string
 }
 
@@ -529,6 +531,51 @@ export const deleteAccount = (provider: string, id: string) =>
   request<void>(`/api/credentials/${enc(provider)}/accounts/${enc(id)}`, { method: "DELETE" })
 export const reorderAccounts = (provider: string, ids: string[]) =>
   request<void>(`/api/credentials/${enc(provider)}/order`, json("PUT", { ids }))
+
+export interface BridgeQuota {
+  label: string
+  remaining: number
+  /** 0 for a per-model cooldown, which has no window size. */
+  total: number
+  resetAt: string
+}
+
+export interface BridgeAccount {
+  id: string
+  label: string
+  email: string
+  status: "ready" | "resting" | "needs_sign_in" | "blocked"
+  reason: string
+  models: string[]
+  quota: BridgeQuota[]
+  lastUsedAt?: string
+}
+
+export const listBridgeAccounts = () => request<BridgeAccount[]>("/api/bridge/accounts")
+export interface BridgeLogin {
+  id: string
+  authUrl: string
+  /** False when port 51121 is busy: the user pastes the landing address instead. */
+  listening: boolean
+}
+export const startBridgeLogin = (opts: { label?: string; account?: string }) =>
+  request<BridgeLogin>("/api/bridge/logins", json("POST", opts))
+/** Blocks until the sign-in finishes (up to 5 minutes); abort with the signal. */
+export const waitBridgeLogin = (id: string, signal?: AbortSignal) =>
+  request<BridgeAccount>(`/api/bridge/logins/${enc(id)}/wait`, { method: "POST", signal })
+export const submitBridgeLoginCode = (id: string, url: string) =>
+  request<void>(`/api/bridge/logins/${enc(id)}/code`, json("POST", { url }))
+export const cancelBridgeLogin = (id: string) => request<void>(`/api/bridge/logins/${enc(id)}`, { method: "DELETE" })
+export const renameBridgeAccount = (id: string, label: string) =>
+  request<void>(`/api/bridge/accounts/${enc(id)}`, json("PATCH", { label }))
+export const reorderBridgeAccounts = (ids: string[]) =>
+  request<void>("/api/bridge/accounts/order", json("PUT", { ids }))
+export const deleteBridgeAccount = (id: string) =>
+  request<void>(`/api/bridge/accounts/${enc(id)}`, { method: "DELETE" })
+/** Live models and quota. The owner's refresh also lifts verification blocks; an automatic one
+ * ({ auto: true }) leaves them. */
+export const refreshBridgeAccounts = (opts: { auto?: boolean } = {}) =>
+  request<void>(`/api/bridge/accounts/refresh${opts.auto ? "?auto=1" : ""}`, { method: "POST" })
 
 export interface AssetFilter {
   kind?: string

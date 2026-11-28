@@ -9,6 +9,7 @@ import {
   collapsedColumns,
   taskPercent,
   taskTabs,
+  waitLine,
 } from "./boardView"
 
 const t = (over: Partial<TaskInfo>): TaskInfo => ({
@@ -95,4 +96,15 @@ test("taskPercent only returns a real progress value for a running task", () => 
 test("taskTabs adds Review only for a reviewer task", () => {
   expect(taskTabs(t({}))).toEqual(["ringkasan", "terminal", "artefak", "riwayat"])
   expect(taskTabs(t({ roleId: "reviewer" }))).toEqual(["ringkasan", "terminal", "artefak", "riwayat", "review"])
+})
+
+describe("waitLine", () => {
+  test("says when a quota-waiting task resumes", () => {
+    const task = t({ status: "waiting_quota", column: "antre", waitUntil: "2026-11-28T10:00:00Z" })
+    expect(waitLine(task, (iso) => `<${iso}>`)).toBe("Waiting for Google quota, resumes at <2026-11-28T10:00:00Z>")
+    expect(cardStatusText(task)).toBe("Waiting for quota")
+  })
+  test("is null for other statuses", () => {
+    expect(waitLine(t({ status: "running", column: "dikerjakan" }), (iso) => iso)).toBeNull()
+  })
 })

@@ -19,7 +19,7 @@ type Task struct {
 	RetryNote                                                                                string
 	AwaitingApproval                                                                         bool
 	PendingReview                                                                            string
-	StartedAt, EndedAt                                                                       *time.Time
+	StartedAt, EndedAt, WaitUntil                                                            *time.Time
 	CreatedAt                                                                                time.Time
 }
 
@@ -29,15 +29,15 @@ type TaskEvent struct {
 	At                     time.Time
 }
 
-const taskCols = `id, production_id, stage_id, role_id, profile_id, status, session_id, outcome, note, question, depends_on, attempt, started_at, ended_at, created_at, retry_note, review_rounds, awaiting_approval, pending_review`
+const taskCols = `id, production_id, stage_id, role_id, profile_id, status, session_id, outcome, note, question, depends_on, attempt, started_at, ended_at, created_at, retry_note, review_rounds, awaiting_approval, pending_review, wait_until`
 
 func scanTask(r scanner) (Task, error) {
 	var t Task
 	var deps, created string
 	var awaiting int
-	var started, ended sql.NullString
+	var started, ended, wait sql.NullString
 	if err := r.Scan(&t.ID, &t.ProductionID, &t.StageID, &t.RoleID, &t.ProfileID, &t.Status, &t.SessionID,
-		&t.Outcome, &t.Note, &t.Question, &deps, &t.Attempt, &started, &ended, &created, &t.RetryNote, &t.ReviewRounds, &awaiting, &t.PendingReview); err != nil {
+		&t.Outcome, &t.Note, &t.Question, &deps, &t.Attempt, &started, &ended, &created, &t.RetryNote, &t.ReviewRounds, &awaiting, &t.PendingReview, &wait); err != nil {
 		return Task{}, err
 	}
 	t.AwaitingApproval = awaiting != 0
@@ -61,6 +61,13 @@ func scanTask(r scanner) (Task, error) {
 			return Task{}, err
 		}
 		t.EndedAt = &v
+	}
+	if wait.Valid {
+		v, err := parseTime(wait.String)
+		if err != nil {
+			return Task{}, err
+		}
+		t.WaitUntil = &v
 	}
 	return t, nil
 }
@@ -119,10 +126,10 @@ func (s *Store) CreateTasks(ctx context.Context, in []Task) ([]Task, error) {
 		if err != nil {
 			return nil, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks (`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks (`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			t.ID, t.ProductionID, t.StageID, t.RoleID, t.ProfileID, t.Status, t.SessionID, t.Outcome, t.Note, t.Question,
 			string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), formatTime(t.CreatedAt),
-			t.RetryNote, t.ReviewRounds, boolInt(t.AwaitingApproval), t.PendingReview)
+			t.RetryNote, t.ReviewRounds, boolInt(t.AwaitingApproval), t.PendingReview, nullTime(t.WaitUntil))
 		if err != nil {
 			return nil, err
 		}
@@ -184,9 +191,9 @@ func (s *Store) UpdateTask(ctx context.Context, t Task) error {
 	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET stage_id=?, role_id=?, profile_id=?, status=?, session_id=?, outcome=?, note=?, question=?,
-			depends_on=?, attempt=?, started_at=?, ended_at=?, retry_note=?, review_rounds=?, awaiting_approval=?, pending_review=? WHERE id=?`,
+			depends_on=?, attempt=?, started_at=?, ended_at=?, retry_note=?, review_rounds=?, awaiting_approval=?, pending_review=?, wait_until=? WHERE id=?`,
 		t.StageID, t.RoleID, t.ProfileID, t.Status, t.SessionID, t.Outcome, t.Note, t.Question,
-		string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), t.RetryNote, t.ReviewRounds, boolInt(t.AwaitingApproval), t.PendingReview, t.ID)
+		string(deps), t.Attempt, nullTime(t.StartedAt), nullTime(t.EndedAt), t.RetryNote, t.ReviewRounds, boolInt(t.AwaitingApproval), t.PendingReview, nullTime(t.WaitUntil), t.ID)
 	if err != nil {
 		return err
 	}

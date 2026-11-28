@@ -118,6 +118,8 @@ type taskJSON struct {
 	ReviewRounds     int    `json:"reviewRounds"`
 	AwaitingApproval bool   `json:"awaitingApproval"`
 	PendingReview    string `json:"pendingReview"`
+	// WaitUntil is when a waiting_quota task's Google quota comes back.
+	WaitUntil *time.Time `json:"waitUntil,omitempty"`
 }
 
 type artifactJSON struct {
@@ -196,7 +198,7 @@ func (s *Server) taskJSON(t store.Task) taskJSON {
 		SessionState: state, Attempt: t.Attempt, Outcome: t.Outcome, Note: t.Note, Question: t.Question,
 		DependsOn: orEmpty(t.DependsOn), StartedAt: t.StartedAt, EndedAt: t.EndedAt, CreatedAt: t.CreatedAt,
 		RetryNote: t.RetryNote, ReviewRounds: t.ReviewRounds, AwaitingApproval: t.AwaitingApproval,
-		PendingReview: t.PendingReview,
+		PendingReview: t.PendingReview, WaitUntil: t.WaitUntil,
 	}
 }
 

@@ -22,6 +22,11 @@ type OpenAI struct {
 	BaseURL string // "" is DefaultOpenAIBaseURL
 	Key     string // "" sends no Authorization header
 	HTTP    *http.Client
+	// KeyOnSameHostDownload also sends Key when downloading an image URL the
+	// provider answered with (only ever from its own host and port). Off,
+	// the download carries no key. Only the embedded Gemini bridge, which
+	// guards its media URLs with the key, sets it.
+	KeyOnSameHostDownload bool
 }
 
 func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
@@ -78,7 +83,7 @@ func (o OpenAI) Generate(ctx context.Context, req Request) (Result, error) {
 }
 
 // download fetches an image URL the provider answered with, only from the
-// provider's own host and port. No key is sent.
+// provider's own host and port. No key is sent unless KeyOnSameHostDownload.
 func (o OpenAI) download(ctx context.Context, base *url.URL, raw string) ([]byte, error) {
 	u, err := base.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -90,6 +95,9 @@ func (o OpenAI) download(ctx context.Context, base *url.URL, raw string) ([]byte
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, ProviderError{"invalid image URL"}
+	}
+	if o.KeyOnSameHostDownload && o.Key != "" {
+		req.Header.Set("Authorization", "Bearer "+o.Key)
 	}
 	res, err := apiClient(o.HTTP).Do(req)
 	if err != nil {

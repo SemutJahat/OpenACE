@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"openace/internal/agbridge"
 	"openace/internal/home"
 	"openace/internal/pipeline"
 	"openace/internal/session"
@@ -131,6 +132,60 @@ func writeWithin(write func([]byte) error, p []byte, d time.Duration) error {
 // SessionState returns the session's state and whether it still runs.
 func (st starter) SessionState(id string) (string, bool) {
 	return st.s.sessionState(id)
+}
+
+// quotaWait is the pipeline's QuotaWait: a task on an Antigravity (bridge)
+// profile waits while every Google account that supports the profile's
+// model is resting, until the earliest reset.
+func (s *Server) quotaWait(t store.Task) (time.Time, bool) {
+	b, prof, ok := s.bridgeProfile(t)
+	if !ok {
+		return time.Time{}, false
+	}
+	return b.WaitUntil(prof.Model)
+}
+
+// quotaNote is the pipeline's QuotaNote: for a task on an Antigravity (bridge)
+// profile while every Google account needs a sign-in or is blocked, the
+// first account's reason. It never carries more than that text.
+func (s *Server) quotaNote(t store.Task) string {
+	b, _, ok := s.bridgeProfile(t)
+	if !ok {
+		return ""
+	}
+	accts := b.Accounts()
+	if len(accts) == 0 {
+		return ""
+	}
+	for _, a := range accts {
+		if a.Status != agbridge.StatusNeedsSignIn && a.Status != agbridge.StatusBlocked {
+			return ""
+		}
+	}
+	first := accts[0]
+	switch {
+	case first.Reason != "":
+		return first.Reason
+	case first.Status == agbridge.StatusNeedsSignIn:
+		return "Needs sign-in"
+	}
+	return "Blocked"
+}
+
+// bridgeProfile returns the bridge and task t's profile when the profile
+// runs the Antigravity (bridge) agent and a bridge is configured.
+func (s *Server) bridgeProfile(t store.Task) (Bridge, store.AgentProfile, bool) {
+	b := s.cfg.Bridge
+	if b == nil || t.ProfileID == "" {
+		return nil, store.AgentProfile{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	prof, err := s.cfg.Store.GetProfile(ctx, t.ProfileID)
+	if err != nil || prof.AgentID != "gemini-bridge" {
+		return nil, store.AgentProfile{}, false
+	}
+	return b, prof, true
 }
 
 func (s *Server) sessionState(id string) (string, bool) {

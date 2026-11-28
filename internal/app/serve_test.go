@@ -18,6 +18,19 @@ import (
 	"openace/internal/tools/nodeinst"
 )
 
+// TestMain keeps the Antigravity bridge that Start runs off the network: its
+// version check at start goes through a proxy that refuses at once.
+// Requests to loopback addresses, the tests' own, are never proxied.
+func TestMain(m *testing.M) {
+	for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY"} {
+		os.Setenv(k, "http://127.0.0.1:1")
+	}
+	for _, k := range []string{"NO_PROXY", "no_proxy"} {
+		os.Unsetenv(k)
+	}
+	os.Exit(m.Run())
+}
+
 // shortHome points OPENACE_HOME at a short folder: Unix socket paths are
 // limited to about 104 bytes on macOS, which t.TempDir() can exceed.
 func shortHome(t *testing.T) string {
@@ -107,6 +120,56 @@ func TestStartUsesGivenListener(t *testing.T) {
 	defer r.Stop()
 	if want := "http://" + ln.Addr().String() + "/"; r.URL() != want {
 		t.Fatalf("URL() = %q, want %q", r.URL(), want)
+	}
+}
+
+// TestStartServesBridge: the Antigravity bridge runs in
+// <home>/antigravity-bridge and answers on the given listener, behind its
+// key.
+func TestStartServesBridge(t *testing.T) {
+	dir := shortHome(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Start(context.Background(), Options{Listener: ln})
+	if err != nil {
+		ln.Close()
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if r.bridge == nil {
+		t.Fatal("bridge not started")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "antigravity-bridge")); err != nil || !fi.IsDir() {
+		t.Fatalf("bridge home: %v", err)
+	}
+	for _, c := range []struct{ method, path string }{
+		{"GET", "bridge/v1/models"},
+		{"POST", "bridge/v1/responses"},
+	} {
+		req, _ := http.NewRequest(c.method, r.URL()+c.path, strings.NewReader(`{"model":"gemini-3-pro","input":"hi"}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Read to the end, so the next request reuses this connection rather
+		// than leaving a new, unused one that Shutdown waits 5 s for.
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s %s without key: %d, want 401", c.method, c.path, resp.StatusCode)
+		}
+	}
+	resp, err := http.Get(r.URL() + "api/bridge/accounts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "[]" {
+		t.Fatalf("GET api/bridge/accounts: %d %s", resp.StatusCode, body)
 	}
 }
 

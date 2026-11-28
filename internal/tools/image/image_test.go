@@ -307,6 +307,54 @@ func TestOpenAIEngineB64AndSameHostURL(t *testing.T) {
 	}
 }
 
+// TestOpenAISameHostDownloadKey: with KeyOnSameHostDownload the same-host
+// image download carries the key (the embedded bridge needs it); without it
+// the download stays keyless.
+func TestOpenAISameHostDownloadKey(t *testing.T) {
+	img := pngBytes(t)
+	const key = "bridge-key-123456"
+	var dlAuth []string
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bridge/v1/media/abc" {
+			dlAuth = append(dlAuth, r.Header.Get("Authorization"))
+			w.Write(img)
+			return
+		}
+		fmt.Fprintf(w, `{"data":[{"url":%q}]}`, ts.URL+"/bridge/v1/media/abc")
+	}))
+	defer ts.Close()
+	for _, on := range []bool{true, false} {
+		res, err := OpenAI{BaseURL: ts.URL + "/bridge", Key: key, KeyOnSameHostDownload: on}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024"})
+		if err != nil || !bytes.Equal(res.Data, img) {
+			t.Fatalf("on=%v: %v (%d bytes)", on, err, len(res.Data))
+		}
+	}
+	if len(dlAuth) != 2 || dlAuth[0] != "Bearer "+key || dlAuth[1] != "" {
+		t.Fatalf("download auth %q", dlAuth)
+	}
+}
+
+// TestOpenAISameHostDownloadErrorHidesKey: a failed keyed download never
+// shows the key.
+func TestOpenAISameHostDownloadErrorHidesKey(t *testing.T) {
+	const key = "bridge-key-123456"
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/bridge/v1/media/") {
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, "bad key "+key)
+			return
+		}
+		fmt.Fprintf(w, `{"data":[{"url":%q}]}`, ts.URL+"/bridge/v1/media/"+key)
+	}))
+	defer ts.Close()
+	_, err := OpenAI{BaseURL: ts.URL + "/bridge", Key: key, KeyOnSameHostDownload: true}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024"})
+	if err == nil || strings.Contains(err.Error(), key) {
+		t.Fatalf("err %v", err)
+	}
+}
+
 func TestOpenAIErrorStatus(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
@@ -589,7 +637,9 @@ func TestBuiltins(t *testing.T) {
 				t.Fatalf("%+v", e)
 			}
 		case "gemini-bridge":
-			if e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "http://127.0.0.1:20133" || e.Model != "" {
+			// No model: the bridge's own default (gemini-4-neon) applies
+			// until the owner sets one.
+			if e.Name != "Antigravity bridge (local)" || e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "" || e.Model != "" {
 				t.Fatalf("%+v", e)
 			}
 		}
@@ -633,35 +683,38 @@ func TestUpgradeBuiltinsAddsDashDash(t *testing.T) {
 }
 
 // TestUpgradeBuiltinsRenamesBridge: a gemini-bridge row still named
-// "Gemini Bridge (lokal)" is renamed; an owner's own name is kept.
+// "Gemini Bridge (lokal)" or "Gemini Bridge (local)" is renamed; an owner's
+// own name is kept.
 func TestUpgradeBuiltinsRenamesBridge(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	old := Builtins()
-	old[2].Name = "Gemini Bridge (lokal)"
-	if err := st.SeedImageEngines(ctx, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := UpgradeBuiltins(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "Gemini Bridge (local)" {
-		t.Fatalf("not renamed: %q", e.Name)
-	}
-	e, _ := st.GetImageEngine(ctx, "gemini-bridge")
-	e.Name = "My bridge"
-	if err := st.PutImageEngine(ctx, e); err != nil {
-		t.Fatal(err)
-	}
-	if err := UpgradeBuiltins(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
-		t.Fatalf("owner's name replaced: %q", e.Name)
+	for _, oldName := range []string{"Gemini Bridge (lokal)", "Gemini Bridge (local)"} {
+		st, err := store.Open(filepath.Join(t.TempDir(), "o.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := Builtins()
+		old[2].Name = oldName
+		if err := st.SeedImageEngines(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "Antigravity bridge (local)" {
+			t.Fatalf("%q not renamed: %q", oldName, e.Name)
+		}
+		e, _ := st.GetImageEngine(ctx, "gemini-bridge")
+		e.Name = "My bridge"
+		if err := st.PutImageEngine(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpgradeBuiltins(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+		if e, _ := st.GetImageEngine(ctx, "gemini-bridge"); e.Name != "My bridge" {
+			t.Fatalf("owner's name replaced: %q", e.Name)
+		}
+		st.Close()
 	}
 }
 

@@ -11,6 +11,7 @@ export function cardStatusText(t: TaskInfo): string {
   if (t.awaitingApproval) return "Waiting for your final approval"
   if (waitingInTerminal(t)) return "Waiting in the terminal"
   if (t.status === "needs_you") return canAnswer(t) ? "Waiting for your answer" : "Needs your action"
+  if (t.status === "waiting_quota") return "Waiting for quota"
   switch (t.column) {
     case "review":
       return "Reviewing"
@@ -78,4 +79,10 @@ export function taskTabs(t: TaskInfo): TaskTab[] {
   const tabs: TaskTab[] = ["ringkasan", "terminal", "artefak", "riwayat"]
   if (t.roleId === "reviewer") tabs.push("review")
   return tabs
+}
+
+/** The extra line on a task that waits for Google quota, or null for any other task. */
+export function waitLine(t: TaskInfo, fmt: (iso: string) => string): string | null {
+  if (t.status !== "waiting_quota" || !t.waitUntil) return null
+  return `Waiting for Google quota, resumes at ${fmt(t.waitUntil)}`
 }

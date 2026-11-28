@@ -109,6 +109,10 @@ type Config struct {
 	// Desktop is set by the desktop app; nil (serve mode) turns the
 	// onboarding off and answers the home routes 404.
 	Desktop Desktop
+	// Bridge is the in-process Antigravity bridge, served at /bridge/; nil
+	// makes the bridge routes answer 503 "The Antigravity bridge is not
+	// running.".
+	Bridge Bridge
 }
 
 // SessionInfo is a session as the UI sees it.
@@ -213,6 +217,14 @@ type Server struct {
 	// janitorDone is closed once the loop deleting expired uploads has
 	// stopped; nil without UploadsRoot.
 	janitorDone chan struct{}
+
+	// addrMu guards addr, the HTTP listener's host:port (see SetAddr).
+	addrMu sync.Mutex
+	addr   string
+
+	// bridgeLogins holds the label and account of the Google sign-in the
+	// bridge is running (see startBridgeLogin).
+	bridgeLogins bridgeLogins
 }
 
 // procWaitLimit bounds how long Close waits for renders and setups to kill
@@ -265,6 +277,12 @@ func New(cfg Config) *Server {
 		}
 		if e.OnNotice == nil {
 			e.OnNotice = s.onNotice
+		}
+		if e.QuotaWait == nil {
+			e.QuotaWait = s.quotaWait
+		}
+		if e.QuotaNote == nil {
+			e.QuotaNote = s.quotaNote
 		}
 	}
 	// Before anything can push to it: OnNotice may run from the first call.
