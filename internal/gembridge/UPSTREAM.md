@@ -1,0 +1,45 @@
+# Upstream
+
+Embedded copy of gemini-stealth-bridge (gsb), MIT licensed (see `LICENSE`, unchanged).
+
+- URL: https://github.com/azrinaldi/gemini-stealth-bridge
+- Version: v0.4.5
+- Commit: 075da54
+
+Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`, `transport`
+(with their tests and testdata). Imports rewritten from
+`github.com/azrinaldi/gemini-stealth-bridge/internal/` to `openace/internal/gembridge/`.
+
+## Dropped
+
+- `cmd/gsb` and `internal/webui` (not copied).
+- `cookies/chrome_sqlite.go`: `ReadChromeCookies`, `FindChromeCookieDB`, `ReadBrowserCookies`,
+  `FindBrowserCookieDB` and the browser cookie decryption code. Only the pure helpers
+  `ParseProfileHint`, `browserFromDBPath`, `isKnownBrowser`, `normalizeInputPath`, `expandPercentEnv`
+  were kept, in `cookies/profile_hint.go` (used by `gemini.SetProvenance`).
+- `server.ServeHTTP` routes: `/mcp` and `/v1/mcp`, `/`, `/ui`, `/dashboard` (web UI),
+  `/v1/videos/generations` and `/videos/generations`, `/v1/admin/*`. The Go functions behind them
+  (`HandleMCP`, `HandleVideoGeneration`, `HandleAdmin` and its helpers) stay in the code, unrouted.
+- `server.HandleWebUI` (depended on the dropped `webui` package).
+- The `chrome-live` fallback in `server/accounts.go` (`LoadCredentials`) that read the Chrome cookie DB.
+- Tests removed because they only covered dropped code:
+  - cookies: `TestFindBrowserCookieDB_WindowsAndProfileDirs`, `TestReadBrowserCookies_WindowsLocalStateDPAPI`,
+    `TestSQLiteImportFiltersExpired`, `TestDetectActiveProfileLock`, `TestSessionCookieHint`,
+    `TestKeychainServicesFor`, `TestFindBrowserCookieDB_Arc`, `TestFindChromeCookieDB_PrefersSignedInProfile`,
+    `TestDecryptCookieBytes_AES128CBC_CookieOctetAndChrome130Prefix` (and its helper),
+    `TestKeyringCommandTimeout`, `TestSQLiteWALAndURISpecialChars`.
+  - server: all `TestMCP*` (`mcp_test.go`), `TestWebUIRemoteAccessGateAndRateLimit`,
+    `TestAdminConfigPatchAndEnvFilePersistence`, `TestAdminAccountLifecycleAndWriteOnlyCookies`,
+    `TestConfigPatchMoveAndConcurrentReadersNoRace`, `TestHealthyProbeClearsQuarantinedAndPersists`
+    (all go through dropped HTTP routes), `TestCheckRouterMetadataScript` (needs upstream `scripts/`).
+
+## Local changes
+
+1. Copied the packages above from commit 075da54 and rewrote the import path.
+2. Removed the dropped routes, files, functions and tests listed above. Trimmed tests that mixed
+   kept and dropped behavior: `TestDefensiveCrossSiteGeneration` (no `/videos/generations`, `/mcp`),
+   `TestAccountPlanDetectionInStatusMap` (no `/ui` check), `TestSuccessAndRotateClearStickyExpired`
+   (no admin rotate step).
+3. `transport/client.go`: no longer reads the env vars `BRIDGE_DUMP_REQUEST` and `BRIDGE_DISABLE_IPV6`
+   (both treated as off; `Config.DumpRequestDir` and `Config.IPv6Mode` still apply).
+4. Ran `gofmt` over the copy (import order after the path rewrite, plus upstream formatting drift).
