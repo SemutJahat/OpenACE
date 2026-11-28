@@ -9,12 +9,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"openace/internal/agent"
 	"openace/internal/gembridge"
 	"openace/internal/store"
 )
@@ -24,6 +28,7 @@ type fakeBridge struct {
 	mu sync.Mutex
 
 	accounts []gembridge.Account
+	models   []gembridge.Model
 
 	loginHeader  string
 	loginErr     error
@@ -64,7 +69,11 @@ func (f *fakeBridge) Accounts() []gembridge.Account {
 	return append([]gembridge.Account(nil), f.accounts...)
 }
 
-func (f *fakeBridge) Models() []gembridge.Model { return nil }
+func (f *fakeBridge) Models() []gembridge.Model {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]gembridge.Model(nil), f.models...)
+}
 
 func (f *fakeBridge) WaitUntil(string) (time.Time, bool) { return time.Time{}, false }
 
@@ -636,5 +645,127 @@ func TestBridgeNilIs503(t *testing.T) {
 		if code != http.StatusServiceUnavailable || errorText(t, body) != "The Gemini bridge is not running." {
 			t.Fatalf("%s %s: %d %s", c.method, c.path, code, body)
 		}
+	}
+}
+
+// fakeCodex puts an executable codex on PATH and a private CODEX_HOME.
+func fakeCodex(t *testing.T) {
+	t.Helper()
+	needsSh(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("CODEX_HOME", t.TempDir())
+}
+
+func TestLaunchForBridgeErrors(t *testing.T) {
+	fakeCodex(t)
+	prof := store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}
+	check := func(s *Server, p store.AgentProfile, want string) {
+		t.Helper()
+		_, err := s.launchFor(p, "halo")
+		if err == nil || err.Error() != want {
+			t.Fatalf("got %v want %q", err, want)
+		}
+	}
+	// No bridge, even with a LaunchOverride.
+	e := newEnvWith(t, func(c *Config) {
+		c.LaunchOverride = func(store.AgentProfile, string) agent.Launch { return agent.Launch{Argv: []string{"x"}} }
+	})
+	check(e.srv, prof, "The Gemini bridge is not running.")
+
+	f := &fakeBridge{}
+	e = bridgeEnv(t, f)
+	e.srv.SetAddr("127.0.0.1:7878")
+	check(e.srv, prof, "Add a Google account on the Agents page first.")
+	f.accounts = []gembridge.Account{alice()}
+	check(e.srv, store.AgentProfile{AgentID: "gemini-bridge"}, "Pick a model for this profile.")
+	check(e.srv, prof, "No Google account can use gemini-3-pro. Pick another model or add an account that has it.")
+}
+
+func TestLaunchForBridgeArgv(t *testing.T) {
+	fakeCodex(t)
+	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}}}
+	e := bridgeEnv(t, f)
+	e.srv.SetAddr("127.0.0.1:7878")
+	l, err := e.srv.launchFor(store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro", ExtraArgs: []string{"--foo"}}, "halo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(l.Argv, "\x00")
+	if !strings.Contains(argv, `base_url="http://127.0.0.1:7878/bridge/v1"`) || !strings.Contains(argv, `model="gemini-3-pro"`) {
+		t.Fatalf("argv %q", l.Argv)
+	}
+	if bi, fi := strings.Index(argv, "model_providers."), strings.Index(argv, "--foo"); bi < 0 || fi < bi {
+		t.Fatalf("bridge args must come before profile args: %q", l.Argv)
+	}
+	if l.Argv[len(l.Argv)-1] != "halo" {
+		t.Fatalf("argv %q", l.Argv)
+	}
+	if !slices.Contains(l.Env, "OPENACE_BRIDGE_KEY=test-bridge-key") {
+		t.Fatalf("env %q", l.Env)
+	}
+	// The key reaches Codex only through its environment.
+	if strings.Contains(argv, "test-bridge-key") {
+		t.Fatalf("key in argv: %q", l.Argv)
+	}
+	for name, content := range l.Files {
+		if strings.Contains(string(content), "test-bridge-key") {
+			t.Fatalf("key in launch file %s", name)
+		}
+	}
+}
+
+func TestAgentModelsBridge(t *testing.T) {
+	f := &fakeBridge{models: []gembridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}, {ID: "gemini-3-flash", Label: "Flash"}}}
+	e := bridgeEnv(t, f)
+	code, body := e.do(t, "GET", "/api/agents/gemini-bridge/models", nil)
+	var r struct {
+		Models []map[string]string `json:"models"`
+		Source string              `json:"source"`
+		Error  string              `json:"error"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil || code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if r.Source != "bridge" || len(r.Models) != 2 || r.Models[0]["id"] != "gemini-3-pro" || r.Models[0]["label"] != "Gemini 3 Pro" || r.Error != "" {
+		t.Fatalf("%s", body)
+	}
+	// No bridge: empty list, source bridge, no crash.
+	e = newEnv(t)
+	code, body = e.do(t, "GET", "/api/agents/gemini-bridge/models", nil)
+	if code != 200 || !strings.Contains(string(body), `"models":[]`) {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+func TestListAgentsBridgeNote(t *testing.T) {
+	fakeCodex(t)
+	f := &fakeBridge{}
+	e := bridgeEnv(t, f)
+	notes := func() map[string]string {
+		_, body := e.do(t, "GET", "/api/agents", nil)
+		var list []struct {
+			ID, Note  string
+			Installed bool
+		}
+		if err := json.Unmarshal(body, &list); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, a := range list {
+			out[a.ID] = a.Note
+		}
+		return out
+	}
+	n := notes()
+	if n["gemini-bridge"] != "Add a Google account to use this agent." || n["codex"] != "" {
+		t.Fatalf("%v", n)
+	}
+	f.accounts = []gembridge.Account{alice()}
+	if n = notes(); n["gemini-bridge"] != "" {
+		t.Fatalf("%v", n)
 	}
 }

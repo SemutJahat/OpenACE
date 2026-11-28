@@ -6,9 +6,11 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"openace/internal/agent"
 	"openace/internal/gembridge"
 	"openace/internal/store"
 )
@@ -511,4 +513,26 @@ func (s *Server) refreshBridge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// bridgeLaunch is what the Gemini (bridge) agent adds to Codex's command for
+// profile p: the bridge arguments before the profile's own, and the bridge
+// key as an environment variable, its only way to the agent. Its errors are
+// fit for the user.
+func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err error) {
+	b := s.cfg.Bridge
+	if b == nil {
+		return nil, nil, errors.New(errBridgeOff)
+	}
+	if len(b.Accounts()) == 0 {
+		return nil, nil, errors.New("Add a Google account on the Agents page first.")
+	}
+	if p.Model == "" {
+		return nil, nil, errors.New("Pick a model for this profile.")
+	}
+	if !slices.ContainsFunc(b.Models(), func(m gembridge.Model) bool { return m.ID == p.Model }) {
+		return nil, nil, errors.New("No Google account can use " + p.Model + ". Pick another model or add an account that has it.")
+	}
+	args = append(agent.BridgeArgs(s.bridgeBase()), p.ExtraArgs...)
+	return args, []string{agent.BridgeKeyEnv + "=" + b.Key()}, nil
 }

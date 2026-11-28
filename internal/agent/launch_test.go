@@ -37,7 +37,7 @@ func TestBuildLaunch(t *testing.T) {
 }
 
 func TestClaudeLaunchRaisesBashTimeout(t *testing.T) {
-	for _, id := range []string{"claude", "codex", "antigravity", "opencode"} {
+	for _, id := range []string{"claude", "codex", "antigravity", "gemini-bridge", "opencode"} {
 		p, _ := Find(id)
 		env := BuildLaunch(p, "", "", "halo", nil).Env
 		want := id == "claude"
@@ -53,7 +53,7 @@ func TestPresetOrder(t *testing.T) {
 	for _, p := range Presets {
 		ids = append(ids, p.ID)
 	}
-	if !reflect.DeepEqual(ids, []string{"claude", "codex", "antigravity", "opencode"}) {
+	if !reflect.DeepEqual(ids, []string{"claude", "codex", "antigravity", "gemini-bridge", "opencode"}) {
 		t.Fatalf("got %v", ids)
 	}
 	if _, ok := Find("nope"); ok {

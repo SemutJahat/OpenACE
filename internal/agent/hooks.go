@@ -63,7 +63,7 @@ func hookArgsFor(id, goos string) []string {
 	switch id {
 	case "claude":
 		return claudeHookArgs()
-	case "codex":
+	case "codex", "gemini-bridge":
 		return codexHookArgs(codexNotify())
 	}
 	return nil
