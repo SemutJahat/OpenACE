@@ -150,44 +150,66 @@ type openItem struct {
 // an empty stream twice on one account, then moving to the next account with
 // backoff, as long as no output has been sent.
 func (rr *responseRun) serve() {
+	rf := rr.b.rotate(rr.ctx, rr.model, rr.model, rr.sleep, rr.attempt)
+	if rf != nil {
+		rr.refuse(rf.status, rf.typ, rf.code, rf.streamCode, rf.msg, rf.resetsAt)
+	}
+}
+
+// refusal is how a request that no account answered ends before any output.
+type refusal struct {
+	status          int
+	typ, code       string
+	streamCode, msg string
+	resetsAt        int64
+}
+
+func serverRefusal(msg string) *refusal {
+	return &refusal{http.StatusBadGateway, "server_error", "server_error", "server_error", msg, 0}
+}
+
+// rotate runs attempt on accounts picked for key until one answers (done)
+// or the request cannot go on, up to maxAttempts calls: an empty stream is
+// replayed twice on one account, then the next account follows after a
+// backoff. Failures report to the pool under key. model is the name the
+// refusals use. It returns nil when attempt answered or the client left,
+// else why nobody did.
+func (b *Bridge) rotate(ctx context.Context, key, model string, sleep func(time.Duration) bool,
+	attempt func(lease) (done bool, err error)) *refusal {
 	tried := map[string]bool{}
 	attempts, switches := 0, 0
 	unanswered := false // an attempt failed without a real limit (classOther, classTransient)
 	for attempts < maxAttempts {
-		if switches > 0 && !rr.sleep(backoff(switches)) {
-			return
+		if switches > 0 && !sleep(backoff(switches)) {
+			return nil
 		}
-		l, err := rr.b.pick(rr.ctx, rr.model, tried)
+		l, err := b.pick(ctx, key, tried)
 		if err != nil {
 			var out *allOutError
 			if errors.As(err, &out) && unanswered {
-				// Our own attempts found no limit: let Codex retry rather
-				// than end the turn as out of quota.
-				rr.refuse(http.StatusBadGateway, "server_error", "server_error", "server_error", "Google did not answer. Try again.", 0)
-				return
+				// Our own attempts found no limit: let the caller retry
+				// rather than end its turn as out of quota.
+				return serverRefusal("Google did not answer. Try again.")
 			}
-			rr.pickFailed(err)
-			return
+			return pickRefusal(ctx, err)
 		}
 		for replays := 0; ; replays++ {
 			attempts++
-			done, err := rr.attempt(l)
-			if done || rr.ctx.Err() != nil {
-				return
+			done, err := attempt(l)
+			if done || ctx.Err() != nil {
+				return nil
 			}
 			if errors.Is(err, errEmptyStream) && replays < maxEmptyReplays && attempts < maxAttempts {
 				continue
 			}
-			rr.b.report(l, rr.model, err)
+			b.report(l, key, err)
 			switch class, _ := classify(err); class {
 			case classContextLength:
-				rr.refuse(http.StatusBadRequest, "invalid_request_error", "context_length_exceeded", "context_length_exceeded",
-					"The conversation is too long for "+rr.model+".", 0)
-				return
+				return &refusal{http.StatusBadRequest, "invalid_request_error", "context_length_exceeded", "context_length_exceeded",
+					"The conversation is too long for " + model + ".", 0}
 			case classInvalid:
-				rr.refuse(http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "server_error",
-					"Google refused the request as invalid.", 0)
-				return
+				return &refusal{http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "server_error",
+					"Google refused the request as invalid.", 0}
 			case classOther, classTransient:
 				unanswered = true
 			}
@@ -196,7 +218,7 @@ func (rr *responseRun) serve() {
 		tried[l.id] = true
 		switches++
 	}
-	rr.refuse(http.StatusBadGateway, "server_error", "server_error", "server_error", "Google did not answer. Try again.", 0)
+	return serverRefusal("Google did not answer. Try again.")
 }
 
 // backoff is full jitter: a random wait up to base·2^(n-1), capped.
@@ -225,7 +247,8 @@ func (rr *responseRun) sleep(d time.Duration) bool {
 	}
 }
 
-func (rr *responseRun) pickFailed(err error) {
+// pickRefusal maps a pick error to its refusal; nil when the client left.
+func pickRefusal(ctx context.Context, err error) *refusal {
 	var out *allOutError
 	switch {
 	case errors.As(err, &out):
@@ -233,13 +256,13 @@ func (rr *responseRun) pickFailed(err error) {
 		if !out.Until.IsZero() {
 			resets = out.Until.Unix()
 		}
-		rr.refuse(http.StatusTooManyRequests, "usage_limit_reached", "usage_limit_reached", "insufficient_quota", out.Error(), resets)
+		return &refusal{http.StatusTooManyRequests, "usage_limit_reached", "usage_limit_reached", "insufficient_quota", out.Error(), resets}
 	case errors.Is(err, errClosed):
-		rr.refuse(http.StatusServiceUnavailable, "server_error", "server_error", "server_error", "The bridge is shutting down.", 0)
-	case rr.ctx.Err() != nil:
-	default:
-		rr.refuse(http.StatusBadGateway, "server_error", "server_error", "server_error", "Google did not answer. Try again.", 0)
+		return &refusal{http.StatusServiceUnavailable, "server_error", "server_error", "server_error", "The bridge is shutting down.", 0}
+	case ctx.Err() != nil:
+		return nil
 	}
+	return serverRefusal("Google did not answer. Try again.")
 }
 
 // refuse ends the request before any output: an HTTP error, or, once the

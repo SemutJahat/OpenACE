@@ -1,0 +1,159 @@
+package agbridge
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const flashImage = "gemini-3.1-flash-image"
+
+func postImages(br *Bridge, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/bridge/v1/images/generations", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+br.Key())
+	w := httptest.NewRecorder()
+	br.Handler().ServeHTTP(w, r)
+	return w
+}
+
+func imageFrame(b64 string) string {
+	return frame(`{"inlineData":{"mimeType":"image/png","data":"`+b64+`"}}`, "")
+}
+
+func decodeBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatalf("body %q: %v", w.Body.String(), err)
+	}
+	return m
+}
+
+func TestImagesDefaultModelAndShape(t *testing.T) {
+	f, br, a := oneAccount(t)
+	f.script(a, sse(imageFrame("QUJD"), imageFrame("REVG")))
+	w := postImages(br, `{"prompt":"cat","size":"1080x1920"}`)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	body := decodeBody(t, w)
+	data, _ := body["data"].([]any)
+	if body["model"] != "gemini-4-neon" || body["created"] == nil || len(data) != 2 ||
+		jget(data[0], "b64_json") != "QUJD" || jget(data[0], "mime_type") != "image/png" || jget(data[1], "b64_json") != "REVG" {
+		t.Fatalf("answer: %v", body)
+	}
+	up := f.bodies[0]
+	req, _ := up["request"].(map[string]any)
+	if up["model"] != "gemini-4-neon-high" || up["requestType"] != "agent" || up["userAgent"] != "antigravity" ||
+		up["project"] != "p-"+a.email || !strings.HasPrefix(up["requestId"].(string), "agent-") {
+		t.Errorf("envelope: %v", up)
+	}
+	for _, k := range []string{"tools", "labels", "sessionId"} {
+		if _, has := req[k]; has {
+			t.Errorf("request has %s", k)
+		}
+	}
+	gc, _ := req["generationConfig"].(map[string]any)
+	if mods, _ := gc["responseModalities"].([]any); len(mods) != 1 || mods[0] != "IMAGE" ||
+		gc["candidateCount"] != float64(1) || jget(gc, "imageConfig", "aspectRatio") != "9:16" {
+		t.Errorf("generationConfig: %v", gc)
+	}
+	ss, _ := req["safetySettings"].([]any)
+	if len(ss) != 5 || jget(ss[0], "threshold") != "BLOCK_ONLY_HIGH" {
+		t.Errorf("safetySettings: %v", ss)
+	}
+	if jget(req, "systemInstruction", "parts") == nil || jget(req["contents"].([]any)[0], "role") != "user" {
+		t.Errorf("contents/systemInstruction: %v", req)
+	}
+}
+
+func TestImagesExplicitModelAndRatio(t *testing.T) {
+	f, br, a := oneAccount(t)
+	f.script(a, sse(imageFrame("QUJD")), sse(imageFrame("QUJD")))
+	if w := postImages(br, `{"prompt":"cat","model":"`+flashImage+`","aspect_ratio":"4:5","n":3}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	up := f.bodies[0]
+	gc := jget(up, "request", "generationConfig").(map[string]any)
+	if up["model"] != flashImage || jget(gc, "imageConfig", "aspectRatio") != "4:5" || gc["candidateCount"] != float64(3) {
+		t.Errorf("body: %v", up)
+	}
+	if w := postImages(br, `{"prompt":"cat","model":"`+flashImage+`"}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	gc = jget(f.bodies[1], "request", "generationConfig").(map[string]any)
+	if _, has := gc["imageConfig"]; has {
+		t.Errorf("imageConfig sent without size or ratio: %v", gc)
+	}
+}
+
+func TestImagesNoImage502(t *testing.T) {
+	f, br, a := oneAccount(t)
+	f.script(a, sse(finishFrame(`{"text":"I cannot"}`, "STOP")), sse(finishFrame(`{"text":"I cannot"}`, "STOP")))
+	w := postImages(br, `{"prompt":"cat"}`)
+	e := errorBody(t, w)
+	if w.Code != 502 || e["code"] != "no_image" ||
+		e["message"] != "gemini-4-neon returned no image. Set the Antigravity bridge engine's model to gemini-3.1-flash-image and try again." {
+		t.Fatalf("%d %v", w.Code, e)
+	}
+	w = postImages(br, `{"prompt":"cat","model":"`+flashImage+`"}`)
+	e = errorBody(t, w)
+	if w.Code != 502 || e["message"] != flashImage+" returned no image. Try again or change the prompt." {
+		t.Fatalf("%d %v", w.Code, e)
+	}
+}
+
+func TestImagesMissingPrompt400(t *testing.T) {
+	_, br, _ := oneAccount(t)
+	for _, body := range []string{`{"prompt":"  "}`, `{}`, `{"prompt":"x","n":9}`, `nope`} {
+		w := postImages(br, body)
+		if w.Code != 400 || errorBody(t, w)["type"] != "invalid_request_error" {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if e := errorBody(t, postImages(br, `{}`)); e["message"] != "prompt is required" {
+		t.Errorf("message %v", e["message"])
+	}
+}
+
+func TestImagesRotates(t *testing.T) {
+	f, br, a, b := twoAccounts(t)
+	f.script(a, httpErr(429, quota429Body))
+	f.script(b, sse(imageFrame("QUJD")))
+	w := postImages(br, `{"prompt":"cat"}`)
+	if w.Code != 200 || f.callsOf(a) != 1 || f.callsOf(b) != 1 {
+		t.Fatalf("%d a=%d b=%d %s", w.Code, f.callsOf(a), f.callsOf(b), w.Body.String())
+	}
+	// The cooldown is the image one: text on the same model still uses a.
+	if l := mustPick(t, br, neon, nil); l.id != accountID(a.email) {
+		t.Errorf("text cooldown changed: picked %s", l.id)
+	}
+	if l := mustPick(t, br, imageKey(neon), nil); l.id != accountID(b.email) {
+		t.Errorf("image cooldown missing: picked %s", l.id)
+	}
+}
+
+func TestImagesAllOut429(t *testing.T) {
+	_, br, _, _ := twoAccounts(t)
+	k := imageKey(neon)
+	br.report(mustPick(t, br, k, nil), k, quotaErr(40*time.Minute))
+	br.report(mustPick(t, br, k, nil), k, quotaErr(2*time.Hour))
+	w := postImages(br, `{"prompt":"cat"}`)
+	e := errorBody(t, w)
+	if w.Code != 429 || w.Header().Get("Retry-After") != "" || e["code"] != "usage_limit_reached" || e["resets_at"] == nil {
+		t.Fatalf("%d %v", w.Code, e)
+	}
+}
+
+func TestImagesTransientThenOut502(t *testing.T) {
+	f, br, a := oneAccount(t)
+	f.script(a, httpErr(500, `{"error":{"code":500,"message":"x","status":"INTERNAL"}}`))
+	w := postImages(br, `{"prompt":"cat"}`)
+	e := errorBody(t, w)
+	if w.Code != 502 || e["code"] != "server_error" || e["message"] != "Google did not answer. Try again." {
+		t.Fatalf("%d %v", w.Code, e)
+	}
+}

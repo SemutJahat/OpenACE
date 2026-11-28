@@ -202,12 +202,3 @@ func (b *Bridge) Handler() http.Handler {
 		}
 	})
 }
-
-func notImplemented(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusNotImplemented)
-	fmt.Fprint(w, `{"error":{"type":"server_error","code":"not_implemented","message":"not implemented"}}`)
-}
-
-// handleImages is filled in by a later task.
-func (b *Bridge) handleImages(w http.ResponseWriter, _ *http.Request) { notImplemented(w) }

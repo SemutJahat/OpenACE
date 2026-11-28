@@ -65,7 +65,7 @@ func TestHandlerNeedsKey(t *testing.T) {
 	if w.Code != 400 || !strings.Contains(w.Body.String(), `"code":"invalid_request_error"`) {
 		t.Fatalf("responses: %d %s", w.Code, w.Body)
 	}
-	if w := do(h, "POST", "/bridge/v1/images/generations", "Bearer "+b.Key()); w.Code != 501 {
+	if w := do(h, "POST", "/bridge/v1/images/generations", "Bearer "+b.Key()); w.Code != 400 {
 		t.Fatalf("images: %d", w.Code)
 	}
 	if w := do(h, "POST", "/bridge/v1/other", "Bearer "+b.Key()); w.Code != 404 {
