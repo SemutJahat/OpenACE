@@ -49,3 +49,10 @@ export function quotaLine(q: BridgeQuota, fmt: (iso: string) => string): string 
 
 /** True for the error fetch throws when its AbortSignal fires. */
 export const isAbort = (e: unknown): boolean => e instanceof Error && e.name === "AbortError"
+
+/** What to tell the user while a sign-in waits: the callback port is either ours or taken. */
+export function loginHint(listening: boolean): string {
+  return listening
+    ? "Finish signing in in your browser. This page updates by itself."
+    : "Port 51121 is busy, so OpenACE cannot catch the sign-in by itself. After you sign in, copy the address of the page you land on and paste it below."
+}

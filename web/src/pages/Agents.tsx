@@ -146,7 +146,7 @@ export default function Agents() {
                           {a.homepage}
                         </a>
                       )}
-                      {a.id === "gemini-bridge" && <BridgeAccounts />}
+                      {a.id === "gemini-bridge" && <BridgeAccounts onChange={load} />}
                     </div>
                   ))}
                 </div>

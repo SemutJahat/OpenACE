@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { BridgeAccount } from "./api"
-import { isAbort, quotaLine, statusLine } from "./bridgeAccounts"
+import { isAbort, loginHint, quotaLine, statusLine } from "./bridgeAccounts"
 
 const fmt = (iso: string) => `<${iso}>`
 const acct = (over: Partial<BridgeAccount>): BridgeAccount => ({
@@ -82,5 +82,17 @@ describe("isAbort", () => {
   test("other errors are not aborts", () => {
     expect(isAbort(new Error("HTTP 500"))).toBe(false)
     expect(isAbort("AbortError")).toBe(false)
+  })
+})
+
+describe("loginHint", () => {
+  test("listening: the page updates by itself", () => {
+    expect(loginHint(true)).toBe("Finish signing in in your browser. This page updates by itself.")
+  })
+
+  test("port busy: asks for the address pasted back", () => {
+    expect(loginHint(false)).toBe(
+      "Port 51121 is busy, so OpenACE cannot catch the sign-in by itself. After you sign in, copy the address of the page you land on and paste it below.",
+    )
   })
 })

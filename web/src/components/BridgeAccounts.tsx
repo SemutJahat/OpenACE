@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
-  addBridgeAccount,
+  cancelBridgeLogin,
   deleteBridgeAccount,
   listBridgeAccounts,
   refreshBridgeAccounts,
   renameBridgeAccount,
   reorderBridgeAccounts,
-  signInBridgeAccount,
+  startBridgeLogin,
+  submitBridgeLoginCode,
+  waitBridgeLogin,
   type BridgeAccount,
+  type BridgeLogin,
 } from "../api"
 import { moveId } from "../accounts"
-import { isAbort, quotaLine, statusLine } from "../bridgeAccounts"
+import { isAbort, loginHint, quotaLine, statusLine } from "../bridgeAccounts"
 import { fmtClock } from "./ServiceKeys"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -25,11 +28,76 @@ import { TONE_BADGE } from "../statusMeta"
 /** How often the list refreshes while the card is on screen. */
 const REFRESH_MS = 60_000
 
-/** A sign-in in progress: id of the account signing in again, or "" for a new account. */
-type Signing = { id: string; controller: AbortController }
+/** A sign-in in progress: id of the account signing in again, or "" for a new account. login is unset
+ * until the server has issued the sign-in. */
+type Signing = { id: string; controller: AbortController; login?: BridgeLogin }
 
-/** Google accounts the Gemini (bridge) agent rotates through, in failover order. */
-export function BridgeAccounts() {
+/** Aborts the wait and frees the server's sign-in slot. */
+function cancelSigning(s: Signing) {
+  s.controller.abort()
+  if (s.login) cancelBridgeLogin(s.login.id).catch(() => {})
+}
+
+/** The waiting panel: where to sign in, and a paste box for when the port is busy. */
+function LoginPanel({ login, onCancel }: { login: BridgeLogin; onCancel: () => void }) {
+  const [url, setUrl] = useState("")
+  const [err, setErr] = useState("")
+  const [sending, setSending] = useState(false)
+  async function use() {
+    setSending(true)
+    setErr("")
+    try {
+      await submitBridgeLoginCode(login.id, url.trim())
+      setUrl("")
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-md border p-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span role="status">Waiting for sign-in in your browser…</span>
+        <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      <p className="text-muted-foreground">{loginHint(login.listening)}</p>
+      <a
+        className="block text-primary underline underline-offset-4"
+        href={login.authUrl}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Open the sign-in page
+      </a>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(ev) => {
+          ev.preventDefault()
+          if (url.trim()) use()
+        }}
+      >
+        <Input
+          autoComplete="off"
+          className="h-8 w-72 max-w-full"
+          value={url}
+          onChange={(ev) => setUrl(ev.target.value)}
+          placeholder="Paste the address you landed on"
+          aria-label="Paste the address you landed on"
+        />
+        <Button size="sm" type="submit" disabled={!url.trim() || sending}>
+          Use
+        </Button>
+      </form>
+      {err && <p className="text-destructive">{err}</p>}
+    </div>
+  )
+}
+
+/** Google accounts the Antigravity (bridge) agent rotates through, in failover order. */
+export function BridgeAccounts({ onChange }: { onChange?: () => void }) {
   const [accounts, setAccounts] = useState<BridgeAccount[] | null>(null)
   const [error, setError] = useState("")
   const [edit, setEdit] = useState<{ id: string; value: string } | null>(null)
@@ -47,7 +115,7 @@ export function BridgeAccounts() {
       setAccounts(await listBridgeAccounts())
       setError("")
     } catch (e) {
-      // e.g. 503 "The Gemini bridge is not running.": shown instead of the list.
+      // e.g. 503 "The Antigravity bridge is not running.": shown instead of the list.
       setAccounts(null)
       setError((e as Error).message)
     }
@@ -74,17 +142,18 @@ export function BridgeAccounts() {
     return () => {
       mounted.current = false
       clearInterval(t)
-      signingRef.current?.controller.abort()
+      if (signingRef.current) cancelSigning(signingRef.current)
     }
   }, [autoRefresh])
 
   /** Runs fn, reports the outcome, reloads. Resolves false when fn failed. */
-  async function act(fn: () => Promise<unknown>, okMsg: string): Promise<boolean> {
+  async function act(fn: () => Promise<unknown>, okMsg: string, changed = false): Promise<boolean> {
     setError("")
     try {
       await fn()
       if (!mounted.current) return true
       toast.success(okMsg)
+      if (changed) onChange?.()
       await load()
       return true
     } catch (e) {
@@ -96,13 +165,26 @@ export function BridgeAccounts() {
     }
   }
 
-  /** A sign-in opens a browser window and can take minutes; Cancel aborts the request. */
-  async function signIn(id: string, run: (signal: AbortSignal) => Promise<unknown>, okMsg: string): Promise<boolean> {
+  /** A sign-in waits for the user in the browser and can take minutes; Cancel aborts the wait and frees
+   * the server's slot. */
+  async function signIn(id: string, opts: { label?: string; account?: string }, okMsg: string): Promise<boolean> {
     const s: Signing = { id, controller: new AbortController() }
     signingRef.current = s
     setSigning(s)
     try {
-      return await act(() => run(s.controller.signal), okMsg)
+      return await act(
+        async () => {
+          s.login = await startBridgeLogin(opts)
+          if (s.controller.signal.aborted) {
+            cancelSigning(s)
+            throw new DOMException("aborted", "AbortError")
+          }
+          if (mounted.current) setSigning({ ...s })
+          return waitBridgeLogin(s.login.id, s.controller.signal)
+        },
+        okMsg,
+        true,
+      )
     } finally {
       const cancelled = s.controller.signal.aborted && mounted.current
       signingRef.current = null
@@ -118,7 +200,7 @@ export function BridgeAccounts() {
   async function add() {
     const name = label.trim()
     if (!name) return
-    if (await signIn("", (signal) => addBridgeAccount(name, signal), "Account added.")) setLabel("")
+    if (await signIn("", { label: name }, "Account added.")) setLabel("")
   }
 
   async function refresh() {
@@ -150,7 +232,7 @@ export function BridgeAccounts() {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        When an account runs out of quota, the next one in the list takes over. Sign-in happens in a browser window.
+        When an account runs out of quota, the next one in the list takes over.
       </p>
       {stale && !error && <p className="text-xs text-muted-foreground">Could not refresh quota just now.</p>}
       {error && (
@@ -193,13 +275,8 @@ export function BridgeAccounts() {
                   {a.models.length > 0 && (
                     <div className="text-xs break-words text-muted-foreground">Models: {a.models.join(", ")}</div>
                   )}
-                  {signingThis && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-                      <span role="status">Waiting for sign-in in the browser window…</span>
-                      <Button size="sm" variant="ghost" onClick={() => signing?.controller.abort()}>
-                        Cancel
-                      </Button>
-                    </div>
+                  {signingThis && signing.login && (
+                    <LoginPanel login={signing.login} onCancel={() => cancelSigning(signing)} />
                   )}
                   {editing && (
                     <form
@@ -255,7 +332,7 @@ export function BridgeAccounts() {
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => signIn(a.id, (signal) => signInBridgeAccount(a.id, signal), "Signed in again.")}
+                      onClick={() => signIn(a.id, { account: a.id }, "Signed in again.")}
                     >
                       Sign in again
                     </Button>
@@ -289,17 +366,10 @@ export function BridgeAccounts() {
           <Button size="sm" type="submit" disabled={!label.trim() || busy}>
             Add account
           </Button>
-          {signing?.id === "" && (
-            <>
-              <span role="status" className="text-xs">
-                Waiting for sign-in in the browser window…
-              </span>
-              <Button size="sm" type="button" variant="ghost" onClick={() => signing.controller.abort()}>
-                Cancel
-              </Button>
-            </>
-          )}
         </form>
+      )}
+      {accounts && signing?.id === "" && signing.login && (
+        <LoginPanel login={signing.login} onCancel={() => cancelSigning(signing)} />
       )}
       <ConfirmDialog
         open={!!toDelete}
@@ -310,7 +380,7 @@ export function BridgeAccounts() {
         destructive
         onConfirm={async () => {
           if (!toDelete) return
-          const ok = await act(() => deleteBridgeAccount(toDelete.id), "Account deleted.")
+          const ok = await act(() => deleteBridgeAccount(toDelete.id), "Account deleted.", true)
           if (!ok) throw new Error("not deleted")
         }}
       />

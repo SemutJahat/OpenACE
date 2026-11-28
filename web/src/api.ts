@@ -552,12 +552,20 @@ export interface BridgeAccount {
 }
 
 export const listBridgeAccounts = () => request<BridgeAccount[]>("/api/bridge/accounts")
-/** Opens Google sign-in in a browser window; waits until it finishes. */
-export const addBridgeAccount = (label: string, signal?: AbortSignal) =>
-  request<BridgeAccount>("/api/bridge/accounts", { ...json("POST", { label }), signal })
-// Sign-in and refresh send no body: the server only notices a client abort then.
-export const signInBridgeAccount = (id: string, signal?: AbortSignal) =>
-  request<BridgeAccount>(`/api/bridge/accounts/${enc(id)}/signin`, { method: "POST", signal })
+export interface BridgeLogin {
+  id: string
+  authUrl: string
+  /** False when port 51121 is busy: the user pastes the landing address instead. */
+  listening: boolean
+}
+export const startBridgeLogin = (opts: { label?: string; account?: string }) =>
+  request<BridgeLogin>("/api/bridge/logins", json("POST", opts))
+/** Blocks until the sign-in finishes (up to 5 minutes); abort with the signal. */
+export const waitBridgeLogin = (id: string, signal?: AbortSignal) =>
+  request<BridgeAccount>(`/api/bridge/logins/${enc(id)}/wait`, { method: "POST", signal })
+export const submitBridgeLoginCode = (id: string, url: string) =>
+  request<void>(`/api/bridge/logins/${enc(id)}/code`, json("POST", { url }))
+export const cancelBridgeLogin = (id: string) => request<void>(`/api/bridge/logins/${enc(id)}`, { method: "DELETE" })
 export const renameBridgeAccount = (id: string, label: string) =>
   request<void>(`/api/bridge/accounts/${enc(id)}`, json("PATCH", { label }))
 export const reorderBridgeAccounts = (ids: string[]) =>
