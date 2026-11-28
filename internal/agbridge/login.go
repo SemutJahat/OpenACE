@@ -55,7 +55,7 @@ type loginState struct {
 	mu                        sync.Mutex       // guards timer and srv during setup
 	timer                     *time.Timer
 	ended                     atomic.Bool // timed out or cancelled: no longer blocks a new sign-in
-	once                      sync.Once
+	taken                     atomic.Bool // WaitLogin has the outcome
 }
 
 // deliver records the first outcome and reports whether it was the first.
@@ -68,35 +68,51 @@ func (l *loginState) deliver(r loginResult) bool {
 	}
 }
 
-// end finishes the login with err unless an outcome is already waiting.
-func (l *loginState) end(err error) {
-	if l.deliver(loginResult{err: err}) {
-		l.ended.Store(true)
-		l.shutdown()
+// terminate ends a sign-in nobody has picked up: it replaces any pending
+// outcome with err, frees the port and releases the slot. Once WaitLogin has
+// taken the result it does nothing.
+func (l *loginState) terminate(err error) {
+	if l.taken.Load() {
+		return
+	}
+	select {
+	case <-l.res:
+	default:
+	}
+	l.deliver(loginResult{err: err})
+	l.ended.Store(true)
+	l.shutdown()
+}
+
+func (l *loginState) closePort() {
+	l.mu.Lock()
+	srv := l.srv
+	l.mu.Unlock()
+	if srv != nil {
+		srv.Close()
 	}
 }
 
 // shutdown stops the timer and frees the callback port.
 func (l *loginState) shutdown() {
-	l.once.Do(func() {
-		l.mu.Lock()
-		l.timer.Stop()
-		srv := l.srv
-		l.mu.Unlock()
-		if srv != nil {
-			srv.Close()
-		}
-	})
+	l.mu.Lock()
+	l.timer.Stop()
+	l.mu.Unlock()
+	l.closePort()
 }
 
 // shutdownAfterReply frees the port once the response in flight is flushed.
+// The sign-in limit keeps running.
 func (l *loginState) shutdownAfterReply() {
-	if l.srv != nil {
+	l.mu.Lock()
+	srv := l.srv
+	l.mu.Unlock()
+	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		l.srv.Shutdown(ctx)
+		srv.Shutdown(ctx)
 	}
-	l.shutdown()
+	l.closePort()
 }
 
 func randB64(n int) (string, error) {
@@ -164,7 +180,7 @@ func (b *Bridge) StartLogin(ctx context.Context, accountID string) (LoginStart, 
 	}
 	l := &loginState{id: id, state: state, verifier: verifier, want: accountID, res: make(chan loginResult, 1)}
 	l.mu.Lock() // the timer may fire before setup below is done
-	l.timer = time.AfterFunc(timeout, func() { l.end(ErrLoginTimeout) })
+	l.timer = time.AfterFunc(timeout, func() { l.terminate(ErrLoginTimeout) })
 	if ln, err := net.Listen("tcp", orDefault(b.opts.callbackAddr, defaultCallback)); err == nil {
 		l.ln = ln
 		mux := http.NewServeMux()
@@ -229,6 +245,9 @@ func (b *Bridge) SubmitLoginCode(loginID, pasted string) error {
 	}
 	code := pasted
 	if strings.Contains(pasted, "://") || strings.Contains(pasted, "?") {
+		if !strings.Contains(pasted, "://") {
+			pasted = "http://" + pasted
+		}
 		u, err := url.Parse(pasted)
 		if err != nil {
 			return errors.New("agbridge: unreadable sign-in link")
@@ -244,6 +263,11 @@ func (b *Bridge) SubmitLoginCode(loginID, pasted string) error {
 		if code = q.Get("code"); code == "" {
 			return errors.New("agbridge: no code in sign-in link")
 		}
+	} else if strings.Contains(code, "%") {
+		// Copied from the address bar: Google's slash arrives as %2F.
+		if dec, err := url.QueryUnescape(code); err == nil {
+			code = dec
+		}
 	}
 	if !l.deliver(loginResult{code: code}) {
 		return ErrUnknownLogin // already finished
@@ -257,8 +281,7 @@ func (b *Bridge) CancelLogin(loginID string) error {
 	if err != nil {
 		return err
 	}
-	l.end(ErrLoginCancelled)
-	l.shutdown()
+	l.terminate(ErrLoginCancelled)
 	return nil
 }
 
@@ -280,6 +303,7 @@ func (b *Bridge) WaitLogin(ctx context.Context, loginID string) (Account, error)
 	var r loginResult
 	select {
 	case r = <-l.res:
+		l.taken.Store(true)
 	case <-ctx.Done():
 		return Account{}, ctx.Err()
 	}
