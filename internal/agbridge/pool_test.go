@@ -561,7 +561,7 @@ func TestStatuses(t *testing.T) {
 		a := f.seed(f.accts["rt-a"], "setup_failed:project discovery failed")
 		br := f.start(a)
 		got := accountByID(t, br, a)
-		if got.Status != StatusBlocked || got.Reason != "Google could not set up this account for Antigravity." {
+		if got.Status != StatusBlocked || got.Reason != "Google could not set up this account for Antigravity. Sign in again to retry." {
 			t.Fatalf("status: %+v", got)
 		}
 		if len(br.Models()) != 0 {

@@ -21,7 +21,7 @@ const (
 	transientRest     = 30 * time.Second
 	bareRereadEvery   = time.Minute
 	setupFailedPrefix = "setup_failed:"
-	setupFailedReason = "Google could not set up this account for Antigravity."
+	setupFailedReason = "Google could not set up this account for Antigravity. Sign in again to retry."
 	needsSignInReason = "Google no longer accepts this sign-in. Sign in again."
 )
 
