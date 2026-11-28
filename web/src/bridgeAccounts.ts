@@ -5,7 +5,7 @@ function pick(list: BridgeQuota[], latest: boolean): BridgeQuota | undefined {
   let best: BridgeQuota | undefined
   let bestMs = NaN
   for (const q of list) {
-    const ms = Date.parse(q.resetAt)
+    const ms = Date.parse(q.resetAt ?? "")
     if (!best || (!Number.isNaN(ms) && (Number.isNaN(bestMs) || (latest ? ms > bestMs : ms < bestMs)))) {
       best = q
       bestMs = ms
@@ -31,7 +31,7 @@ export function statusLine(a: BridgeAccount, fmt: (iso: string) => string): stri
     case "resting": {
       const q = restingEntry(a.quota)
       if (!q) return `Resting (${a.reason})`
-      return `Resting until ${fmt(q.resetAt)} (${a.reason || `${q.label} used up`})`
+      return `Resting until ${fmt(q.resetAt ?? "")} (${a.reason || `${q.label} used up`})`
     }
     case "needs_sign_in":
       return `Needs sign-in (${a.reason})`
@@ -43,8 +43,8 @@ export function statusLine(a: BridgeAccount, fmt: (iso: string) => string): stri
 
 /** One quota line: "5h window 30/100, resets 14:05", or "<model> cooldown until 14:05". */
 export function quotaLine(q: BridgeQuota, fmt: (iso: string) => string): string {
-  if (q.total === 0) return `${q.label} until ${fmt(q.resetAt)}`
-  return `${q.label} ${q.remaining}/${q.total}, resets ${fmt(q.resetAt)}`
+  if (q.total === 0) return `${q.label} until ${fmt(q.resetAt ?? "")}`
+  return `${q.label} ${q.remaining}/${q.total}, resets ${fmt(q.resetAt ?? "")}`
 }
 
 /** True for the error fetch throws when its AbortSignal fires. */
