@@ -207,10 +207,12 @@ export function ImageEngines() {
                       id="eng-base"
                       value={edit.baseUrl}
                       onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })}
-                      placeholder="http://127.0.0.1:20133"
+                      placeholder={edit.id === "gemini-bridge" ? "built into OpenACE" : "https://api.openai.com"}
                     />
                     <p className="text-xs text-muted-foreground">
-                      empty = https://api.openai.com; for a local bridge, e.g. http://127.0.0.1:20133
+                      {edit.id === "gemini-bridge"
+                        ? "empty = the bridge built into OpenACE; any other address is called as an external OpenAI-compatible server"
+                        : "empty = https://api.openai.com"}
                     </p>
                   </div>
                 )}

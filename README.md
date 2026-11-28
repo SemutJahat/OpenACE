@@ -98,7 +98,7 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 |---|---|
 | Profiles | Detected agents and agent profiles (agent, model, arguments). |
 | Service keys | The `gemini` and `openai` keys: several labelled accounts per provider, tried in order. |
-| Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (a local OpenAI-compatible server at `127.0.0.1:20133`, not installed by OpenACE), or an engine you add. |
+| Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (the Gemini bridge built into OpenACE, see Gemini (bridge) below), or an engine you add. |
 | Voice | Default narration voice and the TTS/transcription model. |
 | Remotion | Render engine setup and the GPU option (see Render). |
 | Download videos | Install or update yt-dlp, and ffmpeg status. |
@@ -109,6 +109,27 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 **Several accounts per key.** Each provider can hold several accounts, used in the listed order. When the provider answers that an account hit its limit, the server rests that account for that use (images, voice, or speech-to-text) and repeats the same call with the next one: 1 minute after a rate limit, 1 hour after a daily quota, and until the key is replaced after the key is refused. Other errors (a bad prompt, a provider outage) are returned at once and never move to the next account. Rests are kept in memory, so a restart clears them. Gemini limits belong to a Google Cloud project, not to a key, so extra Gemini keys only add capacity if they come from different projects.
 
 **Voice.** Narration uses one of the 30 Gemini voices (a `gemini:<Name>` reference). The Gemini key covers the voice, the per-word timing for subtitles (transcription with `gemini-3.5-transcribe`), and the built-in image engine.
+
+### Gemini (bridge) agent
+
+**Gemini (bridge)** is an agent preset that runs the Codex CLI with your Google accounts as the model. OpenACE embeds a copy of [gemini-stealth-bridge](https://github.com/azrinaldi/gemini-stealth-bridge) and serves it on its own address under `/bridge/v1/`. Only agents OpenACE starts can use it: the bridge key is random per server start and is passed to the agent only as the environment variable `OPENACE_BRIDGE_KEY`.
+
+- Codex must be installed. Codex's own login and quota are not used.
+- There is no effort setting. The models offered are the ones your Google accounts support.
+- The Image engines tab's `gemini-bridge` engine uses the same built-in bridge (no separate install, no port 20133). An engine whose address was left at the old `http://127.0.0.1:20133` also uses the built-in bridge; any other address is called as an external OpenAI-compatible server.
+
+**Google accounts** (Agents page). Add as many accounts as you like:
+
+- **Add account** opens a separate browser window on this computer where you sign in to Google yourself. It needs Chrome, Chromium, Brave or Edge, has a 5-minute limit, and can be cancelled. Adding accounts needs a local browser, so it does not work on a headless server for now.
+- Statuses: **Ready**, **Resting until …** (quota used up), **Needs sign-in** (Google ended the session), **Blocked**.
+- Quota refreshes when the page opens, every 60 seconds, and with **Refresh**.
+- The order is the order of use: the first account is used until it runs out, then the next (fill-first).
+- **Sign in again** replaces the sign-in of an existing account. **Delete** removes the stored sign-in.
+- Sign-ins are stored encrypted with the same `secret.key` as service keys, under `<OPENACE_HOME>/gemini-bridge/`. They never reach the UI, logs, prompts, or the agent.
+
+**Waiting for quota.** When every account that can serve a pipeline task's model is out, the task waits ("Waiting for Google quota, resumes at …") instead of failing. One minute after the reset it resumes by itself and continues from the files already written. **Retry now** and **Stop** still work, and the wait survives a restart. Only pipeline tasks wait: a Director or a manual session just shows the error.
+
+Credit: the bridge is gemini-stealth-bridge by its author, MIT licence, version v0.4.5 (commit 075da54), copied into `internal/gembridge` with its licence kept there (see `internal/gembridge/UPSTREAM.md` for the changes).
 
 ### Render (Remotion)
 
