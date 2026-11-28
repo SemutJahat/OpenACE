@@ -33,7 +33,7 @@ const PROVIDERS = [
 /** How often the list refreshes while an account is resting. */
 const RESTING_REFRESH_MS = 30_000
 
-function fmtClock(iso: string) {
+export function fmtClock(iso: string) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   const sameDay = d.toDateString() === new Date().toDateString()

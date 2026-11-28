@@ -43,7 +43,8 @@ import {
   waitingInTerminal,
   type TaskInfo,
 } from "../board"
-import { taskTabs, type TaskTab } from "../boardView"
+import { taskTabs, waitLine, type TaskTab } from "../boardView"
+import { fmtClock } from "./ServiceKeys"
 import { kindLabel } from "../labels"
 import { AgentAvatar } from "@/components/app/AgentAvatar"
 import { EmptyState } from "@/components/app/EmptyState"
@@ -335,7 +336,9 @@ export default function TaskPanel({
   const tabs = taskTabs(task)
   const mine = artifacts.filter((a) => a.taskId === task.id)
   const prof = profiles.find((p) => p.id === task.profileId)
-  const canRetry = ["needs_you", "failed", "done"].includes(task.status)
+  const canRetry = ["needs_you", "failed", "done", "waiting_quota"].includes(task.status)
+  const waiting = waitLine(task, fmtClock)
+  const stoppable = task.status === "running" || task.status === "waiting_quota"
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
@@ -351,6 +354,7 @@ export default function TaskPanel({
             <SheetTitle className="text-lg">{task.roleName}</SheetTitle>
             <StatusBadge kind="column" status={task.column} />
           </div>
+          {waiting && <p className="text-xs text-muted-foreground">{waiting}</p>}
           <SheetDescription asChild>
             <div className="flex min-w-0 items-center gap-2">
               <AgentAvatar name={prof?.name ?? ""} size="sm" />
@@ -473,12 +477,12 @@ export default function TaskPanel({
                 </div>
               )}
 
-              {(task.status === "running" || canApprove(task) || canRetry) && (
+              {(stoppable || canApprove(task) || canRetry) && (
                 <>
                   <Separator />
                   <div className="flex flex-col gap-3">
                     <h3 className="text-sm font-medium">Actions</h3>
-                    {(task.status === "running" || canApprove(task)) && (
+                    {(stoppable || canApprove(task)) && (
                       <div className="flex flex-wrap gap-2">
                         {task.pendingReview && (
                           <Button
@@ -500,7 +504,7 @@ export default function TaskPanel({
                             {task.pendingReview ? "Approve as is" : "Approve"}
                           </Button>
                         )}
-                        {task.status === "running" && (
+                        {stoppable && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -553,7 +557,7 @@ export default function TaskPanel({
                             }
                           >
                             <ReloadIcon />
-                            Retry
+                            {task.status === "waiting_quota" ? "Retry now" : "Retry"}
                           </Button>
                         </div>
                       </div>

@@ -8,6 +8,7 @@ import {
   type AgentInfo,
   type Profile,
 } from "../api"
+import { BridgeAccounts } from "../components/BridgeAccounts"
 import ProfileForm from "../components/ProfileForm"
 import ClonerPrereqs from "../components/ClonerPrereqs"
 import RemotionSetup from "../components/RemotionSetup"
@@ -115,7 +116,10 @@ export default function Agents() {
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {agents.map((a) => (
-                    <div key={a.id} className="min-w-0 space-y-2 rounded-lg border p-3">
+                    <div
+                      key={a.id}
+                      className={`min-w-0 space-y-2 rounded-lg border p-3${a.id === "gemini-bridge" ? " sm:col-span-2 lg:col-span-3" : ""}`}
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-semibold">{a.name}</h3>
                         {a.installed ? (
@@ -132,6 +136,7 @@ export default function Agents() {
                       {!a.installed && a.install && (
                         <pre className="overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs">{a.install}</pre>
                       )}
+                      {a.note && <p className="text-xs text-muted-foreground">{a.note}</p>}
                       {a.homepage && (
                         <a
                           className="block break-all text-xs text-primary underline underline-offset-4"
@@ -142,6 +147,7 @@ export default function Agents() {
                           {a.homepage}
                         </a>
                       )}
+                      {a.id === "gemini-bridge" && <BridgeAccounts />}
                     </div>
                   ))}
                 </div>

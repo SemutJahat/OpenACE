@@ -5,7 +5,8 @@ import { ProgressRing } from "@/components/app/ProgressRing"
 import { cn } from "@/lib/utils"
 import { columnMeta } from "@/statusMeta"
 import { progressLabel, type TaskInfo } from "@/board"
-import { cardIsBusy, cardStatusText } from "@/boardView"
+import { cardIsBusy, cardStatusText, waitLine } from "@/boardView"
+import { fmtClock } from "@/components/ServiceKeys"
 
 /** One task on the board: role, agent, status line, note, thumbnail and meta icons. */
 export function BoardCard({
@@ -72,6 +73,9 @@ export function BoardCard({
           <span className={cn("size-2 shrink-0 rounded-full", meta.dot, cardIsBusy(task) && "animate-pulse")} aria-hidden />
           <span className={cn("truncate", meta.text)}>{cardStatusText(task)}</span>
         </div>
+        {waitLine(task, fmtClock) && (
+          <span className="text-xs text-muted-foreground">{waitLine(task, fmtClock)}</span>
+        )}
         {label && <span className="text-xs text-muted-foreground tabular-nums">{label}</span>}
       </div>
 

@@ -87,8 +87,12 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (needsModel && !model.trim()) {
+      toast.error("Choose a model for this agent.")
+      return
+    }
     setSaving(true)
-    const body = { name, model, effort, extraArgs: extra.split(/\s+/).filter(Boolean) }
+    const body = { name, model, effort: needsModel ? "" : effort, extraArgs: extra.split(/\s+/).filter(Boolean) }
     try {
       if (initial) {
         const saved = await updateProfile(initial.id, body)
@@ -111,6 +115,7 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
     }
   }
 
+  const needsModel = agentId === "gemini-bridge"
   const idp = initial ? `prof-${initial.id}` : "prof"
 
   return (
@@ -141,7 +146,7 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={DEFAULT_MODEL}>Default (CLI built-in)</SelectItem>
+            {!needsModel && <SelectItem value={DEFAULT_MODEL}>Default (CLI built-in)</SelectItem>}
             {choices.map((m) => (
               <SelectItem
                 key={m.id}
@@ -165,16 +170,18 @@ export default function ProfileForm({ agents, initial, onSaved }: Props) {
           />
         )}
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor={`${idp}-effort`}>Effort</Label>
-        <Input id={`${idp}-effort`} value={effort} onChange={(e) => setEffort(e.target.value)} />
-      </div>
+      {!needsModel && (
+        <div className="grid gap-2">
+          <Label htmlFor={`${idp}-effort`}>Effort</Label>
+          <Input id={`${idp}-effort`} value={effort} onChange={(e) => setEffort(e.target.value)} />
+        </div>
+      )}
       <div className="grid gap-2">
         <Label htmlFor={`${idp}-extra`}>Extra arguments</Label>
         <Input id={`${idp}-extra`} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="--debug --foo" />
       </div>
       <div>
-        <Button type="submit" disabled={!agentId || saving}>
+        <Button type="submit" disabled={!agentId || saving || (needsModel && !model.trim())}>
           {initial ? "Save changes" : "Save profile"}
         </Button>
       </div>

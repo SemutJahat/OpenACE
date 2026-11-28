@@ -34,6 +34,8 @@ export interface TaskInfo {
   startedAt: string
   endedAt: string
   createdAt: string
+  /** When a task waiting for Google quota resumes (status waiting_quota). */
+  waitUntil?: string
 }
 
 export function groupByColumn(tasks: TaskInfo[]): Record<Column, TaskInfo[]> {

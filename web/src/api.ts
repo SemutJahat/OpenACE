@@ -10,6 +10,8 @@ export interface AgentInfo {
   signIn: string
   install: string
   homepage: string
+  /** A hint shown on the agent card, e.g. why the bridge is off. */
+  note?: string
 }
 
 export interface Profile {
@@ -37,7 +39,7 @@ export interface AgentModel {
 
 export interface AgentModels {
   models: AgentModel[]
-  source: "cli" | "preset" | "none"
+  source: "cli" | "preset" | "bridge" | "none"
   error?: string
 }
 
@@ -529,6 +531,40 @@ export const deleteAccount = (provider: string, id: string) =>
   request<void>(`/api/credentials/${enc(provider)}/accounts/${enc(id)}`, { method: "DELETE" })
 export const reorderAccounts = (provider: string, ids: string[]) =>
   request<void>(`/api/credentials/${enc(provider)}/order`, json("PUT", { ids }))
+
+export interface BridgeQuota {
+  label: string
+  remaining: number
+  /** 0 for a per-model cooldown, which has no window size. */
+  total: number
+  resetAt: string
+}
+
+export interface BridgeAccount {
+  id: string
+  label: string
+  email: string
+  status: "ready" | "resting" | "needs_sign_in" | "blocked"
+  reason: string
+  models: string[]
+  quota: BridgeQuota[]
+  lastUsedAt?: string
+}
+
+export const listBridgeAccounts = () => request<BridgeAccount[]>("/api/bridge/accounts")
+/** Opens Google sign-in in a browser window; waits until it finishes. */
+export const addBridgeAccount = (label: string, signal?: AbortSignal) =>
+  request<BridgeAccount>("/api/bridge/accounts", { ...json("POST", { label }), signal })
+// Sign-in and refresh send no body: the server only notices a client abort then.
+export const signInBridgeAccount = (id: string, signal?: AbortSignal) =>
+  request<BridgeAccount>(`/api/bridge/accounts/${enc(id)}/signin`, { method: "POST", signal })
+export const renameBridgeAccount = (id: string, label: string) =>
+  request<void>(`/api/bridge/accounts/${enc(id)}`, json("PATCH", { label }))
+export const reorderBridgeAccounts = (ids: string[]) =>
+  request<void>("/api/bridge/accounts/order", json("PUT", { ids }))
+export const deleteBridgeAccount = (id: string) =>
+  request<void>(`/api/bridge/accounts/${enc(id)}`, { method: "DELETE" })
+export const refreshBridgeAccounts = () => request<void>("/api/bridge/accounts/refresh", { method: "POST" })
 
 export interface AssetFilter {
   kind?: string
