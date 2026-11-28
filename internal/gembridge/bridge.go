@@ -137,7 +137,7 @@ func (b *Bridge) Key() string { return b.key }
 // Handler serves /bridge/v1/... after checking the bridge key.
 func (b *Bridge) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rest, ok := strings.CutPrefix(r.URL.Path, "/bridge/")
+		rest, ok := strings.CutPrefix(r.URL.Path, "/bridge/v1/")
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -151,7 +151,7 @@ func (b *Bridge) Handler() http.Handler {
 		}
 		r2 := r.Clone(r.Context())
 		u := *r.URL
-		u.Path = "/" + rest
+		u.Path = "/v1/" + rest
 		u.RawPath = ""
 		r2.URL = &u
 		b.srv.ServeHTTP(w, r2)

@@ -41,8 +41,8 @@ func TestHandlerNeedsKey(t *testing.T) {
 			t.Fatalf("body %q", got)
 		}
 	}
-	if rec := get(b, "/bridge/health", "Bearer "+b.Key()); rec.Code != 200 {
-		t.Fatalf("health with key: %d %s", rec.Code, rec.Body.String())
+	if rec := get(b, "/bridge/v1/sessions", "Bearer "+b.Key()); rec.Code != 200 {
+		t.Fatalf("sessions with key: %d %s", rec.Code, rec.Body.String())
 	}
 	// gsb answers 503 "no accounts configured" on /v1/models while no account
 	// exists (not 200): the request got past both keys and reached gsb.
@@ -54,7 +54,7 @@ func TestHandlerNeedsKey(t *testing.T) {
 
 func TestHandlerOnlyBridgePaths(t *testing.T) {
 	b := startTest(t)
-	for _, p := range []string{"/v1/models", "/bridgex/v1/models"} {
+	for _, p := range []string{"/v1/models", "/bridgex/v1/models", "/bridge/health", "/bridge/models", "/bridge/chat/completions", "/bridge/sessions", "/bridge/v1x/models"} {
 		if rec := get(b, p, "Bearer "+b.Key()); rec.Code != 404 {
 			t.Fatalf("%s: %d", p, rec.Code)
 		}
@@ -72,7 +72,7 @@ func TestStartIgnoresBridgeEnv(t *testing.T) {
 		t.Fatalf("strategy %q reject %v", cfg.AccountStrategy, cfg.RejectDowngrade)
 	}
 	if cfg.DumpRequestDir != "" || cfg.IPv6Mode != "auto" || cfg.LogRequests || cfg.WebUI || cfg.AdminKey != "" {
-		t.Fatalf("env leaked: %+v", cfg)
+		t.Fatalf("env leaked: dump %q ipv6 %q log %v webui %v admin-set %v", cfg.DumpRequestDir, cfg.IPv6Mode, cfg.LogRequests, cfg.WebUI, cfg.AdminKey != "")
 	}
 }
 
