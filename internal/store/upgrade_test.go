@@ -101,7 +101,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 19 || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 20 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
 	}
 }
@@ -211,8 +211,8 @@ func TestUpgradeMovesKeysToAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The accounts migration is followed by the two bridge migrations.
-	n := len(store.Migrations) - 3
+	// The accounts migration is followed by the three bridge migrations.
+	n := len(store.Migrations) - 4
 	for i, m := range store.Migrations[:n] {
 		if _, err := db.Exec(m); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)

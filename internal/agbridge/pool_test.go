@@ -1219,6 +1219,17 @@ func TestDisabledSkipped(t *testing.T) {
 	if l := mustPick(t, br, "gemini-4-neon", nil); l.id != ida {
 		t.Fatalf("after turning on: %s", l.id)
 	}
+	// Both accounts out of quota: WaitUntil only counts accounts that are on.
+	const m = "gemini-4-neon"
+	br.report(mustPick(t, br, m, nil), m, quotaErr(time.Hour))
+	br.report(mustPick(t, br, m, nil), m, quotaErr(2*time.Hour))
+	if _, ok := br.WaitUntil(m); !ok {
+		t.Fatal("both on and out of quota: WaitUntil must answer")
+	}
+	br.SetDisabled([]string{ida, idb})
+	if until, ok := br.WaitUntil(m); ok {
+		t.Fatalf("both turned off: WaitUntil %v", until)
+	}
 }
 
 func TestDisabledKeptAfterSignInAgain(t *testing.T) {

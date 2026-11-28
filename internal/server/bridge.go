@@ -29,8 +29,10 @@ type Bridge interface {
 	CancelLogin(loginID string) error
 	Delete(id string) error
 	SetOrder(ids []string)
-	Refresh(ctx context.Context) error // also lifts verification blocks
-	Reload(ctx context.Context) error  // Refresh that keeps verification blocks
+	SetDisabled(ids []string)                            // replaces the whole turned-off set
+	RefreshAccount(ctx context.Context, id string) error // one account's models and quota
+	Refresh(ctx context.Context) error                   // also lifts verification blocks
+	Reload(ctx context.Context) error                    // Refresh that keeps verification blocks
 }
 
 // User-facing answers of the bridge routes. Nothing the bridge's errors say
@@ -59,7 +61,8 @@ func init() {
 		mux.HandleFunc("GET /api/bridge/accounts", s.listBridgeAccounts)
 		mux.HandleFunc("POST /api/bridge/accounts/refresh", s.refreshBridge)
 		mux.HandleFunc("PUT /api/bridge/accounts/order", s.reorderBridgeAccounts)
-		mux.HandleFunc("PATCH /api/bridge/accounts/{id}", s.renameBridgeAccount)
+		mux.HandleFunc("PATCH /api/bridge/accounts/{id}", s.patchBridgeAccount)
+		mux.HandleFunc("POST /api/bridge/accounts/{id}/refresh", s.refreshBridgeAccount)
 		mux.HandleFunc("DELETE /api/bridge/accounts/{id}", s.deleteBridgeAccount)
 		mux.HandleFunc("POST /api/bridge/logins", s.startBridgeLogin)
 		mux.HandleFunc("POST /api/bridge/logins/{id}/wait", s.waitBridgeLogin)
@@ -133,11 +136,29 @@ type bridgeAccountItem struct {
 	Models     []string      `json:"models"`
 	Quota      []bridgeQuota `json:"quota"`
 	LastUsedAt *time.Time    `json:"lastUsedAt,omitempty"`
+	Enabled    bool          `json:"enabled"`
+	// LastRefreshedAt is when Google last answered this account's read.
+	LastRefreshedAt *time.Time       `json:"lastRefreshedAt,omitempty"`
+	Cooldowns       []bridgeCooldown `json:"cooldowns"`
 }
 
-func bridgeItem(a agbridge.Account, label string) bridgeAccountItem {
+// bridgeCooldown is a model (or, with an empty model, the whole account) that
+// rests until a time.
+type bridgeCooldown struct {
+	Model string    `json:"model"`
+	Until time.Time `json:"until"`
+}
+
+func bridgeItem(a agbridge.Account, label string, enabled bool) bridgeAccountItem {
 	it := bridgeAccountItem{ID: a.ID, Label: label, Email: a.Email, Status: a.Status, Reason: a.Reason,
-		Models: append([]string{}, a.Models...), Quota: []bridgeQuota{}}
+		Models: append([]string{}, a.Models...), Quota: []bridgeQuota{}, Enabled: enabled, Cooldowns: []bridgeCooldown{}}
+	for _, c := range a.Cooldowns {
+		it.Cooldowns = append(it.Cooldowns, bridgeCooldown{Model: c.Model, Until: c.Until.UTC()})
+	}
+	if a.LastRefreshed != nil && !a.LastRefreshed.IsZero() {
+		t := a.LastRefreshed.UTC()
+		it.LastRefreshedAt = &t
+	}
 	for _, q := range a.Quota {
 		bq := bridgeQuota{Label: q.Label, Remaining: q.Remaining, Total: q.Total}
 		if !q.ResetAt.IsZero() {
@@ -153,7 +174,9 @@ func bridgeItem(a agbridge.Account, label string) bridgeAccountItem {
 	return it
 }
 
-// pushBridgeOrder gives the bridge the store's account order.
+// pushBridgeOrder gives the bridge the store's account order and the ids of
+// the accounts that are turned off (the bridge replaces its whole set, so
+// this also drops a deleted account).
 func (s *Server) pushBridgeOrder(ctx context.Context, b Bridge) {
 	rows, err := s.cfg.Store.ListBridgeAccounts(ctx)
 	if err != nil {
@@ -161,10 +184,15 @@ func (s *Server) pushBridgeOrder(ctx context.Context, b Bridge) {
 		return
 	}
 	ids := make([]string, len(rows))
+	off := []string{}
 	for i, r := range rows {
 		ids[i] = r.ID
+		if !r.Enabled {
+			off = append(off, r.ID)
+		}
 	}
 	b.SetOrder(ids)
+	b.SetDisabled(off)
 }
 
 // listBridgeAccounts serves GET /api/bridge/accounts: the accounts in store
@@ -222,12 +250,12 @@ func (s *Server) listBridgeAccounts(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			a = agbridge.Account{ID: row.ID, Status: agbridge.StatusNeedsSignIn, Reason: bridgeOrphanReason}
 		}
-		out = append(out, bridgeItem(a, row.Label))
+		out = append(out, bridgeItem(a, row.Label, row.Enabled))
 		listed[row.ID] = true
 	}
 	for _, a := range accts { // only when saving its row failed
 		if !listed[a.ID] {
-			out = append(out, bridgeItem(a, a.Email))
+			out = append(out, bridgeItem(a, a.Email, true))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -421,7 +449,7 @@ func (s *Server) storeBridgeAccount(ctx context.Context, b Bridge, acct agbridge
 	}
 	for _, row := range rows {
 		if row.ID == acct.ID {
-			return http.StatusOK, bridgeItem(acct, row.Label), nil
+			return http.StatusOK, bridgeItem(acct, row.Label, row.Enabled), nil
 		}
 	}
 	if err := s.cfg.Store.AddBridgeAccount(ctx, acct.ID, label); err != nil {
@@ -429,38 +457,76 @@ func (s *Server) storeBridgeAccount(ctx context.Context, b Bridge, acct agbridge
 		return 0, bridgeAccountItem{}, err
 	}
 	s.pushBridgeOrder(ctx, b)
-	return http.StatusCreated, bridgeItem(acct, label), nil
+	return http.StatusCreated, bridgeItem(acct, label, true), nil
 }
 
-// renameBridgeAccount serves PATCH /api/bridge/accounts/{id} {label}.
-func (s *Server) renameBridgeAccount(w http.ResponseWriter, r *http.Request) {
+// patchBridgeAccount serves PATCH /api/bridge/accounts/{id} {label?, enabled?}:
+// at least one of them. An unknown id is 404 and changes nothing.
+func (s *Server) patchBridgeAccount(w http.ResponseWriter, r *http.Request) {
 	b, ok := s.needBridge(w)
 	if !ok {
 		return
 	}
 	var body struct {
-		Label string `json:"label"`
+		Label   *string `json:"label"`
+		Enabled *bool   `json:"enabled"`
 	}
 	if !readJSON(w, r, &body) {
 		return
 	}
-	label, ok := cleanLabel(body.Label)
-	if !ok {
-		writeError(w, http.StatusBadRequest, errBridgeLabel)
+	if body.Label == nil && body.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "Send a label or enabled.")
 		return
 	}
-	err := s.cfg.Store.RenameBridgeAccount(r.Context(), r.PathValue("id"), label)
+	var label string
+	if body.Label != nil {
+		if label, ok = cleanLabel(*body.Label); !ok {
+			writeError(w, http.StatusBadRequest, errBridgeLabel)
+			return
+		}
+	}
+	id := r.PathValue("id")
+	ctx := r.Context()
+	var err error
+	if body.Label != nil {
+		err = s.cfg.Store.RenameBridgeAccount(ctx, id, label)
+	}
+	if err == nil && body.Enabled != nil {
+		err = s.cfg.Store.SetBridgeAccountEnabled(ctx, id, *body.Enabled)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
 	if err != nil {
-		log.Printf("openace: antigravity bridge: renaming an account failed")
-		writeError(w, http.StatusInternalServerError, "could not save the label")
+		log.Printf("openace: antigravity bridge: saving an account change failed")
+		writeError(w, http.StatusInternalServerError, "could not save the change")
 		return
 	}
-	s.pushBridgeOrder(r.Context(), b)
+	s.pushBridgeOrder(ctx, b)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// refreshBridgeAccount serves POST /api/bridge/accounts/{id}/refresh: one
+// account's live models and quota. 404 for an unknown id.
+func (s *Server) refreshBridgeAccount(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.needBridge(w)
+	if !ok {
+		return
+	}
+	err := b.RefreshAccount(r.Context(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, agbridge.ErrUnknownAccount):
+		writeError(w, http.StatusNotFound, "not found")
+	case err != nil:
+		if r.Context().Err() != nil {
+			return
+		}
+		log.Printf("openace: antigravity bridge: account refresh failed")
+		writeError(w, http.StatusBadGateway, errBridgeRefresh)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // reorderBridgeAccounts serves PUT /api/bridge/accounts/order {ids}.
