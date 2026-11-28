@@ -452,7 +452,8 @@ func (c *cloudClient) fetchModels(ctx context.Context, token, project string) ([
 	}
 	var out []remoteModel
 	for id, m := range resp.Models {
-		if modelDenyList[id] || m.IsInternal {
+		// Google lists a model the account may not use with a "-disabled" suffix.
+		if modelDenyList[id] || m.IsInternal || strings.HasSuffix(id, "-disabled") {
 			continue
 		}
 		rm := remoteModel{ID: id, Label: m.DisplayName, ContextWindow: m.MaxTokens, MaxOutput: m.MaxOutputTokens}

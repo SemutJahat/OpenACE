@@ -194,6 +194,7 @@ func TestFetchModelsParses(t *testing.T) {
 "chat_20706":{"displayName":"chat"},
 "chat_23310":{"displayName":"chat2"},
 "hidden-model":{"displayName":"Hidden","isInternal":true},
+"gemini-4-neon-disabled":{"displayName":"Gemini 4 Neon"},
 "plain":{}
 }}`)
 	}))
