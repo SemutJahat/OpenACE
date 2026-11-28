@@ -117,6 +117,7 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 - It uses the same quota as Antigravity on those accounts: what the bridge uses is no longer available in Antigravity itself, and the other way round.
 - Codex must be installed. Codex's own login and quota are not used.
 - Codex makes file edits through its shell tool: Codex 0.171 sends no `apply_patch` tool for these models.
+- Google refuses (as "Resource has been exhausted") a request whose system text names the Codex CLI or OpenAI, so the bridge replaces those names in Codex's instructions with neutral words before sending them. The conversation itself is sent as written. This hides from Google that a third-party client is used, which may go against Antigravity's terms and puts the accounts at risk.
 - There is no effort setting. The models offered are the ones your Google accounts can use in Antigravity, and Codex is told each model's context window.
 - The Image engines tab's `gemini-bridge` engine uses the same built-in bridge (no separate install, no port 20133). Images default to `gemini-4-neon`, which writes a detailed prompt that `gemini-3.1-flash-image` renders (if `gemini-4-neon` cannot be used, for example when its quota is spent, `gemini-3.1-flash-image` renders your prompt as written). `gemini-3.1-flash-image` can also be set directly in the engine's Model field. An engine whose address was left at the old `http://127.0.0.1:20133` also uses the built-in bridge; any other address is called as an external OpenAI-compatible server.
 

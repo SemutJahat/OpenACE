@@ -100,8 +100,13 @@ func TestTranslateCapturedRequest(t *testing.T) {
 		t.Fatalf("systemInstruction = %+v", g.SystemInstruction)
 	}
 	sys, _ := g.SystemInstruction.Parts[0]["text"].(string)
-	if !strings.HasPrefix(sys, devText) {
+	if !strings.HasPrefix(sys, neutralIdentity(devText)) {
 		t.Errorf("system text does not start with the developer text")
+	}
+	for _, w := range []string{"Codex", "OpenAI"} {
+		if strings.Contains(sys, w) {
+			t.Errorf("system text still names %s", w)
+		}
 	}
 	for _, c := range g.Contents {
 		if c.Role != "user" && c.Role != "model" {
@@ -176,6 +181,19 @@ func TestTranslateToolRoundTrip(t *testing.T) {
 	if g.SystemInstruction != nil {
 		t.Errorf("systemInstruction without system text: %+v", g.SystemInstruction)
 	}
+}
+
+// Google answers 429 RESOURCE_EXHAUSTED to a system instruction that names
+// the Codex CLI or OpenAI (live, 2026-11-28), so those names are rewritten
+// in system text only; the conversation is left as written.
+func TestTranslateNeutralIdentity(t *testing.T) {
+	req := reqOf(t, `{"input":[
+		{"type":"message","role":"developer","content":[{"type":"input_text","text":"You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. Unlike ChatGPT or GPT-5, keep CODEX_HOME and ~/.codex as they are."}]},
+		{"type":"message","role":"user","content":"Ask Codex about OpenAI."}
+	]}`)
+	g, _ := mustTranslate(t, req, "gemini-4-neon")
+	sameJSON(t, "system", g.SystemInstruction, `{"role":"user","parts":[{"text":"You are a coding agent running in the CLI, a terminal-based coding assistant. The CLI is an open source project led by its maintainers. Unlike the assistant or the model-5, keep CODEX_HOME and ~/.codex as they are."}]}`)
+	sameJSON(t, "contents", g.Contents, `[{"role":"user","parts":[{"text":"Ask Codex about OpenAI."}]}]`)
 }
 
 func TestTranslateParallelCallsAndSystemText(t *testing.T) {

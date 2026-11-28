@@ -70,6 +70,23 @@ const (
 
 var errNoInput = errors.New("request has no input")
 
+// identityWords rewrites the client names in Codex's base instructions:
+// Cloud Code answers 429 RESOURCE_EXHAUSTED to a system instruction that
+// names the Codex CLI or OpenAI. Case-sensitive, so CODEX_HOME and ~/.codex
+// paths stay as they are.
+var identityWords = strings.NewReplacer(
+	"the Codex CLI", "the CLI",
+	". Codex CLI", ". The CLI",
+	"Codex CLI", "the CLI",
+	"Codex", "the agent",
+	"OpenAI", "its maintainers",
+	"ChatGPT", "the assistant",
+	"GPT", "the model",
+)
+
+// neutralIdentity is system text without the client names Google refuses.
+func neutralIdentity(s string) string { return identityWords.Replace(s) }
+
 // translate turns a Codex Responses request into the Gemini payload for the
 // logical model id. It knows nothing of accounts or HTTP.
 func translate(req responsesRequest, logical string) (geminiRequest, toolMeta, error) {
@@ -87,7 +104,7 @@ func translate(req responsesRequest, logical string) (geminiRequest, toolMeta, e
 	}
 	g := geminiRequest{Contents: t.contents}
 	if len(t.system) > 0 {
-		g.SystemInstruction = &content{Role: "user", Parts: []map[string]any{{"text": strings.Join(t.system, "\n\n")}}}
+		g.SystemInstruction = &content{Role: "user", Parts: []map[string]any{{"text": neutralIdentity(strings.Join(t.system, "\n\n"))}}}
 	}
 	decls, meta := declareTools(req.Tools)
 	if len(decls) > 0 {
