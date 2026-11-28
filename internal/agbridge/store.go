@@ -38,10 +38,8 @@ func (b *Bridge) saveAccount(f accountFile) (string, error) {
 	if err != nil {
 		return "", errors.New("agbridge: encode account")
 	}
-	if b.opts.Sealer != nil {
-		if data, err = b.opts.Sealer.Seal(data); err != nil {
-			return "", errors.New("agbridge: seal account")
-		}
+	if data, err = b.opts.Sealer.Seal(data); err != nil {
+		return "", errors.New("agbridge: seal account")
 	}
 	b.storeMu.Lock()
 	defer b.storeMu.Unlock()
@@ -79,10 +77,8 @@ func (b *Bridge) loadAccounts() (map[string]accountFile, error) {
 		if err != nil {
 			continue
 		}
-		if b.opts.Sealer != nil {
-			if data, err = b.opts.Sealer.Open(data); err != nil {
-				continue
-			}
+		if data, err = b.opts.Sealer.Open(data); err != nil {
+			continue
 		}
 		var f accountFile
 		if json.Unmarshal(data, &f) != nil || f.Email == "" || accountID(f.Email) != id {

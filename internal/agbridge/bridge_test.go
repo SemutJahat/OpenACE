@@ -92,3 +92,13 @@ func TestStartCreatesHome(t *testing.T) {
 		}
 	}
 }
+
+func TestStartRequiresSealer(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "ab")
+	if _, err := Start(context.Background(), Options{Home: home}); err == nil {
+		t.Fatal("Start without a Sealer must fail")
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatal("home must not be created on failure")
+	}
+}

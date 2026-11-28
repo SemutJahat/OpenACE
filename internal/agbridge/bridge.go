@@ -26,7 +26,7 @@ type Sealer interface {
 // Options configures Start. Later tasks add unexported test hooks here.
 type Options struct {
 	Home   string   // bridge folder, created with mode 0700
-	Sealer Sealer   // seals account files; nil stores them unsealed
+	Sealer Sealer   // seals account files; required
 	Order  []string // account ids in the user's preferred order
 }
 
@@ -76,6 +76,9 @@ type Bridge struct {
 func Start(ctx context.Context, o Options) (*Bridge, error) {
 	if strings.TrimSpace(o.Home) == "" {
 		return nil, errors.New("agbridge: empty home")
+	}
+	if o.Sealer == nil {
+		return nil, errors.New("agbridge: sealer required")
 	}
 	if err := os.MkdirAll(filepath.Join(o.Home, "accounts"), 0o700); err != nil {
 		return nil, errors.New("agbridge: create home")
