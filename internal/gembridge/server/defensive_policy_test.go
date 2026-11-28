@@ -111,12 +111,12 @@ func TestDefensiveDownloadCommand(t *testing.T) {
 	if base != "https://bridge.example" {
 		t.Fatalf("request URL = %q", base)
 	}
-	cmd := mediaDownloadCommand(base+"/v1/media/image.png", "folder/portrait's\nfinal.png")
+	cmd := mediaDownloadCommand(base+"/v1/media/image.png", "folder/portrait's\nfinal.png", base)
 	want := `curl -q -fsS --globoff --proto '=http,https' --no-clobber -o 'portrait'\''sfinal.png' -- 'https://bridge.example/v1/media/image.png'`
 	if cmd != want {
 		t.Fatalf("download command = %q; want %q", cmd, want)
 	}
-	if mediaDownloadCommand("file:///v1/media/image.png", "image.png") != "" {
+	if mediaDownloadCommand("file:///v1/media/image.png", "image.png", base) != "" {
 		t.Fatal("must not emit download command for non-HTTP URL")
 	}
 }

@@ -121,7 +121,7 @@ func safeMediaFilename(raw, fallback string) string {
 
 // mediaDownloadCommand allows an HTTP(S) media URL and a single local filename.
 // Ignore curl config, disable globbing, and never follow redirects.
-func mediaDownloadCommand(rawURL, filename string) string {
+func mediaDownloadCommand(rawURL, filename, ownBase string) string {
 	if strings.ContainsFunc(rawURL, unicode.IsControl) {
 		return ""
 	}
@@ -137,9 +137,11 @@ func mediaDownloadCommand(rawURL, filename string) string {
 		return ""
 	}
 	// OpenACE: through the embedded Bridge (a base path) the media route needs
-	// the key; name the env var the agent gets, never the key value.
+	// the key; name the env var the agent gets, never the key value. Only for
+	// a URL this bridge made (it starts with the request base URL ownBase): a
+	// foreign host must never be sent the key.
 	auth := ""
-	if basePath != "" {
+	if basePath != "" && ownBase != "" && strings.HasPrefix(rawURL, ownBase+"/v1/media/") {
 		auth = `-H "Authorization: Bearer $OPENACE_BRIDGE_KEY" `
 	}
 	return "curl -q -fsS --globoff --proto '=http,https' --no-clobber " + auth + "-o " + shellSingleQuote(safeMediaFilename(filename, "generated-media")) + " -- " + shellSingleQuote(u.String())
@@ -330,13 +332,20 @@ func safeMediaContentType(data []byte, declared string) string {
 	}
 }
 
+// isOwnMediaURL (OpenACE) reports whether u is a media URL this bridge made for
+// the request in ctx. Upstream matched any URL containing /v1/media/, which
+// would leave a foreign URL un-proxied.
+func (s *Server) isOwnMediaURL(ctx context.Context, u string) bool {
+	return strings.HasPrefix(u, s.requestBaseURL(ctx)+"/v1/media/")
+}
+
 func (s *Server) rewriteFrameMedia(ctx context.Context, accountID string, frame *gemini.Frame) {
 	if frame == nil || (len(frame.GeneratedImages) == 0 && len(frame.GeneratedVideos) == 0) {
 		return
 	}
 	for i := range frame.GeneratedImages {
 		rawURL := frame.GeneratedImages[i].URL
-		if rawURL == "" || strings.Contains(rawURL, "/v1/media/") {
+		if rawURL == "" || s.isOwnMediaURL(ctx, rawURL) {
 			continue
 		}
 		proxyURL, _ := s.registerMedia(ctx, accountID, rawURL, "", "image/jpeg", "jpg", frame.GeneratedImages[i].Title)
@@ -347,7 +356,7 @@ func (s *Server) rewriteFrameMedia(ctx context.Context, accountID string, frame 
 	}
 	for i := range frame.GeneratedVideos {
 		rawURL := frame.GeneratedVideos[i].URL
-		if rawURL != "" && !strings.Contains(rawURL, "/v1/media/") {
+		if rawURL != "" && !s.isOwnMediaURL(ctx, rawURL) {
 			proxyURL, _ := s.registerMedia(ctx, accountID, rawURL, frame.GeneratedVideos[i].StreamURL, "video/mp4", "mp4", frame.GeneratedVideos[i].Title)
 			if proxyURL != "" {
 				frame.Text = strings.ReplaceAll(frame.Text, rawURL, proxyURL)
@@ -355,7 +364,7 @@ func (s *Server) rewriteFrameMedia(ctx context.Context, accountID string, frame 
 			}
 		}
 		thumbURL := frame.GeneratedVideos[i].ThumbnailURL
-		if thumbURL != "" && !strings.Contains(thumbURL, "/v1/media/") {
+		if thumbURL != "" && !s.isOwnMediaURL(ctx, thumbURL) {
 			proxyThumb, _ := s.registerMedia(ctx, accountID, thumbURL, "", "image/jpeg", "jpg", frame.GeneratedVideos[i].Title)
 			if proxyThumb != "" {
 				frame.Text = strings.ReplaceAll(frame.Text, thumbURL, proxyThumb)
@@ -599,7 +608,7 @@ func (s *Server) runMediaGenerationOnAccount(
 			if fmtHint == "png" || fmtHint == "gif" {
 				for i := range f.GeneratedImages {
 					raw := f.GeneratedImages[i].URL
-					if raw != "" && !strings.Contains(raw, "/v1/media/") {
+					if raw != "" && !s.isOwnMediaURL(ctx, raw) {
 						formattedURL, mime, ext := applyGoogleImageURLFormat(raw, fmtHint)
 						proxyURL, _ := s.registerMedia(ctx, account.ID, formattedURL, raw, mime, ext, f.GeneratedImages[i].Title)
 						if proxyURL != "" {
@@ -782,7 +791,7 @@ func (s *Server) executeServerSideMediaCalls(
 				"markdown":           strings.Join(mds, "\n\n"),
 				"suggested_filename": localFile,
 			}
-			if cmd := mediaDownloadCommand(items[0].URL, localFile); cmd != "" {
+			if cmd := mediaDownloadCommand(items[0].URL, localFile, s.requestBaseURL(ctx)); cmd != "" {
 				outObj["local_download_cmd"] = cmd
 				outObj["note"] = "The media is ready. If the user wants a local copy, use local_download_cmd to save it in the current working directory."
 			}
@@ -807,7 +816,7 @@ func (s *Server) executeServerSideMediaCalls(
 // GeneratedVideos directly on a tool-enabled turn without a JSON tool_calls
 // envelope, allowing the coding agent to save the generated file to disk via
 // bash/curl without re-triggering image generation on Round 2.
-func formatDirectMediaToolContinuation(images []gemini.GeneratedImage, videos []gemini.GeneratedVideo) string {
+func formatDirectMediaToolContinuation(images []gemini.GeneratedImage, videos []gemini.GeneratedVideo, ownBase string) string {
 	var urls []string
 	mediaType := "image"
 	revPrompt := "generated media"
@@ -854,7 +863,7 @@ func formatDirectMediaToolContinuation(images []gemini.GeneratedImage, videos []
 		"revised_prompt":     revPrompt,
 		"suggested_filename": localFile,
 	}
-	if cmd := mediaDownloadCommand(urls[0], localFile); cmd != "" {
+	if cmd := mediaDownloadCommand(urls[0], localFile, ownBase); cmd != "" {
 		outObj["local_download_cmd"] = cmd
 		outObj["note"] = "The media is already generated. If the user wants a local copy, use local_download_cmd; do not generate the media again."
 	}

@@ -79,3 +79,8 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
     reference in double quotes, never the key value) when the URL has a base path, i.e. when the request came
     through `Bridge.Handler()` (see item 9). Without a base path the command is upstream's. Without this the
     agent's `local_download_cmd` got 401 from the embedded bridge.
+11. `server/media.go`, `chat.go`, `responses.go`: the key reference of item 10 is decided by provenance, not URL
+    shape. `mediaDownloadCommand` and `formatDirectMediaToolContinuation` take the request base URL and add the
+    header only when the URL starts with `<base>/v1/media/`. The rewrite skips (`rewriteFrameMedia` and the image
+    stream loop) use new `isOwnMediaURL` (same prefix test) instead of `strings.Contains(url, "/v1/media/")`, so a
+    foreign URL that merely contains `/v1/media/` is proxied and never receives the key.

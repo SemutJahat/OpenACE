@@ -670,7 +670,7 @@ func TestE2E_T1_MediaLocalDownloadCmd_POSIXQuotingAndBaseURL(t *testing.T) {
 		out := formatDirectMediaToolContinuation([]gemini.GeneratedImage{{
 			URL:   "http://127.0.0.1:20133/v1/media/abc'$(id)\n.png",
 			Title: "pic",
-		}}, nil)
+		}}, nil, "http://127.0.0.1:20133")
 		outObj := e2eExtractMediaToolResultJSON(t, out)
 		if cmd, _ := outObj["local_download_cmd"].(string); cmd != "" {
 			t.Fatal("expected no download command for invalid URL")

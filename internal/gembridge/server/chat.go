@@ -1075,7 +1075,7 @@ func (s *Server) HandleChat(ctx context.Context, w http.ResponseWriter, body map
 			}
 			calls = clientCalls
 		} else if hasTools && len(calls) == 0 && (len(lastImages) > 0 || len(lastVideos) > 0) && serverMediaRounds < 2 && sentText == "" {
-			if promptAdd := formatDirectMediaToolContinuation(lastImages, lastVideos); promptAdd != "" {
+			if promptAdd := formatDirectMediaToolContinuation(lastImages, lastVideos, s.requestBaseURL(ctx)); promptAdd != "" {
 				fullPrompt = fullPrompt + promptAdd
 				curPrompt = fullPrompt
 				opts.Metadata = nil
