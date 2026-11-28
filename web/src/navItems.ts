@@ -4,6 +4,7 @@ import {
   BlendingModeIcon,
   CalendarIcon,
   ComponentInstanceIcon,
+  DashboardIcon,
   FileTextIcon,
   IdCardIcon,
   ImageIcon,
@@ -16,16 +17,18 @@ import {
   Share1Icon,
   SpeakerLoudIcon,
   UploadIcon,
-  VideoIcon,
 } from "@radix-ui/react-icons"
 import type { Page } from "./router"
 import type { StatusIcon } from "./statusMeta"
 
 export const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
   {
+    group: "Overview",
+    items: [{ id: "dashboard", label: "Dashboard", icon: DashboardIcon }],
+  },
+  {
     group: "Work",
     items: [
-      { id: "productions", label: "Productions", icon: VideoIcon },
       { id: "gallery", label: "Gallery", icon: ImageIcon },
       { id: "planner", label: "Content Planner", icon: CalendarIcon },
     ],

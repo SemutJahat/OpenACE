@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest"
 import { needsYouLabel, openNewProduction, openSetup, takePendingNewProduction, takePendingSetupStep, totalNeedsYou } from "./nav"
 import { navigate } from "./router"
 
-vi.mock("./router", () => ({ navigate: vi.fn(), DEFAULT_PAGE: "productions" }))
+vi.mock("./router", () => ({ navigate: vi.fn(), DEFAULT_PAGE: "dashboard" }))
 
 beforeEach(() => {
   vi.stubGlobal("window", new EventTarget())
@@ -21,11 +21,11 @@ test("openSetup passes the step once", () => {
   expect(takePendingSetupStep()).toBeUndefined()
 })
 
-test("openNewProduction goes to Productions and leaves one request to take", () => {
+test("openNewProduction goes to the dashboard and leaves one request to take", () => {
   const fn = vi.fn()
   window.addEventListener("openace:open-new-production", fn)
   openNewProduction()
-  expect(navigate).toHaveBeenCalledWith({ page: "productions" })
+  expect(navigate).toHaveBeenCalledWith({ page: "dashboard" })
   expect(fn).toHaveBeenCalledTimes(1)
   expect(takePendingNewProduction()).toBe(true)
   expect(takePendingNewProduction()).toBe(false)
