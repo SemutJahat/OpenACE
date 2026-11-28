@@ -566,14 +566,13 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 	if b == nil || s.bridgeBase() == "" {
 		return nil, nil, errors.New(errBridgeOff)
 	}
-	if len(b.Accounts()) == 0 {
+	accounts := b.Accounts()
+	if len(accounts) == 0 {
 		return nil, nil, errors.New("Add a Google account on the Agents page first.")
 	}
 	if p.Model == "" {
 		return nil, nil, errors.New("Pick a model for this profile.")
 	}
-	// With no model list known yet (Google has not answered a model read),
-	// the bridge decides per request; launch with the default window.
 	window := 0
 	if models := b.Models(); len(models) > 0 {
 		i := slices.IndexFunc(models, func(m agbridge.Model) bool { return m.ID == p.Model })
@@ -581,7 +580,15 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 			return nil, nil, errors.New("No Google account can use " + p.Model + ". Pick another model or add an account that has it.")
 		}
 		window = models[i].ContextWindow
+	} else if !slices.ContainsFunc(accounts, func(a agbridge.Account) bool {
+		return a.Status == agbridge.StatusReady || a.Status == agbridge.StatusResting
+	}) {
+		// Models() lists usable accounts only: none is usable at all.
+		return nil, nil, errors.New("No Google account is ready. Sign in again on the Agents page.")
 	}
+	// Otherwise no usable account's model list is known yet (Google has not
+	// answered a model read): the bridge decides per request, so launch with
+	// the default window.
 	if window <= 0 {
 		window = bridgeDefaultContext
 	}

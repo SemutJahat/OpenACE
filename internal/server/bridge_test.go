@@ -978,6 +978,34 @@ func TestLaunchForBridgeModelsUnknown(t *testing.T) {
 	}
 }
 
+// With no usable account at all (every one needs sign-in or is blocked),
+// there is nothing to fall back on: the launch stops and says what to do. A
+// resting account is usable, so it still gets the fallback.
+func TestLaunchForBridgeNoUsableAccount(t *testing.T) {
+	fakeCodex(t)
+	stale, blocked, setup := alice(), alice(), alice()
+	stale.ID, stale.Status, stale.Models = "acct-stale", agbridge.StatusNeedsSignIn, nil
+	blocked.ID, blocked.Status, blocked.Models = "acct-blocked", agbridge.StatusBlocked, nil
+	setup.ID, setup.Status, setup.Models = "acct-setup", agbridge.StatusBlocked, nil
+	f := &fakeBridge{accounts: []agbridge.Account{stale, blocked, setup}}
+	e := bridgeEnv(t, f)
+	e.srv.SetAddr("127.0.0.1:7878")
+	prof := store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}
+	_, err := e.srv.launchFor(prof, "halo")
+	if err == nil || err.Error() != "No Google account is ready. Sign in again on the Agents page." {
+		t.Fatalf("got %v", err)
+	}
+
+	resting := alice()
+	resting.ID, resting.Status, resting.Models = "acct-resting", agbridge.StatusResting, nil
+	f.mu.Lock()
+	f.accounts = append(f.accounts, resting)
+	f.mu.Unlock()
+	if _, err := e.srv.launchFor(prof, "halo"); err != nil {
+		t.Fatalf("resting account: %v", err)
+	}
+}
+
 func TestLaunchForBridgeArgv(t *testing.T) {
 	fakeCodex(t)
 	f := &fakeBridge{accounts: []agbridge.Account{alice()}, models: []agbridge.Model{{ID: "gemini-3-pro", Label: "Gemini 3 Pro"}}}
