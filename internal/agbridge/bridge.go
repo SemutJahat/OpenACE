@@ -48,6 +48,8 @@ type Options struct {
 	versionEvery time.Duration    // User-Agent version refresh; zero means 24 hours
 
 	inProgressEvery time.Duration // response.in_progress while waiting for Google; zero means 60 s
+	firstChunkLimit time.Duration // wait for Google's first meaningful chunk; zero means 200 s
+	chunkIdleLimit  time.Duration // wait between Google's chunks; zero means 180 s
 }
 
 // Account statuses.

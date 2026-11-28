@@ -22,12 +22,15 @@ const (
 	backoffBase       = 100 * time.Millisecond
 	backoffCap        = 2 * time.Second
 	defaultInProgress = 60 * time.Second
+	defaultFirstChunk = 200 * time.Second // wait for Google's first meaningful chunk
+	defaultChunkIdle  = 180 * time.Second // wait between Google's chunks
 )
 
 var (
-	// Both read as transient: the account is set aside for a short while.
+	// All read as transient: the account is set aside for a short while.
 	errEmptyStream = fmt.Errorf("cloud code: empty answer: %w", io.ErrUnexpectedEOF)
 	errTruncated   = fmt.Errorf("cloud code: answer ended early: %w", io.ErrUnexpectedEOF)
+	errStalled     = fmt.Errorf("cloud code: answer stalled: %w", io.ErrUnexpectedEOF)
 )
 
 func randHex(n int) string {
@@ -62,6 +65,23 @@ func (b *Bridge) inProgressEvery() time.Duration {
 		return b.opts.inProgressEvery
 	}
 	return defaultInProgress
+}
+
+// firstChunkLimit is how long an attempt waits for Google's first meaningful
+// chunk, headers included.
+func (b *Bridge) firstChunkLimit() time.Duration {
+	if b.opts.firstChunkLimit > 0 {
+		return b.opts.firstChunkLimit
+	}
+	return defaultFirstChunk
+}
+
+// chunkIdleLimit is how long an answer may go without a chunk once it started.
+func (b *Bridge) chunkIdleLimit() time.Duration {
+	if b.opts.chunkIdleLimit > 0 {
+		return b.opts.chunkIdleLimit
+	}
+	return defaultChunkIdle
 }
 
 // handleResponses serves POST /v1/responses: Codex's Responses request,
@@ -342,12 +362,27 @@ func (rr *responseRun) attempt(l lease) (done bool, err error) {
 	}()
 	rr.usage, rr.finish, rr.sawResponse = usage{}, "", ""
 	started := false
+	// The keep-alive hides a silent Google from Codex's idle timeout, so the
+	// attempt keeps its own: a stall before output moves on to the next
+	// account, one after output fails the response.
+	stall := time.NewTimer(rr.b.firstChunkLimit())
+	defer stall.Stop()
 	for {
 		select {
 		case <-rr.ctx.Done():
 			return true, nil
 		case <-rr.timer.C:
 			rr.keepAlive()
+		case <-stall.C:
+			switch {
+			case !started:
+				return false, errStalled
+			case rr.finish != "":
+				rr.end(l, nil) // the answer is complete; only the stream's end is missing
+			default:
+				rr.failAfterStart(l, errStalled)
+			}
+			return true, nil
 		case ev := <-events:
 			rr.timer.Reset(rr.every)
 			if ev.end {
@@ -384,6 +419,7 @@ func (rr *responseRun) attempt(l lease) (done bool, err error) {
 				started = true
 				rr.commit()
 			}
+			stall.Reset(rr.b.chunkIdleLimit())
 			rr.chunk(c)
 		}
 	}
@@ -429,6 +465,9 @@ func (rr *responseRun) streamFailure(err error) (code, msg string) {
 		return "rate_limit_exceeded", "Google limited this account. Try again in 1s."
 	case classContextLength:
 		return "context_length_exceeded", "The conversation is too long for " + rr.model + "."
+	}
+	if errors.Is(err, errStalled) {
+		return "server_error", "Google stopped answering."
 	}
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return "server_error", "Google ended the answer early."

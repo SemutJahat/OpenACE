@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"openace/internal/tools/image"
@@ -171,8 +172,28 @@ func imageEnvelope(model, project, prompt, ratio string, n int) []byte {
 // fetchImages posts one image request and collects every inline image of
 // the stream. A stream with no event at all is errEmptyStream; one that
 // ended in an error before any image gives that error. Zero images with
-// events seen is not an error here: the caller answers no_image.
+// events seen is not an error here: the caller answers no_image. A stream
+// silent for longer than the text limits gives errStalled unless images
+// already arrived.
 func (b *Bridge) fetchImages(ctx context.Context, token string, body []byte) ([]generatedImage, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stalled atomic.Bool
+	stall := time.AfterFunc(b.firstChunkLimit(), func() {
+		stalled.Store(true)
+		cancel()
+	})
+	defer stall.Stop()
+	images, err := b.readImages(ctx, token, body, func() { stall.Reset(b.chunkIdleLimit()) })
+	if stalled.Load() && len(images) == 0 {
+		return nil, errStalled
+	}
+	return images, err
+}
+
+// readImages is fetchImages without the stall limit; onChunk runs for every
+// chunk.
+func (b *Bridge) readImages(ctx context.Context, token string, body []byte, onChunk func()) ([]generatedImage, error) {
 	resp, err := b.cloud.stream(ctx, token, body, "text/event-stream")
 	if err != nil {
 		return nil, err
@@ -182,6 +203,7 @@ func (b *Bridge) fetchImages(ctx context.Context, token string, body []byte) ([]
 	seen := false
 	var failure error
 	err = readChunks(resp.Body, maxImageEvent, func(c chunk) error {
+		onChunk()
 		seen = true
 		if c.Err != nil {
 			failure = c.Err

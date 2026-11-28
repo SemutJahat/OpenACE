@@ -195,3 +195,17 @@ func TestImagesAllCandidates(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestImagesStallRotates(t *testing.T) {
+	f, br, a, b := twoAccountsWith(t, shortLimits)
+	f.script(a, stalled())
+	f.script(b, sse(imageFrame("QUJD")))
+	start := time.Now()
+	w := postImages(br, `{"prompt":"cat"}`)
+	if w.Code != 200 || f.callsOf(a) != 1 || f.callsOf(b) != 1 {
+		t.Fatalf("%d a=%d b=%d %s", w.Code, f.callsOf(a), f.callsOf(b), w.Body.String())
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %v", d)
+	}
+}

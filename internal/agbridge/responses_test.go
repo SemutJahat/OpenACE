@@ -732,3 +732,101 @@ func TestResponsesOwnFailuresGive502(t *testing.T) {
 		}
 	})
 }
+
+// stalled answers 200, sends the frames and then nothing until the client
+// gives up.
+func stalled(frames ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		for _, fr := range frames {
+			fmt.Fprintf(w, "data: %s\n\n", fr)
+		}
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// twoAccountsWith is twoAccounts with test hooks set before Start.
+func twoAccountsWith(t *testing.T, set func(*Options)) (*agFixture, *Bridge, *fakeAccount, *fakeAccount) {
+	f := newAgFixture(t, acctA(), acctB())
+	set(&f.opts)
+	a, b := f.accts["rt-a"], f.accts["rt-b"]
+	ida, idb := f.seed(a, "free-tier"), f.seed(b, "free-tier")
+	return f, f.start(ida, idb), a, b
+}
+
+func shortLimits(o *Options) {
+	o.firstChunkLimit = 150 * time.Millisecond
+	o.chunkIdleLimit = 150 * time.Millisecond
+}
+
+func TestResponsesStallBeforeOutputRotates(t *testing.T) {
+	f, br, a, b := twoAccountsWith(t, shortLimits)
+	f.script(a, stalled(`{"response":{"responseId":"x"}}`))
+	f.script(b, sse(finishFrame(`{"text":"from b"}`, "STOP")))
+	start := time.Now()
+	w := post(br, reqBody(neon, ""))
+	evs := parseSSE(t, w.Body.String())
+	if w.Code != 200 || len(find(evs, "response.completed")) != 1 {
+		t.Fatalf("stream: %d %v", w.Code, types(evs))
+	}
+	if items := doneItems(evs); len(items) != 1 || jget(items[0]["content"].([]any)[0], "text") != "from b" {
+		t.Errorf("items: %v", items)
+	}
+	if f.callsOf(a) != 1 || f.callsOf(b) != 1 {
+		t.Errorf("calls a=%d b=%d", f.callsOf(a), f.callsOf(b))
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %v", d)
+	}
+	if l := mustPick(t, br, neon, nil); l.id != accountID(b.email) {
+		t.Errorf("a not set aside: picked %s", l.id)
+	}
+}
+
+func TestResponsesStallAfterOutputFails(t *testing.T) {
+	f, br, a, b := twoAccountsWith(t, shortLimits)
+	f.script(a, stalled(frame(`{"text":"Hel"}`, "")))
+	f.script(b, sse(finishFrame(`{"text":"from b"}`, "STOP")))
+	evs := parseSSE(t, post(br, reqBody(neon, "")).Body.String())
+	last := evs[len(evs)-1]
+	if last.typ != "response.failed" || jget(last.data, "response", "error", "code") != "server_error" ||
+		jget(last.data, "response", "error", "message") != "Google stopped answering." {
+		t.Fatalf("last: %v (%v)", last, types(evs))
+	}
+	if len(find(evs, "response.output_text.delta")) != 1 || f.callsOf(b) != 0 {
+		t.Errorf("events %v, b calls %d", types(evs), f.callsOf(b))
+	}
+}
+
+// A stall after the finish reason only misses the stream's end: completed.
+func TestResponsesStallAfterFinishCompletes(t *testing.T) {
+	f, br, a, _ := twoAccountsWith(t, shortLimits)
+	f.script(a, stalled(finishFrame(`{"text":"done"}`, "STOP")))
+	evs := parseSSE(t, post(br, reqBody(neon, "")).Body.String())
+	if last := evs[len(evs)-1]; last.typ != "response.completed" {
+		t.Fatalf("events: %v", types(evs))
+	}
+}
+
+// The idle limit is between chunks, not for the whole answer.
+func TestResponsesSlowStreamNotStalled(t *testing.T) {
+	f, br, a, _ := twoAccountsWith(t, shortLimits)
+	f.script(a, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < 5; i++ {
+			fmt.Fprintf(w, "data: %s\n\n", frame(`{"text":"x"}`, ""))
+			w.(http.Flusher).Flush()
+			time.Sleep(60 * time.Millisecond)
+		}
+		fmt.Fprintf(w, "data: %s\n\n", finishFrame(`{"text":"y"}`, "STOP"))
+	})
+	evs := parseSSE(t, post(br, reqBody(neon, "")).Body.String())
+	if len(find(evs, "response.completed")) != 1 || len(find(evs, "response.output_text.delta")) != 6 {
+		t.Fatalf("events: %v", types(evs))
+	}
+}
