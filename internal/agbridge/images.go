@@ -27,6 +27,7 @@ const (
 	// A text model cannot return image bytes; it writes a detailed prompt
 	// through this tool, which flashImageModel then renders.
 	planTool        = "image_gen"
+	planTimeout     = 60 * time.Second
 	planInstruction = "You are an image generator. Turn the user's description into one detailed image prompt and call image_gen exactly once."
 )
 
@@ -152,14 +153,22 @@ func sleepCtx(ctx context.Context) func(time.Duration) bool {
 }
 
 // planImage asks model, on the text use key, for a detailed image prompt
-// through the image_gen tool. It returns "" when no account could plan or
-// the model made no such call; the reason is never shown to the client, as
-// the image is then rendered from the user's prompt.
+// through the image_gen tool, within planLimit for all attempts. It returns
+// "" when no account could plan in time or the model made no such call; the
+// reason is never shown to the client, as the image is then rendered from
+// the user's prompt.
 func (b *Bridge) planImage(ctx context.Context, model, prompt string) string {
+	ctx, cancel := context.WithTimeout(ctx, b.planLimit())
+	defer cancel()
 	var planned string
 	_ = b.rotate(ctx, model, model, sleepCtx(ctx), func(l lease) (bool, error) {
 		p, err := b.fetchPlan(ctx, l.token, planEnvelope(model, l.project, prompt))
 		if err != nil {
+			if class, _ := classify(err); class == classTransient {
+				// A transient failure would set the whole account aside
+				// and block the render step on it.
+				err = planSoft{err}
+			}
 			return false, err
 		}
 		b.report(l, model, nil)
@@ -167,6 +176,25 @@ func (b *Bridge) planImage(ctx context.Context, model, prompt string) string {
 		return true, nil
 	})
 	return planned
+}
+
+// planLimit bounds the whole planning step.
+func (b *Bridge) planLimit() time.Duration {
+	if b.opts.planLimit > 0 {
+		return b.opts.planLimit
+	}
+	return planTimeout
+}
+
+// planSoft carries a transient plan failure through rotate without its
+// class: classify sees classOther, so report cools nothing and the account
+// stays usable for the render. Is keeps rotate's empty-stream replays.
+type planSoft struct{ err error }
+
+func (e planSoft) Error() string { return e.err.Error() }
+
+func (e planSoft) Is(target error) bool {
+	return target == errEmptyStream && errors.Is(e.err, errEmptyStream)
 }
 
 // requestID is the image requests' requestId (notes §14).

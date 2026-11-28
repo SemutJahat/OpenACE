@@ -1,6 +1,7 @@
 package agbridge
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -363,5 +364,89 @@ func TestImagesFlashImageDirect(t *testing.T) {
 	if len(f.bodies) != 1 || f.bodies[0]["model"] != flashImage || userText(f.bodies[0]) != "cat" ||
 		jget(f.bodies[0], "request", "generationConfig", "imageConfig", "aspectRatio") != "9:16" {
 		t.Fatalf("upstream: %v", f.bodies)
+	}
+}
+
+// oneImageAccount is oneAccount with test hooks set before Start.
+func oneImageAccount(t *testing.T, set func(*Options)) (*agFixture, *Bridge, *fakeAccount) {
+	f := newAgFixture(t, acctA())
+	set(&f.opts)
+	a := f.accts["rt-a"]
+	return f, f.start(f.seed(a, "free-tier")), a
+}
+
+// A transient plan failure does not set the account aside: the render still
+// runs on it with the user's prompt.
+func TestImagesNeonPlanTransientFailureStillRenders(t *testing.T) {
+	f, br, a := oneAccount(t)
+	f.script(a, httpErr(500, `{"error":{"code":500,"message":"x","status":"INTERNAL"}}`), sse(imageFrame("QUJD")))
+	w := postImages(br, `{"prompt":"cat"}`)
+	if w.Code != 200 || decodeBody(t, w)["model"] != neon {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if len(f.bodies) != 2 || f.bodies[1]["model"] != flashImage || userText(f.bodies[1]) != "cat" {
+		t.Fatalf("upstream: %v", f.bodies)
+	}
+	if l := mustPick(t, br, neon, nil); l.id != accountID(a.email) {
+		t.Errorf("text key: picked %s", l.id)
+	}
+}
+
+func TestImagesNeonPlanStallStillRenders(t *testing.T) {
+	f, br, a := oneImageAccount(t, shortLimits)
+	f.script(a, stalled(), sse(imageFrame("QUJD")))
+	w := postImages(br, `{"prompt":"cat"}`)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if len(f.bodies) != 2 || f.bodies[1]["model"] != flashImage || userText(f.bodies[1]) != "cat" {
+		t.Fatalf("upstream: %v", f.bodies)
+	}
+}
+
+// A plan that keeps streaming text without a call is cut at the plan limit.
+func TestImagesNeonPlanTimeoutStillRenders(t *testing.T) {
+	f, br, a := oneImageAccount(t, func(o *Options) { o.planLimit = 300 * time.Millisecond })
+	chatter := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for {
+			fmt.Fprintf(w, "data: %s\n\n", frame(`{"text":"thinking "}`, ""))
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(30 * time.Millisecond):
+			}
+		}
+	}
+	f.script(a, chatter, sse(imageFrame("QUJD")))
+	start := time.Now()
+	w := postImages(br, `{"prompt":"cat"}`)
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if len(f.bodies) != 2 || f.bodies[1]["model"] != flashImage || userText(f.bodies[1]) != "cat" {
+		t.Fatalf("upstream: %v", f.bodies)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %v", d)
+	}
+}
+
+// A client that leaves during the plan gets no render call and no answer.
+func TestImagesNeonClientGoneDuringPlan(t *testing.T) {
+	f, br, a := oneAccount(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.script(a, func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	}, sse(imageFrame("QUJD")))
+	r := httptest.NewRequest(http.MethodPost, "/bridge/v1/images/generations", strings.NewReader(`{"prompt":"cat"}`)).WithContext(ctx)
+	r.Header.Set("Authorization", "Bearer "+br.Key())
+	w := httptest.NewRecorder()
+	br.Handler().ServeHTTP(w, r)
+	if f.callsOf(a) != 1 || w.Body.Len() != 0 {
+		t.Fatalf("calls=%d body=%q", f.callsOf(a), w.Body.String())
 	}
 }

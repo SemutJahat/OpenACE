@@ -51,6 +51,7 @@ type Options struct {
 	inProgressEvery time.Duration // response.in_progress while waiting for Google; zero means 60 s
 	firstChunkLimit time.Duration // wait for Google's first meaningful chunk; zero means 200 s
 	chunkIdleLimit  time.Duration // wait between Google's chunks; zero means 180 s
+	planLimit       time.Duration // whole image planning step; zero means 60 s
 }
 
 // Account statuses.
