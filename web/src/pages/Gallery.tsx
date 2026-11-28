@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { exportZipURL, fileURL, getDriveArchive, getExport, getProduction, listProductions, listProfiles, type ExportPackage, type ProductionInfo, type Profile } from "../api"
+import { exportZipURL, fileURL, getDriveArchive, getExport, getProduction, listProductions, type ExportPackage, type ProductionInfo } from "../api"
 import { DownloadIcon, ExternalLinkIcon, ImageIcon } from "@radix-ui/react-icons"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/app/EmptyState"
 import { PageHeader } from "@/components/app/PageHeader"
 import { StatusBadge } from "@/components/app/StatusBadge"
 import { platformLabel } from "../exportView"
-import Board from "./Board"
+import { navigate } from "../router"
 
 interface Item {
   production: ProductionInfo
@@ -20,15 +20,12 @@ const MAX_ITEMS = 30
 
 export default function Gallery() {
   const [items, setItems] = useState<Item[]>([])
-  const [profiles, setProfiles] = useState<Profile[]>([])
-  const [open, setOpen] = useState("")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
   const load = useCallback(async () => {
     try {
-      const [list, pr] = await Promise.all([listProductions(), listProfiles()])
-      setProfiles(pr ?? [])
+      const list = await listProductions()
       const recent = (list ?? [])
         .slice()
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -54,8 +51,6 @@ export default function Gallery() {
   useEffect(() => {
     load()
   }, [load])
-
-  if (open) return <Board productionId={open} profiles={profiles} onBack={() => { setOpen(""); load() }} />
 
   return (
     <div data-ui className="mx-auto max-w-6xl">
@@ -100,7 +95,7 @@ export default function Gallery() {
                   ))}
                 </div>
               )}
-              <Button variant="secondary" size="sm" onClick={() => setOpen(p.id)}>
+              <Button variant="secondary" size="sm" onClick={() => navigate({ page: "board", id: p.id })}>
                 Open board
               </Button>
             </div>

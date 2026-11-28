@@ -1,29 +1,5 @@
+import { DEFAULT_PAGE, navigate } from "./router"
 import type { SetupStep } from "./setup"
-
-const EVENT = "openace:open-production"
-let pending: string | null = null
-
-/** Ask the Productions page to open the board of production id (from another page). */
-export function openProduction(id: string): void {
-  pending = id
-  window.dispatchEvent(new Event(EVENT))
-}
-
-/** Take and clear the production id waiting to be opened. */
-export function takePendingProduction(): string | null {
-  const id = pending
-  pending = null
-  return id
-}
-
-export const OPEN_PRODUCTION_EVENT = EVENT
-
-export const OPEN_AGENTS_EVENT = "openace:open-agents"
-
-/** Ask the app to open the Agents page (from another page). */
-export function openAgents(): void {
-  window.dispatchEvent(new Event(OPEN_AGENTS_EVENT))
-}
 
 export const OPEN_SETUP_EVENT = "openace:open-setup"
 let pendingSetupStep: SetupStep | undefined
@@ -50,6 +26,7 @@ let pendingNewProduction = false
 /** Ask the app to open the Productions page with the "New production" form open. */
 export function openNewProduction(): void {
   pendingNewProduction = true
+  navigate({ page: DEFAULT_PAGE })
   window.dispatchEvent(new Event(OPEN_NEW_PRODUCTION_EVENT))
 }
 

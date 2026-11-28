@@ -14,7 +14,7 @@ import {
   splitCards,
   todayISO,
 } from "../calendar"
-import { openAgents } from "../nav"
+import { navigate } from "../router"
 import { scheduleLine } from "../schedule"
 import { useEvents } from "../useEvents"
 import { cn } from "@/lib/utils"
@@ -215,7 +215,7 @@ export default function ContentPlanner() {
             {block.includes("Agents page") && (
               <>
                 {" "}
-                <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={openAgents}>
+                <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={() => navigate({ page: "agents" })}>
                   Open the Agents page
                 </Button>
               </>

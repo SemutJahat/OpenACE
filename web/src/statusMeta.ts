@@ -121,7 +121,7 @@ export const productionStatusMeta = (s: string): StatusMeta =>
     label: s,
   }
 
-/** Session states (Sessions page). The label stays the raw state, as the page shows it today. */
+/** Session states (Board terminals). The label stays the raw state, as the page shows it today. */
 const SESSION_COLORS: Record<string, Omit<StatusMeta, "label">> = {
   starting: { ...COLUMN_META.antre },
   working: { ...COLUMN_META.dikerjakan },

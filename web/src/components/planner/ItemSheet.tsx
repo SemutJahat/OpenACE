@@ -23,7 +23,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Textarea } from "@/components/ui/textarea"
 import { isInsideTerminal } from "../../sheetGuards"
 import { itemSheetNotes } from "../../itemSheetNotes"
-import { openProduction } from "../../nav"
+import { navigate } from "../../router"
 import ProduceDialog from "./ProduceDialog"
 
 export const ITEM_STATUS_LABEL: Record<PlanItem["status"], string> = {
@@ -163,7 +163,7 @@ function Body({
             </Button>
           )}
           {notes.showProductionLink && (
-            <Button variant="link" className="h-auto p-0" onClick={() => openProduction(cur.productionId)}>
+            <Button variant="link" className="h-auto p-0" onClick={() => navigate({ page: "board", id: cur.productionId })}>
               View production
             </Button>
           )}
