@@ -333,28 +333,54 @@ func TestQuotaWaitStalledSession(t *testing.T) {
 	wantStatus(t, a, "running")
 	q.e.SessionChanged(ctx, a.SessionID, "working", nil)
 	q.e.SessionChanged(ctx, b.SessionID, "working", nil)
+	// step advances the clock while both sessions keep printing (Codex
+	// redraws its timer), then ticks.
+	step := func(d time.Duration) {
+		t.Helper()
+		q.clk.advance(d)
+		q.fake.output(a.SessionID, q.clk.Now())
+		q.fake.output(b.SessionID, q.clk.Now())
+		if err := q.e.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func(why string) {
+		t.Helper()
+		if got := q.task(t, pa.ID, "research"); got.Status != "running" {
+			t.Fatalf("%s: %+v", why, got)
+		}
+	}
 
-	// output a minute in, then the bridge says every account is resting
-	q.clk.advance(time.Minute)
-	q.fake.output(a.SessionID, q.clk.Now())
+	// every account resting: first seen at this tick
 	q.setWait("gb", true)
-	q.clk.advance(time.Minute + 59*time.Second)
-	if err := q.e.Tick(ctx); err != nil {
-		t.Fatal(err)
-	}
-	wantStatus(t, q.task(t, pa.ID, "research"), "running")
-	q.clk.advance(time.Second)
-	if err := q.e.Tick(ctx); err != nil {
-		t.Fatal(err)
-	}
+	step(0)
+	step(time.Minute)
+	running("1:00")
+	// the accounts come back for a moment: the window restarts
+	q.setWait("gb", false)
+	step(0)
+	q.setWait("gb", true)
+	step(0) // first seen again
+	step(time.Minute + 59*time.Second)
+	running("1:59 after the restart")
+
+	// an open tool call holds it; the window restarts when it ends
+	q.e.ToolStarted(a.SessionID)
+	step(2 * time.Second)
+	step(5 * time.Minute)
+	running("tool call open")
+	q.e.ToolEnded(a.SessionID)
+	step(0) // first seen again
+	step(time.Minute + 59*time.Second)
+	running("1:59 after the tool call")
+	step(time.Second)
 	got := q.task(t, pa.ID, "research")
 	wantWaiting(t, got, q.until)
 	if !q.fake.stoppedNow(a.SessionID) {
-		t.Fatal("stalled session must be stopped")
+		t.Fatal("session must be stopped without grace")
 	}
-	// silent for 3 minutes, but QuotaWait is false: untouched by this rule
-	gotB := q.task(t, pb.ID, "research")
-	wantStatus(t, gotB, "running")
+	// QuotaWait false the whole time: untouched by this rule
+	wantStatus(t, q.task(t, pb.ID, "research"), "running")
 	if q.fake.stopped(b.SessionID) {
 		t.Fatal("non-bridge session stopped")
 	}

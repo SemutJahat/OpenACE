@@ -529,14 +529,3 @@ func TestSessionEnvKeepsOpenaceBin(t *testing.T) {
 		t.Fatalf("OPENACE_BIN missing: %q", out)
 	}
 }
-
-func TestLastOutput(t *testing.T) {
-	m := NewManager(nil)
-	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
-	m.Now = func() time.Time { return at }
-	s := startSpec(t, m, "sh", "-c", "echo halo; sleep 10")
-	waitOutput(t, s, "halo")
-	if got := s.LastOutput(); !got.Equal(at) {
-		t.Fatalf("LastOutput() = %v, want %v", got, at)
-	}
-}

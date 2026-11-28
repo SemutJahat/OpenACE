@@ -134,19 +134,6 @@ func (st starter) SessionState(id string) (string, bool) {
 	return st.s.sessionState(id)
 }
 
-// LastOutput returns when the session last printed anything and whether it
-// still runs.
-func (st starter) LastOutput(id string) (time.Time, bool) {
-	if id == "" {
-		return time.Time{}, false
-	}
-	sess, ok := st.s.cfg.Sessions.Get(id)
-	if !ok || sess.State() == session.StateExited {
-		return time.Time{}, false
-	}
-	return sess.LastOutput(), true
-}
-
 // quotaWait is the pipeline's QuotaWait: a task on a Gemini (bridge)
 // profile waits while every Google account that supports the profile's
 // model is resting, until the earliest reset.

@@ -75,9 +75,10 @@ const (
 	// quotaResumeAfter is how long after the quota reset a waiting task
 	// resumes.
 	quotaResumeAfter = time.Minute
-	// quotaStall is how long a running task's session may print nothing
-	// while every Google account is out before its turn counts as ended: on
-	// a 429 Codex keeps "working" without a word.
+	// quotaStall is how long QuotaWait may hold, without a break, for a
+	// running task before its turn counts as ended: on a 429 Codex keeps
+	// "working", and no turn can progress while every account is resting,
+	// whatever its terminal shows.
 	quotaStall = 2 * time.Minute
 )
 
@@ -116,9 +117,6 @@ type Starter interface {
 	StopSession(sessionID string, grace bool)
 	Inject(sessionID, text string) error
 	SessionState(sessionID string) (state string, alive bool)
-	// LastOutput is when the session last printed anything (zero before
-	// its first output), and whether it still runs.
-	LastOutput(sessionID string) (at time.Time, alive bool)
 }
 
 // Engine runs productions. All public methods are safe for concurrent use;
@@ -154,6 +152,9 @@ type Engine struct {
 	doneSince   map[string]time.Time // session ID -> when its turn ended (done, or idle after working)
 	seenWorking map[string]bool      // sessions seen "working"; only then does idle mean turn ended
 	toolCalls   map[string]int       // session ID -> tool calls (tts, image...) in progress
+	// quotaSince is, per running task ID, the first Tick since which
+	// QuotaWait has held without a break (see stalledForQuota).
+	quotaSince map[string]time.Time
 }
 
 // NewProduction is the input of Engine.NewProduction.
@@ -1204,9 +1205,8 @@ func (e *Engine) SessionChanged(ctx context.Context, sessionID, state string, ex
 // Tick is called periodically: running tasks whose session finished its turn
 // more than 30 seconds ago without a report need the owner, or wait for
 // Google quota when every Google account their model needs is resting; so
-// does a running task whose session printed nothing for quotaStall while
-// the accounts are resting. Waiting tasks whose time came resume. Then it
-// schedules.
+// does a running task for which QuotaWait has held for quotaStall. Waiting
+// tasks whose time came resume. Then it schedules.
 func (e *Engine) Tick(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1257,9 +1257,12 @@ func (e *Engine) stopForQuota(ctx context.Context, t store.Task, until time.Time
 	return e.waitQuota(ctx, t, until)
 }
 
-// stalledForQuota stops, for the quota, the running tasks whose session
-// printed nothing for quotaStall (since it started, when it never printed)
-// while QuotaWait holds. A session blocked on an OpenACE tool is left alone.
+// stalledForQuota stops, for the quota, each running task for which
+// QuotaWait has held at every Tick for quotaStall: the first Tick it held
+// is kept in memory and dropped whenever it does not hold, the task stops
+// running, or the task's session waits on an OpenACE tool call (the window
+// restarts once the call ends). A restart loses the times, which only
+// restarts the windows.
 func (e *Engine) stalledForQuota(ctx context.Context, now time.Time) error {
 	if e.QuotaWait == nil {
 		return nil
@@ -1268,22 +1271,22 @@ func (e *Engine) stalledForQuota(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	since := map[string]time.Time{}
+	defer func() { e.quotaSince = since }()
 	for _, t := range running {
 		if t.SessionID == "" || e.toolCalls[t.SessionID] > 0 {
 			continue
 		}
-		last, alive := e.Starter.LastOutput(t.SessionID)
-		if !alive {
-			continue
-		}
-		if t.StartedAt != nil && t.StartedAt.After(last) {
-			last = *t.StartedAt
-		}
-		if last.IsZero() || now.Sub(last) < quotaStall {
-			continue
-		}
 		until, ok := e.quotaWait(t)
 		if !ok {
+			continue
+		}
+		first, seen := e.quotaSince[t.ID]
+		if !seen {
+			first = now
+		}
+		if now.Sub(first) < quotaStall {
+			since[t.ID] = first
 			continue
 		}
 		if err := e.stopForQuota(ctx, t, until); err != nil {

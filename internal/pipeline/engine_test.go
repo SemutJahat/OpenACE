@@ -81,13 +81,8 @@ func (f *fakeStarter) SessionState(sid string) (string, bool) {
 	return f.state[sid], f.alive[sid]
 }
 
-func (f *fakeStarter) LastOutput(sid string) (time.Time, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.out[sid], f.alive[sid]
-}
-
-// output records that session sid printed something at at.
+// output records that session sid printed something at at; the engine
+// never looks, so output cannot hold a task off waiting for quota.
 func (f *fakeStarter) output(sid string, at time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
