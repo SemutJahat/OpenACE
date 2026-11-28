@@ -61,3 +61,6 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
    account's state, no cookies), `Now`, `SpentQuotaForModel`, `LooksLikeAuthFailure`, and
    `SetAccountPriority` (sets `AccountPriority` and reorders the loaded accounts, in memory only; the
    upstream move handler wrote `config.env`, which the bridge never reads).
+8. `server/admin.go`: the import probe-failure log line prints only the error code (`probeErrorCode`:
+   the `transport.UpstreamError` code, `cancelled`, `timeout` or `error`), never the error text, which
+   can echo upstream content.

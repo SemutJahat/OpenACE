@@ -687,7 +687,9 @@ func (s *Server) ImportAccount(ctx context.Context, req ImportRequest) (*Account
 	}
 	cancel()
 	if err != nil {
-		log.Printf("[admin] account import probe failed (id=%q): %v", acctID, err)
+		// OpenACE: log the error code only; the error text can echo upstream
+		// content and is returned to the caller anyway.
+		log.Printf("[admin] account import probe failed (id=%q, code=%s)", acctID, probeErrorCode(err))
 		return nil, fmt.Errorf("probe with imported cookies failed: %w", err)
 	}
 	rec, _, err := cookies.LoadAccountFile(stagePath)
@@ -770,6 +772,20 @@ func (s *Server) ImportAccount(ctx context.Context, req ImportRequest) (*Account
 		}
 	}
 	return acct, nil
+}
+
+// probeErrorCode names a probe failure without its text.
+func probeErrorCode(err error) string {
+	var ue *transport.UpstreamError
+	switch {
+	case errors.As(err, &ue) && ue != nil && ue.Code != "":
+		return ue.Code
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	}
+	return "error"
 }
 
 func isTransientImportProbeError(err error) bool {

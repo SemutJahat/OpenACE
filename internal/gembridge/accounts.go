@@ -84,10 +84,16 @@ func toAccount(v server.AccountView, now time.Time) Account {
 		a.Models = append(a.Models, m.ModelName)
 	}
 	for _, q := range v.Quota {
+		reset := parseReset(q.ResetAt)
 		if isSynthetic(q) {
+			// gsb's per-model cooldown after repeated limits: shown while active
+			// so the UI can say when the model is tried again.
+			if reset.After(now) {
+				a.Quota = append(a.Quota, Quota{Label: bucketLabel(q), ResetAt: reset})
+			}
 			continue
 		}
-		a.Quota = append(a.Quota, Quota{Label: q.Label, Remaining: q.Remaining, Total: q.Total, ResetAt: parseReset(q.ResetAt)})
+		a.Quota = append(a.Quota, Quota{Label: q.Label, Remaining: q.Remaining, Total: q.Total, ResetAt: reset})
 	}
 	if !v.LastUsed.IsZero() {
 		t := v.LastUsed
@@ -133,7 +139,10 @@ func accountStatus(v server.AccountView, now time.Time) (string, string) {
 				return StatusReady, ""
 			}
 			if reason == "" {
-				reason = bucketLabel(spent[0]) + " used up"
+				reason = bucketLabel(spent[0])
+				if !isSynthetic(spent[0]) {
+					reason += " used up"
+				}
 			}
 		}
 		return StatusResting, reason
@@ -174,7 +183,16 @@ func isSynthetic(q gemini.QuotaBucket) bool {
 	return q.Synthetic || strings.HasPrefix(q.ID, "sub:")
 }
 
+// bucketLabel names a bucket for the UI: its label, or "<model> cooldown" for
+// gsb's synthetic per-model cooldowns.
 func bucketLabel(q gemini.QuotaBucket) string {
+	if isSynthetic(q) {
+		model := strings.TrimSpace(q.Label)
+		if model == "" {
+			model = strings.TrimPrefix(q.ID, "sub:")
+		}
+		return model + " cooldown"
+	}
 	if l := strings.TrimSpace(q.Label); l != "" {
 		return l
 	}

@@ -1,6 +1,7 @@
 package gembridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -248,6 +250,10 @@ func spent(id string, reset time.Time) gemini.QuotaBucket {
 }
 
 func TestAccountsHaveNoCookies(t *testing.T) {
+	var logs bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(old) })
 	b, f := startFake(t)
 	a := mustImport(t, b, hdr("alice", "secret-value"))
 	if a.ID != "alice" || a.Email != "alice@example.com" || a.Status != StatusReady {
@@ -277,6 +283,21 @@ func TestAccountsHaveNoCookies(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "secret-other") || strings.Contains(err.Error(), "psid-eve") {
 		t.Fatalf("cookie in error: %v", err)
+	}
+	// Nor does the log.
+	f.set("carl", func(u *fakeUser) {
+		u.bootErrs = []error{transport.NewUpstreamError("rejected SAPISID=secret-third", 403, "account_banned", nil, nil)}
+	})
+	if _, err := b.Import(context.Background(), hdr("carl", "secret-third")); err == nil {
+		t.Fatal("carl imported")
+	}
+	if !strings.Contains(logs.String(), "import probe failed") {
+		t.Fatalf("probe failure not logged: %q", logs.String())
+	}
+	for _, secret := range []string{"secret-value", "secret-other", "secret-third", "psid-", "ts-alice"} {
+		if strings.Contains(logs.String(), secret) {
+			t.Fatalf("cookie %q in log: %s", secret, logs.String())
+		}
 	}
 
 	for _, h := range []string{"", "not a cookie header", "SID=alice; HSID=x", "[not json"} {
@@ -408,6 +429,36 @@ func TestModelsCountsResting(t *testing.T) {
 	want := []Model{{ID: "gemini-4-neon", Label: "GEMINI-4-NEON"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("models %+v", got)
+	}
+}
+
+func TestCooldownShowsResetTime(t *testing.T) {
+	b, f := startFake(t)
+	reset := time.Now().Add(40 * time.Minute).Truncate(time.Second)
+	f.set("alice", func(u *fakeUser) {
+		u.quota = []gemini.QuotaBucket{
+			{ID: "5h", Label: "5h Window", Total: 2400, Remaining: 1800},
+			{ID: "sub:gemini-4-neon", Label: "gemini-4-neon", Total: 1, Remaining: 0, Synthetic: true, ResetAt: reset.UTC().Format(time.RFC3339)},
+		}
+	})
+	a := mustImport(t, b, hdr("alice", "x"))
+	if a.Status != StatusResting || a.Reason != "gemini-4-neon cooldown" {
+		t.Fatalf("status %q %q", a.Status, a.Reason)
+	}
+	var cd *Quota
+	for i := range a.Quota {
+		if a.Quota[i].Label == "gemini-4-neon cooldown" {
+			cd = &a.Quota[i]
+		}
+	}
+	if cd == nil || !cd.ResetAt.Equal(reset) || cd.Remaining != 0 || cd.Total != 0 {
+		t.Fatalf("quota %+v", a.Quota)
+	}
+	if len(a.Quota) != 2 || a.Quota[0].Label != "5h Window" {
+		t.Fatalf("quota %+v", a.Quota)
+	}
+	if at, ok := b.WaitUntil("gemini-4-neon"); !ok || !at.Equal(reset) {
+		t.Fatalf("wait %v %v", at, ok)
 	}
 }
 
