@@ -101,7 +101,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 17 || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 19 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
 	}
 }
@@ -203,7 +203,7 @@ func TestUpgradeDropsElevenLabs(t *testing.T) {
 	}
 }
 
-// Migration 16 moves the gemini and openai keys into accounts labelled
+// Migration 17 moves the gemini and openai keys into accounts labelled
 // Default with the same sealed bytes; the YouTube rows stay.
 func TestUpgradeMovesKeysToAccounts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "openace.db")
@@ -211,7 +211,8 @@ func TestUpgradeMovesKeysToAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := len(store.Migrations) - 1
+	// The accounts migration is followed by the two bridge migrations.
+	n := len(store.Migrations) - 3
 	for i, m := range store.Migrations[:n] {
 		if _, err := db.Exec(m); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)
