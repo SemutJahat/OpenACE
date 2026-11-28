@@ -265,7 +265,7 @@ func commandLine(path string, argv []string) string {
 const maxShim = 64 << 10
 
 // resolveNpmShim returns node and the script when path is an npm cmd-shim
-// (codex.cmd, opencode.cmd from `npm install -g`), so the script can run
+// (codex.cmd from `npm install -g`), so the script can run
 // under node directly, without cmd.exe reading its arguments. node is the
 // node.exe beside the shim, else the one found in OpenACE's own PATH (not
 // the session's, which only adds PathDir in front of it).

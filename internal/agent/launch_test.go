@@ -16,7 +16,6 @@ func TestBuildLaunch(t *testing.T) {
 		{"claude", "opus", "high", "halo", nil, []string{"claude", "--dangerously-skip-permissions", "--model", "opus", "--effort", "high", "halo"}},
 		{"codex", "gpt-x", "high", "halo", nil, []string{"codex", "--dangerously-bypass-approvals-and-sandbox", "-c", `model="gpt-x"`, "-c", `model_reasoning_effort="high"`, "halo"}},
 		{"antigravity", "gemini-4-neon", "high", "halo", nil, []string{"agy", "--dangerously-skip-permissions", "--model", "gemini-4-neon", "--effort", "high", "-i", "halo"}},
-		{"opencode", "x/y", "high", "", []string{"--debug"}, []string{"opencode", "--auto", "--model", "x/y", "--debug"}},
 	}
 	for _, tc := range tests {
 		p, ok := Find(tc.id)
@@ -37,7 +36,7 @@ func TestBuildLaunch(t *testing.T) {
 }
 
 func TestClaudeLaunchRaisesBashTimeout(t *testing.T) {
-	for _, id := range []string{"claude", "codex", "antigravity", "gemini-bridge", "opencode"} {
+	for _, id := range []string{"claude", "codex", "antigravity", "gemini-bridge"} {
 		p, _ := Find(id)
 		env := BuildLaunch(p, "", "", "halo", nil).Env
 		want := id == "claude"
@@ -53,8 +52,11 @@ func TestPresetOrder(t *testing.T) {
 	for _, p := range Presets {
 		ids = append(ids, p.ID)
 	}
-	if !reflect.DeepEqual(ids, []string{"claude", "codex", "antigravity", "gemini-bridge", "opencode"}) {
+	if !reflect.DeepEqual(ids, []string{"claude", "codex", "antigravity", "gemini-bridge"}) {
 		t.Fatalf("got %v", ids)
+	}
+	if _, ok := Find("opencode"); ok {
+		t.Fatal("opencode preset still present")
 	}
 	if _, ok := Find("nope"); ok {
 		t.Fatal("Find(nope) should be false")

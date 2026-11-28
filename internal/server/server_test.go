@@ -642,3 +642,15 @@ func TestCodexMissingLeavesConfig(t *testing.T) {
 		t.Fatalf("%d sessions, want 0", n)
 	}
 }
+
+func TestProfileWithRemovedAgentStillListed(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.st.CreateProfile(context.Background(), store.AgentProfile{Name: "Old", AgentID: "opencode"}); err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.do(t, "GET", "/api/profiles", nil)
+	var profiles []map[string]any
+	if code != 200 || json.Unmarshal(body, &profiles) != nil || len(profiles) != 1 || profiles[0]["agentId"] != "opencode" {
+		t.Fatalf("profiles: %d %s", code, body)
+	}
+}

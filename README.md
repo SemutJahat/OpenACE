@@ -1,6 +1,6 @@
 # OpenACE
 
-*Open Agentic Creator Environment.* A local app that runs CLI agents (Claude Code, Codex, Antigravity CLI, OpenCode) as one crew to make short 9:16 content, from research to the finished video and upload package. The full design is in [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
+*Open Agentic Creator Environment.* A local app that runs CLI agents (Claude Code, Codex, Antigravity CLI) as one crew to make short 9:16 content, from research to the finished video and upload package. The full design is in [`docs/superpowers/specs/2026-11-21-openace-design.md`](docs/superpowers/specs/2026-11-21-openace-design.md).
 
 ## Getting started
 
@@ -190,7 +190,6 @@ On Windows, Claude Code needs Git for Windows, and hooks are only installed for 
 
 ## Limitations
 
-- An OpenCode preset exists but is untested.
 - Remotion rendering is untested on Linux.
 - Only YouTube Shorts can be uploaded directly; other platforms go through the zip.
 - The Reviewer does not watch the video; it judges from media info, frame contact sheets, and text files.
