@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
-import { exportZipURL, fileURL, getExport, getProduction, listProductions, listProfiles, type ExportPackage, type ProductionInfo, type Profile } from "../api"
-import { DownloadIcon, ImageIcon } from "@radix-ui/react-icons"
+import { exportZipURL, fileURL, getDriveArchive, getExport, getProduction, listProductions, listProfiles, type ExportPackage, type ProductionInfo, type Profile } from "../api"
+import { DownloadIcon, ExternalLinkIcon, ImageIcon } from "@radix-ui/react-icons"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -114,8 +114,12 @@ export default function Gallery() {
 /** The rendered video if there is one, otherwise the first slide. Artifact list comes from getProduction. */
 function GalleryMedia({ productionId }: { productionId: string }) {
   const [media, setMedia] = useState<{ kind: "video" | "slide"; path: string } | null>(null)
+  const [driveUrl, setDriveUrl] = useState("")
   useEffect(() => {
     let cancelled = false
+    getDriveArchive(productionId)
+      .then((d) => !cancelled && d.archived && setDriveUrl(d.folderUrl))
+      .catch(() => {})
     getProduction(productionId)
       .then((r) => {
         const paths = new Set((r.artifacts ?? []).map((a) => a.path))
@@ -132,6 +136,17 @@ function GalleryMedia({ productionId }: { productionId: string }) {
       cancelled = true
     }
   }, [productionId])
+  if (driveUrl)
+    return (
+      <div className="flex size-full items-center justify-center p-3">
+        <Button asChild variant="outline" size="sm">
+          <a href={driveUrl} target="_blank" rel="noreferrer">
+            <ExternalLinkIcon />
+            Open in Google Drive
+          </a>
+        </Button>
+      </div>
+    )
   if (!media) return null
   if (media.kind === "video") return <video className="size-full object-cover" src={fileURL(productionId, media.path)} controls preload="metadata" />
   return <img className="size-full object-cover" src={fileURL(productionId, media.path)} alt="" />
