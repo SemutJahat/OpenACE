@@ -46,6 +46,8 @@ type Options struct {
 	now          func() time.Time // clock for cooldowns, quota windows and token expiry
 	refreshEvery time.Duration    // model and quota refresh; zero means 30 minutes
 	versionEvery time.Duration    // User-Agent version refresh; zero means 24 hours
+
+	inProgressEvery time.Duration // response.in_progress while waiting for Google; zero means 60 s
 }
 
 // Account statuses.
@@ -89,6 +91,7 @@ type Bridge struct {
 	closeOnce sync.Once
 	storeMu   sync.Mutex
 	cloud     *cloudClient
+	sessions  sessionStore // Cloud Code session state per conversation
 	loginMu   sync.Mutex
 	login     *loginState
 
@@ -205,9 +208,6 @@ func notImplemented(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusNotImplemented)
 	fmt.Fprint(w, `{"error":{"type":"server_error","code":"not_implemented","message":"not implemented"}}`)
 }
-
-// handleResponses is filled in by a later task.
-func (b *Bridge) handleResponses(w http.ResponseWriter, _ *http.Request) { notImplemented(w) }
 
 // handleImages is filled in by a later task.
 func (b *Bridge) handleImages(w http.ResponseWriter, _ *http.Request) { notImplemented(w) }

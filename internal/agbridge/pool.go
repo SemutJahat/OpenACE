@@ -359,6 +359,9 @@ func (b *Bridge) pick(ctx context.Context, key string, tried map[string]bool) (l
 			if ctx.Err() != nil {
 				return lease{}, ctx.Err()
 			}
+			if errors.Is(err, errClosed) {
+				return lease{}, errClosed
+			}
 			failed[cand.id] = true
 			continue
 		}
