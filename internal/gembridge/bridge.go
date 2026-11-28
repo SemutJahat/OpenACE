@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"openace/internal/gembridge/config"
@@ -28,6 +29,9 @@ type Options struct {
 	Sealer cookies.Sealer
 	// Order is the account priority for the fill-first strategy.
 	Order []string
+
+	// upstream replaces the Google client in tests.
+	upstream func(a *server.AccountState) server.UpstreamClient
 }
 
 // Bridge is a running in-process gemini-stealth-bridge.
@@ -39,6 +43,8 @@ type Bridge struct {
 
 	cancel    context.CancelFunc
 	closeOnce sync.Once
+
+	loginBusy atomic.Bool
 }
 
 // buildConfig builds the gsb config in code. It never reads BRIDGE_* env vars
@@ -123,7 +129,13 @@ func Start(ctx context.Context, o Options) (*Bridge, error) {
 
 	cookies.SetSealer(o.Sealer)
 	cfg := buildConfig(o, key)
+	if err := os.MkdirAll(cfg.AccountsDir, 0o700); err != nil {
+		return nil, fmt.Errorf("gembridge: create accounts dir: %w", err)
+	}
 	srv := server.New(cfg)
+	if o.upstream != nil {
+		srv.SetClientFactory(o.upstream)
+	}
 	srv.LoadCredentials()
 
 	wctx, cancel := context.WithCancel(ctx)

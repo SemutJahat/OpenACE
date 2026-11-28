@@ -46,3 +46,18 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
 5. `cookies/seal.go` (new), `cookies/jar.go` (`SaveCredentialFile`, `LoadAccountFile`), `server/cache.go`: account files
    and `session-cache.json` are sealed at rest through a package-level `cookies.SetSealer` (prefix `OASEAL1\n`); with
    no sealer set the behaviour is upstream's plain files. A plain file is refused while a sealer is set.
+6. `server/admin.go`: the import and delete logic moved out of the (unrouted) HTTP handlers into
+   `(*Server).ImportAccount(ctx, ImportRequest) (*AccountState, error)` and
+   `(*Server).DeleteAccount(id) (int, error)` (`ErrAccountNotFound`); `handleAdminImportAccount` and
+   `handleAdminDeleteAccount` are now thin wrappers over them (`ImportInputError` → 400, not found → 404).
+   Behaviour changes inside the import: with no explicit id, an already loaded account with the same email
+   keeps its id (its file is replaced instead of a second file being written and coalesced by the loader);
+   an optional `ImportRequest.Check(email, id)` runs after the probe and before anything is replaced; a
+   payload parse error is reported as a fixed text (the parser's error could quote a cookie character);
+   a context ended during the 1.2 s retry wait returns the context error instead of the first probe error.
+   `probeSingleAccount` takes the email from any client with an `Email() string` method, not only
+   `*gemini.AccountClient` (so a fake upstream can report one).
+7. `server/bridge_api.go` (new): `SetClientFactory`, `AccountViews`/`AccountView` (a locked copy of an
+   account's state, no cookies), `Now`, `SpentQuotaForModel`, `LooksLikeAuthFailure`, and
+   `SetAccountPriority` (sets `AccountPriority` and reorders the loaded accounts, in memory only; the
+   upstream move handler wrote `config.env`, which the bridge never reads).

@@ -548,51 +548,74 @@ func (s *Server) findAccountByID(id string) *AccountState {
 	return nil
 }
 
-func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWriter, body map[string]any) {
-	acctID, _ := body["id"].(string)
-	acctID = strings.TrimSpace(acctID)
-	if acctID != "" && !reSafeID.MatchString(acctID) {
-		sendJSON(w, http.StatusBadRequest, map[string]any{
-			"error": map[string]any{
-				"message": "account id must be 1-64 characters of A-Z, a-z, 0-9, '.', '_', or '-'",
-				"type":    "invalid_request_error",
-			},
-		}, nil)
-		return
-	}
-	rawCookie, _ := body["cookie"].(string)
-	rawCookie = strings.TrimSpace(rawCookie)
-	if rawCookie == "" {
-		sendJSON(w, http.StatusBadRequest, map[string]any{
-			"error": map[string]any{
-				"message": "cookie payload is required (paste a raw Cookie header or Cookie-Editor JSON array)",
-				"type":    "invalid_request_error",
-			},
-		}, nil)
-		return
-	}
+// ImportRequest is one account import: a raw cookie payload plus the optional
+// fields the upstream admin API accepted.
+type ImportRequest struct {
+	// ID re-imports into this account slot. Empty picks the loaded account with
+	// the same email, or a new id derived from the email.
+	ID           string
+	Cookie       string
+	AccountGroup string
+	ProxyURL     string
+	// Check, when set, runs after the probe and before anything is replaced, with
+	// the probed email and the id the import would write. An error aborts the
+	// import and is returned as is.
+	Check func(email, id string) error
+}
 
-	hdr, _, err := cookies.ParseImportPayload(rawCookie)
-	if err != nil {
+// ImportInputError is an import request that cannot work whatever upstream says.
+type ImportInputError struct{ msg string }
+
+func (e *ImportInputError) Error() string { return e.msg }
+
+// importRequestFromBody adapts the upstream admin JSON body.
+func importRequestFromBody(body map[string]any) ImportRequest {
+	str := func(k string) string { v, _ := body[k].(string); return strings.TrimSpace(v) }
+	return ImportRequest{ID: str("id"), Cookie: str("cookie"), AccountGroup: str("accountGroup"), ProxyURL: str("proxyUrl")}
+}
+
+func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWriter, body map[string]any) {
+	acct, err := s.ImportAccount(ctx, importRequestFromBody(body))
+	var inputErr *ImportInputError
+	if errors.As(err, &inputErr) {
 		sendJSON(w, http.StatusBadRequest, map[string]any{
 			"error": map[string]any{"message": err.Error(), "type": "invalid_request_error"},
 		}, nil)
 		return
 	}
-	if cookies.ExtractSAPISID(hdr) == "" {
-		sendJSON(w, http.StatusBadRequest, map[string]any{
-			"error": map[string]any{
-				"message": "cookie payload does not contain SAPISID; sign in to https://gemini.google.com/app first",
-				"type":    "invalid_request_error",
-			},
-		}, nil)
+	if err != nil {
+		sendChatError(w, false, err)
 		return
 	}
+	sendJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"account": s.accountStatusMap(acct, s.now()),
+	}, nil)
+}
 
-	acctGroup, _ := body["accountGroup"].(string)
-	acctGroup = strings.TrimSpace(acctGroup)
-	proxyURL, _ := body["proxyUrl"].(string)
-	proxyURL = strings.TrimSpace(proxyURL)
+// ImportAccount stages the cookies, probes them (one retry on a transient
+// error), picks the account id from the probed email, swaps the credential file
+// in and reloads the pool. Nothing is replaced when the probe fails.
+func (s *Server) ImportAccount(ctx context.Context, req ImportRequest) (*AccountState, error) {
+	acctID := strings.TrimSpace(req.ID)
+	if acctID != "" && !reSafeID.MatchString(acctID) {
+		return nil, &ImportInputError{"account id must be 1-64 characters of A-Z, a-z, 0-9, '.', '_', or '-'"}
+	}
+	rawCookie := strings.TrimSpace(req.Cookie)
+	if rawCookie == "" {
+		return nil, &ImportInputError{"cookie payload is required (paste a raw Cookie header or Cookie-Editor JSON array)"}
+	}
+
+	hdr, _, err := cookies.ParseImportPayload(rawCookie)
+	if err != nil {
+		return nil, &ImportInputError{"cookie payload could not be parsed"}
+	}
+	if cookies.ExtractSAPISID(hdr) == "" {
+		return nil, &ImportInputError{"cookie payload does not contain SAPISID; sign in to https://gemini.google.com/app first"}
+	}
+
+	acctGroup := strings.TrimSpace(req.AccountGroup)
+	proxyURL := strings.TrimSpace(req.ProxyURL)
 
 	cfg := s.cfgSnapshot()
 	acctsDir := cfg.AccountsDir
@@ -601,18 +624,14 @@ func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWr
 	protoMode := cfg.ProtocolMode
 
 	if err := os.MkdirAll(acctsDir, 0o700); err != nil {
-		sendJSON(w, http.StatusInternalServerError, map[string]any{
-			"error": map[string]any{"message": fmt.Sprintf("create accounts dir: %v", err), "type": "server_error"},
-		}, nil)
-		return
+		return nil, fmt.Errorf("create accounts dir: %w", err)
 	}
 
 	// A hidden staging directory keeps both credential writes and the probe's
 	// transport session off the existing account, even for explicit re-imports.
 	stageDir, err := os.MkdirTemp(acctsDir, ".import-")
 	if err != nil {
-		sendChatError(w, false, fmt.Errorf("stage imported credentials: %w", err))
-		return
+		return nil, fmt.Errorf("stage imported credentials: %w", err)
 	}
 	defer os.RemoveAll(stageDir)
 	stagePath := filepath.Join(stageDir, "account.json")
@@ -639,8 +658,7 @@ func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWr
 		}
 	}
 	if _, err := cookies.SaveCredentialFile(stagePath, initialRec); err != nil {
-		sendChatError(w, false, fmt.Errorf("stage imported credentials: %w", err))
-		return
+		return nil, fmt.Errorf("stage imported credentials: %w", err)
 	}
 	ac := gemini.NewAccountClient(initialRec.Name, hdr, stagePath, s.Pool, s.Rotator)
 	defer func() {
@@ -664,28 +682,42 @@ func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWr
 		case <-time.After(1200 * time.Millisecond):
 			err = s.probeSingleAccount(probeCtx, candidate)
 		case <-probeCtx.Done():
+			err = probeCtx.Err()
 		}
 	}
 	cancel()
 	if err != nil {
 		log.Printf("[admin] account import probe failed (id=%q): %v", acctID, err)
-		sendChatError(w, false, fmt.Errorf("probe with imported cookies failed: %w", err))
-		return
+		return nil, fmt.Errorf("probe with imported cookies failed: %w", err)
 	}
 	rec, _, err := cookies.LoadAccountFile(stagePath)
 	if err != nil {
-		sendChatError(w, false, fmt.Errorf("read probed credentials: %w", err))
-		return
+		return nil, fmt.Errorf("read probed credentials: %w", err)
 	}
 
 	s.adminImportMu.Lock()
 	defer s.adminImportMu.Unlock()
 	if acctID == "" {
+		// OpenACE: the same Google account replaces its own slot instead of
+		// getting a second file that the loader would then coalesce.
+		for _, a := range s.Accounts() {
+			a.mu.RLock()
+			same := candidate.Email != "" && strings.EqualFold(a.Email, candidate.Email)
+			a.mu.RUnlock()
+			if same {
+				acctID = a.ID
+				if prev, _, err := cookies.LoadAccountFile(filepath.Join(acctsDir, acctID+".json")); err == nil {
+					initialRec.Disabled = prev.Disabled
+				}
+				break
+			}
+		}
+	}
+	if acctID == "" {
 		existing := s.Accounts()
 		entries, err := os.ReadDir(acctsDir)
 		if err != nil {
-			sendChatError(w, false, fmt.Errorf("list existing credentials: %w", err))
-			return
+			return nil, fmt.Errorf("list existing credentials: %w", err)
 		}
 		for _, e := range entries {
 			if id, ok := strings.CutSuffix(e.Name(), ".json"); ok {
@@ -694,18 +726,21 @@ func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWr
 		}
 		acctID = deriveAccountIDFromEmail(candidate.Email, existing)
 	}
+	if req.Check != nil {
+		if err := req.Check(candidate.Email, acctID); err != nil {
+			return nil, err
+		}
+	}
 	rec.Name = acctID
 	rec.Email = candidate.Email
 	rec.Surfaces = candidate.Surfaces
 	rec.Disabled = initialRec.Disabled
 	if _, err := cookies.SaveCredentialFile(stagePath, *rec); err != nil {
-		sendChatError(w, false, fmt.Errorf("prepare probed credentials: %w", err))
-		return
+		return nil, fmt.Errorf("prepare probed credentials: %w", err)
 	}
 	outPath := filepath.Join(acctsDir, acctID+".json")
 	if err := retireCredentialState(s.findAccountByID(acctID), func() error { return os.Rename(stagePath, outPath) }); err != nil {
-		sendChatError(w, false, fmt.Errorf("commit imported credentials: %w", err))
-		return
+		return nil, fmt.Errorf("commit imported credentials: %w", err)
 	}
 	s.loadCredentialsLocked()
 	acct := s.findAccountByID(acctID)
@@ -722,8 +757,7 @@ func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWr
 		}
 	}
 	if acct == nil {
-		sendChatError(w, false, fmt.Errorf("imported account could not be loaded into pool"))
-		return
+		return nil, fmt.Errorf("imported account could not be loaded into pool")
 	}
 	if acct.ID == acctID {
 		acct.mu.Lock()
@@ -735,11 +769,7 @@ func (s *Server) handleAdminImportAccount(ctx context.Context, w http.ResponseWr
 			s.mergeAccountQuota(acct, candidate.Quota)
 		}
 	}
-
-	sendJSON(w, http.StatusOK, map[string]any{
-		"status":  "ok",
-		"account": s.accountStatusMap(acct, s.now()),
-	}, nil)
+	return acct, nil
 }
 
 func isTransientImportProbeError(err error) bool {
@@ -781,8 +811,8 @@ func (s *Server) probeSingleAccount(ctx context.Context, a *AccountState) error 
 	quota := c.GetQuota(ctx)
 	now := s.now()
 	a.mu.Lock()
-	if ac, ok := c.(*gemini.AccountClient); ok {
-		if em := ac.Email(); em != "" {
+	if ec, ok := c.(interface{ Email() string }); ok {
+		if em := ec.Email(); em != "" {
 			a.Email = em
 		}
 	}
@@ -962,15 +992,36 @@ func retireCredentialState(account *AccountState, commit func() error) error {
 	return nil
 }
 
+// ErrAccountNotFound is returned for an id no loaded account has.
+var ErrAccountNotFound = errors.New("account not found")
+
 func (s *Server) handleAdminDeleteAccount(w http.ResponseWriter, acctID string) {
-	s.adminImportMu.Lock()
-	defer s.adminImportMu.Unlock()
-	acct := s.findAccountByID(acctID)
-	if acct == nil {
+	remaining, err := s.DeleteAccount(acctID)
+	if errors.Is(err, ErrAccountNotFound) {
 		sendJSON(w, http.StatusNotFound, map[string]any{
 			"error": map[string]any{"message": fmt.Sprintf("account %q not found", acctID), "type": "invalid_request_error"},
 		}, nil)
 		return
+	}
+	if err != nil {
+		sendChatError(w, false, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, map[string]any{
+		"status":   "ok",
+		"deleted":  acctID,
+		"accounts": remaining,
+	}, nil)
+}
+
+// DeleteAccount removes the account's credential file and drops it from the
+// pool. It returns how many accounts remain.
+func (s *Server) DeleteAccount(acctID string) (int, error) {
+	s.adminImportMu.Lock()
+	defer s.adminImportMu.Unlock()
+	acct := s.findAccountByID(acctID)
+	if acct == nil {
+		return 0, fmt.Errorf("account %q: %w", acctID, ErrAccountNotFound)
 	}
 
 	acct.mu.RLock()
@@ -990,8 +1041,7 @@ func (s *Server) handleAdminDeleteAccount(w http.ResponseWriter, acctID string) 
 		}
 		return err
 	}); err != nil {
-		sendChatError(w, false, fmt.Errorf("remove account credentials: %w", err))
-		return
+		return 0, fmt.Errorf("remove account credentials: %w", err)
 	}
 
 	s.mu.Lock()
@@ -1015,12 +1065,7 @@ func (s *Server) handleAdminDeleteAccount(w http.ResponseWriter, acctID string) 
 		s.Rotator.Forget(acctID)
 	}
 	s.evictUploadCacheForAccount(acctID)
-
-	sendJSON(w, http.StatusOK, map[string]any{
-		"status":   "ok",
-		"deleted":  acctID,
-		"accounts": len(kept),
-	}, nil)
+	return len(kept), nil
 }
 
 func deriveAccountIDFromEmail(email string, existing []*AccountState) string {
