@@ -175,22 +175,52 @@ func (t *translator) item(raw json.RawMessage) {
 	case "function_call_output", "custom_tool_call_output":
 		t.addOutput(it.CallID, parseOutput(it.Output))
 	case "reasoning":
-		t.closeModel()
-		t.flushOutputs()
-		// Only a bridge blob counts: unsigned thoughts are dropped on every
-		// route, so a reasoning item without one leaves nothing to replay.
-		t.thought = nil
-		sig, calls, ok := decodeSignatures(it.EncryptedContent)
-		if !ok {
-			return
-		}
+		t.reasoning(it)
+	}
+}
+
+// reasoning handles a reasoning item. Only a bridge blob counts: unsigned
+// thoughts are dropped on every route, so an item without one leaves nothing
+// to replay. Inside an open model turn (its calls have no outputs yet, since
+// an output closes the turn) the item belongs to that turn: its thought joins
+// it and its call signatures apply to the calls that follow. Otherwise it
+// waits for the next model turn.
+func (t *translator) reasoning(it inputItem) {
+	sig, calls, ok := decodeSignatures(it.EncryptedContent)
+	var th *pendingThought
+	if ok {
 		var texts []string
 		for _, s := range it.Summary {
 			if s.Text != "" {
 				texts = append(texts, s.Text)
 			}
 		}
-		t.thought = &pendingThought{text: strings.Join(texts, "\n"), sig: sig, calls: calls}
+		th = &pendingThought{text: strings.Join(texts, "\n"), sig: sig, calls: calls}
+	}
+	if t.model != nil {
+		if th != nil {
+			t.addThought(th)
+		}
+		return
+	}
+	t.flushOutputs()
+	t.thought = th
+}
+
+// addThought puts a signed thought into the open model turn and keeps its
+// call signatures for the calls that follow. A blob may carry call
+// signatures only; a thought part needs its own.
+func (t *translator) addThought(th *pendingThought) {
+	if len(th.calls) > 0 {
+		if t.callSigs == nil {
+			t.callSigs = map[string]string{}
+		}
+		for id, s := range th.calls {
+			t.callSigs[id] = s
+		}
+	}
+	if th.sig != "" {
+		t.model.Parts = append(t.model.Parts, map[string]any{"text": th.text, "thought": true, "thoughtSignature": th.sig})
 	}
 }
 
@@ -240,13 +270,8 @@ func (t *translator) openModel() {
 	t.callSigs = nil
 	th := t.thought
 	t.thought = nil
-	if th == nil {
-		return
-	}
-	t.callSigs = th.calls
-	// A blob may carry call signatures only; a thought part needs its own.
-	if th.sig != "" {
-		t.model.Parts = append(t.model.Parts, map[string]any{"text": th.text, "thought": true, "thoughtSignature": th.sig})
+	if th != nil {
+		t.addThought(th)
 	}
 }
 

@@ -377,3 +377,71 @@ func TestConversationKey(t *testing.T) {
 		t.Errorf("different first text gave the same key %q", a)
 	}
 }
+
+// A reasoning item between calls of one answer (the bridge emits one before
+// each run of signed calls) keeps the model turn open, so every output still
+// pairs with its call.
+func TestTranslateReasoningBetweenCalls(t *testing.T) {
+	r1 := encodeSignatures("T1", map[string]string{"c1": "S1"})
+	r2 := encodeSignatures("T2", map[string]string{"c2": "S2"})
+	signed := `{"input":[
+		{"type":"message","role":"user","content":"hi"},
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"one"}],"encrypted_content":"` + r1 + `"},
+		{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"two"}],"encrypted_content":"` + r2 + `"},
+		{"type":"function_call","call_id":"c2","name":"f","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c1","output":"OUT1"},
+		{"type":"function_call_output","call_id":"c2","output":"OUT2"}
+	]}`
+	g, _ := mustTranslate(t, reqOf(t, signed), "gemini-4-neon")
+	sameJSON(t, "signed", g.Contents, `[
+		{"role":"user","parts":[{"text":"hi"}]},
+		{"role":"model","parts":[
+			{"text":"one","thought":true,"thoughtSignature":"T1"},
+			{"functionCall":{"name":"f","args":{},"id":"c1"},"thoughtSignature":"S1"},
+			{"text":"two","thought":true,"thoughtSignature":"T2"},
+			{"functionCall":{"name":"f","args":{},"id":"c2"},"thoughtSignature":"S2"}]},
+		{"role":"user","parts":[
+			{"functionResponse":{"name":"f","response":{"content":"OUT1"},"id":"c1"}},
+			{"functionResponse":{"name":"f","response":{"content":"OUT2"},"id":"c2"}}]}
+	]`)
+
+	unsigned := `{"input":[
+		{"type":"message","role":"user","content":"hi"},
+		{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},
+		{"type":"reasoning","summary":[{"type":"summary_text","text":"loose"}],"encrypted_content":null},
+		{"type":"function_call","call_id":"c2","name":"f","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c1","output":"OUT1"},
+		{"type":"function_call_output","call_id":"c2","output":"OUT2"}
+	]}`
+	g, _ = mustTranslate(t, reqOf(t, unsigned), "gemini-4-neon")
+	sameJSON(t, "unsigned", g.Contents, `[
+		{"role":"user","parts":[{"text":"hi"}]},
+		{"role":"model","parts":[
+			{"functionCall":{"name":"f","args":{},"id":"c1"},"thoughtSignature":"skip_thought_signature_validator"},
+			{"functionCall":{"name":"f","args":{},"id":"c2"}}]},
+		{"role":"user","parts":[
+			{"functionResponse":{"name":"f","response":{"content":"OUT1"},"id":"c1"}},
+			{"functionResponse":{"name":"f","response":{"content":"OUT2"},"id":"c2"}}]}
+	]`)
+
+	// A blob with call signatures only, after a call: still one model turn.
+	late := encodeSignatures("", map[string]string{"c2": "S2"})
+	lateSig := `{"input":[
+		{"type":"message","role":"user","content":"hi"},
+		{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},
+		{"type":"reasoning","summary":[],"encrypted_content":"` + late + `"},
+		{"type":"function_call","call_id":"c2","name":"f","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c1","output":"OUT1"},
+		{"type":"function_call_output","call_id":"c2","output":"OUT2"}
+	]}`
+	g, _ = mustTranslate(t, reqOf(t, lateSig), "gemini-4-neon")
+	sameJSON(t, "late signature", g.Contents[1:], `[
+		{"role":"model","parts":[
+			{"functionCall":{"name":"f","args":{},"id":"c1"},"thoughtSignature":"skip_thought_signature_validator"},
+			{"functionCall":{"name":"f","args":{},"id":"c2"},"thoughtSignature":"S2"}]},
+		{"role":"user","parts":[
+			{"functionResponse":{"name":"f","response":{"content":"OUT1"},"id":"c1"}},
+			{"functionResponse":{"name":"f","response":{"content":"OUT2"},"id":"c2"}}]}
+	]`)
+}
