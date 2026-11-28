@@ -572,7 +572,10 @@ export const reorderBridgeAccounts = (ids: string[]) =>
   request<void>("/api/bridge/accounts/order", json("PUT", { ids }))
 export const deleteBridgeAccount = (id: string) =>
   request<void>(`/api/bridge/accounts/${enc(id)}`, { method: "DELETE" })
-export const refreshBridgeAccounts = () => request<void>("/api/bridge/accounts/refresh", { method: "POST" })
+/** Live models and quota. The owner's refresh also lifts verification blocks; an automatic one
+ * ({ auto: true }) leaves them. */
+export const refreshBridgeAccounts = (opts: { auto?: boolean } = {}) =>
+  request<void>(`/api/bridge/accounts/refresh${opts.auto ? "?auto=1" : ""}`, { method: "POST" })
 
 export interface AssetFilter {
   kind?: string

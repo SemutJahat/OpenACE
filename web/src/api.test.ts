@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { HTTPError, installYtdlp, setupStep, finishSetup, switchHome, signinAgent, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
+import { HTTPError, installYtdlp, refreshBridgeAccounts, setupStep, finishSetup, switchHome, signinAgent, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -345,5 +345,17 @@ test("setup routes send the right method and body", async () => {
     ["/api/setup/finish", "POST", '{"later":true}'],
     ["/api/setup/home", "POST", '{"path":"/Users/a/data"}'],
     ["/api/setup/signin", "POST", '{"agentId":"claude"}'],
+  ])
+})
+
+test("the automatic bridge refresh is marked so it keeps verification blocks", async () => {
+  const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+  vi.stubGlobal("fetch", fetchMock)
+  await refreshBridgeAccounts()
+  await refreshBridgeAccounts({ auto: true })
+  const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+  expect(calls.map(([u, i]) => [u, i.method])).toEqual([
+    ["/api/bridge/accounts/refresh", "POST"],
+    ["/api/bridge/accounts/refresh?auto=1", "POST"],
   ])
 })

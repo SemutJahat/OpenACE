@@ -971,6 +971,13 @@ func TestVerifyBlockStaysUntilOwnerRefresh(t *testing.T) {
 		if got := accountByID(t, br, id); got.Status != StatusBlocked {
 			t.Fatalf("background refresh lifted the block: %+v", got)
 		}
+		// The Agents page's timer reloads without lifting it.
+		if err := br.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := accountByID(t, br, id); got.Status != StatusBlocked {
+			t.Fatalf("Reload lifted the block: %+v", got)
+		}
 		if err := br.Refresh(context.Background()); err != nil {
 			t.Fatal(err)
 		}

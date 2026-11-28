@@ -42,6 +42,7 @@ type fakeBridge struct {
 	codes       []string // what SubmitLoginCode got
 	cancelled   []string
 	refreshErr  error
+	refreshes   []string // "refresh" (lifts verification blocks) or "reload", per call
 	deleteErr   error
 
 	orders  [][]string
@@ -218,7 +219,19 @@ func (f *fakeBridge) SetOrder(ids []string) {
 	f.orders = append(f.orders, append([]string(nil), ids...))
 }
 
-func (f *fakeBridge) Refresh(ctx context.Context) error { return f.refreshErr }
+func (f *fakeBridge) Refresh(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refreshes = append(f.refreshes, "refresh")
+	return f.refreshErr
+}
+
+func (f *fakeBridge) Reload(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refreshes = append(f.refreshes, "reload")
+	return f.refreshErr
+}
 
 func (f *fakeBridge) lastOrder() []string {
 	f.mu.Lock()
@@ -565,6 +578,10 @@ func TestBridgeLoginErrors(t *testing.T) {
 		if code != 502 || errorText(t, out) != "Could not refresh Google quota." {
 			t.Fatalf("%d %s", code, out)
 		}
+		code, out = e.do(t, "POST", "/api/bridge/accounts/refresh?auto=1", nil)
+		if code != 502 || errorText(t, out) != "Could not refresh Google quota." {
+			t.Fatalf("auto: %d %s", code, out)
+		}
 		e = bridgeEnv(t, &fakeBridge{})
 		if code, out := e.do(t, "POST", "/api/bridge/accounts/refresh", nil); code != http.StatusNoContent {
 			t.Fatalf("refresh: %d %s", code, out)
@@ -572,6 +589,23 @@ func TestBridgeLoginErrors(t *testing.T) {
 	})
 	if hasSecret([]byte(logs.String())) {
 		t.Fatalf("secret in log: %s", logs.String())
+	}
+}
+
+// The Agents page's timer (?auto=1) reloads without lifting a verification
+// block; the Refresh button lifts it.
+func TestBridgeRefreshAutoKeepsBlocks(t *testing.T) {
+	f := &fakeBridge{}
+	e := bridgeEnv(t, f)
+	for _, path := range []string{"/api/bridge/accounts/refresh?auto=1", "/api/bridge/accounts/refresh"} {
+		if code, out := e.do(t, "POST", path, nil); code != http.StatusNoContent {
+			t.Fatalf("%s: %d %s", path, code, out)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Equal(f.refreshes, []string{"reload", "refresh"}) {
+		t.Fatalf("calls: %v", f.refreshes)
 	}
 }
 

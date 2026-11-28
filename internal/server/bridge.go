@@ -29,7 +29,8 @@ type Bridge interface {
 	CancelLogin(loginID string) error
 	Delete(id string) error
 	SetOrder(ids []string)
-	Refresh(ctx context.Context) error
+	Refresh(ctx context.Context) error // also lifts verification blocks
+	Reload(ctx context.Context) error  // Refresh that keeps verification blocks
 }
 
 // User-facing answers of the bridge routes. Nothing the bridge's errors say
@@ -534,13 +535,18 @@ func (s *Server) deleteBridgeAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // refreshBridge serves POST /api/bridge/accounts/refresh: live models and
-// quota for every account.
+// quota for every account. The owner's Refresh also lifts verification
+// blocks; the Agents page's timer (?auto=1) does not.
 func (s *Server) refreshBridge(w http.ResponseWriter, r *http.Request) {
 	b, ok := s.needBridge(w)
 	if !ok {
 		return
 	}
-	if err := b.Refresh(r.Context()); err != nil {
+	refresh := b.Refresh
+	if r.URL.Query().Get("auto") == "1" {
+		refresh = b.Reload
+	}
+	if err := refresh(r.Context()); err != nil {
 		if r.Context().Err() != nil {
 			return
 		}

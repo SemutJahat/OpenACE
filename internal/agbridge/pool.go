@@ -663,8 +663,15 @@ func (b *Bridge) loop() {
 
 // Refresh re-reads every signed-in account's models and quota now. It also
 // lifts a verification block from an account Google lists models for again.
-func (b *Bridge) Refresh(ctx context.Context) error {
-	tried, ok := b.refreshAll(ctx, true)
+func (b *Bridge) Refresh(ctx context.Context) error { return b.refreshNow(ctx, true) }
+
+// Reload re-reads every signed-in account's models and quota now, like
+// Refresh, but leaves verification blocks in place: it is the Agents page's
+// automatic refresh, not the owner's.
+func (b *Bridge) Reload(ctx context.Context) error { return b.refreshNow(ctx, false) }
+
+func (b *Bridge) refreshNow(ctx context.Context, unblock bool) error {
+	tried, ok := b.refreshAll(ctx, unblock)
 	if err := ctx.Err(); err != nil {
 		return err
 	}

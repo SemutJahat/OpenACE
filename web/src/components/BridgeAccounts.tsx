@@ -121,12 +121,13 @@ export function BridgeAccounts({ onChange }: { onChange?: () => void }) {
     }
   }, [])
   /** Live quota needs the refresh call; the list alone is the bridge's cached view. A failed automatic
-   * refresh still loads the cached list and shows a quiet line. */
+   * refresh still loads the cached list and shows a quiet line. It leaves verification blocks to the
+   * Refresh button. */
   const autoRefresh = useCallback(async () => {
     if (autoBusy.current || signingRef.current) return
     autoBusy.current = true
     try {
-      await refreshBridgeAccounts()
+      await refreshBridgeAccounts({ auto: true })
       if (mounted.current) setStale(false)
     } catch {
       if (mounted.current) setStale(true)
