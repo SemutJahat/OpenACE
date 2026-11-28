@@ -46,3 +46,6 @@ export function quotaLine(q: BridgeQuota, fmt: (iso: string) => string): string 
   if (q.total === 0) return `${q.label} until ${fmt(q.resetAt)}`
   return `${q.label} ${q.remaining}/${q.total}, resets ${fmt(q.resetAt)}`
 }
+
+/** True for the error fetch throws when its AbortSignal fires. */
+export const isAbort = (e: unknown): boolean => e instanceof Error && e.name === "AbortError"

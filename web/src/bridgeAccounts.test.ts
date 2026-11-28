@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { BridgeAccount } from "./api"
-import { quotaLine, statusLine } from "./bridgeAccounts"
+import { isAbort, quotaLine, statusLine } from "./bridgeAccounts"
 
 const fmt = (iso: string) => `<${iso}>`
 const acct = (over: Partial<BridgeAccount>): BridgeAccount => ({
@@ -71,5 +71,16 @@ describe("quotaLine", () => {
     expect(quotaLine({ label: "gemini-3-pro cooldown", remaining: 0, total: 0, resetAt: "T3" }, fmt)).toBe(
       "gemini-3-pro cooldown until <T3>",
     )
+  })
+})
+
+describe("isAbort", () => {
+  test("recognises a fetch abort", () => {
+    expect(isAbort(new DOMException("signal is aborted without reason", "AbortError"))).toBe(true)
+    expect(isAbort(Object.assign(new Error("x"), { name: "AbortError" }))).toBe(true)
+  })
+  test("other errors are not aborts", () => {
+    expect(isAbort(new Error("HTTP 500"))).toBe(false)
+    expect(isAbort("AbortError")).toBe(false)
   })
 })

@@ -168,6 +168,14 @@ export const TONE_TEXT: Record<Tone, string> = {
 /** Badge for a two-way status: emerald when ready/set/passed, amber when not yet. */
 export const readyBadge = (ok: boolean): string => (ok ? TONE_BADGE.success : TONE_BADGE.warning)
 
+/** Badge for an agent card. An installed agent with a note still needs something (a Google account for
+ * the Gemini bridge), so it is not shown as ready. */
+export function agentBadge(a: { installed: boolean; version: string; note?: string }): { label: string; badge: string } {
+  if (!a.installed) return { label: "Not installed", badge: readyBadge(false) }
+  if (a.note) return { label: "Needs a Google account", badge: TONE_BADGE.warning }
+  return { label: `Installed · v${a.version}`, badge: readyBadge(true) }
+}
+
 const toneOf = (map: Record<string, Tone>, key: string, fallback: Tone = "neutral"): Tone =>
   Object.hasOwn(map, key) ? map[key] : fallback
 

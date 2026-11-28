@@ -25,7 +25,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PersonIcon } from "@radix-ui/react-icons"
-import { readyBadge } from "../statusMeta"
+import { agentBadge } from "../statusMeta"
 import { openSetup } from "../nav"
 
 export default function Agents() {
@@ -122,15 +122,14 @@ export default function Agents() {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-semibold">{a.name}</h3>
-                        {a.installed ? (
-                          <Badge variant="outline" className={readyBadge(true)}>
-                            Installed · v{a.version}
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className={readyBadge(false)}>
-                            Not installed
-                          </Badge>
-                        )}
+                        {(() => {
+                          const b = agentBadge(a)
+                          return (
+                            <Badge variant="outline" className={b.badge}>
+                              {b.label}
+                            </Badge>
+                          )
+                        })()}
                       </div>
                       {a.installed && a.path && <p className="break-all text-xs text-muted-foreground">{a.path}</p>}
                       {!a.installed && a.install && (

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { COLUMNS, productionStatusLabel } from "./board"
 import {
+  agentBadge,
   assetStatusBadge,
   COLUMN_META,
   columnMeta,
@@ -97,5 +98,20 @@ describe("tones and small status maps", () => {
     expect(assetStatusBadge("archived")).toContain("amber")
     expect(assetStatusBadge("odd")).toContain("zinc")
     expect(assetStatusBadge("hasOwnProperty")).toContain("zinc")
+  })
+})
+
+describe("agentBadge", () => {
+  test("an installed agent is ready and shows its version", () => {
+    expect(agentBadge({ installed: true, version: "1.2" })).toEqual({ label: "Installed · v1.2", badge: readyBadge(true) })
+  })
+  test("an installed agent with a note is not ready yet", () => {
+    expect(agentBadge({ installed: true, version: "1.2", note: "Add a Google account." })).toEqual({
+      label: "Needs a Google account",
+      badge: TONE_BADGE.warning,
+    })
+  })
+  test("a missing agent stays not installed, note or not", () => {
+    expect(agentBadge({ installed: false, version: "", note: "x" })).toEqual({ label: "Not installed", badge: readyBadge(false) })
   })
 })

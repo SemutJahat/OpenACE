@@ -11,7 +11,7 @@ import {
   type BridgeAccount,
 } from "../api"
 import { moveId } from "../accounts"
-import { quotaLine, statusLine } from "../bridgeAccounts"
+import { isAbort, quotaLine, statusLine } from "../bridgeAccounts"
 import { fmtClock } from "./ServiceKeys"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -37,7 +37,10 @@ export function BridgeAccounts() {
   const [signing, setSigning] = useState<Signing | null>(null)
   const [toDelete, setToDelete] = useState<BridgeAccount | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [stale, setStale] = useState(false)
   const signingRef = useRef<Signing | null>(null)
+  const mounted = useRef(true)
+  const autoBusy = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -49,24 +52,44 @@ export function BridgeAccounts() {
       setError((e as Error).message)
     }
   }, [])
+  /** Live quota needs the refresh call; the list alone is the bridge's cached view. A failed automatic
+   * refresh still loads the cached list and shows a quiet line. */
+  const autoRefresh = useCallback(async () => {
+    if (autoBusy.current || signingRef.current) return
+    autoBusy.current = true
+    try {
+      await refreshBridgeAccounts()
+      if (mounted.current) setStale(false)
+    } catch {
+      if (mounted.current) setStale(true)
+    } finally {
+      autoBusy.current = false
+    }
+    if (mounted.current) await load()
+  }, [load])
   useEffect(() => {
-    load()
-    const t = setInterval(load, REFRESH_MS)
+    mounted.current = true
+    autoRefresh()
+    const t = setInterval(autoRefresh, REFRESH_MS)
     return () => {
+      mounted.current = false
       clearInterval(t)
       signingRef.current?.controller.abort()
     }
-  }, [load])
+  }, [autoRefresh])
 
   /** Runs fn, reports the outcome, reloads. Resolves false when fn failed. */
   async function act(fn: () => Promise<unknown>, okMsg: string): Promise<boolean> {
     setError("")
     try {
       await fn()
+      if (!mounted.current) return true
       toast.success(okMsg)
       await load()
       return true
     } catch (e) {
+      // A cancelled sign-in, or one cut short by leaving the page, is not an error.
+      if (isAbort(e) || !mounted.current) return false
       setError((e as Error).message)
       toast.error((e as Error).message)
       return false
@@ -81,13 +104,14 @@ export function BridgeAccounts() {
     try {
       return await act(() => run(s.controller.signal), okMsg)
     } finally {
-      if (s.controller.signal.aborted) {
+      const cancelled = s.controller.signal.aborted && mounted.current
+      signingRef.current = null
+      if (mounted.current) setSigning(null)
+      if (cancelled) {
         toast.message("Sign-in cancelled.")
         setError("")
         await load()
       }
-      signingRef.current = null
-      setSigning(null)
     }
   }
 
@@ -99,7 +123,7 @@ export function BridgeAccounts() {
 
   async function refresh() {
     setRefreshing(true)
-    await act(() => refreshBridgeAccounts(), "Quota refreshed.")
+    if (await act(() => refreshBridgeAccounts(), "Quota refreshed.")) setStale(false)
     setRefreshing(false)
   }
 
@@ -128,6 +152,7 @@ export function BridgeAccounts() {
       <p className="text-xs text-muted-foreground">
         When an account runs out of quota, the next one in the list takes over. Sign-in happens in a browser window.
       </p>
+      {stale && !error && <p className="text-xs text-muted-foreground">Could not refresh quota just now.</p>}
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
