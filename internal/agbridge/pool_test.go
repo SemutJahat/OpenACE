@@ -832,3 +832,113 @@ func TestAddSignedInNewAccount(t *testing.T) {
 		t.Fatalf("the sign-in's access token must be used: %d token calls", n)
 	}
 }
+
+func TestWaitUntilUnknownModelList(t *testing.T) {
+	a := &fakeAccount{email: "a@x", refresh: "rt-a", access: "at-a", models: "not json"}
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	br := f.start(id)
+	l := mustPick(t, br, "gemini-4-neon", nil) // the model list is not known: still tried
+	br.report(l, "gemini-4-neon", quotaErr(time.Hour))
+	want := f.clock.now().Add(time.Hour)
+	var out *allOutError
+	if _, err := br.pick(context.Background(), "gemini-4-neon", nil); !errors.As(err, &out) || !out.Until.Equal(want) {
+		t.Fatalf("pick: %v", err)
+	}
+	if until, ok := br.WaitUntil("gemini-4-neon"); !ok || !until.Equal(want) {
+		t.Fatalf("WaitUntil must agree with pick: %v %v", until, ok)
+	}
+}
+
+func TestVerifyBlockStaysUntilOwnerRefresh(t *testing.T) {
+	verify := &upstreamError{Status: 403, Code: "PERMISSION_DENIED", Reason: "VALIDATION_REQUIRED", ValidationURL: "https://v.example/x"}
+	t.Run("background keeps it, Refresh lifts it", func(t *testing.T) {
+		f := newPoolFixture(t, acctA())
+		id := f.seed(f.accts["rt-a"], "free-tier")
+		f.opts.refreshEvery = 5 * time.Millisecond
+		br := f.start(id)
+		br.report(mustPick(t, br, "gemini-4-neon", nil), "gemini-4-neon", verify)
+		base := f.modelCalls.Load()
+		deadline := time.Now().Add(5 * time.Second)
+		for f.modelCalls.Load() < base+3 {
+			if time.Now().After(deadline) {
+				t.Fatal("background refresh did not run")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if got := accountByID(t, br, id); got.Status != StatusBlocked {
+			t.Fatalf("background refresh lifted the block: %+v", got)
+		}
+		if err := br.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := accountByID(t, br, id); got.Status != StatusReady {
+			t.Fatalf("Refresh: %+v", got)
+		}
+	})
+	t.Run("sign in again lifts it", func(t *testing.T) {
+		a := acctA()
+		f := newPoolFixture(t, a)
+		id := f.seed(a, "free-tier")
+		br := f.start(id)
+		br.report(mustPick(t, br, "gemini-4-neon", nil), "gemini-4-neon", verify)
+		if acc := signInAgain(t, f, br, a, "rt-a2", "at-a2"); acc.Status != StatusReady {
+			t.Fatalf("sign in again: %+v", acc)
+		}
+	})
+}
+
+func TestVerifyWithoutURL(t *testing.T) {
+	f := newPoolFixture(t, acctA())
+	id := f.seed(f.accts["rt-a"], "free-tier")
+	br := f.start(id)
+	br.report(mustPick(t, br, "gemini-4-neon", nil), "gemini-4-neon", &upstreamError{Status: 403, Code: "PERMISSION_DENIED", Reason: "VALIDATION_REQUIRED"})
+	if got := accountByID(t, br, id); got.Status != StatusBlocked || got.Reason != "Google asks you to verify this account." {
+		t.Fatalf("status: %+v", got)
+	}
+}
+
+func TestImageKeySeparateFromText(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	br := f.start(id)
+	img := imageKey("gemini-4-neon")
+	if img != "image:gemini-4-neon" {
+		t.Fatalf("imageKey: %q", img)
+	}
+	var out *allOutError
+
+	// An image cooldown does not stop text.
+	br.report(mustPick(t, br, img, nil), img, quotaErr(time.Hour))
+	mustPick(t, br, "gemini-4-neon", nil)
+	if _, err := br.pick(context.Background(), img, nil); !errors.As(err, &out) || out.Model != "gemini-4-neon" {
+		t.Fatalf("image pick: %v", err)
+	}
+	if _, ok := br.WaitUntil("gemini-4-neon"); ok {
+		t.Fatal("text is free")
+	}
+	if until, ok := br.WaitUntil(img); !ok || !until.Equal(f.clock.now().Add(time.Hour)) {
+		t.Fatalf("image WaitUntil: %v %v", until, ok)
+	}
+
+	// A text cooldown does not stop images.
+	f.clock.advance(time.Hour + time.Second)
+	br.report(mustPick(t, br, "gemini-4-neon", nil), "gemini-4-neon", quotaErr(time.Hour))
+	mustPick(t, br, img, nil)
+	if _, err := br.pick(context.Background(), "gemini-4-neon", nil); !errors.As(err, &out) {
+		t.Fatalf("text pick: %v", err)
+	}
+
+	// A Gemini pool at 0% stops both.
+	f.clock.advance(time.Hour + time.Second)
+	f.setQuota(a, quotaJSON("Gemini models", "5h", 0, f.clock.now().Add(3*time.Hour)))
+	if err := br.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"gemini-4-neon", img} {
+		if until, ok := br.WaitUntil(k); !ok || !until.Equal(f.clock.now().Add(3*time.Hour)) {
+			t.Fatalf("%s: %v %v", k, until, ok)
+		}
+	}
+}

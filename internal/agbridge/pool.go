@@ -172,13 +172,33 @@ func (a *acct) modelQuotaOut(model string, now time.Time) (time.Time, bool) {
 	return until, !until.IsZero()
 }
 
-// excludedUntil is when the account can serve model again, if it cannot now.
-func (a *acct) excludedUntil(model string, now time.Time) (time.Time, bool) {
+// imagePrefix marks a use key for image generation. The default image model
+// is also a text model, so image cooldowns are kept apart from text ones.
+const imagePrefix = "image:"
+
+// imageKey is the use key pick, report and WaitUntil take for images of model.
+func imageKey(model string) string { return imagePrefix + model }
+
+// keyModel is the model a use key names: the key without its image prefix.
+func keyModel(key string) string { return strings.TrimPrefix(key, imagePrefix) }
+
+// verifyReason is the Blocked reason for a verification request.
+func verifyReason(url string) string {
+	if url == "" {
+		return "Google asks you to verify this account."
+	}
+	return "Google asks you to verify this account: " + url
+}
+
+// excludedUntil is when the account can serve use key again, if it cannot
+// now. Cooldowns are per key; the quota readings are per model.
+func (a *acct) excludedUntil(key string, now time.Time) (time.Time, bool) {
+	model := keyModel(key)
 	var until time.Time
 	if a.aside.After(now) {
 		until = a.aside
 	}
-	if c, ok := a.cool[model]; ok && c.until.After(now) {
+	if c, ok := a.cool[key]; ok && c.until.After(now) {
 		until = later(until, c.until)
 	}
 	if t, ok := a.poolOut(modelFamily(model), now); ok {
@@ -298,9 +318,11 @@ func (b *Bridge) runRefresh(a *acct, f *tokenFlight, refresh string) {
 	close(f.done)
 }
 
-// pick returns the first account, in order, that can serve model now and is
-// not in tried. With none it returns *allOutError.
-func (b *Bridge) pick(ctx context.Context, model string, tried map[string]bool) (lease, error) {
+// pick returns the first account, in order, that can serve use key now (a
+// model id, or imageKey(model) for images) and is not in tried. With none it
+// returns *allOutError.
+func (b *Bridge) pick(ctx context.Context, key string, tried map[string]bool) (lease, error) {
+	model := keyModel(key)
 	failed := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -316,7 +338,7 @@ func (b *Bridge) pick(ctx context.Context, model string, tried map[string]bool) 
 			if !a.usable() || !a.mayServe(model) {
 				continue
 			}
-			if t, ok := a.excludedUntil(model, now); ok {
+			if t, ok := a.excludedUntil(key, now); ok {
 				until = earlier(until, t)
 				continue
 			}
@@ -349,9 +371,10 @@ func (b *Bridge) currentLocked(l lease) *acct {
 	return a
 }
 
-// report records the outcome of an attempt on l for model. A nil err is a
-// success. Request problems (invalid, context length, other) cool nothing.
-func (b *Bridge) report(l lease, model string, err error) {
+// report records the outcome of an attempt on l for use key (as given to
+// pick). A nil err is a success. Request problems (invalid, context length,
+// other) cool nothing.
+func (b *Bridge) report(l lease, key string, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	a := b.currentLocked(l)
@@ -370,30 +393,30 @@ func (b *Bridge) report(l lease, model string, err error) {
 		if d <= 0 {
 			d = quotaDefaultRest
 		}
-		a.cool[model] = cooldown{until: now.Add(d)}
+		a.cool[key] = cooldown{until: now.Add(d)}
 	case classRateLimit:
-		a.cool[model] = cooldown{until: now.Add(d)}
+		a.cool[key] = cooldown{until: now.Add(d)}
 	case classBareLimit:
 		// The 2-minute rest always applies; when the re-read shows a pool at
 		// 0%, its window keeps the account out for longer.
-		a.cool[model] = cooldown{until: now.Add(bareLimitRest)}
+		a.cool[key] = cooldown{until: now.Add(bareLimitRest)}
 		if now.Sub(a.lastReread) >= bareRereadEvery {
 			a.lastReread = now
 			b.rereads.Add(1)
 			go b.rereadQuota(a, l.token, l.project)
 		}
 	case classCapacity:
-		a.cool[model] = cooldown{until: now.Add(capacityRest)}
+		a.cool[key] = cooldown{until: now.Add(capacityRest)}
 	case classTransient:
 		a.aside = later(a.aside, now.Add(transientRest))
 	case classLicense:
-		a.cool[model] = cooldown{until: now.Add(b.refreshEvery()), license: true}
+		a.cool[key] = cooldown{until: now.Add(b.refreshEvery()), license: true}
 	case classAuth:
 		a.needsSignIn, a.access = true, ""
 	case classVerify:
 		var ue *upstreamError
 		errors.As(err, &ue)
-		a.blocked = "Google asks you to verify this account: " + ue.ValidationURL
+		a.blocked = verifyReason(ue.ValidationURL)
 	}
 }
 
@@ -425,8 +448,9 @@ func (b *Bridge) versionEvery() time.Duration {
 }
 
 // refreshAccount re-reads a's models and quota. A failed read keeps the old
-// values. It reports whether either read worked.
-func (b *Bridge) refreshAccount(ctx context.Context, a *acct) bool {
+// values. Only an owner's Refresh (unblock) lifts a verification block, when
+// Google lists the models again. It reports whether either read worked.
+func (b *Bridge) refreshAccount(ctx context.Context, a *acct, unblock bool) bool {
 	b.mu.Lock()
 	skip := a.needsSignIn || a.setupFailed()
 	project := a.file.Project
@@ -447,7 +471,9 @@ func (b *Bridge) refreshAccount(ctx context.Context, a *acct) bool {
 	}
 	if merr == nil {
 		a.models, a.modelsKnown = models, true
-		a.blocked = "" // Google lists models again: the owner may have verified
+		if unblock {
+			a.blocked = ""
+		}
 		for m, c := range a.cool {
 			if c.license {
 				delete(a.cool, m)
@@ -467,15 +493,15 @@ func (b *Bridge) refreshAccount(ctx context.Context, a *acct) bool {
 		case classVerify:
 			var ue *upstreamError
 			errors.As(e, &ue)
-			a.blocked = "Google asks you to verify this account: " + ue.ValidationURL
+			a.blocked = verifyReason(ue.ValidationURL)
 		}
 	}
 	return merr == nil || qerr == nil
 }
 
-// refreshAll refreshes every account at once. It reports how many it tried
-// and how many worked.
-func (b *Bridge) refreshAll(ctx context.Context) (tried, ok int) {
+// refreshAll refreshes every account at once (unblock as in refreshAccount).
+// It reports how many it tried and how many worked.
+func (b *Bridge) refreshAll(ctx context.Context, unblock bool) (tried, ok int) {
 	b.mu.Lock()
 	var list []*acct
 	for _, id := range b.orderedLocked() {
@@ -490,7 +516,7 @@ func (b *Bridge) refreshAll(ctx context.Context) (tried, ok int) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if b.refreshAccount(ctx, a) {
+			if b.refreshAccount(ctx, a, unblock) {
 				mu.Lock()
 				ok++
 				mu.Unlock()
@@ -506,7 +532,7 @@ func (b *Bridge) refreshAll(ctx context.Context) (tried, ok int) {
 func (b *Bridge) loop() {
 	defer close(b.loopDone)
 	b.cloud.refreshVersion(b.ctx)
-	b.refreshAll(b.ctx)
+	b.refreshAll(b.ctx, false)
 	close(b.firstRefresh)
 	models := time.NewTicker(b.refreshEvery())
 	defer models.Stop()
@@ -517,16 +543,17 @@ func (b *Bridge) loop() {
 		case <-b.ctx.Done():
 			return
 		case <-models.C:
-			b.refreshAll(b.ctx)
+			b.refreshAll(b.ctx, false)
 		case <-version.C:
 			b.cloud.refreshVersion(b.ctx)
 		}
 	}
 }
 
-// Refresh re-reads every signed-in account's models and quota now.
+// Refresh re-reads every signed-in account's models and quota now. It also
+// lifts a verification block from an account Google lists models for again.
 func (b *Bridge) Refresh(ctx context.Context) error {
-	tried, ok := b.refreshAll(ctx)
+	tried, ok := b.refreshAll(ctx, true)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -601,7 +628,11 @@ func (b *Bridge) viewLocked(a *acct, now time.Time) Account {
 	resting := true
 	if ids := v.Models; len(ids) > 0 {
 		for _, m := range ids {
-			t, ok := a.excludedUntil(m, now)
+			key := m
+			if imageOnly(m) {
+				key = imageKey(m)
+			}
+			t, ok := a.excludedUntil(key, now)
 			if !ok {
 				resting = false
 				break
@@ -669,18 +700,20 @@ func (b *Bridge) Models() []Model {
 	return out
 }
 
-// WaitUntil reports the earliest moment an account can serve model again,
-// when every signed-in, unblocked account that lists it is excluded for it.
-func (b *Bridge) WaitUntil(model string) (time.Time, bool) {
+// WaitUntil reports the earliest moment an account can serve use key again
+// (as given to pick), when every signed-in, unblocked account that may serve
+// it (lists the model, or its list is not known yet, as in pick) is excluded.
+func (b *Bridge) WaitUntil(key string) (time.Time, bool) {
+	model := keyModel(key)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
 	var until time.Time
 	for _, a := range b.accts {
-		if !a.usable() || !a.lists(model) {
+		if !a.usable() || !a.mayServe(model) {
 			continue
 		}
-		t, ok := a.excludedUntil(model, now)
+		t, ok := a.excludedUntil(key, now)
 		if !ok {
 			return time.Time{}, false
 		}
@@ -735,7 +768,7 @@ func (b *Bridge) addSignedIn(ctx context.Context, f accountFile, tok tokens) (Ac
 	b.accts[id] = a
 	b.mu.Unlock()
 
-	b.refreshAccount(ctx, a)
+	b.refreshAccount(ctx, a, true)
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
