@@ -723,9 +723,11 @@ export type EventMessage =
   | { type: "director"; data: DirectorEvent }
   | { type: "youtubeUpload"; data: UploadInfo }
   | { type: "youtube"; data: YouTubeStatus }
+  | { type: "gdrive"; data: DriveStatus }
+  | { type: "gdriveArchive"; data: DriveArchiveStatus }
   | { type: "copywriting" | "visualStyle" | "persona" | "plan"; data: { id: string; deleted?: boolean } }
 
-const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "copywriting", "visualStyle", "persona", "plan"])
+const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "gdrive", "gdriveArchive", "copywriting", "visualStyle", "persona", "plan"])
 
 export function parseEvent(raw: string): EventMessage | null {
   try {
@@ -1063,3 +1065,39 @@ export interface TTSVoiceList {
   voices: TTSVoice[]
 }
 export const listTTSVoices = () => request<TTSVoiceList>("/api/tts/voices")
+
+export interface DriveStatus {
+  clientSet: boolean
+  clientId: string
+  connected: boolean
+  account: string
+  folderId: string
+  folderName: string
+  folderUrl: string
+  auto: boolean
+}
+export interface DriveArchiveStatus {
+  productionId: string
+  state: "" | "uploading" | "done" | "failed"
+  folderUrl: string
+  error: string
+  bytesFreed: number
+  bytesSent: number
+  bytesTotal: number
+  active: boolean
+  archived: boolean
+  finishedAt: string | null
+}
+
+export const getDrive = () => request<DriveStatus>("/api/gdrive")
+export const saveDriveClient = (clientId: string, clientSecret: string) =>
+  request<void>("/api/gdrive/client", json("PUT", { clientId, clientSecret }))
+export const deleteDriveClient = () => request<void>("/api/gdrive/client", { method: "DELETE" })
+export const connectDrive = () => request<{ authUrl: string }>("/api/gdrive/connect", { method: "POST" })
+export const disconnectDrive = () => request<void>("/api/gdrive/disconnect", { method: "POST" })
+export const createDriveFolder = (name: string) => request<DriveStatus>("/api/gdrive/folder", json("PUT", { name }))
+export const setDriveAuto = (enabled: boolean) => request<DriveStatus>("/api/gdrive/auto", json("PUT", { enabled }))
+export const getDriveArchive = (productionId: string) =>
+  request<DriveArchiveStatus>(`/api/productions/${encodeURIComponent(productionId)}/gdrive`)
+export const startDriveArchive = (productionId: string) =>
+  request<DriveArchiveStatus>(`/api/productions/${encodeURIComponent(productionId)}/gdrive`, { method: "POST" })

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"openace/internal/catalog"
+	"openace/internal/gdrive"
 	"openace/internal/home"
 	"openace/internal/mdseed"
 	"openace/internal/pipeline"
@@ -213,6 +214,7 @@ func Start(ctx context.Context, opts Options) (*Running, error) {
 		Library: lib, Skills: sk, AssetsRoot: filepath.Join(home.Dir(), "assets"), Render: rm, Node: in,
 		Fetch: &fetch.Tools{Home: home.Dir()}, Installer: &fetch.Installer{Home: home.Dir()}, STT: &stt.Client{},
 		UploadsRoot: filepath.Join(home.Dir(), "uploads"), MasterDataRoot: filepath.Join(home.Dir(), "masterdata"), PersonasRoot: filepath.Join(home.Dir(), "personas"), YouTube: &youtube.Client{EP: youtube.Google},
+		Drive:   &gdrive.Client{EP: gdrive.Google},
 		Desktop: opts.Desktop})
 	undo = append(undo, srv.Close)
 

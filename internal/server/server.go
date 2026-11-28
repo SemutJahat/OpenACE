@@ -18,6 +18,7 @@ import (
 
 	"openace/internal/agent"
 	"openace/internal/catalog"
+	"openace/internal/gdrive"
 	"openace/internal/pipeline"
 	"openace/internal/render"
 	"openace/internal/secrets"
@@ -102,6 +103,9 @@ type Config struct {
 	// YouTube talks to Google for the owner's channel connection and
 	// uploads; nil makes the YouTube routes answer 503 "YouTube is not enabled".
 	YouTube *youtube.Client
+	// Drive talks to Google for the owner's Google Drive archive; nil makes
+	// the Drive routes answer 503.
+	Drive *gdrive.Client
 	// Desktop is set by the desktop app; nil (serve mode) turns the
 	// onboarding off and answers the home routes 404.
 	Desktop Desktop
@@ -203,6 +207,9 @@ type Server struct {
 	// oauth holds the YouTube OAuth flows started by connect.
 	oauth oauthStates
 
+	// gdrive holds the Drive OAuth flows and the archive runs in flight.
+	gdrive driveRuntime
+
 	// janitorDone is closed once the loop deleting expired uploads has
 	// stopped; nil without UploadsRoot.
 	janitorDone chan struct{}
@@ -268,6 +275,7 @@ func New(cfg Config) *Server {
 		s.janitorDone = make(chan struct{})
 		go s.uploadJanitor()
 	}
+	s.startDriveWorker()
 	return s
 }
 
