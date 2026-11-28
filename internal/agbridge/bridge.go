@@ -35,6 +35,13 @@ type Options struct {
 	manifestURL  string        // auto-updater manifest
 	httpClient   *http.Client  // client for Cloud Code and the manifest
 	pollEvery    time.Duration // onboarding poll interval
+
+	authURL      string             // Google authorize endpoint
+	tokenURL     string             // Google token endpoint
+	userinfoURL  string             // Google userinfo endpoint
+	callbackAddr string             // sign-in listen address; the redirect URI stays on 51121
+	openBrowser  func(string) error // opens the authorize URL; nil means the system browser
+	loginTimeout time.Duration      // sign-in limit; zero means 5 minutes
 }
 
 // Account statuses.
@@ -77,6 +84,8 @@ type Bridge struct {
 	closeOnce sync.Once
 	storeMu   sync.Mutex
 	cloud     *cloudClient
+	loginMu   sync.Mutex
+	login     *loginState
 }
 
 // Start creates Home and its accounts folder and returns a bridge with a
