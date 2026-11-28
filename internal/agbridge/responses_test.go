@@ -634,7 +634,7 @@ func TestResponsesKeepAlive(t *testing.T) {
 	f.opts.inProgressEvery = 20 * time.Millisecond
 	br := f.start(id)
 	f.script(a, func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(180 * time.Millisecond) // about 9 ticks for the 3 wanted, so -race does not flake
 		sse(finishFrame(`{"text":"late"}`, "STOP"))(w, r)
 	})
 	evs := parseSSE(t, post(br, reqBody(neon, "")).Body.String())
