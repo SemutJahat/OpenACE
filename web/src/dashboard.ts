@@ -68,3 +68,18 @@ export function lowestQuota(as: BridgeAccount[]) {
   }
   return best
 }
+
+/** Merge settled source results into the previous data: a rejected source keeps its previous list. `error` is the first failure's message ("" when none). */
+export function mergeSettled<T extends { [K in keyof T]: unknown[] }>(
+  prev: T,
+  results: { [K in keyof T]: PromiseSettledResult<T[K] | null> },
+): { data: T; error: string } {
+  const data = { ...prev }
+  let error = ""
+  for (const k of Object.keys(prev) as (keyof T)[]) {
+    const r = results[k]
+    if (r.status === "fulfilled") data[k] = (r.value ?? []) as T[keyof T]
+    else if (!error) error = (r.reason as Error | undefined)?.message ?? String(r.reason)
+  }
+  return { data, error }
+}

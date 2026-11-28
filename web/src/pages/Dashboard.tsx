@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/app/PageHeader"
 import { NewProductionDialog } from "@/components/NewProductionDialog"
 import { ProductionCard } from "@/components/dashboard/ProductionCard"
 import { addDays, formatDateLong, todayISO } from "../calendar"
-import { bridgeSummary, dashboardCounts, lowestQuota, pickProductions, upcomingItems } from "../dashboard"
+import { bridgeSummary, dashboardCounts, lowestQuota, mergeSettled, pickProductions, upcomingItems } from "../dashboard"
 import { OPEN_NEW_PRODUCTION_EVENT, takePendingNewProduction } from "../nav"
 import { relativeTime } from "../productionsHelpers"
 import { navigate, routeHash, type Page } from "../router"
@@ -211,7 +211,11 @@ export default function Dashboard() {
   const [all, setAll] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
+  const loadSeq = useRef(0)
+  const dataRef = useRef<Data>(EMPTY)
+
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     const today = todayISO()
     const r = await Promise.allSettled([
       listProductions(),
@@ -222,18 +226,12 @@ export default function Dashboard() {
       listPlanItems(today, addDays(today, 6)),
       listRecentUploads(5),
     ])
-    const v = <T,>(x: PromiseSettledResult<T[] | null>): T[] => (x.status === "fulfilled" ? (x.value ?? []) : [])
-    setData({
-      productions: v(r[0]),
-      teams: v(r[1]),
-      agents: v(r[2]),
-      accounts: v(r[3]),
-      assets: v(r[4]),
-      items: v(r[5]),
-      uploads: v(r[6]),
-    })
-    const failed = r.find((x) => x.status === "rejected")
-    setError(failed ? String((failed as PromiseRejectedResult).reason?.message ?? failed) : "")
+    if (seq !== loadSeq.current) return // a newer load started, or the page unmounted: drop this stale result
+    const [productions, teams, agents, accounts, assets, items, uploads] = r
+    const m = mergeSettled(dataRef.current, { productions, teams, agents, accounts, assets, items, uploads })
+    dataRef.current = m.data
+    setData(m.data)
+    setError(m.error)
     setLoaded(true)
   }, [])
 
@@ -244,7 +242,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     load()
-    return () => clearTimeout(timer.current)
+    return () => {
+      clearTimeout(timer.current)
+      loadSeq.current++ // ignore loads still in flight after unmount
+    }
   }, [load])
 
   // "Create your first production" from Setup: the dialog loads its own lists when it opens.
@@ -307,7 +308,7 @@ export default function Dashboard() {
                   <Skeleton key={i} className="h-32 rounded-xl" />
                 ))}
               </div>
-            ) : data.productions.length === 0 ? (
+            ) : data.productions.length === 0 && !error ? (
               <EmptyState icon={VideoIcon} title="No productions yet" description="Create your first production to get started." action={newButton} />
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

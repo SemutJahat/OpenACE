@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import type { BridgeAccount, PlanItem, ProductionInfo } from "./api"
-import { bridgeSummary, dashboardCounts, lowestQuota, pickProductions, upcomingItems } from "./dashboard"
+import { bridgeSummary, dashboardCounts, lowestQuota, mergeSettled, pickProductions, upcomingItems } from "./dashboard"
 
 const now = new Date("2026-11-28T12:00:00Z")
 
@@ -68,4 +68,12 @@ test("upcomingItems", () => {
     item("past", "2026-11-27", 0),
   ]
   expect(upcomingItems(items, "2026-11-28").map((i) => i.id)).toEqual(["a", "b", "late"])
+})
+
+test("mergeSettled keeps the previous list for a rejected source", () => {
+  const prev = { a: [1], b: [2] }
+  const ok = (value: number[] | null): PromiseSettledResult<number[] | null> => ({ status: "fulfilled", value })
+  const bad: PromiseSettledResult<number[] | null> = { status: "rejected", reason: new Error("boom") }
+  expect(mergeSettled(prev, { a: bad, b: ok([3]) })).toEqual({ data: { a: [1], b: [3] }, error: "boom" })
+  expect(mergeSettled(prev, { a: ok(null), b: ok([]) })).toEqual({ data: { a: [], b: [] }, error: "" })
 })
