@@ -160,6 +160,23 @@ func sanitizeSchema(s map[string]any) map[string]any {
 	if c, ok := s["const"]; ok && out["enum"] == nil {
 		out["enum"] = []any{c}
 	}
+	// Cloud Code takes string enum values only: a boolean or number enum is
+	// refused as an invalid argument.
+	if enum, ok := out["enum"].([]any); ok {
+		var keep []any
+		if t, typed := out["type"]; !typed || t == "string" {
+			for _, e := range enum {
+				if str, ok := e.(string); ok {
+					keep = append(keep, str)
+				}
+			}
+		}
+		if len(keep) == 0 {
+			delete(out, "enum")
+		} else {
+			out["enum"] = keep
+		}
+	}
 	if req, ok := out["required"].([]any); ok {
 		props, _ := out["properties"].(map[string]any)
 		var keep []any

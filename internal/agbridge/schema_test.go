@@ -28,6 +28,13 @@ func TestCleanSchema(t *testing.T) {
 			`{"$schema":"x","type":"object","additionalProperties":false,"properties":{"s":{"type":"string","default":"d","pattern":"^a","minLength":1,"description":"keep"}}}`,
 			`{"type":"object","properties":{"s":{"type":"string","description":"keep"}}}`},
 		{"const becomes enum", `{"type":"string","const":"x"}`, `{"type":"string","enum":["x"]}`},
+		// Cloud Code: "Invalid value at ...enum[0] (TYPE_STRING), true" (live,
+		// Codex's create_worktree tool, 2026-11-28).
+		{"boolean enum dropped", `{"type":"boolean","enum":[true]}`, `{"type":"boolean"}`},
+		{"boolean const dropped", `{"type":"boolean","const":false}`, `{"type":"boolean"}`},
+		{"integer enum dropped", `{"type":"integer","enum":[1,2]}`, `{"type":"integer"}`},
+		{"string enum keeps strings only", `{"type":"string","enum":["a",null,1,"b"]}`, `{"type":"string","enum":["a","b"]}`},
+		{"string enum with no strings dropped", `{"type":"string","enum":[1]}`, `{"type":"string"}`},
 		{"required filtered",
 			`{"type":"object","properties":{"a":{"type":"string"}},"required":["a","b"]}`,
 			`{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`},
