@@ -12,7 +12,7 @@ import (
 // internal failure; an empty message means nothing blocks.
 
 // scheduleGlobalBlock is what stops every plan: the team is gone or the
-// ElevenLabs key is missing.
+// Gemini key is missing.
 func (s *Server) scheduleGlobalBlock(ctx context.Context) (string, error) {
 	if lib := s.cfg.Library; lib != nil {
 		if _, err := lib.Team(ctx, catalog.TitleVideoTeam); errors.Is(err, catalog.ErrNotFound) {
@@ -21,8 +21,8 @@ func (s *Server) scheduleGlobalBlock(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	if _, err := s.Credential(ctx, "elevenlabs"); errors.Is(err, ErrNoCredential) {
-		return errTitleVideoKey, nil
+	if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
+		return errTitleVideoGemKey, nil
 	} else if err != nil {
 		return "", err
 	}

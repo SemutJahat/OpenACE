@@ -26,7 +26,6 @@ interface Props {
 export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: Props) {
   const empty = emptyLabel ?? (allowDefault ? "(default voice)" : "")
   const [voices, setVoices] = useState<TTSVoice[]>([])
-  const [eleven, setEleven] = useState<"ok" | "nokey" | "failed">("ok")
   const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
@@ -35,7 +34,6 @@ export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: P
       .then((r) => {
         if (!live) return
         setVoices(r?.voices ?? [])
-        setEleven(r?.elevenlabs ?? "ok")
       })
       .catch(() => live && setLoadFailed(true))
     return () => {
@@ -44,9 +42,9 @@ export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: P
   }, [])
 
   const groups = voiceGroups(voices)
-  const listed = [...groups.gemini, ...groups.elevenlabs].some(
-    (o) => o.value === value,
-  )
+  const listed = groups.gemini.some((o) => o.value === value)
+  // A saved voice that is not a Gemini voice (an old ElevenLabs ID).
+  const old = !!value && !value.startsWith("gemini:")
 
   return (
     <div className="grid gap-1.5">
@@ -72,16 +70,6 @@ export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: P
               ))}
             </SelectGroup>
           )}
-          {groups.elevenlabs.length > 0 && (
-            <SelectGroup>
-              <SelectLabel>ElevenLabs</SelectLabel>
-              {groups.elevenlabs.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          )}
         </SelectContent>
       </Select>
       {loadFailed && (
@@ -89,15 +77,9 @@ export function VoicePicker({ value, onChange, allowDefault, emptyLabel, id }: P
           Couldn't load the voice list; the saved voice is still used.
         </p>
       )}
-      {!loadFailed && eleven === "nokey" && (
-        <p className="text-xs text-muted-foreground">
-          Add your ElevenLabs key on the Agents page
-        </p>
-      )}
-      {!loadFailed && eleven === "failed" && (
-        <p className="text-xs text-muted-foreground">
-          Couldn't load the ElevenLabs voice list; the saved voice is still
-          used.
+      {old && (
+        <p className="text-xs text-destructive">
+          ElevenLabs voices are no longer supported; pick a Gemini voice
         </p>
       )}
     </div>

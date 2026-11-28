@@ -99,24 +99,24 @@ func TestImageFinishesAfterClientDrops(t *testing.T) {
 }
 
 func TestTTSFinishesAfterClientDrops(t *testing.T) {
-	f := newFakeEleven(t)
+	g := newGemEnv(t, true)
 	started, release := make(chan struct{}), make(chan struct{})
-	f.during = func() {
+	g.gem.mu.Lock()
+	g.gem.during = func() {
 		close(started)
 		<-release
 	}
-	e := ttsEnv(t, map[string]string{"": sleepScript}, f, true, nil)
-	e.putElevenKey(t)
-	tid, sid, token, dir := e.runningTask(t)
+	g.gem.mu.Unlock()
+	e, tid, sid, token, dir := g.prodEnv, g.tid, g.sid, g.token, g.dir
 	writeProdFile(t, dir, "script/narasi.txt", "Hai dunia")
-	if err := e.st.PutSetting(context.Background(), "tts.voice", "v1"); err != nil {
+	if err := e.st.PutSetting(context.Background(), "tts.voice", "gemini:Kore"); err != nil {
 		t.Fatal(err)
 	}
-	e.dropMidCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "audio/late.mp3"), started, release)
+	e.dropMidCall(t, "tts", ttsBody(tid, sid, token, "in", "script/narasi.txt", "out", "audio/late.wav"), started, release)
 	pid := filepath.Base(dir)
-	waitFor(t, "tts artifact", func() bool { return e.hasArtifact(t, pid, "audio/late.mp3", "tool:tts") })
-	if b, err := os.ReadFile(filepath.Join(dir, "audio", "late.mp3")); err != nil || string(b) != "ID3-fake-mp3" {
-		t.Fatalf("mp3 %q %v", b, err)
+	waitFor(t, "tts artifact", func() bool { return e.hasArtifact(t, pid, "audio/late.wav", "tool:tts") })
+	if b, err := os.ReadFile(filepath.Join(dir, "audio", "late.wav")); err != nil || string(b[:4]) != "RIFF" {
+		t.Fatalf("wav %q %v", b, err)
 	}
 }
 

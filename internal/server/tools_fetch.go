@@ -37,12 +37,10 @@ const (
 	// fetchMaxSeconds is the longest video whose video or audio is
 	// downloaded.
 	fetchMaxSeconds = 1200
-	// sttDefaultModel is used while the stt.model setting is empty.
-	sttDefaultModel = "scribe_v2"
 
 	errNoYtDlp      = "yt-dlp is not installed; install it on the Agents page"
 	errFetchTooLong = "the video is longer than 20 minutes; fetch only meta and subtitles"
-	errNoSTTKey     = "this video has no subtitles and the ElevenLabs key is not set for transcription"
+	errNoSTTKey     = "this video has no subtitles and the Gemini key is not set for transcription"
 	errBadLang      = "invalid language code"
 )
 
@@ -157,7 +155,7 @@ func (s *Server) acquireFetchSlot(ctx context.Context) (release func(), err erro
 // fetchInto runs the steps under lctx (the action's limit) and places the
 // files under ctx: metadata, then the transcript (captions, else speech to
 // text), then the video. lang is the agent's --lang ("" when none: the
-// video's own language is preferred and Scribe detects it). A refusal
+// video's own language is preferred and the model detects it). A refusal
 // after the metadata is known (too long, no key, no ffmpeg, a failed
 // caption download with no speech to text to fall back on) still keeps
 // meta.json.
@@ -251,11 +249,9 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 			if tooLong {
 				return refuse(badInput{errFetchTooLong})
 			}
-			apiKey, err := s.Credential(ctx, "elevenlabs")
-			if errors.Is(err, ErrNoCredential) {
+			if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
 				return refuse(badInput{errNoSTTKey})
-			}
-			if err != nil {
+			} else if err != nil {
 				return nil, err
 			}
 			if run.FFmpegDir == "" {
@@ -266,11 +262,11 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 				return nil, err
 			}
 			if model = strings.TrimSpace(model); model == "" {
-				model = sttDefaultModel
+				model = stt.DefaultModel
 			}
 			prog.start("transcribe")
 			sctx, scancel := context.WithTimeout(lctx, fetchSTTTimeout)
-			segs, language, err = s.transcribeFetched(sctx, run, url, tmpAbs, apiKey, model, lang)
+			segs, language, err = s.transcribeFetched(sctx, run, url, tmpAbs, model, lang)
 			scancel()
 			if err != nil {
 				return nil, err
@@ -307,16 +303,26 @@ func (s *Server) fetchInto(ctx, lctx context.Context, t store.Task, p store.Prod
 		Transcript: transcript, Language: language, Files: rels}, nil
 }
 
-// transcribeFetched downloads the audio and has Scribe transcribe it,
-// returning the segments and the language Scribe reports (lang when it
-// reports none). lang "" lets Scribe detect the language. The key goes
-// only to Scribe; its errors never carry it.
-func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, dir, key, model, lang string) ([]fetch.Segment, string, error) {
+// transcribeFetched downloads the audio and has Gemini Transcribe
+// transcribe it, returning the segments and the language it reports (lang
+// when it reports none). lang "" lets the model detect the language. The
+// Gemini accounts are tried in order; a key goes only to Gemini and its
+// errors never carry it.
+func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, dir, model, lang string) ([]fetch.Segment, string, error) {
 	audio, err := run.Audio(ctx, url, dir)
 	if err != nil {
 		return nil, "", runnerErr(err)
 	}
-	res, err := s.sttClient().Transcribe(ctx, key, model, lang, audio)
+	send, err := sttAudio(ctx, run.FFmpegDir, audio, dir)
+	if err != nil {
+		return nil, "", runnerErr(err)
+	}
+	var res stt.Result
+	err = s.WithAccount(ctx, "gemini", useSTT, func(key string) error {
+		var err error
+		res, err = s.sttClient().Transcribe(ctx, key, model, lang, send)
+		return err
+	})
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, "", cerr
@@ -326,7 +332,24 @@ func (s *Server) transcribeFetched(ctx context.Context, run fetch.Runner, url, d
 	return fetchSegments(stt.Segments(res.Words)), sttLanguage(res, lang), nil
 }
 
-// sttLanguage is the language Scribe detected, else the one asked for.
+// sttAudio is the file to send for transcription: audio itself, or, when it
+// is too large to send, a smaller copy made by ffmpeg in tmpDir.
+func sttAudio(ctx context.Context, ffmpegDir, audio, tmpDir string) (string, error) {
+	fi, err := os.Stat(audio)
+	if err != nil {
+		return "", err
+	}
+	if fi.Size() <= stt.MaxInlineAudio {
+		return audio, nil
+	}
+	small := filepath.Join(tmpDir, ".stt-audio.mp3")
+	if err := fetch.CompactAudio(ctx, ffmpegDir, audio, small); err != nil {
+		return "", err
+	}
+	return small, nil
+}
+
+// sttLanguage is the language the transcription reported, else the one asked for.
 func sttLanguage(res stt.Result, asked string) string {
 	if l := strings.TrimSpace(res.Language); l != "" {
 		return l
@@ -334,7 +357,7 @@ func sttLanguage(res stt.Result, asked string) string {
 	return asked
 }
 
-// fetchSegments converts Scribe's segments into transcript segments.
+// fetchSegments converts the transcription's segments into transcript segments.
 func fetchSegments(in []stt.Segment) []fetch.Segment {
 	out := make([]fetch.Segment, 0, len(in))
 	for _, sg := range in {
@@ -347,7 +370,7 @@ func (s *Server) sttClient() *stt.Client {
 	if s.cfg.STT != nil {
 		return s.cfg.STT
 	}
-	return &stt.Client{}
+	return &stt.Client{BaseURL: s.cfg.GeminiBaseURL}
 }
 
 func readVTT(path string) ([]fetch.Segment, error) {
@@ -428,7 +451,7 @@ func (s *Server) placeFetched(ctx context.Context, t store.Task, p store.Product
 
 // askedLang is the language the agent asked for with --lang, checked; ""
 // when it asked for none, which leaves the choice to the video's own
-// language (captions) or to Scribe's detection.
+// language (captions) or to the model's detection.
 func askedLang(asked string) (string, error) {
 	l := strings.TrimSpace(asked)
 	if l != "" && !langRe.MatchString(l) {

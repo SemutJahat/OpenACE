@@ -102,10 +102,31 @@ export interface ImageEngine {
   isDefault: boolean
 }
 
+export type RestKind = "rate" | "quota" | "refused"
+
+/** One rest of an account for one use (image, tts, stt). until is "" for refused. */
+export interface CredentialRest {
+  use: string
+  kind: RestKind
+  until: string
+  message: string
+}
+
+/** A stored key's account: never the key itself. */
+export interface CredentialAccount {
+  id: string
+  label: string
+  position: number
+  updatedAt: string
+  lastUsedAt: string
+  rests: CredentialRest[]
+}
+
 export interface CredentialStatus {
   provider: string
   set: boolean
   updatedAt: string
+  accounts: CredentialAccount[]
 }
 
 export type Settings = Record<string, string>
@@ -341,14 +362,53 @@ export function parseTags(s: string): string[] {
   return s.split(",").map((t) => t.trim()).filter(Boolean)
 }
 
-/** Only {provider, set, updatedAt}: the key value never reaches the UI. */
+const str = (v: unknown) => (typeof v === "string" ? v : "")
+const REST_KINDS: readonly string[] = ["rate", "quota", "refused"]
+
+function parseRests(raw: unknown): CredentialRest[] {
+  if (!Array.isArray(raw)) return []
+  const out: CredentialRest[] = []
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue
+    const x = r as Record<string, unknown>
+    if (typeof x.use !== "string" || typeof x.kind !== "string" || !REST_KINDS.includes(x.kind)) continue
+    out.push({ use: x.use, kind: x.kind as RestKind, until: str(x.until), message: str(x.message) })
+  }
+  return out
+}
+
+function parseAccounts(raw: unknown): CredentialAccount[] {
+  if (!Array.isArray(raw)) return []
+  const out: CredentialAccount[] = []
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue
+    const x = r as Record<string, unknown>
+    if (typeof x.id !== "string") continue
+    out.push({
+      id: x.id,
+      label: str(x.label),
+      position: typeof x.position === "number" ? x.position : out.length,
+      updatedAt: str(x.updatedAt),
+      lastUsedAt: str(x.lastUsedAt),
+      rests: parseRests(x.rests),
+    })
+  }
+  return out
+}
+
+/** Only known fields, field by field: a key value never reaches the UI. */
 export function parseCredentials(raw: unknown): CredentialStatus[] {
   if (!Array.isArray(raw)) return []
   const out: CredentialStatus[] = []
   for (const r of raw) {
     if (r && typeof r === "object" && typeof (r as CredentialStatus).provider === "string") {
-      const c = r as Partial<CredentialStatus>
-      out.push({ provider: c.provider as string, set: c.set === true, updatedAt: typeof c.updatedAt === "string" ? c.updatedAt : "" })
+      const c = r as Record<string, unknown>
+      out.push({
+        provider: c.provider as string,
+        set: c.set === true,
+        updatedAt: str(c.updatedAt),
+        accounts: parseAccounts(c.accounts),
+      })
     }
   }
   return out
@@ -460,6 +520,15 @@ export const saveCredential = (provider: string, value: string) =>
   request<void>(`/api/credentials/${enc(provider)}`, json("PUT", { value }))
 export const deleteCredential = (provider: string) =>
   request<void>(`/api/credentials/${enc(provider)}`, { method: "DELETE" })
+export const addAccount = async (provider: string, label: string, value: string) => {
+  await request<unknown>(`/api/credentials/${enc(provider)}/accounts`, json("POST", { label, value }))
+}
+export const updateAccount = (provider: string, id: string, change: { label?: string; value?: string }) =>
+  request<void>(`/api/credentials/${enc(provider)}/accounts/${enc(id)}`, json("PATCH", change))
+export const deleteAccount = (provider: string, id: string) =>
+  request<void>(`/api/credentials/${enc(provider)}/accounts/${enc(id)}`, { method: "DELETE" })
+export const reorderAccounts = (provider: string, ids: string[]) =>
+  request<void>(`/api/credentials/${enc(provider)}/order`, json("PUT", { ids }))
 
 export interface AssetFilter {
   kind?: string
@@ -782,7 +851,7 @@ export interface PersonaIdentity {
   fonts: { heading: string; body: string }
   sensory: string
   designNotes: string
-  /** ElevenLabs voice ID; empty means the default voice. */
+  /** Gemini voice reference (gemini:<Name>); empty means the default voice. */
   voice: string
 }
 
@@ -988,10 +1057,9 @@ export interface TTSVoice {
   id: string
   name: string
   labels: Record<string, string>
-  provider: "gemini" | "elevenlabs"
+  provider: "gemini"
 }
 export interface TTSVoiceList {
   voices: TTSVoice[]
-  elevenlabs: "ok" | "nokey" | "failed"
 }
 export const listTTSVoices = () => request<TTSVoiceList>("/api/tts/voices")

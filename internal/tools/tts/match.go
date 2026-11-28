@@ -5,14 +5,14 @@ import (
 	"unicode"
 )
 
-// MatchWords lays the word timings Scribe heard onto the narration script's
-// own words, so subtitles keep the script's spelling and Scribe only supplies
+// MatchWords lays the word timings the transcription heard onto the narration script's
+// own words, so subtitles keep the script's spelling and the transcription only supplies
 // the times. It returns exactly len(script) words with times that never
 // decrease and never pass duration.
 //
 // The two sequences are aligned in order (longest common subsequence over
 // normalised words). Script words with no counterpart get times from the gap
-// around them: if Scribe heard unmatched words there (a spoken number written
+// around them: if the transcription heard unmatched words there (a spoken number written
 // as digits, say) the script words share that span evenly; otherwise they
 // share the space between their matched neighbours, or 0 / duration at the
 // edges.

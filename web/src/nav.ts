@@ -34,6 +34,9 @@ export function openSetup(step?: SetupStep): void {
   window.dispatchEvent(new Event(OPEN_SETUP_EVENT))
 }
 
+/** Sent when the setup overlay closes, so pages can reload what it changed. */
+export const SETUP_CLOSED_EVENT = "openace:setup-closed"
+
 /** Take and clear the step openSetup asked for. */
 export function takePendingSetupStep(): SetupStep | undefined {
   const step = pendingSetupStep

@@ -81,3 +81,11 @@ func ExtractAudio(ctx context.Context, ffmpegDir, in, out string, maxSec int) er
 	}
 	return runFF(ctx, ffmpegDir, "ffmpeg", io.Discard, append(args, out)...)
 }
+
+// CompactAudio writes the audio of in to out as a small mono 16 kHz 32 kb/s
+// MP3 (about 14 MB per hour), enough for speech to text, with the ffmpeg in
+// ffmpegDir. in and out must be absolute paths.
+func CompactAudio(ctx context.Context, ffmpegDir, in, out string) error {
+	return runFF(ctx, ffmpegDir, "ffmpeg", io.Discard,
+		"-nostdin", "-hide_banner", "-y", "-i", in, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", out)
+}

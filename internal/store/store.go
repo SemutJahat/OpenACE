@@ -241,6 +241,18 @@ ALTER TABLE content_plans ADD COLUMN roles TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE plan_items ADD COLUMN schedule_error TEXT NOT NULL DEFAULT '';`,
 	// A visual style made by a reference breakdown holds a Shot pattern.
 	`ALTER TABLE visual_styles ADD COLUMN shot_pattern INTEGER NOT NULL DEFAULT 0;`,
+	// ElevenLabs is gone: Gemini speaks and transcribes.
+	`DELETE FROM credentials WHERE provider = 'elevenlabs';
+DELETE FROM settings WHERE key = 'tts.model';
+UPDATE settings SET value = '' WHERE key = 'stt.model' AND value LIKE 'scribe%';`,
+	// Several labelled keys per provider; the single keys become "Default".
+	`CREATE TABLE credential_accounts (id TEXT PRIMARY KEY, provider TEXT NOT NULL, label TEXT NOT NULL,
+	value BLOB NOT NULL, position INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX credential_accounts_provider ON credential_accounts(provider, position);
+INSERT INTO credential_accounts (id, provider, label, value, position, created_at, updated_at)
+	SELECT lower(hex(randomblob(8))), provider, 'Default', value, 0, updated_at, updated_at
+	FROM credentials WHERE provider IN ('gemini', 'openai');
+DELETE FROM credentials WHERE provider IN ('gemini', 'openai');`,
 }
 
 type Store struct {

@@ -83,78 +83,24 @@ func (f *fakeGemTTS) last() string {
 	return f.bodies[len(f.bodies)-1]
 }
 
-// narrScribe answers speech-to-text with the given JSON (or a status), and
-// records what it got.
-type narrScribe struct {
-	*httptest.Server
-	mu     sync.Mutex
-	calls  int
-	lang   string
-	file   int
-	status int
-	body   string
-	delay  time.Duration
-}
-
-func newNarrScribe(t *testing.T, words string) *narrScribe {
-	t.Helper()
-	f := &narrScribe{body: words}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ParseMultipartForm(8<<20) != nil {
-			http.Error(w, "bad", 400)
-			return
-		}
-		f.mu.Lock()
-		f.calls++
-		f.lang = r.FormValue("language_code")
-		if fh, _, err := r.FormFile("file"); err == nil {
-			b, _ := io.ReadAll(fh)
-			f.file = len(b)
-		}
-		status, body, delay := f.status, f.body, f.delay
-		f.mu.Unlock()
-		if delay > 0 {
-			select {
-			case <-time.After(delay):
-			case <-r.Context().Done():
-				return
-			}
-		}
-		if status != 0 {
-			w.WriteHeader(status)
-		}
-		_, _ = io.WriteString(w, body)
-	}))
-	t.Cleanup(f.Close)
-	return f
-}
-
-const scribeWords = `{"language_code":"ind","words":[
-{"text":"Halo","start":0.0,"end":0.3,"type":"word"},{"text":"semua","start":0.3,"end":0.7,"type":"word"},
-{"text":"selamat","start":0.9,"end":1.2,"type":"word"},{"text":"datang","start":1.2,"end":1.5,"type":"word"},
-{"text":"Ini","start":1.6,"end":1.8,"type":"word"},{"text":"baris","start":1.8,"end":2.0,"type":"word"},
-{"text":"dua","start":2.0,"end":2.4,"type":"word"}]}`
-
 const narrJSON = `{"style":"hangat","lines":[{"text":"Halo semua <short pause> selamat datang","style":"ramah"},{"text":"Ini baris dua","style":""}]}`
 
 type gemEnv struct {
 	*prodEnv
 	gem             *fakeGemTTS
-	el              *fakeEleven
-	sc              *narrScribe
+	sc              *fakeSTT
 	tid, sid, token string
 	dir             string
 }
 
 func newGemEnv(t *testing.T, keys bool) *gemEnv {
 	t.Helper()
-	g := &gemEnv{gem: newFakeGemTTS(t), el: newFakeEleven(t), sc: newNarrScribe(t, scribeWords)}
-	g.prodEnv = ttsEnv(t, map[string]string{"": sleepScript}, g.el, true, func(c *Config) {
+	g := &gemEnv{gem: newFakeGemTTS(t), sc: newFakeSTT(t, narrWords)}
+	g.prodEnv = ttsEnv(t, map[string]string{"": sleepScript}, true, func(c *Config) {
 		c.GeminiBaseURL = g.gem.URL
 		c.STT = &stt.Client{BaseURL: g.sc.URL}
 	})
 	if keys {
-		g.putElevenKey(t)
 		g.putGeminiKey(t)
 	}
 	g.tid, g.sid, g.token, g.dir = g.runningTask(t)
@@ -218,7 +164,7 @@ func TestTTSGeminiWritesWAVAndAlignment(t *testing.T) {
 		t.Fatalf("%v: %s", err, raw)
 	}
 	want := strings.Fields("Halo semua selamat datang Ini baris dua")
-	if len(al.Words) != len(want) || al.Characters.Source != "scribe" || len(al.Characters.Words) != 7 {
+	if len(al.Words) != len(want) || al.Characters.Source != "gemini" || len(al.Characters.Words) != 7 {
 		t.Fatalf("alignment %s", raw)
 	}
 	prev := 0.0
@@ -234,8 +180,8 @@ func TestTTSGeminiWritesWAVAndAlignment(t *testing.T) {
 		!strings.Contains(req, "gemini-3.8-flash-tts") || !strings.Contains(req, "short pause") {
 		t.Fatalf("gemini got %s", req)
 	}
-	if g.sc.calls != 1 || g.sc.lang != "id" || g.sc.file == 0 {
-		t.Fatalf("scribe calls %d lang %q file %d", g.sc.calls, g.sc.lang, g.sc.file)
+	if g.sc.calls != 1 || g.sc.lang != "id-ID" || len(g.sc.file) == 0 || g.sc.mime != "audio/wav" || g.sc.keys[0] != geminiKey {
+		t.Fatalf("transcription calls %d lang %q file %d mime %q", g.sc.calls, g.sc.lang, len(g.sc.file), g.sc.mime)
 	}
 	arts, err := g.st.ListArtifacts(t.Context(), g.taskProduction(t, g.tid))
 	if err != nil {
@@ -251,11 +197,8 @@ func TestTTSGeminiWritesWAVAndAlignment(t *testing.T) {
 	if a := kinds["audio/alignment.json"]; a.Kind != "alignment" || a.Origin != "tool:tts" {
 		t.Fatalf("alignment artifact %+v", a)
 	}
+	// The temporary WAV for the transcription lives outside the production.
 	assertNoTemps(t, filepath.Join(g.dir, "audio"))
-	// The temporary WAV for Scribe lives outside the production.
-	if g.el.callCount() != 0 {
-		t.Fatalf("elevenlabs tts called")
-	}
 }
 
 func TestTTSGeminiModelSetting(t *testing.T) {
@@ -290,19 +233,6 @@ func TestTTSOutputExtensionSwap(t *testing.T) {
 		t.Fatalf("artifacts %+v", arts)
 	}
 
-	// The other way: ElevenLabs with .wav writes .mp3.
-	writeProdFile(t, g.dir, "n.txt", "Hai dunia")
-	code, out = g.tts(t, "in", "n.txt", "out", "audio/x.wav", "voice", "v1")
-	if code != 200 || !strings.Contains(out, `"out":"audio/x.mp3"`) {
-		t.Fatalf("elevenlabs: %d %s", code, out)
-	}
-	if _, err := os.Stat(filepath.Join(g.dir, "audio/x.mp3")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(g.dir, "audio/x.wav")); !os.IsNotExist(err) {
-		t.Fatalf("wav exists: %v", err)
-	}
-
 	// The swapped path is the one checked against --in.
 	writeProdFile(t, g.dir, "same.wav", "Hai dunia")
 	code, out = g.tts(t, "in", "same.wav", "out", "same.mp3", "voice", "gemini:Kore")
@@ -314,39 +244,29 @@ func TestTTSOutputExtensionSwap(t *testing.T) {
 func TestTTSBadOutputExtension(t *testing.T) {
 	g := newGemEnv(t, true)
 	writeProdFile(t, g.dir, "n.txt", "Hai dunia")
-	for _, v := range []string{"gemini:Kore", "v1"} {
+	for _, v := range []string{"gemini:Kore"} {
 		code, out := g.tts(t, "in", "n.txt", "out", "x.ogg", "voice", v)
 		if code != 400 || !strings.Contains(out, "--out must end in .mp3 or .wav") {
 			t.Fatalf("%s: %d %s", v, code, out)
 		}
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "x.ogg")
-	if g.gem.count() != 0 || g.el.callCount() != 0 {
+	if g.gem.count() != 0 || g.sc.callCount() != 0 {
 		t.Fatal("provider called")
 	}
 }
 
-func TestTTSGeminiNeedsBothKeys(t *testing.T) {
+func TestTTSGeminiNeedsGeminiKey(t *testing.T) {
 	g := newGemEnv(t, false)
-	g.putGeminiKey(t) // only Gemini
 	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
-	code, out := g.tts(t, "in", "script/narration.json", "out", "suara/n.wav", "voice", "gemini:Kore")
-	if code != 400 || !strings.Contains(out, "the elevenlabs key is not set") {
-		t.Fatalf("no elevenlabs key: %d %s", code, out)
-	}
-	if g.gem.count() != 0 || g.sc.calls != 0 {
-		t.Fatalf("provider called: gemini %d scribe %d", g.gem.count(), g.sc.calls)
-	}
-	g.assertNothingWritten(t, g.tid, g.dir, "suara")
-
-	g2 := newGemEnv(t, false)
-	g2.putElevenKey(t) // only ElevenLabs
-	writeProdFile(t, g2.dir, "n.txt", "Hai")
-	code, out = g2.tts(t, "in", "n.txt", "out", "suara/n.wav", "voice", "gemini:Kore")
+	code, out := g.tts(t, "in", "script/narration.json", "out", "suara/n.wav", "alignment", "suara/a.json", "voice", "gemini:Kore")
 	if code != 400 || !strings.Contains(out, "the gemini key is not set") {
 		t.Fatalf("no gemini key: %d %s", code, out)
 	}
-	g2.assertNothingWritten(t, g2.tid, g2.dir, "suara")
+	if g.gem.count() != 0 || g.sc.callCount() != 0 {
+		t.Fatalf("provider called: gemini %d transcription %d", g.gem.count(), g.sc.callCount())
+	}
+	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
 
 func TestTTSGeminiRefusals(t *testing.T) {
@@ -397,15 +317,15 @@ func TestTTSGeminiFailuresWriteNothing(t *testing.T) {
 		g.assertNothingWritten(t, g.tid, g.dir, "suara")
 	}
 
-	// Scribe 500.
+	// The transcription answers 500.
 	g.sc.mu.Lock()
-	g.sc.status, g.sc.body = 500, `{"detail":{"message":"boom `+elevenKey+`"}}`
+	g.sc.status, g.sc.body = 500, `{"error":{"message":"boom `+geminiKey+`"}}`
 	g.sc.mu.Unlock()
 	code, out := call()
-	if code == 200 || strings.Contains(out, elevenKey) || strings.Contains(out, geminiKey) {
-		t.Fatalf("scribe 500: %d %s", code, out)
+	if code == 200 || !strings.Contains(out, "transcription failed: 500 boom ***") || strings.Contains(out, geminiKey) {
+		t.Fatalf("transcription 500: %d %s", code, out)
 	}
-	check("scribe")
+	check("transcription")
 
 	// Gemini rejects the key.
 	g.sc.mu.Lock()
@@ -415,16 +335,22 @@ func TestTTSGeminiFailuresWriteNothing(t *testing.T) {
 	g.gem.status, g.gem.body = 403, `{"error":{"message":"bad `+geminiKey+`"}}`
 	g.gem.mu.Unlock()
 	code, out = call()
-	if code == 200 || !strings.Contains(out, "the Gemini key was rejected") || strings.Contains(out, "ElevenLabs") || strings.Contains(out, geminiKey) {
+	if code == 200 || !strings.Contains(out, "the Gemini key was rejected") || strings.Contains(out, geminiKey) {
 		t.Fatalf("gemini 403: %d %s", code, out)
 	}
 	check("403")
+	// The refused key rests until it is replaced; replacing it clears that.
+	code, out = call()
+	if code == 200 || !strings.Contains(out, "the gemini key was refused; replace it") {
+		t.Fatalf("refused key resting: %d %s", code, out)
+	}
+	g.putGeminiKey(t)
 
 	g.gem.mu.Lock()
 	g.gem.status, g.gem.body = 500, `{"error":{"message":"meledak"}}`
 	g.gem.mu.Unlock()
 	code, out = call()
-	if code == 200 || !strings.Contains(out, "Gemini: 500 meledak") || strings.Contains(out, "ElevenLabs") {
+	if code == 200 || !strings.Contains(out, "Gemini: 500 meledak") {
 		t.Fatalf("gemini 500: %d %s", code, out)
 	}
 	check("500")
@@ -440,10 +366,10 @@ func TestTTSGeminiFailuresWriteNothing(t *testing.T) {
 	check("noaudio")
 }
 
-func TestTTSGeminiScribeNonFiniteWord(t *testing.T) {
+func TestTTSGeminiTranscriptionNonFiniteWord(t *testing.T) {
 	g := newGemEnv(t, true)
 	g.sc.mu.Lock()
-	g.sc.body = `{"words":[{"text":"Halo","start":0,"end":1e999,"type":"word"}]}`
+	g.sc.body = `{"status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"Halo","annotations":[{"type":"word_info","text":"Halo","start_offset":"0s","end_offset":"1e999s"}]}]}]}`
 	g.sc.mu.Unlock()
 	writeProdFile(t, g.dir, "n.txt", "Halo")
 	code, out := g.tts(t, "in", "n.txt", "out", "suara/n.wav", "alignment", "suara/a.json", "voice", "gemini:Kore")
@@ -453,100 +379,55 @@ func TestTTSGeminiScribeNonFiniteWord(t *testing.T) {
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
 
-func TestTTSBareVoiceStillElevenLabs(t *testing.T) {
+func TestTTSRefusesElevenLabsVoice(t *testing.T) {
+	const msg = "ElevenLabs voices are no longer supported; pick a Gemini voice"
 	g := newGemEnv(t, true)
 	writeProdFile(t, g.dir, "n.txt", "Hai dunia")
-	code, out := g.tts(t, "in", "n.txt", "out", "audio/n.mp3", "voice", "v1")
-	if code != 200 || !strings.Contains(out, `"out":"audio/n.mp3"`) {
-		t.Fatalf("tts: %d %s", code, out)
+	for _, v := range []string{"v1", "elevenlabs:v2"} {
+		code, out := g.tts(t, "in", "n.txt", "out", "suara/n.mp3", "alignment", "suara/a.json", "voice", v)
+		if code != 400 || !strings.Contains(out, msg) {
+			t.Fatalf("%s: %d %s", v, code, out)
+		}
 	}
-	if calls, _, _ := g.el.seen(); len(calls) != 1 || calls[0] != "POST /v1/text-to-speech/v1/with-timestamps" {
-		t.Fatalf("elevenlabs got %v", calls)
+	// An old default voice is refused the same way.
+	if err := g.st.PutSetting(t.Context(), "tts.voice", "abc123"); err != nil {
+		t.Fatal(err)
 	}
-	code, _ = g.tts(t, "in", "n.txt", "out", "audio/m.mp3", "voice", "elevenlabs:v2")
-	if calls, _, _ := g.el.seen(); code != 200 || calls[1] != "POST /v1/text-to-speech/v2/with-timestamps" {
-		t.Fatalf("prefixed: %d %v", code, calls)
+	if code, out := g.tts(t, "in", "n.txt", "out", "suara/n.wav"); code != 400 || !strings.Contains(out, msg) {
+		t.Fatalf("default: %d %s", code, out)
 	}
-	if g.gem.count() != 0 || g.sc.calls != 0 {
-		t.Fatal("gemini or scribe called")
+	if g.gem.count() != 0 || g.sc.callCount() != 0 {
+		t.Fatal("provider called")
 	}
+	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
 
-func TestTTSVoicesListGeminiFirst(t *testing.T) {
-	g := newGemEnv(t, false)
-	type voice struct {
-		ID, Name, Provider string
-		Labels             map[string]string
-	}
-	list := func() (int, struct {
-		Voices     []voice
-		Elevenlabs string
-	}) {
-		code, body := g.do(t, "GET", "/api/tts/voices", nil)
-		var r struct {
-			Voices     []voice
-			Elevenlabs string
-		}
-		if err := json.Unmarshal(body, &r); err != nil {
-			t.Fatalf("%v: %s", err, body)
-		}
-		return code, r
-	}
-	gemCheck := func(vs []voice) {
-		t.Helper()
-		if len(vs) < len(tts.GeminiVoices) {
-			t.Fatalf("voices %d", len(vs))
-		}
-		for i, gv := range tts.GeminiVoices {
-			v := vs[i]
-			if v.ID != "gemini:"+gv.Name || v.Name != gv.Name || v.Provider != "gemini" || v.Labels["description"] != gv.Description {
-				t.Fatalf("voice %d %+v", i, v)
-			}
+func TestTTSVoicesGeminiOnly(t *testing.T) {
+	g := newGemEnv(t, true)
+	code, body := g.do(t, "GET", "/api/tts/voices", nil)
+	var r struct {
+		Voices []struct {
+			ID, Name, Provider string
+			Labels             map[string]string
 		}
 	}
-
-	code, r := list()
-	if code != 200 || r.Elevenlabs != "nokey" || len(r.Voices) != 30 {
-		t.Fatalf("nokey: %d %+v", code, r)
+	if code != 200 || json.Unmarshal(body, &r) != nil || len(r.Voices) != len(tts.GeminiVoices) || strings.Contains(string(body), "elevenlabs") {
+		t.Fatalf("voices: %d %s", code, body)
 	}
-	gemCheck(r.Voices)
-
-	g.putElevenKey(t)
-	g.el.answer(500, `{"detail":"x"}`)
-	code, r = list()
-	if code != 200 || r.Elevenlabs != "failed" || len(r.Voices) != 30 {
-		t.Fatalf("failed: %d %+v", code, r)
+	for i, gv := range tts.GeminiVoices {
+		v := r.Voices[i]
+		if v.ID != "gemini:"+gv.Name || v.Name != gv.Name || v.Provider != "gemini" || v.Labels["description"] != gv.Description {
+			t.Fatalf("voice %d %+v", i, v)
+		}
 	}
-	g.el.answer(0, "")
-	code, r = list()
-	if code != 200 || r.Elevenlabs != "ok" || len(r.Voices) != 32 {
-		t.Fatalf("ok: %d %+v", code, r)
-	}
-	gemCheck(r.Voices)
-	if v := r.Voices[30]; v.ID != "v1" || v.Name != "Rani" || v.Provider != "elevenlabs" || v.Labels["accent"] != "id" {
-		t.Fatalf("eleven voice %+v", v)
-	}
-}
-
-func TestTTSAgentVoicesIncludeGemini(t *testing.T) {
-	g := newGemEnv(t, false)
+	// The agent gets the same list.
 	code, out := g.agentCall(t, "tts-voices", ttsBody(g.tid, g.sid, g.token))
 	var vs []struct {
 		ID, Name string
 		Labels   map[string]string
 	}
 	if code != 200 || json.Unmarshal([]byte(out), &vs) != nil || len(vs) != 30 || vs[0].ID != "gemini:Zephyr" || vs[0].Labels["description"] != "Bright" {
-		t.Fatalf("nokey: %d %s", code, out)
-	}
-	g.putElevenKey(t)
-	g.el.answer(500, `{}`)
-	if code, out = g.agentCall(t, "tts-voices", ttsBody(g.tid, g.sid, g.token)); code != 200 || strings.Count(out, `"provider"`) != 30 {
-		t.Fatalf("failed: %d %s", code, out)
-	}
-	g.el.answer(0, "")
-	code, out = g.agentCall(t, "tts-voices", ttsBody(g.tid, g.sid, g.token))
-	if code != 200 || json.Unmarshal([]byte(out), &vs) != nil || len(vs) != 32 || vs[30].ID != "v1" || vs[0].ID != "gemini:Zephyr" {
-		t.Fatalf("ok: %d %s", code, out)
+		t.Fatalf("agent voices: %d %s", code, out)
 	}
 }
 
@@ -560,7 +441,7 @@ func TestSettingsAcceptsGeminiModel(t *testing.T) {
 	}
 }
 
-func TestTTSGeminiAndScribeHaveOwnTimeouts(t *testing.T) {
+func TestTTSGeminiAndTranscriptionHaveOwnTimeouts(t *testing.T) {
 	old := ttsTimeout
 	ttsTimeout = 500 * time.Millisecond
 	t.Cleanup(func() { ttsTimeout = old })
@@ -580,18 +461,18 @@ func TestTTSGeminiAndScribeHaveOwnTimeouts(t *testing.T) {
 	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
 	g.gem.delay = 2 * time.Second
 	code, out := g.tts(t, args...)
-	if code == 200 || !strings.Contains(out, errToolTimeout.Error()) || g.sc.calls != 0 {
-		t.Fatalf("gemini timeout: %d %s (scribe %d)", code, out, g.sc.calls)
+	if code == 200 || !strings.Contains(out, errToolTimeout.Error()) || g.sc.callCount() != 0 {
+		t.Fatalf("gemini timeout: %d %s (transcription %d)", code, out, g.sc.callCount())
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 
-	// Scribe past its limit.
+	// The transcription past its limit.
 	g = newGemEnv(t, true)
 	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
 	g.sc.delay = 2 * time.Second
 	code, out = g.tts(t, args...)
 	if code == 200 || !strings.Contains(out, errToolTimeout.Error()) {
-		t.Fatalf("scribe timeout: %d %s", code, out)
+		t.Fatalf("transcription timeout: %d %s", code, out)
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
@@ -620,14 +501,14 @@ func TestTTSGeminiEmptyWAVRefused(t *testing.T) {
 	if code == 200 || !strings.Contains(out, "Gemini returned invalid audio") {
 		t.Fatalf("tts: %d %s", code, out)
 	}
-	if g.sc.calls != 0 {
-		t.Fatal("scribe called for empty audio")
+	if g.sc.callCount() != 0 {
+		t.Fatal("transcription called for empty audio")
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
 
-// A task stopped while Gemini was speaking does not spend a Scribe call.
-func TestTTSGeminiStoppedBeforeScribe(t *testing.T) {
+// A task stopped while Gemini was speaking does not spend a transcription.
+func TestTTSGeminiStoppedBeforeTranscription(t *testing.T) {
 	old := stopGrace
 	stopGrace = time.Hour
 	t.Cleanup(func() { stopGrace = old })
@@ -644,11 +525,8 @@ func TestTTSGeminiStoppedBeforeScribe(t *testing.T) {
 	if code != http.StatusConflict {
 		t.Fatalf("%d %s, want 409", code, out)
 	}
-	g.sc.mu.Lock()
-	calls := g.sc.calls
-	g.sc.mu.Unlock()
-	if calls != 0 {
-		t.Fatalf("scribe called %d times", calls)
+	if calls := g.sc.callCount(); calls != 0 {
+		t.Fatalf("transcription called %d times", calls)
 	}
 	g.assertNothingWritten(t, g.tid, g.dir, "suara")
 }
@@ -667,5 +545,46 @@ func TestContentLang(t *testing.T) {
 		if got := contentLang(tc.p); got != tc.want {
 			t.Errorf("contentLang(%+v) = %q, want %q", tc.p, got, tc.want)
 		}
+	}
+}
+
+// pcmWAV is a 16-bit mono PCM WAV of n bytes of samples at rate.
+func pcmWAV(rate uint32, n int) []byte {
+	b := make([]byte, 44+n)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], uint32(36+n))
+	copy(b[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(b[16:], 16)
+	binary.LittleEndian.PutUint16(b[20:], 1)
+	binary.LittleEndian.PutUint16(b[22:], 1)
+	binary.LittleEndian.PutUint32(b[24:], rate)
+	binary.LittleEndian.PutUint32(b[28:], rate*2)
+	binary.LittleEndian.PutUint16(b[32:], 2)
+	binary.LittleEndian.PutUint16(b[34:], 16)
+	copy(b[36:], "data")
+	binary.LittleEndian.PutUint32(b[40:], uint32(n))
+	return b
+}
+
+// A narration WAV too large to send for timings is sent at half its sample
+// rate; the narration written is the original.
+func TestTTSGeminiLargeWAVIsHalved(t *testing.T) {
+	g := newGemEnv(t, true)
+	big := pcmWAV(24000, stt.MaxInlineAudio+400)
+	g.gem.mu.Lock()
+	g.gem.status = 200
+	g.gem.body = `{"steps":[{"content":[{"type":"audio","data":"` + base64.StdEncoding.EncodeToString(big) + `"}]}]}`
+	g.gem.mu.Unlock()
+	writeProdFile(t, g.dir, "script/narration.json", narrJSON)
+	code, out := g.tts(t, "in", "script/narration.json", "out", "audio/n.wav", "alignment", "audio/a.json", "voice", "gemini:Kore")
+	if code != 200 {
+		t.Fatalf("tts: %d %s", code, out)
+	}
+	sent := []byte(g.sc.file)
+	if len(sent) > stt.MaxInlineAudio || len(sent) < 44 || binary.LittleEndian.Uint32(sent[24:]) != 12000 {
+		t.Fatalf("sent %d bytes", len(sent))
+	}
+	if fi, err := os.Stat(filepath.Join(g.dir, "audio/n.wav")); err != nil || fi.Size() != int64(len(big)) {
+		t.Fatalf("narration on disk: %v %v", fi, err)
 	}
 }

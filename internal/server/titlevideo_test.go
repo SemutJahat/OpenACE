@@ -24,11 +24,9 @@ func tvRoles(profile string) map[string]string {
 	return m
 }
 
-func tvEnv(t *testing.T) (*prodEnv, *fakeEleven) {
+func tvEnv(t *testing.T) *prodEnv {
 	t.Helper()
-	f := newFakeEleven(t)
-	e := ttsEnv(t, map[string]string{"": sleepScript}, f, false, func(c *Config) { c.MasterDataRoot = t.TempDir(); c.PersonasRoot = t.TempDir() })
-	return e, f
+	return ttsEnv(t, map[string]string{"": sleepScript}, false, func(c *Config) { c.MasterDataRoot = t.TempDir(); c.PersonasRoot = t.TempDir() })
 }
 
 func tvSeed(t *testing.T, e *prodEnv, persona store.Persona) (pid, cid, vid string) {
@@ -60,7 +58,7 @@ func tvSeed(t *testing.T, e *prodEnv, persona store.Persona) (pid, cid, vid stri
 }
 
 func TestTitleVideoChecks(t *testing.T) {
-	e, _ := tvEnv(t)
+	e := tvEnv(t)
 	ctx := context.Background()
 	prof := e.profile(t, "claude")
 	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "P", Identity: []byte(`{}`)})
@@ -86,10 +84,10 @@ func TestTitleVideoChecks(t *testing.T) {
 	x = in()
 	x.VisualStyleID = "nope"
 	check("style", x, 400, errNoVisualStyle)
-	check("key", in(), 400, "the ElevenLabs key is not set on the Agents page")
-	e.putElevenKey(t)
+	check("key", in(), 400, "the Gemini key is not set on the Agents page")
+	e.putGeminiKey(t)
 	check("voice", in(), 400, "choose a voice for this persona, or a default voice on the Agents page")
-	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "d1"); err != nil {
+	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "gemini:Puck"); err != nil {
 		t.Fatal(err)
 	}
 	x = in()
@@ -117,10 +115,10 @@ func tvPost(t *testing.T, e *prodEnv, pid, cid, vid, prof string) prodResp {
 // The persona decides the language of a title-to-video production: any
 // language sent with the request is ignored and "" is stored.
 func TestTitleVideoStoresNoLanguage(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	prof := e.profile(t, "claude")
-	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	code, body := e.do(t, "POST", "/api/productions", map[string]any{"title": "Judul X", "teamId": catalog.TitleVideoTeam,
 		"personaId": pid, "copywritingId": cid, "visualStyleId": vid, "roles": tvRoles(prof), "language": "en"})
 	if code != 201 {
@@ -132,10 +130,10 @@ func TestTitleVideoStoresNoLanguage(t *testing.T) {
 }
 
 func TestTitleVideoBriefFiles(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	prof := e.profile(t, "claude")
-	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1","colors":[{"name":"Merah","hex":"#f00","role":"utama"}],"fonts":{"heading":"Inter","body":"Lato"}}`), Logo: "logo.png"})
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"gemini:Kore","colors":[{"name":"Merah","hex":"#f00","role":"utama"}],"fonts":{"heading":"Inter","body":"Lato"}}`), Logo: "logo.png"})
 	pdir := filepath.Join(e.srv.cfg.PersonasRoot, pid)
 	if err := os.MkdirAll(pdir, 0o755); err != nil {
 		t.Fatal(err)
@@ -162,7 +160,7 @@ func TestTitleVideoBriefFiles(t *testing.T) {
 	if s := read("item.md"); !strings.Contains(s, "# Judul X") || !strings.Contains(s, "Goal: (not set)") {
 		t.Fatalf("item.md: %q", s)
 	}
-	if read("voice.txt") != "v1" {
+	if read("voice.txt") != "gemini:Kore" {
 		t.Fatalf("voice.txt: %q", read("voice.txt"))
 	}
 	for _, n := range []string{"persona.md", "copywriting.md", "visual.md", "logo.png"} {
@@ -177,15 +175,14 @@ func TestTitleVideoBriefFiles(t *testing.T) {
 // A title-video production copies and locks the chosen assets and checks the
 // image engine, like every other team; a bad asset or engine creates nothing.
 func TestTitleVideoAssetsAndEngine(t *testing.T) {
-	f := newFakeEleven(t)
-	e := ttsEnv(t, map[string]string{"": sleepScript}, f, false, func(c *Config) {
+	e := ttsEnv(t, map[string]string{"": sleepScript}, false, func(c *Config) {
 		c.MasterDataRoot = t.TempDir()
 		c.PersonasRoot = t.TempDir()
 		c.AssetsRoot = filepath.Join(t.TempDir(), "assets")
 	})
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	ctx := context.Background()
-	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "d1"); err != nil {
+	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "gemini:Puck"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.srv.cfg.Store.SeedImageEngines(ctx, image.Builtins()); err != nil {
@@ -237,9 +234,9 @@ func TestTitleVideoAssetsAndEngine(t *testing.T) {
 }
 
 func TestTitleVideoBarePersona(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
-	if err := e.srv.cfg.Store.PutSetting(context.Background(), "tts.voice", "d1"); err != nil {
+	e := tvEnv(t)
+	e.putGeminiKey(t)
+	if err := e.srv.cfg.Store.PutSetting(context.Background(), "tts.voice", "gemini:Puck"); err != nil {
 		t.Fatal(err)
 	}
 	prof := e.profile(t, "claude")
@@ -256,7 +253,7 @@ func TestTitleVideoBarePersona(t *testing.T) {
 	if m, _ := filepath.Glob(filepath.Join(dir, "logo.*")); len(m) != 0 {
 		t.Fatalf("logo: %v", m)
 	}
-	if v, err := os.ReadFile(filepath.Join(dir, "voice.txt")); err != nil || string(v) != "d1" {
+	if v, err := os.ReadFile(filepath.Join(dir, "voice.txt")); err != nil || string(v) != "gemini:Puck" {
 		t.Fatalf("voice.txt: %q %v", v, err)
 	}
 }
@@ -264,8 +261,8 @@ func TestTitleVideoBarePersona(t *testing.T) {
 // brief/voice.txt holds the resolved voice reference: the persona's voice, else
 // tts.voice, normalised; an unknown Gemini name is refused before anything is made.
 func TestTitleVideoResolvedVoice(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	e.putGeminiKey(t)
 	ctx := context.Background()
 	prof := e.profile(t, "claude")
@@ -294,34 +291,15 @@ func TestTitleVideoResolvedVoice(t *testing.T) {
 	if got := voiceOf(`{}`, "gemini:kore"); got != "gemini:Kore" {
 		t.Fatalf("tts.voice gemini: %q", got)
 	}
-	if got := voiceOf(`{"voice":"el123"}`, "gemini:kore"); got != "el123" {
-		t.Fatalf("elevenlabs: %q", got)
+
+	el := persona("E", `{"voice":"el123"}`)
+	if _, _, c, m := e.srv.startTitleVideo(ctx, titleVideoInput{Title: "T", PersonaID: el, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)}); c != 400 || m != "ElevenLabs voices are no longer supported; pick a Gemini voice" {
+		t.Fatalf("elevenlabs: %d %q", c, m)
 	}
 	pid := persona("N", `{"voice":"gemini:Nope"}`)
 	_, _, c, m := e.srv.startTitleVideo(ctx, titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)})
 	if c != 400 || m != "unknown Gemini voice: Nope" {
 		t.Fatalf("unknown: %d %q", c, m)
-	}
-}
-
-func TestTTSVoicesRoute(t *testing.T) {
-	e, _ := tvEnv(t)
-	type reply struct {
-		Voices     []map[string]any `json:"voices"`
-		Elevenlabs string           `json:"elevenlabs"`
-	}
-	code, body := e.do(t, "GET", "/api/tts/voices", nil)
-	if r := decode[reply](t, body); code != 200 || r.Elevenlabs != "nokey" || len(r.Voices) != 30 {
-		t.Fatalf("no key: %d %s", code, body)
-	}
-	e.putElevenKey(t)
-	code, body = e.do(t, "GET", "/api/tts/voices", nil)
-	if code != 200 {
-		t.Fatalf("voices: %d %s", code, body)
-	}
-	r := decode[reply](t, body)
-	if r.Elevenlabs != "ok" || len(r.Voices) != 32 || r.Voices[30]["id"] != "v1" || r.Voices[30]["name"] != "Rani" {
-		t.Fatalf("voices: %s", body)
 	}
 }
 
@@ -342,10 +320,10 @@ func tvPlanItem(t *testing.T, e *prodEnv, pid, cid, vid string) store.PlanItem {
 }
 
 func TestProducePlanItem(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	prof := e.profile(t, "claude")
-	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	it := tvPlanItem(t, e, pid, cid, vid)
 	url := "/api/plan-items/" + it.ID + "/produce"
 
@@ -395,10 +373,10 @@ func TestProducePlanItem(t *testing.T) {
 }
 
 func TestProductionMasterDataNames(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	prof := e.profile(t, "claude")
-	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	r := tvPost(t, e, pid, cid, vid, prof)
 	prodID := r.Production["id"].(string)
 	ref := func(m map[string]any, key string) map[string]any {
@@ -490,10 +468,10 @@ func produceOnce(t *testing.T, e *prodEnv, itemID, prof string) string {
 }
 
 func TestReproduceFailedItem(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	prof := e.profile(t, "claude")
-	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	ctx := context.Background()
 	st := e.srv.cfg.Store
 	url := func(id string) string { return "/api/plan-items/" + id + "/produce" }
@@ -680,11 +658,9 @@ func TestReproduceFailedItem(t *testing.T) {
 	})
 }
 
-// A Gemini voice needs the Gemini key when the production is made; an
-// ElevenLabs voice does not.
+// A title-video production needs the Gemini key, whatever the voice.
 func TestTitleVideoGeminiKeyChecked(t *testing.T) {
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
 	ctx := context.Background()
 	prof := e.profile(t, "claude")
 	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "G", Identity: []byte(`{"voice":"gemini:Kore"}`)})
@@ -696,11 +672,6 @@ func TestTitleVideoGeminiKeyChecked(t *testing.T) {
 	if n := e.productionCount(t); n != 0 {
 		t.Fatalf("%d productions", n)
 	}
-	ep, err := e.srv.cfg.Store.CreatePersona(ctx, store.Persona{Name: "E", Identity: []byte(`{"voice":"el123"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tvPost(t, e, ep.ID, cid, vid, prof)
 	e.putGeminiKey(t)
 	tvPost(t, e, pid, cid, vid, prof)
 }

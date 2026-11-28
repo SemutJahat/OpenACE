@@ -90,10 +90,10 @@ type schedEnv struct {
 func newSchedEnv(t *testing.T) *schedEnv {
 	t.Helper()
 	fixToday(t, "2026-11-25")
-	e, _ := tvEnv(t)
-	e.putElevenKey(t)
+	e := tvEnv(t)
+	e.putGeminiKey(t)
 	prof := e.profile(t, "claude")
-	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"v1"}`)})
+	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "Brand", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	return &schedEnv{prodEnv: e, prof: prof, pid: pid, cid: cid, vid: vid}
 }
 
@@ -205,7 +205,7 @@ func TestScheduleTickWaitingOwnerFreesSlot(t *testing.T) {
 func TestScheduleTickGlobalBlock(t *testing.T) {
 	e := newSchedEnv(t)
 	_, items := e.plan(t, true, tvRoles(e.prof), 3)
-	if code, b := e.do(t, "DELETE", "/api/credentials/elevenlabs", nil); code != 204 {
+	if code, b := e.do(t, "DELETE", "/api/credentials/gemini", nil); code != 204 {
 		t.Fatalf("delete key: %d %s", code, b)
 	}
 	e.tick(t)
@@ -215,11 +215,11 @@ func TestScheduleTickGlobalBlock(t *testing.T) {
 			t.Fatalf("schedule_error set: %q", got.ScheduleError)
 		}
 	}
-	want := "Auto schedule blocked: the ElevenLabs key is not set on the Agents page"
+	want := "Auto schedule blocked: the Gemini key is not set on the Agents page"
 	if got := e.srv.scheduleBanner(); got != want {
 		t.Fatalf("banner %q", got)
 	}
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	e.tick(t)
 	wantStatuses(t, e.statuses(t, items), stProduced, stPlanned, stPlanned)
 	if got := e.srv.scheduleBanner(); got != "" {

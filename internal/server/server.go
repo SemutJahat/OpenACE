@@ -74,9 +74,6 @@ type Config struct {
 	// PersonasRoot is <home>/personas, where persona logos are kept; ""
 	// makes the logo routes answer 503.
 	PersonasRoot string
-	// TTSBaseURL replaces the ElevenLabs API root (tests); "" is
-	// https://api.elevenlabs.io.
-	TTSBaseURL string
 	// GeminiBaseURL replaces the Gemini API's address (tests); "" is the
 	// real one.
 	GeminiBaseURL string
@@ -95,7 +92,8 @@ type Config struct {
 	// Node installs the managed Node.js that renders prefer; nil refuses
 	// the Node install route.
 	Node *nodeinst.Installer
-	// STT transcribes audio with ElevenLabs Scribe; nil is the real API.
+	// STT transcribes audio with Gemini Transcribe; nil is the real API at
+	// GeminiBaseURL.
 	STT *stt.Client
 	// UploadsRoot is <home>/uploads, where reference videos wait for the
 	// production that takes them; "" makes the upload route answer 503 and
@@ -123,6 +121,8 @@ type SessionInfo struct {
 type Server struct {
 	cfg    Config
 	events *hub
+	// accounts tracks the rests of the service key accounts (in memory).
+	accounts *accountPool
 
 	// testBeforeReproduceCheck, when set by a test, runs inside the engine
 	// lock just before the re-produce check.
@@ -245,7 +245,7 @@ func New(cfg Config) *Server {
 	if cfg.Bin != "" && cfg.Sessions != nil {
 		cfg.Sessions.Bin = cfg.Bin
 	}
-	s := &Server{cfg: cfg, events: newHub(), live: map[string]store.SessionRecord{},
+	s := &Server{cfg: cfg, events: newHub(), accounts: newAccountPool(), live: map[string]store.SessionRecord{},
 		taskOf: map[string]string{}, directorOf: map[string]directorLive{}, dirty: map[string]bool{}, renderSlot: make(chan struct{}, 1),
 		fetchSlots: make(chan struct{}, fetchSlotCount)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -319,6 +319,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/credentials", s.listCredentials)
 	mux.HandleFunc("PUT /api/credentials/{provider}", s.putCredential)
 	mux.HandleFunc("DELETE /api/credentials/{provider}", s.deleteCredential)
+	mux.HandleFunc("POST /api/credentials/{provider}/accounts", s.addAccount)
+	mux.HandleFunc("PATCH /api/credentials/{provider}/accounts/{id}", s.patchAccount)
+	mux.HandleFunc("DELETE /api/credentials/{provider}/accounts/{id}", s.deleteAccount)
+	mux.HandleFunc("PUT /api/credentials/{provider}/order", s.reorderAccounts)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	for _, add := range apiRoutes {

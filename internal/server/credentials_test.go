@@ -32,10 +32,13 @@ func TestCredentialsNeverReturnValue(t *testing.T) {
 	if code != 200 || strings.Contains(string(body), `"set":true`) {
 		t.Fatalf("%d %s", code, body)
 	}
-	for _, p := range []string{"gemini", "elevenlabs", "openai"} {
+	for _, p := range []string{"gemini", "openai"} {
 		if !strings.Contains(string(body), `"provider":"`+p+`"`) {
 			t.Fatalf("missing %s in %s", p, body)
 		}
+	}
+	if strings.Contains(string(body), "elevenlabs") {
+		t.Fatalf("elevenlabs listed: %s", body)
 	}
 	if code, b := e.do(t, "PUT", "/api/credentials/gemini", map[string]string{"value": key}); code != 204 {
 		t.Fatalf("%d %s", code, b)
@@ -46,8 +49,8 @@ func TestCredentialsNeverReturnValue(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	// Stored encrypted.
-	raw, _, err := e.st.GetCredential(context.Background(), "gemini")
-	if err != nil || strings.Contains(string(raw), key) {
+	keys, err := e.st.AccountKeys(context.Background(), "gemini")
+	if err != nil || len(keys) != 1 || strings.Contains(string(keys[0].Sealed), key) {
 		t.Fatalf("stored plaintext: %v", err)
 	}
 	got, err := e.srv.Credential(context.Background(), "gemini")
@@ -75,6 +78,10 @@ func TestUnknownProvider400(t *testing.T) {
 	if code, _ := e.do(t, "PUT", "/api/credentials/nope", map[string]string{"value": "x"}); code != 400 {
 		t.Fatal(code)
 	}
+	// ElevenLabs is no longer a provider.
+	if code, _ := e.do(t, "PUT", "/api/credentials/elevenlabs", map[string]string{"value": "x"}); code != 400 {
+		t.Fatal(code)
+	}
 	if code, _ := e.do(t, "PUT", "/api/credentials/gemini", map[string]string{"value": "  "}); code != 400 {
 		t.Fatal(code)
 	}
@@ -92,14 +99,18 @@ func TestCredentialsNoSecrets503(t *testing.T) {
 
 func TestSettingsRoundTrip(t *testing.T) {
 	e := secretsEnv(t)
-	if code, b := e.do(t, "PUT", "/api/settings", map[string]string{"tts.voice": "abc", "tts.model": "m"}); code != 204 {
+	if code, b := e.do(t, "PUT", "/api/settings", map[string]string{"tts.voice": "abc", "tts.gemini.model": "m"}); code != 204 {
 		t.Fatalf("%d %s", code, b)
 	}
 	code, body := e.do(t, "GET", "/api/settings", nil)
-	if code != 200 || !strings.Contains(string(body), `"tts.voice":"abc"`) || !strings.Contains(string(body), `"tts.model":"m"`) {
+	if code != 200 || !strings.Contains(string(body), `"tts.voice":"abc"`) || !strings.Contains(string(body), `"tts.gemini.model":"m"`) {
 		t.Fatalf("%d %s", code, body)
 	}
 	if code, _ := e.do(t, "PUT", "/api/settings", map[string]string{"bogus": "x"}); code != 400 {
+		t.Fatal(code)
+	}
+	// The ElevenLabs model setting is gone.
+	if code, _ := e.do(t, "PUT", "/api/settings", map[string]string{"tts.model": "x"}); code != 400 {
 		t.Fatal(code)
 	}
 	if v, _ := e.st.GetSetting(context.Background(), "bogus"); v != "" {

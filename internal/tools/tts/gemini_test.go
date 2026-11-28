@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"openace/internal/tools/apifault"
 )
 
 func audioReply(items ...map[string]any) string {
@@ -161,4 +163,40 @@ func TestGeminiSpeakNoAudio(t *testing.T) {
 	if !errors.Is(err, ErrNoAudio) {
 		t.Fatalf("%v", err)
 	}
+}
+
+func TestGeminiSpeakAccountFault(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   apifault.Kind
+	}{
+		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: requests_per_day SECRETKEY"}}`, apifault.Quota},
+		{429, `{"error":{"status":"RESOURCE_EXHAUSTED","message":"slow down"}}`, apifault.Rate},
+		{429, geminiQuotaBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), apifault.Rate},
+		{429, geminiQuotaBody("GenerateRequestsPerDayPerProjectPerModel-FreeTier"), apifault.Quota},
+		{403, `{"error":{"message":"Quota exceeded: requests per day"}}`, apifault.Quota},
+		{403, `{}`, apifault.Refused},
+		{400, `{"error":{"message":"x","details":[{"reason":"API_KEY_INVALID"}]}}`, apifault.Refused},
+		{400, `{"error":{"message":"bad request"}}`, apifault.None},
+		{500, `{}`, apifault.None},
+	}
+	for _, tc := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		_, err := (&GeminiClient{BaseURL: srv.URL}).Speak(context.Background(), "SECRETKEY", "m", "Kore", ScriptFromText("a"))
+		srv.Close()
+		var f apifault.Faulter
+		if !errors.As(err, &f) || f.AccountFault() != tc.want {
+			t.Errorf("%d %s: %v", tc.status, tc.body, err)
+		}
+	}
+}
+
+// geminiQuotaBody is a Gemini 429 as it really comes: the same message for
+// every limit, with the limit named only in the QuotaFailure violation.
+func geminiQuotaBody(quotaID string) string {
+	return `{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"` + quotaID + `","quotaValue":"15"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"26s"}]}}`
 }

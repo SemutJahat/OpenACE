@@ -97,7 +97,7 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 | Tab | Contents |
 |---|---|
 | Profiles | Detected agents and agent profiles (agent, model, arguments). |
-| Service keys | The `gemini`, `elevenlabs`, and `openai` keys. |
+| Service keys | The `gemini` and `openai` keys: several labelled accounts per provider, tried in order. |
 | Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (a local OpenAI-compatible server at `127.0.0.1:20133`, not installed by OpenACE), or an engine you add. |
 | Voice | Default narration voice and the TTS/transcription model. |
 | Remotion | Render engine setup and the GPU option (see Render). |
@@ -106,7 +106,9 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 
 **Service keys are stored encrypted** (AES-256-GCM) with a key in `<OPENACE_HOME>/secret.key`, so protect that folder. Agents never see the keys: they are not in environment variables, files, prompts, or logs, and the server only uses them when an agent calls `openace tts`, `image`, `fetch`, or `transcribe`.
 
-**Voice.** A `gemini:<Name>` reference uses one of the 30 Gemini voices; anything else is treated as an ElevenLabs voice ID. An ElevenLabs key is still required for Gemini voices, because per-word timing for subtitles comes from ElevenLabs Scribe transcription.
+**Several accounts per key.** Each provider can hold several accounts, used in the listed order. When the provider answers that an account hit its limit, the server rests that account for that use (images, voice, or speech-to-text) and repeats the same call with the next one: 1 minute after a rate limit, 1 hour after a daily quota, and until the key is replaced after the key is refused. Other errors (a bad prompt, a provider outage) are returned at once and never move to the next account. Rests are kept in memory, so a restart clears them. Gemini limits belong to a Google Cloud project, not to a key, so extra Gemini keys only add capacity if they come from different projects.
+
+**Voice.** Narration uses one of the 30 Gemini voices (a `gemini:<Name>` reference). The Gemini key covers the voice, the per-word timing for subtitles (transcription with `gemini-3.5-transcribe`), and the built-in image engine.
 
 ### Render (Remotion)
 
@@ -122,7 +124,7 @@ Rendering is run by the server, not by agents. Agents fill in the composition da
 
 ### Download videos
 
-`openace fetch <url>` gets metadata, transcript, and video from a YouTube, TikTok, or Instagram link into `source/<platform>-<id>/`. The transcript comes from the platform's subtitles; if there are none, the audio is transcribed with ElevenLabs Scribe. `openace transcribe <file>` transcribes a video or audio file in the production folder.
+`openace fetch <url>` gets metadata, transcript, and video from a YouTube, TikTok, or Instagram link into `source/<platform>-<id>/`. The transcript comes from the platform's subtitles; if there are none, the audio is transcribed with Gemini (`gemini-3.5-transcribe`, using the Gemini key). `openace transcribe <file>` transcribes a video or audio file in the production folder.
 
 - Requires **yt-dlp** (install it from the Agents page; the official binary's SHA-256 is checked) and **ffmpeg** (from the system, or the one bundled with Remotion).
 - yt-dlp runs without browser cookies, so content that needs a login (common on Instagram) cannot be fetched.
@@ -139,7 +141,7 @@ Agents call these commands from inside a task session; OpenACE fills in the sess
 | `task show` | Show the task prompt again. |
 | `artifact put <path>` / `list` / `get <path>` | Register and view production artifacts. |
 | `skill show <name>` / `skill path <name>` | Read the skills of the task's role. |
-| `tts --in <file> --out <file> [--voice] [--alignment <file>]` / `tts voices` | Text to speech (Gemini or ElevenLabs), optionally with word alignment. |
+| `tts --in <file> --out <file> [--voice] [--alignment <file>]` / `tts voices` | Text to speech with a Gemini voice, optionally with word alignment. |
 | `image --prompt <text> --out <file> [--ref <file>]... [--size WxH] [--engine <id>]` / `image engines` | Generate an image. |
 | `render video` / `render still` / `render frames` / `render probe` | Render an MP4, render a single PNG frame, make a contact sheet of several frames, and show media info. |
 | `fetch <url>` / `transcribe <file>` / `frames <video>` | Fetch an outside video, transcribe it, and extract frames for analysis. |

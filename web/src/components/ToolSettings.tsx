@@ -2,17 +2,14 @@ import { VoicePicker } from "@/components/VoicePicker"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { newId } from "../ids"
+import { Credentials } from "@/components/ServiceKeys"
 import {
-  deleteCredential,
   deleteImageEngine,
   getSettings,
-  listCredentials,
   listImageEngines,
-  saveCredential,
   saveImageEngine,
   saveSettings,
   setDefaultImageEngine,
-  type CredentialStatus,
   type ImageEngine,
 } from "../api"
 import { EmptyState } from "@/components/app/EmptyState"
@@ -26,13 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { ImageIcon, PlusIcon } from "@radix-ui/react-icons"
-import { readyBadge, TONE_BADGE } from "../statusMeta"
-
-const PROVIDERS = [
-  { id: "gemini", label: "Gemini" },
-  { id: "elevenlabs", label: "ElevenLabs" },
-  { id: "openai", label: "OpenAI" },
-]
+import { TONE_BADGE } from "../statusMeta"
 
 function ErrorAlert({ message }: { message: string }) {
   if (!message) return null
@@ -40,105 +31,6 @@ function ErrorAlert({ message }: { message: string }) {
     <Alert variant="destructive">
       <AlertDescription>{message}</AlertDescription>
     </Alert>
-  )
-}
-
-function fmtTime(s: string) {
-  const d = new Date(s)
-  return Number.isNaN(d.getTime()) ? s : d.toLocaleString("en-US")
-}
-
-export function Credentials() {
-  const [creds, setCreds] = useState<CredentialStatus[] | null>(null)
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [error, setError] = useState("")
-
-  const load = useCallback(async () => {
-    try {
-      setCreds(await listCredentials())
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }, [])
-  useEffect(() => {
-    load()
-  }, [load])
-
-  async function act(fn: () => Promise<void>, provider: string, okMsg: string) {
-    setError("")
-    try {
-      await fn()
-      setValues((v) => ({ ...v, [provider]: "" })) // the value is not kept in the UI after it is sent
-      toast.success(okMsg)
-      await load()
-    } catch (e) {
-      setError((e as Error).message)
-      toast.error((e as Error).message)
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Service keys</CardTitle>
-        <CardDescription>Keys are stored encrypted and never shown again.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <ErrorAlert message={error} />
-        {!creds && !error && <Skeleton className="h-24 w-full" />}
-        {creds && (
-          <ul className="divide-y rounded-md border">
-            {PROVIDERS.map((p) => {
-              const c = creds.find((x) => x.provider === p.id)
-              const val = values[p.id] ?? ""
-              return (
-                <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                  <div className="min-w-40 space-y-1">
-                    <div className="text-sm font-medium">{p.label}</div>
-                    {c?.set ? (
-                      <Badge variant="outline" className={readyBadge(true)}>
-                        set
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className={readyBadge(false)}>
-                        not set
-                      </Badge>
-                    )}
-                    {c?.set && c.updatedAt && (
-                      <div className="text-xs text-muted-foreground">Updated {fmtTime(c.updatedAt)}</div>
-                    )}
-                  </div>
-                  <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
-                    <Input
-                      type="password"
-                      autoComplete="off"
-                      className="w-56"
-                      value={val}
-                      onChange={(e) => setValues((v) => ({ ...v, [p.id]: e.target.value }))}
-                      placeholder={c?.set ? "Replace key" : "Paste key"}
-                      aria-label={`${p.label} key`}
-                    />
-                    <Button
-                      disabled={!val.trim()}
-                      onClick={() => act(() => saveCredential(p.id, val.trim()), p.id, `${p.label} key saved.`)}
-                    >
-                      Save
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={!c?.set}
-                      onClick={() => act(() => deleteCredential(p.id), p.id, `${p.label} key deleted.`)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
   )
 }
 
@@ -356,7 +248,6 @@ export function ImageEngines() {
 
 export function Voice() {
   const [voice, setVoice] = useState("")
-  const [model, setModel] = useState("")
   const [geminiModel, setGeminiModel] = useState("")
   const [sttModel, setSttModel] = useState("")
   const [error, setError] = useState("")
@@ -365,7 +256,6 @@ export function Voice() {
     getSettings()
       .then((s) => {
         setVoice(s["tts.voice"] ?? "")
-        setModel(s["tts.model"] ?? "")
         setGeminiModel(s["tts.gemini.model"] ?? "")
         setSttModel(s["stt.model"] ?? "")
       })
@@ -379,7 +269,6 @@ export function Voice() {
     try {
       await saveSettings({
         "tts.voice": voice.trim(),
-        "tts.model": model.trim(),
         "tts.gemini.model": geminiModel.trim(),
         "stt.model": sttModel.trim(),
       })
@@ -407,16 +296,12 @@ export function Voice() {
               <VoicePicker id="voice-id" value={voice} onChange={setVoice} emptyLabel="(none selected)" />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="voice-tts">ElevenLabs TTS model</Label>
-              <Input id="voice-tts" value={model} onChange={(e) => setModel(e.target.value)} placeholder="eleven_multilingual_v2" />
-            </div>
-            <div className="grid gap-2">
               <Label htmlFor="voice-gemini">Gemini TTS model</Label>
               <Input id="voice-gemini" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)} placeholder="gemini-3.8-flash-tts" />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="voice-stt">Transcription model</Label>
-              <Input id="voice-stt" value={sttModel} onChange={(e) => setSttModel(e.target.value)} placeholder="scribe_v2" />
+              <Input id="voice-stt" value={sttModel} onChange={(e) => setSttModel(e.target.value)} placeholder="gemini-3.5-transcribe" />
             </div>
             <div>
               <Button type="submit">Save</Button>
@@ -427,6 +312,8 @@ export function Voice() {
     </Card>
   )
 }
+
+export { Credentials }
 
 export default function ToolSettings() {
   return (

@@ -33,7 +33,7 @@ import SetupReminder from "./components/SetupReminder"
 import { getSetup, listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
-import { needsYouLabel, OPEN_AGENTS_EVENT, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT, OPEN_SETUP_EVENT, takePendingSetupStep, totalNeedsYou } from "./nav"
+import { needsYouLabel, OPEN_AGENTS_EVENT, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT, OPEN_SETUP_EVENT, SETUP_CLOSED_EVENT, takePendingSetupStep, totalNeedsYou } from "./nav"
 import type { SetupStatus, SetupStep } from "./setup"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -248,6 +248,7 @@ function useSetup(page: Page) {
   }, [])
   const closeSetup = useCallback(() => {
     setSetupAt(null)
+    window.dispatchEvent(new Event(SETUP_CLOSED_EVENT))
     loadSetup()
   }, [loadSetup])
   return { setup, setupAt, closeSetup, loadSetup }

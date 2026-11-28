@@ -18,9 +18,9 @@ describe("scheduleLine", () => {
     expect(scheduleLine(item({ scheduleState: "off" }))).toEqual({ tone: "warn", text: "Auto schedule is off" })
   })
   it("carries the error of a failed item", () => {
-    expect(scheduleLine(item({ scheduleState: "error", scheduleError: "ElevenLabs key is not set" }))).toEqual({
+    expect(scheduleLine(item({ scheduleState: "error", scheduleError: "Gemini key is not set" }))).toEqual({
       tone: "error",
-      text: "Couldn't schedule: ElevenLabs key is not set",
+      text: "Couldn't schedule: Gemini key is not set",
     })
   })
   it("has no line for items that are not planned", () => {

@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -70,14 +69,17 @@ odir=$(dirname "$out")
 case $mode in
 meta) cat `+q("meta.json")+` ;;
 subs) cp `+q("captions.vtt")+` "$odir/captions.$key.vtt" ;;
-audio) printf fake-mp3 > "$odir/audio.mp3" ;;
+audio) if [ -f `+q("big-audio")+` ]; then head -c 15000000 /dev/zero > "$odir/audio.mp3"; else printf fake-mp3 > "$odir/audio.mp3"; fi ;;
 video) echo "[download]  50.0% of 1.00MiB"; echo "[download] 100.0% of 1.00MiB"; printf fake-mp4 > "$odir/video.mp4" ;;
 esac
 echo end >> `+q("log")+`
 `)
 	if withFFmpeg {
 		f.ffmpeg = t.TempDir()
-		writeScript(t, filepath.Join(f.ffmpeg, "ffmpeg"), "exit 0\n")
+		writeScript(t, filepath.Join(f.ffmpeg, "ffmpeg"), `echo "$*" >> "`+filepath.Join(dir, "ffmpeg-args")+`"
+for a; do last="$a"; done
+printf small-mp3 > "$last"
+`)
 		writeScript(t, filepath.Join(f.ffmpeg, "ffprobe"), "exit 0\n")
 	}
 	f.setMeta(t, map[string]any{})
@@ -142,54 +144,13 @@ func (f *fakeYtDlp) tools(t *testing.T) *fetch.Tools {
 	}}
 }
 
-// fakeScribe answers speech-to-text with three words (two segments),
-// recording what it was sent.
-type fakeScribe struct {
-	*httptest.Server
-	mu    sync.Mutex
-	keys  []string
-	model string
-	lang  string
-	file  string
-}
-
-func newFakeScribe(t *testing.T) *fakeScribe {
-	t.Helper()
-	f := &fakeScribe{}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/speech-to-text" || r.ParseMultipartForm(1<<20) != nil {
-			http.Error(w, "bad", 400)
-			return
-		}
-		f.mu.Lock()
-		f.keys = append(f.keys, r.Header.Get("xi-api-key"))
-		f.model, f.lang = r.FormValue("model_id"), r.FormValue("language_code")
-		if fh, _, err := r.FormFile("file"); err == nil {
-			b, _ := io.ReadAll(fh)
-			f.file = string(b)
-		}
-		f.mu.Unlock()
-		io.WriteString(w, `{"language_code":"ind","words":[
-{"text":"Halo","start":0,"end":0.4,"type":"word"},{"text":" ","start":0.4,"end":0.5,"type":"spacing"},
-{"text":"semua","start":0.5,"end":1.0,"type":"word"},{"text":"lagi","start":2.5,"end":3.0,"type":"word"}]}`)
-	}))
-	t.Cleanup(f.Close)
-	return f
-}
-
-func (f *fakeScribe) sentKeys() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.keys...)
-}
-
 // fetchEnv is a production env with key storage, f's tools and sc as the
-// Scribe API (nil: a server that fails the test when called).
-func fetchEnv(t *testing.T, f *fakeYtDlp, sc *fakeScribe, edit func(*Config)) *prodEnv {
+// Gemini Transcribe API (nil: a server that fails the test when called).
+func fetchEnv(t *testing.T, f *fakeYtDlp, sc *fakeSTT, edit func(*Config)) *prodEnv {
 	t.Helper()
 	if sc == nil {
-		sc = &fakeScribe{Server: httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Error("Scribe called")
+		sc = &fakeSTT{Server: httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Error("transcription called")
 			http.Error(w, "no", 500)
 		}))}
 		t.Cleanup(sc.Close)
@@ -422,12 +383,39 @@ func TestFetchMetaOnlyAndFlags(t *testing.T) {
 	}
 }
 
+// TestFetchLargeAudioIsCompacted: audio too large to send inline is
+// shrunk by ffmpeg in the temp folder; the downloaded audio.mp3 is kept as
+// it was.
+func TestFetchLargeAudioIsCompacted(t *testing.T) {
+	f := newFakeYtDlp(t, true)
+	f.setMeta(t, map[string]any{"subtitles": map[string]any{}})
+	f.write(t, "big-audio", "")
+	sc := newFakeSTT(t, fetchWords)
+	e := fetchEnv(t, f, sc, nil)
+	e.putGeminiKey(t)
+	it := e.sourceTask(t)
+
+	if code, body := e.fetchCall(t, it, map[string]any{"video": false}); code != http.StatusOK {
+		t.Fatalf("fetch: %d %s", code, body)
+	}
+	if sc.file != "small-mp3" {
+		t.Fatalf("sent %d bytes, want the compacted copy", len(sc.file))
+	}
+	if args := f.read("ffmpeg-args"); !strings.Contains(args, "-ac 1 -ar 16000 -b:a 32k") || !strings.HasSuffix(strings.TrimSpace(args), ".stt-audio.mp3") {
+		t.Fatalf("ffmpeg args %q", args)
+	}
+	if fi, err := os.Stat(filepath.Join(it.dir, "source", "youtube-abc", "audio.mp3")); err != nil || fi.Size() != 15000000 {
+		t.Fatalf("audio.mp3 %v %v", fi, err)
+	}
+	noFetchTemps(t, it.dir)
+}
+
 func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.setMeta(t, map[string]any{"subtitles": map[string]any{}})
-	sc := newFakeScribe(t)
+	sc := newFakeSTT(t, fetchWords)
 	e := fetchEnv(t, f, sc, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
@@ -439,15 +427,15 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 	if r.Transcript != "stt" || strings.Join(r.Files, ",") != "source/youtube-abc/meta.json,source/youtube-abc/transcript.json,source/youtube-abc/transcript.txt,source/youtube-abc/audio.mp3" {
 		t.Fatalf("response %s", body)
 	}
-	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != elevenKey {
-		t.Fatalf("scribe keys %v", keys)
+	if keys := sc.sentKeys(); len(keys) != 1 || keys[0] != geminiKey {
+		t.Fatalf("transcription keys %v", keys)
 	}
-	// No --lang: Scribe detects the language (no language_code, not the
+	// No --lang: the model detects the language (no language_code, not the
 	// production's id) and the detected one is recorded.
-	if sc.model != "scribe_v2" || sc.lang != "" || sc.file != "fake-mp3" {
-		t.Fatalf("scribe got model %q lang %q file %q", sc.model, sc.lang, sc.file)
+	if sc.model != "gemini-3.5-transcribe" || sc.lang != "" || sc.file != "fake-mp3" {
+		t.Fatalf("transcription got model %q lang %q file %q", sc.model, sc.lang, sc.file)
 	}
-	if r.Language != "ind" {
+	if r.Language != "" {
 		t.Fatalf("response language %q", r.Language)
 	}
 	dir := filepath.Join(it.dir, "source", "youtube-abc")
@@ -456,15 +444,15 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 		Segments         []fetch.Segment
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "transcript.json"))
-	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "ind" || len(tr.Segments) != 2 ||
+	if json.Unmarshal(b, &tr) != nil || tr.Source != "stt" || tr.Language != "" || len(tr.Segments) != 2 ||
 		tr.Segments[0] != (fetch.Segment{Start: 0, End: 1, Text: "Halo semua"}) || tr.Segments[1].Text != "lagi" {
 		t.Fatalf("transcript %s", b)
 	}
 	if a, ok := e.artifact(t, it.pid, "source/youtube-abc/audio.mp3"); !ok || a.Origin != "fetch:youtube" {
 		t.Fatalf("audio artifact %+v", a)
 	}
-	// The key reaches only Scribe: not yt-dlp, not the answer, not a file.
-	if strings.Contains(f.read("env"), elevenKey) || strings.Contains(f.read("args"), elevenKey) || strings.Contains(body, elevenKey) {
+	// The key reaches only Gemini Transcribe: not yt-dlp, not the answer, not a file.
+	if strings.Contains(f.read("env"), geminiKey) || strings.Contains(f.read("args"), geminiKey) || strings.Contains(body, geminiKey) {
 		t.Fatal("key leaked")
 	}
 	if !strings.Contains(f.read("args"), "-f ba/b -x --audio-format mp3") || !strings.Contains(f.read("args"), "--ffmpeg-location "+f.ffmpeg) {
@@ -472,12 +460,12 @@ func TestFetchUsesSTTWhenNoCaptions(t *testing.T) {
 	}
 	noFetchTemps(t, it.dir)
 
-	// An explicit --lang is sent to Scribe.
+	// An explicit --lang is sent to Gemini Transcribe.
 	if code, body := e.fetchCall(t, it, map[string]any{"video": false, "lang": "en"}); code != http.StatusOK {
 		t.Fatalf("fetch en: %d %s", code, body)
 	}
-	if sc.lang != "en" {
-		t.Fatalf("scribe lang %q", sc.lang)
+	if sc.lang != "en-US" {
+		t.Fatalf("transcription lang %q", sc.lang)
 	}
 }
 
@@ -538,16 +526,16 @@ func TestFetchPrefersSourceLanguage(t *testing.T) {
 func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.touch(t, "fail-subs")
-	sc := newFakeScribe(t)
+	sc := newFakeSTT(t, fetchWords)
 	e := fetchEnv(t, f, sc, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
 	if code != http.StatusOK || !strings.Contains(body, `"transcript":"stt"`) || !strings.Contains(body, "source/youtube-abc/audio.mp3") {
 		t.Fatalf("fallback: %d %s", code, body)
 	}
 	if keys := sc.sentKeys(); len(keys) != 1 {
-		t.Fatalf("scribe calls %v", keys)
+		t.Fatalf("transcription calls %v", keys)
 	}
 	noFetchTemps(t, it.dir)
 
@@ -572,7 +560,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	h := newFakeYtDlp(t, false)
 	h.touch(t, "fail-subs")
 	e3 := fetchEnv(t, h, nil, nil)
-	e3.putElevenKey(t)
+	e3.putGeminiKey(t)
 	it3 := e3.sourceTask(t)
 	code, body = e3.fetchCall(t, it3, map[string]any{"video": false})
 	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp failed: ERROR: [youtube] abc: Video unavailable") {
@@ -585,7 +573,7 @@ func TestFetchCaptionFailureFallsBackToSTT(t *testing.T) {
 	k.touch(t, "fail-subs")
 	k.setMeta(t, map[string]any{"duration": 1500.0})
 	e4 := fetchEnv(t, k, nil, nil)
-	e4.putElevenKey(t)
+	e4.putGeminiKey(t)
 	it4 := e4.sourceTask(t)
 	code, body = e4.fetchCall(t, it4, map[string]any{"video": false})
 	if code != http.StatusBadGateway || !strings.Contains(body, "yt-dlp failed: ERROR: [youtube] abc: Video unavailable") {
@@ -621,7 +609,7 @@ func TestFetchNoCaptionsNoKey(t *testing.T) {
 	it := e.sourceTask(t)
 
 	code, body := e.fetchCall(t, it, nil)
-	if code != http.StatusBadRequest || !strings.Contains(body, "this video has no subtitles and the ElevenLabs key is not set for transcription") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "this video has no subtitles and the Gemini key is not set for transcription") {
 		t.Fatalf("no key: %d %s", code, body)
 	}
 	dir := filepath.Join(it.dir, "source", "youtube-abc")
@@ -643,7 +631,7 @@ func TestFetchNoCaptionsNoKey(t *testing.T) {
 	g := newFakeYtDlp(t, false)
 	g.setMeta(t, map[string]any{"subtitles": map[string]any{}})
 	e2 := fetchEnv(t, g, nil, nil)
-	e2.putElevenKey(t)
+	e2.putGeminiKey(t)
 	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, map[string]any{"video": false})
 	if code != http.StatusBadRequest || !strings.Contains(body, "ffmpeg is needed to transcribe audio; install ffmpeg or set up Remotion") {
@@ -719,7 +707,7 @@ func TestFetchRejectsLongVideo(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.setMeta(t, map[string]any{"duration": 1500.0})
 	e := fetchEnv(t, f, nil, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, nil)
 	if code != http.StatusBadRequest || !strings.Contains(body, "the video is longer than 20 minutes; fetch only meta and subtitles") {
@@ -1169,21 +1157,21 @@ func mp3Bytes() []byte { return append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00")
 func TestSTTModelSetting(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.setMeta(t, map[string]any{"subtitles": map[string]any{}})
-	sc := newFakeScribe(t)
+	sc := newFakeSTT(t, fetchWords)
 	e := fetchEnv(t, f, sc, nil)
-	e.putElevenKey(t)
-	code, body := e.do(t, "PUT", "/api/settings", map[string]string{"stt.model": " scribe_v1 "})
+	e.putGeminiKey(t)
+	code, body := e.do(t, "PUT", "/api/settings", map[string]string{"stt.model": " my-transcribe "})
 	wantCode(t, "put setting", code, body, 204)
 	code, body = e.do(t, "GET", "/api/settings", nil)
-	if code != 200 || decode[map[string]string](t, body)["stt.model"] != "scribe_v1" {
+	if code != 200 || decode[map[string]string](t, body)["stt.model"] != "my-transcribe" {
 		t.Fatalf("settings: %d %s", code, body)
 	}
 	it := e.sourceTask(t)
 	if code, out := e.fetchCall(t, it, map[string]any{"video": false, "lang": "en"}); code != 200 {
 		t.Fatalf("fetch: %d %s", code, out)
 	}
-	if sc.model != "scribe_v1" || sc.lang != "en" {
-		t.Fatalf("scribe got model %q lang %q", sc.model, sc.lang)
+	if sc.model != "my-transcribe" || sc.lang != "en-US" {
+		t.Fatalf("transcription got model %q lang %q", sc.model, sc.lang)
 	}
 }
 
@@ -1192,16 +1180,13 @@ func TestSTTModelSetting(t *testing.T) {
 func TestFetchSTTErrorHidesKey(t *testing.T) {
 	f := newFakeYtDlp(t, true)
 	f.setMeta(t, map[string]any{"subtitles": map[string]any{}})
-	sc := &fakeScribe{Server: httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(422)
-		io.WriteString(w, `{"detail":{"message":"bad key `+r.Header.Get("xi-api-key")+`"}}`)
-	}))}
-	t.Cleanup(sc.Close)
+	sc := newFakeSTT(t, `{"error":{"message":"bad request `+geminiKey+`"}}`)
+	sc.status = 422
 	e := fetchEnv(t, f, sc, nil)
-	e.putElevenKey(t)
+	e.putGeminiKey(t)
 	it := e.sourceTask(t)
 	code, body := e.fetchCall(t, it, map[string]any{"video": false})
-	if code != http.StatusBadGateway || strings.Contains(body, elevenKey) || !strings.Contains(body, "transcription failed") {
+	if code != http.StatusBadGateway || strings.Contains(body, geminiKey) || !strings.Contains(body, "transcription failed") {
 		t.Fatalf("stt error: %d %s", code, body)
 	}
 	noFetchTemps(t, it.dir)

@@ -91,7 +91,7 @@ func checkSiblingText(inAbs string, sc tts.Script) error {
 }
 
 // runTTSGemini is `openace tts` with a Gemini voice: the script is read
-// aloud by Gemini into a WAV, and Scribe's word timings (laid onto the
+// aloud by Gemini into a WAV, and Gemini Transcribe's word timings (laid onto the
 // script's own words) go to the alignment file. Everything is checked
 // before a provider is called, so a refused call writes nothing.
 func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Production, in, out, inAbs string, ref tts.VoiceRef, align string) (any, error) {
@@ -113,16 +113,10 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 	if err != nil {
 		return nil, err
 	}
-	// Gemini speaks; Scribe (an ElevenLabs key) times the words.
-	gemKey, err := s.Credential(ctx, "gemini")
-	if errors.Is(err, ErrNoCredential) {
+	// Gemini speaks, and Gemini Transcribe times the words, with one key.
+	if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
 		return nil, badInput{err.Error()}
-	}
-	if err != nil {
-		return nil, err
-	}
-	scribeKey, err := s.elevenKey(ctx)
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
 	model, err := s.cfg.Store.GetSetting(ctx, "tts.gemini.model")
@@ -137,14 +131,19 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		return nil, err
 	}
 	if sttModel = strings.TrimSpace(sttModel); sttModel == "" {
-		sttModel = sttDefaultModel
+		sttModel = stt.DefaultModel
 	}
 	lang := contentLang(p)
 
-	// Gemini and Scribe each get the whole limit.
+	// Speaking and transcribing each get the whole limit.
 	gctx, gcancel := context.WithTimeout(ctx, ttsTimeout)
 	gc := tts.GeminiClient{BaseURL: s.cfg.GeminiBaseURL}
-	wav, err := gc.Speak(gctx, gemKey, model, ref.Voice, sc)
+	var wav []byte
+	err = s.WithAccount(gctx, "gemini", useTTS, func(key string) error {
+		var err error
+		wav, err = gc.Speak(gctx, key, model, ref.Voice, sc)
+		return err
+	})
 	gcancel()
 	if err != nil {
 		return nil, geminiError(gctx, err)
@@ -154,27 +153,27 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 		return nil, toolFailed{"Gemini returned invalid audio"}
 	}
 
-	var scribed, words []tts.Word
+	var heardWords, words []tts.Word
 	if align != "" {
-		// A task stopped meanwhile does not spend a Scribe call.
+		// A task stopped meanwhile does not spend a transcription.
 		if err := s.toolStillCurrent(ctx, t); err != nil {
 			return nil, err
 		}
 		sctx, scancel := context.WithTimeout(ctx, ttsTimeout)
-		heard, err := s.scribeWAV(sctx, scribeKey, sttModel, lang, wav)
+		heard, err := s.transcribeWAV(sctx, sttModel, lang, wav)
 		scancel()
 		if err != nil {
 			return nil, err
 		}
-		scribed = make([]tts.Word, len(heard))
+		heardWords = make([]tts.Word, len(heard))
 		for i, w := range heard {
-			scribed[i] = tts.Word{Text: w.Text, Start: w.Start, End: w.End}
+			heardWords[i] = tts.Word{Text: w.Text, Start: w.Start, End: w.End}
 		}
 		var script []string
 		for _, l := range sc.Spoken() {
 			script = append(script, strings.Fields(l)...)
 		}
-		words = tts.MatchWords(script, scribed, seconds)
+		words = tts.MatchWords(script, heardWords, seconds)
 	}
 
 	var alignJSON []byte
@@ -187,7 +186,7 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 			} `json:"characters"`
 		}
 		af := alignFile{Words: words}
-		af.Characters.Source, af.Characters.Words = "scribe", scribed
+		af.Characters.Source, af.Characters.Words = "gemini", heardWords
 		data, err := json.MarshalIndent(af, "", "  ")
 		if err != nil {
 			return nil, err
@@ -201,10 +200,18 @@ func (s *Server) runTTSGemini(ctx context.Context, t store.Task, p store.Product
 	return ttsResult{Out: outRel, Alignment: alignRel, Seconds: seconds}, nil
 }
 
-// scribeWAV has Scribe transcribe wav (through a temporary file outside the
-// production, removed afterwards) and returns the words heard. Words with a
-// time that is not a finite number count as a Scribe failure.
-func (s *Server) scribeWAV(ctx context.Context, key, model, lang string, wav []byte) ([]stt.Word, error) {
+// transcribeWAV has Gemini Transcribe time the words of wav (through a
+// temporary file outside the production, removed afterwards) and returns
+// the words heard, trying the Gemini accounts in order. A WAV too large to send is sent at a lower sample rate.
+// Words with a time that is not a finite number count as a failure.
+func (s *Server) transcribeWAV(ctx context.Context, model, lang string, wav []byte) ([]stt.Word, error) {
+	for len(wav) > stt.MaxInlineAudio {
+		smaller, err := tts.HalveWAVRate(wav)
+		if err != nil {
+			return nil, toolFailed{"Gemini returned invalid audio"}
+		}
+		wav = smaller
+	}
 	dir, err := os.MkdirTemp("", "openace-tts-*")
 	if err != nil {
 		return nil, err
@@ -214,7 +221,12 @@ func (s *Server) scribeWAV(ctx context.Context, key, model, lang string, wav []b
 	if err := os.WriteFile(file, wav, 0o600); err != nil {
 		return nil, err
 	}
-	res, err := s.sttClient().Transcribe(ctx, key, model, lang, file)
+	var res stt.Result
+	err = s.WithAccount(ctx, "gemini", useSTT, func(key string) error {
+		var err error
+		res, err = s.sttClient().Transcribe(ctx, key, model, lang, file)
+		return err
+	})
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, errToolTimeout
@@ -255,7 +267,7 @@ func geminiError(ctx context.Context, err error) error {
 }
 
 // contentLang is the language code for the alignment (STT) of a production's
-// narration. A persona production returns "" so Scribe detects the language;
+// narration. A persona production returns "" so the model detects the language;
 // any other production uses its language code, "id" when empty (productions
 // from before the default changed).
 func contentLang(p store.Production) string {

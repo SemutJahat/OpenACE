@@ -537,8 +537,7 @@ function ProfileStep({ onChange }: { onChange: () => Promise<void> }) {
 }
 
 const KEYS = [
-  { id: "gemini", label: "Gemini", hint: "Recommended: used by Gemini voices and the built-in image engine." },
-  { id: "elevenlabs", label: "ElevenLabs", hint: "Optional: ElevenLabs voices." },
+  { id: "gemini", label: "Gemini", hint: "Recommended: Gemini voices, word timings and the built-in image engine." },
   { id: "openai", label: "OpenAI", hint: "Optional: the OpenAI image engine." },
 ]
 

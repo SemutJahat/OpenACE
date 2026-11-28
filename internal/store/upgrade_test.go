@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"openace/internal/catalog"
 	"openace/internal/store"
@@ -100,7 +101,7 @@ func TestUpgradeFromPlan2Database(t *testing.T) {
 	}
 	defer raw.Close()
 	var v int
-	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 15 || v != len(store.Migrations) {
+	if err := raw.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 17 || v != len(store.Migrations) {
 		t.Fatalf("user_version %d, want %d (%v)", v, len(store.Migrations), err)
 	}
 }
@@ -138,5 +139,116 @@ func TestUpgradeAddsProductionKind(t *testing.T) {
 	p, err := st.GetProduction(context.Background(), "prod1")
 	if err != nil || p.Kind != "content" {
 		t.Fatalf("kind %q %v", p.Kind, err)
+	}
+}
+
+// Migration 15 drops ElevenLabs: its key and model setting are deleted and a
+// Scribe transcription model is cleared; other keys and settings stay.
+func TestUpgradeDropsElevenLabs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "openace.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 14 // just before migration 15
+	for i, m := range store.Migrations[:n] {
+		if _, err := db.Exec(m); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+	}
+	const at = "2026-10-01T10:00:00Z"
+	for _, q := range []string{
+		fmt.Sprintf(`PRAGMA user_version=%d`, n),
+		`INSERT INTO credentials (provider, value, updated_at) VALUES ('elevenlabs', x'01', '` + at + `'), ('gemini', x'02', '` + at + `'), ('youtube-token', x'03', '` + at + `')`,
+		`INSERT INTO settings (key, value) VALUES ('tts.model', 'eleven_v3'), ('stt.model', 'scribe_v2'), ('tts.voice', 'gemini:Kore')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	if _, _, err := st.GetCredential(ctx, "elevenlabs"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("elevenlabs key: %v", err)
+	}
+	// The gemini key is kept (migration 16 moves it into an account).
+	if keys, err := st.AccountKeys(ctx, "gemini"); err != nil || len(keys) != 1 || string(keys[0].Sealed) != "\x02" {
+		t.Fatalf("gemini key %+v %v", keys, err)
+	}
+	if v, _, err := st.GetCredential(ctx, "youtube-token"); err != nil || string(v) != "\x03" {
+		t.Fatalf("youtube-token %q %v", v, err)
+	}
+	for k, want := range map[string]string{"tts.model": "", "stt.model": "", "tts.voice": "gemini:Kore"} {
+		if v, err := st.GetSetting(ctx, k); err != nil || v != want {
+			t.Fatalf("%s = %q %v, want %q", k, v, err, want)
+		}
+	}
+	// A transcription model the owner chose that is not Scribe is kept.
+	if err := st.PutSetting(ctx, "stt.model", "my-transcribe"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	st, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if v, _ := st.GetSetting(ctx, "stt.model"); v != "my-transcribe" {
+		t.Fatalf("stt.model %q", v)
+	}
+}
+
+// Migration 16 moves the gemini and openai keys into accounts labelled
+// Default with the same sealed bytes; the YouTube rows stay.
+func TestUpgradeMovesKeysToAccounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "openace.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(store.Migrations) - 1
+	for i, m := range store.Migrations[:n] {
+		if _, err := db.Exec(m); err != nil {
+			t.Fatalf("migration %d: %v", i+1, err)
+		}
+	}
+	const at = "2026-10-01T10:00:00.000000000Z"
+	for _, q := range []string{
+		fmt.Sprintf(`PRAGMA user_version=%d`, n),
+		`INSERT INTO credentials (provider, value, updated_at) VALUES ('gemini', x'0102', '` + at + `'),
+		 ('openai', x'03', '` + at + `'), ('youtube-token', x'04', '` + at + `')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	for p, want := range map[string]string{"gemini": "\x01\x02", "openai": "\x03"} {
+		l, err := st.ListAccounts(ctx, p)
+		if err != nil || len(l) != 1 || l[0].Label != "Default" || l[0].Position != 0 || l[0].ID == "" ||
+			l[0].UpdatedAt.Format(time.RFC3339) != "2026-10-01T10:00:00Z" || !l[0].CreatedAt.Equal(l[0].UpdatedAt) {
+			t.Fatalf("%s accounts %+v %v", p, l, err)
+		}
+		keys, _ := st.AccountKeys(ctx, p)
+		if len(keys) != 1 || string(keys[0].Sealed) != want {
+			t.Fatalf("%s keys %+v", p, keys)
+		}
+		if _, _, err := st.GetCredential(ctx, p); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("%s still in credentials: %v", p, err)
+		}
+	}
+	if v, _, err := st.GetCredential(ctx, "youtube-token"); err != nil || string(v) != "\x04" {
+		t.Fatalf("youtube-token %q %v", v, err)
 	}
 }

@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	errTitleVideoKey    = "the ElevenLabs key is not set on the Agents page"
 	errTitleVideoGemKey = "the Gemini key is not set on the Agents page"
 	errTitleVideoVoice  = "choose a voice for this persona, or a default voice on the Agents page"
 	maxBriefFile        = 10 << 20
@@ -87,8 +86,8 @@ func (s *Server) startTitleVideo(ctx context.Context, in titleVideoInput) (store
 	} else if err != nil {
 		return internal(err)
 	}
-	if _, err := s.Credential(ctx, "elevenlabs"); errors.Is(err, ErrNoCredential) {
-		return fail(http.StatusBadRequest, errTitleVideoKey)
+	if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
+		return fail(http.StatusBadRequest, errTitleVideoGemKey)
 	} else if err != nil {
 		return internal(err)
 	}
@@ -265,14 +264,6 @@ func (s *Server) resolveTitleVideoVoice(ctx context.Context, persona store.Perso
 			return "", ie.Msg, nil
 		}
 		return "", "", err
-	}
-	// A Gemini voice speaks through Gemini (ElevenLabs only times the words).
-	if ref.Provider == tts.ProviderGemini {
-		if _, err := s.Credential(ctx, "gemini"); errors.Is(err, ErrNoCredential) {
-			return "", errTitleVideoGemKey, nil
-		} else if err != nil {
-			return "", "", err
-		}
 	}
 	return ref.String(), "", nil
 }
