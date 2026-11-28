@@ -27,7 +27,7 @@ func TestRefreshTokensRotation(t *testing.T) {
 		fmt.Fprint(w, body)
 	}))
 	defer srv.Close()
-	b, err := Start(context.Background(), Options{Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{}, tokenURL: srv.URL})
+	b, err := Start(context.Background(), Options{Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{}, tokenURL: srv.URL, manifestURL: offlineURL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestLoginErrorsHaveNoTokens(t *testing.T) {
 		fmt.Fprint(w, `{"error":"bad","error_description":"code secret-code refresh secret-refresh"}`)
 	}))
 	defer srv.Close()
-	b, err := Start(context.Background(), Options{Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{}, tokenURL: srv.URL})
+	b, err := Start(context.Background(), Options{Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{}, tokenURL: srv.URL, manifestURL: offlineURL})
 	if err != nil {
 		t.Fatal(err)
 	}

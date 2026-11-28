@@ -50,7 +50,7 @@ func newLoginFixture(t *testing.T) *loginFixture {
 	t.Cleanup(srv.Close)
 	b, err := Start(context.Background(), Options{
 		Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{},
-		cloudBase: srv.URL, tokenURL: srv.URL + "/token", userinfoURL: srv.URL + "/userinfo",
+		cloudBase: srv.URL, tokenURL: srv.URL + "/token", userinfoURL: srv.URL + "/userinfo", manifestURL: offlineURL,
 		callbackAddr: "127.0.0.1:0",
 		openBrowser: func(u string) error {
 			f.mu.Lock()

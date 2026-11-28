@@ -32,7 +32,7 @@ func (fakeSealer) Open(b []byte) ([]byte, error) {
 
 func startTest(t *testing.T) *Bridge {
 	t.Helper()
-	b, err := Start(context.Background(), Options{Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{}})
+	b, err := Start(context.Background(), Options{Home: filepath.Join(t.TempDir(), "ab"), Sealer: fakeSealer{}, manifestURL: offlineURL})
 	if err != nil {
 		t.Fatal(err)
 	}

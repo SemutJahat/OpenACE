@@ -42,6 +42,10 @@ type Options struct {
 	callbackAddr string             // sign-in listen address; the redirect URI stays on 51121
 	openBrowser  func(string) error // opens the authorize URL; nil means the system browser
 	loginTimeout time.Duration      // sign-in limit; zero means 5 minutes
+
+	now          func() time.Time // clock for cooldowns, quota windows and token expiry
+	refreshEvery time.Duration    // model and quota refresh; zero means 30 minutes
+	versionEvery time.Duration    // User-Agent version refresh; zero means 24 hours
 }
 
 // Account statuses.
@@ -80,16 +84,26 @@ var ErrUnknownAccount = errors.New("unknown account")
 type Bridge struct {
 	opts      Options
 	key       string
+	ctx       context.Context // background work; cancelled by Close
 	cancel    context.CancelFunc
 	closeOnce sync.Once
 	storeMu   sync.Mutex
 	cloud     *cloudClient
 	loginMu   sync.Mutex
 	login     *loginState
+
+	mu    sync.Mutex // guards the pool below
+	accts map[string]*acct
+	gens  map[string]uint64 // per account id, bumped on every replace or delete
+	order []string
+
+	loopDone     chan struct{}  // closed when the background loop has stopped
+	firstRefresh chan struct{}  // closed after the refresh at start
+	rereads      sync.WaitGroup // bare-limit quota re-reads in flight
 }
 
-// Start creates Home and its accounts folder and returns a bridge with a
-// fresh random key. Background workers (later tasks) run until Close.
+// Start creates Home and its accounts folder, loads the accounts and returns
+// a bridge with a fresh random key. The background refresh runs until Close.
 func Start(ctx context.Context, o Options) (*Bridge, error) {
 	if strings.TrimSpace(o.Home) == "" {
 		return nil, errors.New("agbridge: empty home")
@@ -110,15 +124,30 @@ func Start(ctx context.Context, o Options) (*Bridge, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return nil, errors.New("agbridge: key")
 	}
-	_, cancel := context.WithCancel(ctx)
-	return &Bridge{opts: o, key: hex.EncodeToString(raw), cancel: cancel, cloud: newCloudClient(o)}, nil
+	b := &Bridge{
+		opts: o, key: hex.EncodeToString(raw), cloud: newCloudClient(o),
+		accts: map[string]*acct{}, gens: map[string]uint64{}, order: append([]string(nil), o.Order...),
+		loopDone: make(chan struct{}), firstRefresh: make(chan struct{}),
+	}
+	if err := b.loadPool(); err != nil {
+		return nil, err
+	}
+	b.ctx, b.cancel = context.WithCancel(ctx)
+	go b.loop()
+	return b, nil
 }
 
 // Key is the bearer key for Handler. It is never logged.
 func (b *Bridge) Key() string { return b.key }
 
-// Close stops background work. It is safe to call twice.
-func (b *Bridge) Close() { b.closeOnce.Do(b.cancel) }
+// Close stops background work and waits for the background loop to end. It
+// is safe to call twice.
+func (b *Bridge) Close() {
+	b.closeOnce.Do(func() {
+		b.cancel()
+		<-b.loopDone
+	})
+}
 
 // Handler serves /bridge/v1/... after checking the bridge key.
 func (b *Bridge) Handler() http.Handler {

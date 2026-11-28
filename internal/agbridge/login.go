@@ -330,12 +330,3 @@ func (b *Bridge) WaitLogin(ctx context.Context, loginID string) (Account, error)
 	}
 	return b.addSignedIn(ctx, f, tok)
 }
-
-// addSignedIn stores a freshly signed-in account. A later task extends it.
-func (b *Bridge) addSignedIn(_ context.Context, f accountFile, _ tokens) (Account, error) {
-	id, err := b.saveAccount(f)
-	if err != nil {
-		return Account{}, err
-	}
-	return Account{ID: id, Email: f.Email, Status: StatusReady}, nil
-}
