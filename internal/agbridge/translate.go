@@ -177,17 +177,20 @@ func (t *translator) item(raw json.RawMessage) {
 	case "reasoning":
 		t.closeModel()
 		t.flushOutputs()
+		// Only a bridge blob counts: unsigned thoughts are dropped on every
+		// route, so a reasoning item without one leaves nothing to replay.
+		t.thought = nil
+		sig, calls, ok := decodeSignatures(it.EncryptedContent)
+		if !ok {
+			return
+		}
 		var texts []string
 		for _, s := range it.Summary {
 			if s.Text != "" {
 				texts = append(texts, s.Text)
 			}
 		}
-		th := &pendingThought{text: strings.Join(texts, "\n")}
-		if sig, calls, ok := decodeSignatures(it.EncryptedContent); ok {
-			th.sig, th.calls = sig, calls
-		}
-		t.thought = th
+		t.thought = &pendingThought{text: strings.Join(texts, "\n"), sig: sig, calls: calls}
 	}
 }
 
@@ -241,11 +244,9 @@ func (t *translator) openModel() {
 		return
 	}
 	t.callSigs = th.calls
-	switch {
-	case th.sig != "":
+	// A blob may carry call signatures only; a thought part needs its own.
+	if th.sig != "" {
 		t.model.Parts = append(t.model.Parts, map[string]any{"text": th.text, "thought": true, "thoughtSignature": th.sig})
-	case th.text != "" && !t.claude: // Claude routes reject unsigned thinking
-		t.model.Parts = append(t.model.Parts, map[string]any{"text": th.text, "thought": true})
 	}
 }
 

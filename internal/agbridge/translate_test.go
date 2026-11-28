@@ -231,7 +231,6 @@ func TestTranslateSignatures(t *testing.T) {
 	]}`
 	g, _ = mustTranslate(t, reqOf(t, unsigned), "gemini-4-neon")
 	sameJSON(t, "gemini unsigned turn", g.Contents[1], `{"role":"model","parts":[
-		{"text":"plan","thought":true},
 		{"functionCall":{"name":"f","args":{},"id":"c1"},"thoughtSignature":"skip_thought_signature_validator"},
 		{"functionCall":{"name":"f","args":{},"id":"c2"}}]}`)
 	sameJSON(t, "gemini second turn", g.Contents[3], `{"role":"model","parts":[
@@ -252,11 +251,11 @@ func TestTranslateSignatures(t *testing.T) {
 		t.Errorf("claude dropped a signed thought: %v", g.Contents[1].Parts[0])
 	}
 
-	// Older Gemini gets no bypass.
+	// Older Gemini gets no bypass and no unsigned thought either.
 	g, _ = mustTranslate(t, reqOf(t, unsigned), "gemini-2.5-pro")
-	if _, ok := g.Contents[1].Parts[1]["thoughtSignature"]; ok {
-		t.Errorf("gemini-2.5 got a skip signature")
-	}
+	sameJSON(t, "gemini-2.5 unsigned turn", g.Contents[1], `{"role":"model","parts":[
+		{"functionCall":{"name":"f","args":{},"id":"c1"}},
+		{"functionCall":{"name":"f","args":{},"id":"c2"}}]}`)
 }
 
 func TestTranslateOddHistory(t *testing.T) {
