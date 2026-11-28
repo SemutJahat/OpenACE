@@ -26,9 +26,10 @@ type Sealer interface {
 // Options configures Start. The unexported fields are test hooks; zero
 // values mean production.
 type Options struct {
-	Home   string   // bridge folder, created with mode 0700
-	Sealer Sealer   // seals account files; required
-	Order  []string // account ids in the user's preferred order
+	Home     string   // bridge folder, created with mode 0700
+	Sealer   Sealer   // seals account files; required
+	Order    []string // account ids in the user's preferred order
+	Disabled []string // account ids the owner turned off
 
 	cloudBase    string        // Cloud Code production host
 	cloudSandbox string        // Cloud Code sandbox host (empty with a custom cloudBase disables failover)
@@ -60,6 +61,7 @@ const (
 	StatusResting     = "resting"
 	StatusNeedsSignIn = "needs_sign_in"
 	StatusBlocked     = "blocked"
+	StatusDisabled    = "disabled"
 )
 
 // Quota is one quota bucket of an account.
@@ -75,6 +77,15 @@ type Account struct {
 	Models                    []string
 	Quota                     []Quota
 	LastUsed                  *time.Time
+	LastRefreshed             *time.Time // last successful models or quota read
+	Cooldowns                 []Cooldown
+}
+
+// Cooldown is one model an account rests from until a time. Model is the id
+// as requested, or "" for the whole account.
+type Cooldown struct {
+	Model string
+	Until time.Time
 }
 
 // Model is one model the bridge offers.
@@ -99,10 +110,11 @@ type Bridge struct {
 	loginMu   sync.Mutex
 	login     *loginState
 
-	mu    sync.Mutex // guards the pool below
-	accts map[string]*acct
-	gens  map[string]uint64 // per account id, bumped on every replace or delete
-	order []string
+	mu       sync.Mutex // guards the pool below
+	accts    map[string]*acct
+	gens     map[string]uint64 // per account id, bumped on every replace or delete
+	order    []string
+	disabled map[string]bool // account ids turned off; by id so Sign in again keeps it
 
 	loopDone     chan struct{}  // closed when the background loop has stopped
 	firstRefresh chan struct{}  // closed after the refresh at start
@@ -137,7 +149,11 @@ func Start(ctx context.Context, o Options) (*Bridge, error) {
 	b := &Bridge{
 		opts: o, key: hex.EncodeToString(raw), cloud: newCloudClient(o),
 		accts: map[string]*acct{}, gens: map[string]uint64{}, order: append([]string(nil), o.Order...),
+		disabled: map[string]bool{},
 		loopDone: make(chan struct{}), firstRefresh: make(chan struct{}), retryWake: make(chan struct{}, 1),
+	}
+	for _, id := range o.Disabled {
+		b.disabled[id] = true
 	}
 	if err := b.loadPool(); err != nil {
 		return nil, err
