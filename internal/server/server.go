@@ -266,6 +266,12 @@ func New(cfg Config) *Server {
 		if e.OnNotice == nil {
 			e.OnNotice = s.onNotice
 		}
+		if e.QuotaWait == nil {
+			e.QuotaWait = s.quotaWait
+		}
+		if e.QuotaNote == nil {
+			e.QuotaNote = s.quotaNote
+		}
 	}
 	// Before anything can push to it: OnNotice may run from the first call.
 	s.changes = newChangeQueue()

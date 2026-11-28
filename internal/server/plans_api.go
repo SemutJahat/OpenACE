@@ -80,7 +80,7 @@ func planStatus(itemCount int, prod *store.Production, tasks []store.Task) (stat
 	active := false
 	for _, t := range tasks {
 		switch t.Status {
-		case pipeline.StatusBacklog, pipeline.StatusQueued, pipeline.StatusRunning, pipeline.StatusNeedsYou:
+		case pipeline.StatusBacklog, pipeline.StatusQueued, pipeline.StatusRunning, pipeline.StatusNeedsYou, pipeline.StatusWaitingQuota:
 			active = true
 		}
 	}
@@ -433,7 +433,7 @@ func (s *Server) prodView(ctx context.Context) (*prodView, error) {
 	for _, p := range ps {
 		v.status[p.ID] = p.Status
 	}
-	ts, err := s.cfg.Store.ListTasksByStatus(ctx, pipeline.StatusFailed, pipeline.StatusRunning, pipeline.StatusNeedsYou)
+	ts, err := s.cfg.Store.ListTasksByStatus(ctx, pipeline.StatusFailed, pipeline.StatusRunning, pipeline.StatusNeedsYou, pipeline.StatusWaitingQuota)
 	if err != nil {
 		return nil, err
 	}

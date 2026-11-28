@@ -6,7 +6,7 @@ import "openace/internal/store"
 // sessionState is the live state of the task's session ("" when unknown).
 func Column(t store.Task, sessionState string) string {
 	switch t.Status {
-	case StatusQueued:
+	case StatusQueued, StatusWaitingQuota:
 		return "antre"
 	case StatusRunning:
 		switch {

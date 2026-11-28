@@ -49,6 +49,10 @@ type fakeBridge struct {
 
 	hits    int
 	gotAuth string
+
+	waitAt    time.Time // what WaitUntil returns while waitOK
+	waitOK    bool
+	waitAsked []string // models WaitUntil was asked about
 }
 
 func (f *fakeBridge) Handler() http.Handler {
@@ -75,7 +79,29 @@ func (f *fakeBridge) Models() []gembridge.Model {
 	return append([]gembridge.Model(nil), f.models...)
 }
 
-func (f *fakeBridge) WaitUntil(string) (time.Time, bool) { return time.Time{}, false }
+func (f *fakeBridge) WaitUntil(model string) (time.Time, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waitAsked = append(f.waitAsked, model)
+	if !f.waitOK {
+		return time.Time{}, false
+	}
+	return f.waitAt, true
+}
+
+// setWait makes WaitUntil answer at, ok.
+func (f *fakeBridge) setWait(at time.Time, ok bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waitAt, f.waitOK = at, ok
+}
+
+// setAccounts replaces the accounts.
+func (f *fakeBridge) setAccounts(a ...gembridge.Account) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.accounts = a
+}
 
 func (f *fakeBridge) Login(ctx context.Context) (string, error) {
 	if f.loginWait {
@@ -798,5 +824,111 @@ func TestLaunchForBridgeOverride(t *testing.T) {
 	}
 	if !slices.Equal(l.Argv, []string{"fake-agent"}) || !slices.Contains(l.Env, "A=1") || !slices.Contains(l.Env, "OPENACE_BRIDGE_KEY=test-bridge-key") {
 		t.Fatalf("got %+v", l)
+	}
+}
+
+// bridgeProdEnv is a server with a fake bridge on a known address, task
+// sessions running "sleep 30", and a gemini-bridge profile on gemini-3-pro.
+func bridgeProdEnv(t *testing.T, f *fakeBridge) (*testEnv, string) {
+	t.Helper()
+	needsSh(t)
+	e := newEnvWith(t, func(c *Config) {
+		c.Bridge = f
+		c.LaunchOverride = func(store.AgentProfile, string) agent.Launch {
+			return agent.Launch{Argv: []string{"/bin/sh", "-c", "sleep 30"}}
+		}
+	})
+	e.srv.SetAddr("127.0.0.1:7878")
+	prof, err := e.st.CreateProfile(context.Background(), store.AgentProfile{Name: "gb", AgentID: "gemini-bridge", Model: "gemini-3-pro"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, prof.ID
+}
+
+func TestBridgeTaskNoAccountsNeedsYou(t *testing.T) {
+	f := &fakeBridge{models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	e, gb := bridgeProdEnv(t, f)
+	p := e.createProduction(t, gb, e.profile(t, "codex"))
+	var res string
+	for _, tk := range p.Tasks {
+		if tk["stageId"] == "research" {
+			res = tk["id"].(string)
+		}
+	}
+	got := e.waitStatus(t, res, "needs_you")
+	if got["note"] != "couldn't start the session: Add a Google account on the Agents page first." {
+		t.Fatalf("%v", got)
+	}
+	if _, ok := got["waitUntil"]; ok {
+		t.Fatalf("waitUntil set: %v", got)
+	}
+}
+
+func TestBridgeTaskWaitsForQuota(t *testing.T) {
+	at := time.Date(2026, 11, 28, 10, 52, 0, 0, time.UTC)
+	f := &fakeBridge{accounts: []gembridge.Account{alice()}, models: []gembridge.Model{{ID: "gemini-3-pro"}}}
+	f.setWait(at, true)
+	e, gb := bridgeProdEnv(t, f)
+	p := e.createProduction(t, gb, e.profile(t, "codex"))
+	var res string
+	for _, tk := range p.Tasks {
+		if tk["stageId"] == "research" {
+			res = tk["id"].(string)
+		}
+	}
+	got := e.waitStatus(t, res, "waiting_quota")
+	if got["waitUntil"] != at.Format(time.RFC3339) || got["sessionId"] != "" || got["column"] != "antre" {
+		t.Fatalf("%v", got)
+	}
+	f.mu.Lock()
+	asked := slices.Clone(f.waitAsked)
+	f.mu.Unlock()
+	if !slices.Contains(asked, "gemini-3-pro") {
+		t.Fatalf("asked %q", asked)
+	}
+	// A codex profile never asks the bridge.
+	if _, ok := e.srv.quotaWait(store.Task{ProfileID: e.profile(t, "codex")}); ok {
+		t.Fatal("codex profile waits")
+	}
+}
+
+func TestBridgeQuotaNote(t *testing.T) {
+	f := &fakeBridge{}
+	e, gb := bridgeProdEnv(t, f)
+	task := store.Task{ProfileID: gb}
+	if n := e.srv.quotaNote(task); n != "" {
+		t.Fatalf("no accounts: %q", n)
+	}
+	f.setAccounts(gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn},
+		gembridge.Account{ID: "b", Status: gembridge.StatusBlocked, Reason: "restricted by Google"})
+	if n := e.srv.quotaNote(task); n != "Needs sign-in" {
+		t.Fatalf("%q", n)
+	}
+	f.setAccounts(gembridge.Account{ID: "b", Status: gembridge.StatusBlocked, Reason: "restricted by Google"},
+		gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn, Reason: "Google rejected the saved sign-in"})
+	if n := e.srv.quotaNote(task); n != "restricted by Google" {
+		t.Fatalf("%q", n)
+	}
+	f.setAccounts(gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn}, alice())
+	if n := e.srv.quotaNote(task); n != "" {
+		t.Fatalf("one ready account: %q", n)
+	}
+	f.setAccounts(gembridge.Account{ID: "a", Status: gembridge.StatusNeedsSignIn})
+	if n := e.srv.quotaNote(store.Task{ProfileID: e.profile(t, "codex")}); n != "" {
+		t.Fatalf("codex profile: %q", n)
+	}
+}
+
+func TestTaskJSONWaitUntil(t *testing.T) {
+	e := newEnv(t)
+	w := time.Date(2026, 11, 28, 10, 52, 0, 0, time.UTC)
+	b, err := json.Marshal(e.srv.taskJSON(store.Task{ID: "t", Status: "waiting_quota", WaitUntil: &w}))
+	if err != nil || !strings.Contains(string(b), `"waitUntil":"2026-11-28T10:52:00Z"`) {
+		t.Fatalf("%v %s", err, b)
+	}
+	b, _ = json.Marshal(e.srv.taskJSON(store.Task{ID: "t", Status: "queued"}))
+	if strings.Contains(string(b), "waitUntil") {
+		t.Fatalf("%s", b)
 	}
 }

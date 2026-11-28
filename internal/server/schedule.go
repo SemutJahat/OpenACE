@@ -75,7 +75,8 @@ func (s *Server) scheduleBanner() string {
 }
 
 // planJobActive reports whether the plan's planner job still has a task
-// that is backlog, queued, running or waiting on the owner (the rule of
+// that is backlog, queued, running, waiting on the owner or waiting for
+// Google quota (the rule of
 // planStatus), i.e. the plan is being rebuilt.
 func (s *Server) planJobActive(ctx context.Context, p store.ContentPlan) (bool, error) {
 	if p.ProductionID == "" {
@@ -87,7 +88,7 @@ func (s *Server) planJobActive(ctx context.Context, p store.ContentPlan) (bool, 
 	}
 	for _, t := range tasks {
 		switch t.Status {
-		case pipeline.StatusBacklog, pipeline.StatusQueued, pipeline.StatusRunning, pipeline.StatusNeedsYou:
+		case pipeline.StatusBacklog, pipeline.StatusQueued, pipeline.StatusRunning, pipeline.StatusNeedsYou, pipeline.StatusWaitingQuota:
 			return true, nil
 		}
 	}

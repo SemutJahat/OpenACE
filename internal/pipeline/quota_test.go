@@ -1,0 +1,361 @@
+package pipeline
+
+import (
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"openace/internal/store"
+)
+
+// quotaRig is a rig whose QuotaWait says profiles in wait are waiting for
+// Google quota until until.
+type quotaRig struct {
+	*rig
+	mu    sync.Mutex
+	until time.Time
+	wait  map[string]bool // profile ID -> every Google account is resting
+	note  string          // what QuotaNote returns
+}
+
+func newQuotaRig(t *testing.T, maxParallel int) *quotaRig {
+	t.Helper()
+	r := newRig(t, maxParallel)
+	q := &quotaRig{rig: r, until: r.clk.Now().Add(time.Hour), wait: map[string]bool{}}
+	r.e.QuotaWait = q.quotaWait
+	r.e.QuotaNote = func(store.Task) string {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		return q.note
+	}
+	return q
+}
+
+func (q *quotaRig) quotaWait(t store.Task) (time.Time, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.wait[t.ProfileID] {
+		return q.until, true
+	}
+	return time.Time{}, false
+}
+
+func (q *quotaRig) setWait(profile string, on bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.wait[profile] = on
+}
+
+// prod makes a tim-uji production whose researcher runs profile research.
+func (q *quotaRig) prod(t *testing.T, research string) store.Production {
+	t.Helper()
+	p, _, err := q.e.NewProduction(ctx, NewProduction{Title: "Judul", Brief: "Isi brief", TeamID: "tim-uji",
+		Language: "id", Platforms: []string{"tiktok"}, Roles: map[string]string{"researcher": research, "scriptwriter": "p2"}, Root: q.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (q *quotaRig) startCount() int {
+	q.fake.mu.Lock()
+	defer q.fake.mu.Unlock()
+	return len(q.fake.starts)
+}
+
+func (q *quotaRig) lastPrompt() string {
+	q.fake.mu.Lock()
+	defer q.fake.mu.Unlock()
+	return q.fake.starts[len(q.fake.starts)-1].prompt
+}
+
+func eventTexts(t *testing.T, st *store.Store, taskID string) []string {
+	t.Helper()
+	evs, err := st.ListTaskEvents(ctx, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range evs {
+		out = append(out, e.Text)
+	}
+	return out
+}
+
+func wantWaiting(t *testing.T, tk store.Task, until time.Time) {
+	t.Helper()
+	wantStatus(t, tk, "waiting_quota")
+	if tk.WaitUntil == nil || !tk.WaitUntil.Equal(until) || tk.Note != "waiting for Google quota" {
+		t.Fatalf("%+v", tk)
+	}
+}
+
+func TestQuotaWaitBeforeStart(t *testing.T) {
+	q := newQuotaRig(t, 1)
+	q.setWait("gb", true)
+	pa := q.prod(t, "gb")
+	a := q.task(t, pa.ID, "research")
+	wantWaiting(t, a, q.until)
+	if a.SessionID != "" || q.startCount() != 0 {
+		t.Fatalf("no session may start: %+v, %d starts", a, q.startCount())
+	}
+	want := "Waiting for Google quota until " + q.until.Format(time.RFC3339)
+	// events at the same instant may list in any order
+	if evs := eventTexts(t, q.st, a.ID); !slices.Contains(evs, want) {
+		t.Fatalf("events %q", evs)
+	}
+	// A waiting task holds no slot: with one slot, the next task still starts.
+	pb := q.prod(t, "p1")
+	wantStatus(t, q.task(t, pb.ID, "research"), "running")
+	wantWaiting(t, q.task(t, pa.ID, "research"), q.until)
+}
+
+func TestQuotaWaitAfterTurn(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	p := q.prod(t, "gb")
+	res := q.task(t, p.ID, "research")
+	wantStatus(t, res, "running")
+	q.setWait("gb", true)
+	q.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := q.task(t, p.ID, "research")
+	wantWaiting(t, got, q.until)
+	if !q.fake.stoppedNow(res.SessionID) || got.SessionID != res.SessionID {
+		t.Fatalf("session must be stopped at once and kept for its log: %+v", got)
+	}
+	// its exit changes nothing
+	q.e.SessionChanged(ctx, res.SessionID, "exited", nil)
+	wantWaiting(t, q.task(t, p.ID, "research"), q.until)
+}
+
+func TestQuotaWaitResumesNeverStarted(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	q.setWait("gb", true)
+	p := q.prod(t, "gb")
+	q.setWait("gb", false)
+	q.clk.advance(time.Hour + time.Minute)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := q.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.Attempt != 1 || got.WaitUntil != nil || got.RetryNote != "" || got.Note != "" || got.SessionID != "s1" {
+		t.Fatalf("%+v", got)
+	}
+	// events at the same instant may list in any order
+	evs := eventTexts(t, q.st, got.ID)
+	queued := 0
+	for _, ev := range evs {
+		if ev == "Queued" {
+			queued++
+		}
+	}
+	if queued != 2 || !slices.Contains(evs, "In progress") {
+		t.Fatalf("events %q", evs)
+	}
+}
+
+func TestQuotaWaitResumesWithNote(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	p := q.prod(t, "gb")
+	res := q.task(t, p.ID, "research")
+	q.setWait("gb", true)
+	q.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	q.e.Tick(ctx)
+	wantWaiting(t, q.task(t, p.ID, "research"), q.until)
+
+	// At the time the bridge still says resting, now until a later reset:
+	// the retried task waits again, this time without a session.
+	first := q.until
+	q.mu.Lock()
+	q.until = first.Add(2 * time.Hour)
+	q.mu.Unlock()
+	q.clk.advance(time.Hour + time.Minute)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := q.task(t, p.ID, "research")
+	wantWaiting(t, got, first.Add(2*time.Hour))
+	if got.Attempt != 2 || got.RetryNote != resumeNoteQuota || got.SessionID != "" || got.ProfileID != "gb" {
+		t.Fatalf("%+v", got)
+	}
+
+	q.setWait("gb", false)
+	q.clk.advance(2*time.Hour + time.Minute)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got = q.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.Attempt != 2 || got.RetryNote != resumeNoteQuota || got.WaitUntil != nil || got.ProfileID != "gb" || got.SessionID != "s2" {
+		t.Fatalf("%+v", got)
+	}
+	if resumeNoteQuota != "Your previous turn was cut off because every Google account ran out of quota. Continue from the files already written in this production folder; do not start over." {
+		t.Fatalf("resume note %q", resumeNoteQuota)
+	}
+	if !strings.Contains(q.lastPrompt(), resumeNoteQuota) {
+		t.Fatalf("prompt lacks the resume note:\n%s", q.lastPrompt())
+	}
+}
+
+func TestQuotaWaitNotBeforeTime(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	q.setWait("gb", true)
+	p := q.prod(t, "gb")
+	q.setWait("gb", false)
+	q.clk.advance(time.Hour + 59*time.Second)
+	q.e.Tick(ctx)
+	wantWaiting(t, q.task(t, p.ID, "research"), q.until)
+	q.clk.advance(time.Second)
+	q.e.Tick(ctx)
+	wantStatus(t, q.task(t, p.ID, "research"), "running")
+}
+
+func TestQuotaWaitSurvivesRecover(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	pb := q.prod(t, "gb") // runs on s1
+	b := q.task(t, pb.ID, "research")
+	q.setWait("gb", true)
+	pa := q.prod(t, "gb") // never starts
+	q.e.SessionChanged(ctx, b.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	q.e.Tick(ctx)
+	wantWaiting(t, q.task(t, pa.ID, "research"), q.until)
+	wantWaiting(t, q.task(t, pb.ID, "research"), q.until)
+
+	// the server restarts; the quota came back meanwhile
+	f2 := newFake("x")
+	e2 := &Engine{Store: q.st, Library: q.e.Library, Starter: f2, Now: q.clk.Now, QuotaWait: func(store.Task) (time.Time, bool) {
+		return time.Time{}, false
+	}}
+	if err := e2.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantWaiting(t, q.task(t, pa.ID, "research"), q.until)
+	wantWaiting(t, q.task(t, pb.ID, "research"), q.until)
+	q.clk.advance(time.Hour + time.Minute)
+	if err := e2.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a := q.task(t, pa.ID, "research")
+	wantStatus(t, a, "running")
+	if a.Attempt != 1 || !strings.HasPrefix(a.SessionID, "x") {
+		t.Fatalf("%+v", a)
+	}
+	b = q.task(t, pb.ID, "research")
+	wantStatus(t, b, "running")
+	if b.Attempt != 2 || b.RetryNote != resumeNoteQuota || !strings.HasPrefix(b.SessionID, "x") {
+		t.Fatalf("%+v", b)
+	}
+}
+
+func TestRetryAndStopFromWaiting(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	q.setWait("gb", true)
+
+	// Retry on another profile: it is not a bridge one, so it starts.
+	pa := q.prod(t, "gb")
+	a := q.task(t, pa.ID, "research")
+	if err := q.e.RetryWithNote(ctx, a.ID, "p1", "lagi"); err != nil {
+		t.Fatal(err)
+	}
+	a = q.task(t, pa.ID, "research")
+	wantStatus(t, a, "running")
+	if a.Attempt != 2 || a.ProfileID != "p1" || a.WaitUntil != nil || a.RetryNote != "lagi" {
+		t.Fatalf("%+v", a)
+	}
+
+	pb := q.prod(t, "gb")
+	b := q.task(t, pb.ID, "research")
+	if err := q.e.Stop(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	b = q.task(t, pb.ID, "research")
+	wantStatus(t, b, "failed")
+	if b.WaitUntil != nil || b.Note != "stopped by the owner" {
+		t.Fatalf("%+v", b)
+	}
+
+	pc := q.prod(t, "gb")
+	c := q.task(t, pc.ID, "research")
+	if err := q.e.Cancel(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	c = q.task(t, pc.ID, "research")
+	wantStatus(t, c, "failed")
+	if c.WaitUntil != nil {
+		t.Fatalf("%+v", c)
+	}
+	// stopped tasks never resume
+	q.setWait("gb", false)
+	q.clk.advance(2 * time.Hour)
+	q.e.Tick(ctx)
+	wantStatus(t, q.task(t, pb.ID, "research"), "failed")
+	wantStatus(t, q.task(t, pc.ID, "research"), "failed")
+}
+
+func TestColumnWaitingQuota(t *testing.T) {
+	if got := Column(store.Task{Status: StatusWaitingQuota, RoleID: "researcher"}, ""); got != "antre" {
+		t.Fatalf("column %q", got)
+	}
+	if StatusWaitingQuota != "waiting_quota" || statusText(StatusWaitingQuota, "") != "Waiting for quota" {
+		t.Fatalf("%q %q", StatusWaitingQuota, statusText(StatusWaitingQuota, ""))
+	}
+}
+
+func TestQuotaNoteOnNeedsYou(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	q.note = "Needs sign-in"
+	p := q.prod(t, "gb")
+	res := q.task(t, p.ID, "research")
+	q.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	q.e.Tick(ctx)
+	got := q.task(t, p.ID, "research")
+	wantStatus(t, got, "needs_you")
+	if got.Note != "turn ended without a report; Google accounts: Needs sign-in" || got.WaitUntil != nil {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestQuotaWaitStalledSession(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	pa := q.prod(t, "gb")
+	pb := q.prod(t, "p1") // not a bridge profile: QuotaWait is false
+	a := q.task(t, pa.ID, "research")
+	b := q.task(t, pb.ID, "research")
+	wantStatus(t, a, "running")
+	q.e.SessionChanged(ctx, a.SessionID, "working", nil)
+	q.e.SessionChanged(ctx, b.SessionID, "working", nil)
+
+	// output a minute in, then the bridge says every account is resting
+	q.clk.advance(time.Minute)
+	q.fake.output(a.SessionID, q.clk.Now())
+	q.setWait("gb", true)
+	q.clk.advance(time.Minute + 59*time.Second)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, q.task(t, pa.ID, "research"), "running")
+	q.clk.advance(time.Second)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := q.task(t, pa.ID, "research")
+	wantWaiting(t, got, q.until)
+	if !q.fake.stoppedNow(a.SessionID) {
+		t.Fatal("stalled session must be stopped")
+	}
+	// silent for 3 minutes, but QuotaWait is false: untouched by this rule
+	gotB := q.task(t, pb.ID, "research")
+	wantStatus(t, gotB, "running")
+	if q.fake.stopped(b.SessionID) {
+		t.Fatal("non-bridge session stopped")
+	}
+}

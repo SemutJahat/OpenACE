@@ -30,6 +30,7 @@ type fakeStarter struct {
 	injects [][2]string
 	state   map[string]string
 	alive   map[string]bool
+	out     map[string]time.Time // session ID -> its last output
 }
 
 type startCall struct {
@@ -78,6 +79,22 @@ func (f *fakeStarter) SessionState(sid string) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.state[sid], f.alive[sid]
+}
+
+func (f *fakeStarter) LastOutput(sid string) (time.Time, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.out[sid], f.alive[sid]
+}
+
+// output records that session sid printed something at at.
+func (f *fakeStarter) output(sid string, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.out == nil {
+		f.out = map[string]time.Time{}
+	}
+	f.out[sid] = at
 }
 
 func (f *fakeStarter) kill(sid string) {

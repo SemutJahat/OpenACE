@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"openace/internal/gembridge"
 	"openace/internal/home"
 	"openace/internal/pipeline"
 	"openace/internal/session"
@@ -131,6 +132,73 @@ func writeWithin(write func([]byte) error, p []byte, d time.Duration) error {
 // SessionState returns the session's state and whether it still runs.
 func (st starter) SessionState(id string) (string, bool) {
 	return st.s.sessionState(id)
+}
+
+// LastOutput returns when the session last printed anything and whether it
+// still runs.
+func (st starter) LastOutput(id string) (time.Time, bool) {
+	if id == "" {
+		return time.Time{}, false
+	}
+	sess, ok := st.s.cfg.Sessions.Get(id)
+	if !ok || sess.State() == session.StateExited {
+		return time.Time{}, false
+	}
+	return sess.LastOutput(), true
+}
+
+// quotaWait is the pipeline's QuotaWait: a task on a Gemini (bridge)
+// profile waits while every Google account that supports the profile's
+// model is resting, until the earliest reset.
+func (s *Server) quotaWait(t store.Task) (time.Time, bool) {
+	b, prof, ok := s.bridgeProfile(t)
+	if !ok {
+		return time.Time{}, false
+	}
+	return b.WaitUntil(prof.Model)
+}
+
+// quotaNote is the pipeline's QuotaNote: for a task on a Gemini (bridge)
+// profile while every Google account needs a sign-in or is blocked, the
+// first account's reason. It never carries more than that text.
+func (s *Server) quotaNote(t store.Task) string {
+	b, _, ok := s.bridgeProfile(t)
+	if !ok {
+		return ""
+	}
+	accts := b.Accounts()
+	if len(accts) == 0 {
+		return ""
+	}
+	for _, a := range accts {
+		if a.Status != gembridge.StatusNeedsSignIn && a.Status != gembridge.StatusBlocked {
+			return ""
+		}
+	}
+	first := accts[0]
+	switch {
+	case first.Reason != "":
+		return first.Reason
+	case first.Status == gembridge.StatusNeedsSignIn:
+		return "Needs sign-in"
+	}
+	return "Blocked"
+}
+
+// bridgeProfile returns the bridge and task t's profile when the profile
+// runs the Gemini (bridge) agent and a bridge is configured.
+func (s *Server) bridgeProfile(t store.Task) (Bridge, store.AgentProfile, bool) {
+	b := s.cfg.Bridge
+	if b == nil || t.ProfileID == "" {
+		return nil, store.AgentProfile{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	prof, err := s.cfg.Store.GetProfile(ctx, t.ProfileID)
+	if err != nil || prof.AgentID != "gemini-bridge" {
+		return nil, store.AgentProfile{}, false
+	}
+	return b, prof, true
 }
 
 func (s *Server) sessionState(id string) (string, bool) {

@@ -392,7 +392,7 @@ func (s *Store) DeletePlan(ctx context.Context, id string) error {
 		COALESCE((SELECT p.status FROM productions p WHERE p.id=i.production_id), 'failed')='failed' OR (
 		(SELECT p.status FROM productions p WHERE p.id=i.production_id)='active'
 		AND EXISTS (SELECT 1 FROM tasks t WHERE t.production_id=i.production_id AND t.status='failed')
-		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.production_id=i.production_id AND t.status IN ('running','needs_you')))))`,
+		AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.production_id=i.production_id AND t.status IN ('running','needs_you','waiting_quota')))))`,
 		id, PlanItemPlanned, PlanItemProducing).Scan(&n); err != nil {
 		return err
 	} else if n > 0 {

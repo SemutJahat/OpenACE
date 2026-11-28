@@ -268,6 +268,14 @@ func (s *Session) State() State {
 	return s.state
 }
 
+// LastOutput returns when the session last printed anything, zero before
+// its first output.
+func (s *Session) LastOutput() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastOutput
+}
+
 // ExitCode returns the process's exit code once it exited (128+signal when
 // a signal ended it).
 func (s *Session) ExitCode() (int, bool) {
