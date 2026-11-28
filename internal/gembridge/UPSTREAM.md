@@ -43,3 +43,6 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
 3. `transport/client.go`: no longer reads the env vars `BRIDGE_DUMP_REQUEST` and `BRIDGE_DISABLE_IPV6`
    (both treated as off; `Config.DumpRequestDir` and `Config.IPv6Mode` still apply).
 4. Ran `gofmt` over the copy (import order after the path rewrite, plus upstream formatting drift).
+5. `cookies/seal.go` (new), `cookies/jar.go` (`SaveCredentialFile`, `LoadAccountFile`), `server/cache.go`: account files
+   and `session-cache.json` are sealed at rest through a package-level `cookies.SetSealer` (prefix `OASEAL1\n`); with
+   no sealer set the behaviour is upstream's plain files. A plain file is refused while a sealer is set.

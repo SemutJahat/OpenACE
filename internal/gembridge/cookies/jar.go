@@ -691,6 +691,10 @@ func SaveCredentialFile(path string, cred CredentialFile) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	data, err = SealBytes(data)
+	if err != nil {
+		return 0, err
+	}
 	tmp := fmt.Sprintf("%s.tmp-%d-%d", path, os.Getpid(), time.Now().UnixNano())
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return 0, err
@@ -714,6 +718,10 @@ func LoadAccountFile(path string) (*CredentialFile, int64, error) {
 		return nil, 0, err
 	}
 	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	raw, err = OpenBytes(raw, filepath.Base(path))
 	if err != nil {
 		return nil, 0, err
 	}

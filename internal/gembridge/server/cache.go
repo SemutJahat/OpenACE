@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"openace/internal/gembridge/cookies"
 	"openace/internal/gembridge/gemini"
 	"openace/internal/gembridge/prompt"
 	"openace/internal/gembridge/toolbridge"
@@ -46,6 +47,10 @@ func (s *Server) loadSessionCacheFromDisk() {
 	}
 	raw, err := os.ReadFile(p)
 	if err != nil || len(raw) == 0 {
+		return
+	}
+	raw, err = cookies.OpenBytes(raw, filepath.Base(p))
+	if err != nil {
 		return
 	}
 	var entries []persistedSessionEntry
@@ -109,6 +114,10 @@ func (s *Server) flushSessionCacheLocked() {
 	s.mu.RUnlock()
 
 	b, err := json.Marshal(entries)
+	if err != nil {
+		return
+	}
+	b, err = cookies.SealBytes(b)
 	if err != nil {
 		return
 	}
