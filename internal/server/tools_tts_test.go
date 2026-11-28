@@ -237,7 +237,7 @@ func TestTTSValidatesTextAndVoice(t *testing.T) {
 		t.Fatalf("blank: %d %s", code, out)
 	}
 	code, out := call("t/ok.txt", "")
-	if code != 400 || !strings.Contains(out, "no voice chosen (set --voice or choose a default voice on the Agents page)") {
+	if code != 400 || !strings.Contains(out, "no voice chosen (set --voice or choose a default voice on the Voice page)") {
 		t.Fatalf("no voice: %d %s", code, out)
 	}
 	if g.gem.count() != 0 {

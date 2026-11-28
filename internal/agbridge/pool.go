@@ -666,7 +666,7 @@ func (b *Bridge) loop() {
 func (b *Bridge) Refresh(ctx context.Context) error { return b.refreshNow(ctx, true) }
 
 // Reload re-reads every signed-in account's models and quota now, like
-// Refresh, but leaves verification blocks in place: it is the Agents page's
+// Refresh, but leaves verification blocks in place: it is the Quota page's
 // automatic refresh, not the owner's.
 func (b *Bridge) Reload(ctx context.Context) error { return b.refreshNow(ctx, false) }
 

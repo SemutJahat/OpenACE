@@ -215,7 +215,7 @@ func TestScheduleTickGlobalBlock(t *testing.T) {
 			t.Fatalf("schedule_error set: %q", got.ScheduleError)
 		}
 	}
-	want := "Auto schedule blocked: the Gemini key is not set on the Agents page"
+	want := "Auto schedule blocked: the Gemini key is not set on the Service keys page"
 	if got := e.srv.scheduleBanner(); got != want {
 		t.Fatalf("banner %q", got)
 	}

@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	ErrNotReady     = errors.New(`Remotion is not set up; press "Set up Remotion" on the Agents page`)
+	ErrNotReady     = errors.New(`Remotion is not set up; press "Set up Remotion" on the Video tools page`)
 	ErrSetupRunning = errors.New("Remotion setup is already running")
 	ErrNoNode       = errors.New("Node.js 18 or newer is required")
 )

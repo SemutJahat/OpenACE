@@ -15,7 +15,7 @@ import {
   todayISO,
 } from "../calendar"
 import { navigate } from "../router"
-import { scheduleLine } from "../schedule"
+import { scheduleLine, setupPage } from "../schedule"
 import { useEvents } from "../useEvents"
 import { cn } from "@/lib/utils"
 import { ConfirmDialog } from "@/components/app/ConfirmDialog"
@@ -85,6 +85,7 @@ export default function ContentPlanner() {
   const [block, setBlock] = useState("")
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const reqId = useRef(0)
+  const setupTarget = setupPage(block)
 
   const grid = useMemo(() => monthGrid(year, month0), [year, month0])
   const first = grid[0][0]
@@ -212,11 +213,11 @@ export default function ContentPlanner() {
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>
             {block}
-            {block.includes("Agents page") && (
+            {setupTarget && (
               <>
                 {" "}
-                <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={() => navigate({ page: "agents" })}>
-                  Open the Agents page
+                <Button variant="link" className="h-auto p-0 text-destructive underline" onClick={() => navigate({ page: setupTarget.page })}>
+                  Open the {setupTarget.label} page
                 </Button>
               </>
             )}

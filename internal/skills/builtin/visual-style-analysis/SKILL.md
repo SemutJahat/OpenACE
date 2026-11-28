@@ -45,7 +45,7 @@ Study all the videos together, then save one style. At least one new video is ne
 ## Rules
 - Write findings with evidence (frame number or second), not opinion.
 - A video that fails to fetch must not stop the others: note `failed: <reason>` and continue.
-- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Agents page.
+- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Video tools page.
 - `fetch` can take up to 15 minutes and `transcribe` up to 7 minutes. Use a long command timeout.
 
 ## Finish

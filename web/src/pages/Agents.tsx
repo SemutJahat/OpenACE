@@ -129,10 +129,10 @@ export default function Agents() {
                       </a>
                     )}
                     {a.id === "gemini-bridge" && (
-                        <Button size="sm" variant="outline" onClick={() => navigate({ page: "quota" })}>
-                          Manage accounts and quota
-                        </Button>
-                      )}
+                      <Button size="sm" variant="outline" onClick={() => navigate({ page: "quota" })}>
+                        Manage accounts and quota
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>

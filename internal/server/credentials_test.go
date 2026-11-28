@@ -68,7 +68,7 @@ func TestCredentialsNeverReturnValue(t *testing.T) {
 		t.Fatal(code)
 	}
 	_, err = e.srv.Credential(context.Background(), "gemini")
-	if !errors.Is(err, ErrNoCredential) || err.Error() != "the gemini key is not set on the Agents page" {
+	if !errors.Is(err, ErrNoCredential) || err.Error() != "the gemini key is not set on the Service keys page" {
 		t.Fatalf("got %v", err)
 	}
 }

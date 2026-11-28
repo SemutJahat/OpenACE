@@ -41,7 +41,7 @@ URL: <url> | Creator: <name> | Fetched: <date from fetchedAt>
 ## Rules
 - Write findings, not opinions. Include the time (seconds) as evidence.
 - The original script and assets may be copied as is when useful. Mark every part taken from outside with `Taken from outside: <url>`.
-- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Agents page.
+- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Video tools page.
 - If the video is longer than 20 minutes, take only the meta and subtitles: `openace fetch <url> --meta --transcript`.
 - `fetch` can take up to 15 minutes and `transcribe` up to 7 minutes. Use a long command timeout.
 

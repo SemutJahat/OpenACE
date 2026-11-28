@@ -692,7 +692,7 @@ func TestFetchRejectsBadURL(t *testing.T) {
 	e2 := fetchEnv(t, none, nil, nil)
 	it2 := e2.sourceTask(t)
 	code, body = e2.fetchCall(t, it2, nil)
-	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp is not installed; install it on the Agents page") {
+	if code != http.StatusBadRequest || !strings.Contains(body, "yt-dlp is not installed; install it on the Video tools page") {
 		t.Fatalf("no yt-dlp: %d %s", code, body)
 	}
 	e3 := fetchEnv(t, nil, nil, nil)

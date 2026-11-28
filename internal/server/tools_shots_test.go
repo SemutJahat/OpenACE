@@ -41,7 +41,7 @@ func TestAgentShotsNeedsFFmpeg(t *testing.T) {
 	it := e.roleTask(t, "visual-analyst")
 	writeProdFileBytes(t, it.dir, "source/x/video.mp4", mp4Bytes())
 	code, body := e.agentCall(t, "shots", it.body(map[string]any{"in": "source/x/video.mp4"}))
-	if code != 400 || !strings.Contains(body, "ffmpeg is not installed; install it on the Agents page") {
+	if code != 400 || !strings.Contains(body, "ffmpeg is not installed; install it on the Video tools page") {
 		t.Fatalf("no ffmpeg: %d %s", code, body)
 	}
 }

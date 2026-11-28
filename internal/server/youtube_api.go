@@ -34,8 +34,8 @@ const (
 
 	errYTDisabled      = "YouTube is not enabled"
 	errYTNoClient      = "set the YouTube OAuth client first"
-	errYTNotConnected  = "YouTube is not connected on the Agents page"
-	errYTRevoked       = "The YouTube connection expired or was revoked; reconnect it on the Agents page"
+	errYTNotConnected  = "YouTube is not connected on the Social accounts page"
+	errYTRevoked       = "The YouTube connection expired or was revoked; reconnect it on the Social accounts page"
 	errYTBadState      = "unknown or expired state"
 	errYTInterrupted   = "the server stopped during the upload"
 	errYTNoUploadScope = "YouTube upload permission was not granted. Reconnect and check the permission to manage YouTube videos."
@@ -462,13 +462,13 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	app, ok, err := s.ytApp(ctx)
 	if err != nil || !ok || app.ClientID != st.clientID {
-		fail("The YouTube OAuth client changed or was deleted; click Connect again on the Agents page")
+		fail("The YouTube OAuth client changed or was deleted; click Connect again on the Social accounts page")
 		return
 	}
 	yt := s.cfg.YouTube
 	refresh, access, scope, err := yt.Exchange(ctx, app, code, st.verifier, st.redirect)
 	if errors.Is(err, youtube.ErrRevoked) {
-		fail("Google rejected the authorization code (expired or already used); click Connect again on the Agents page")
+		fail("Google rejected the authorization code (expired or already used); click Connect again on the Social accounts page")
 		return
 	}
 	if err != nil {

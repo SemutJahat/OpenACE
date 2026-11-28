@@ -84,9 +84,9 @@ func TestTitleVideoChecks(t *testing.T) {
 	x = in()
 	x.VisualStyleID = "nope"
 	check("style", x, 400, errNoVisualStyle)
-	check("key", in(), 400, "the Gemini key is not set on the Agents page")
+	check("key", in(), 400, "the Gemini key is not set on the Service keys page")
 	e.putGeminiKey(t)
-	check("voice", in(), 400, "choose a voice for this persona, or a default voice on the Agents page")
+	check("voice", in(), 400, "choose a voice for this persona, or a default voice on the Voice page")
 	if err := e.srv.cfg.Store.PutSetting(ctx, "tts.voice", "gemini:Puck"); err != nil {
 		t.Fatal(err)
 	}
@@ -666,7 +666,7 @@ func TestTitleVideoGeminiKeyChecked(t *testing.T) {
 	pid, cid, vid := tvSeed(t, e, store.Persona{Name: "G", Identity: []byte(`{"voice":"gemini:Kore"}`)})
 	in := titleVideoInput{Title: "T", PersonaID: pid, CopywritingID: cid, VisualStyleID: vid, Roles: tvRoles(prof)}
 	_, _, c, m := e.srv.startTitleVideo(ctx, in)
-	if c != 400 || m != "the Gemini key is not set on the Agents page" {
+	if c != 400 || m != "the Gemini key is not set on the Service keys page" {
 		t.Fatalf("no gemini key: %d %q", c, m)
 	}
 	if n := e.productionCount(t); n != 0 {

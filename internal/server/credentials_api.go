@@ -25,7 +25,7 @@ var settingKeys = map[string]bool{"tts.voice": true, "tts.gemini.model": true, "
 type noCredentialError struct{ provider string }
 
 func (e noCredentialError) Error() string {
-	return fmt.Sprintf("the %s key is not set on the Agents page", e.provider)
+	return fmt.Sprintf("the %s key is not set on the Service keys page", e.provider)
 }
 func (e noCredentialError) Is(target error) bool { return target == ErrNoCredential }
 
