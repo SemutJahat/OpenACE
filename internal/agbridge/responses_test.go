@@ -803,6 +803,38 @@ func TestResponsesStallAfterOutputFails(t *testing.T) {
 	}
 }
 
+// An abnormal finish with no answer fails, so Codex retries, and does not
+// count as the account's success.
+func TestResponsesAbnormalFinishWithoutOutputFails(t *testing.T) {
+	for _, tc := range []struct{ reason, parts, msg string }{
+		{"MALFORMED_FUNCTION_CALL", ``, "Google ended the answer early."},
+		{"OTHER", ``, "Google ended the answer early."},
+		{"SAFETY", ``, "Google blocked this answer."},
+		{"RECITATION", `{"text":"hmm","thought":true}`, "Google blocked this answer."},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			f, br, a := oneAccount(t)
+			f.script(a, sse(finishFrame(tc.parts, tc.reason)))
+			evs := parseSSE(t, post(br, reqBody(neon, "")).Body.String())
+			last := evs[len(evs)-1]
+			if last.typ != "response.failed" || jget(last.data, "response", "error", "code") != "server_error" ||
+				jget(last.data, "response", "error", "message") != tc.msg {
+				t.Fatalf("last: %v (%v)", last, types(evs))
+			}
+			if got := br.Accounts()[0].LastUsed; got != nil {
+				t.Errorf("counted as a success: last used %v", got)
+			}
+		})
+	}
+	// With an answer, the finish reason does not matter.
+	f, br, a := oneAccount(t)
+	f.script(a, sse(finishFrame(`{"text":"partial"}`, "SAFETY")))
+	evs := parseSSE(t, post(br, reqBody(neon, "")).Body.String())
+	if last := evs[len(evs)-1]; last.typ != "response.completed" {
+		t.Fatalf("with output: %v", types(evs))
+	}
+}
+
 // A stall after the finish reason only misses the stream's end: completed.
 func TestResponsesStallAfterFinishCompletes(t *testing.T) {
 	f, br, a, _ := twoAccountsWith(t, shortLimits)

@@ -436,6 +436,13 @@ func (rr *responseRun) end(l lease, readErr error) {
 		return
 	}
 	rr.closeOpen(nil)
+	if msg := abnormalFinish(rr.finish); msg != "" && !rr.answered() {
+		// No answer to show: Codex retries a server_error rather than end
+		// the turn empty, and the account gets no credit for it.
+		rr.b.report(l, rr.model, errAbnormalFinish)
+		rr.failed("server_error", msg)
+		return
+	}
 	rr.b.report(l, rr.model, nil)
 	resp := rr.object("completed")
 	typ := "response.completed"
@@ -446,6 +453,33 @@ func (rr *responseRun) end(l lease, readErr error) {
 	}
 	resp["usage"] = usageObject(rr.usage)
 	rr.emit(typ, map[string]any{"response": resp})
+}
+
+// errAbnormalFinish is an answer Google ended with nothing to show. It cools
+// nothing (classOther).
+var errAbnormalFinish = errors.New("cloud code: answer ended without output")
+
+// abnormalFinish is the failure message for a finish reason that is not a
+// normal end, or "" for STOP and MAX_TOKENS.
+func abnormalFinish(reason string) string {
+	switch reason {
+	case "STOP", "MAX_TOKENS":
+		return ""
+	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
+		return "Google blocked this answer."
+	}
+	return "Google ended the answer early." // MALFORMED_FUNCTION_CALL, UNEXPECTED_TOOL_CALL, OTHER, unknown
+}
+
+// answered reports whether a message or call item went out; a reasoning item
+// alone is no answer.
+func (rr *responseRun) answered() bool {
+	for _, it := range rr.items {
+		if it["type"] != "reasoning" {
+			return true
+		}
+	}
+	return false
 }
 
 // failAfterStart reports err and ends the stream with response.failed.
