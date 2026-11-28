@@ -259,6 +259,9 @@ DELETE FROM credentials WHERE provider IN ('gemini', 'openai');`,
 	`ALTER TABLE tasks ADD COLUMN wait_until TEXT;`,
 	// A bridge account can be turned off without removing its sign-in.
 	`ALTER TABLE bridge_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;`,
+	`CREATE TABLE social_accounts (id TEXT PRIMARY KEY, platform TEXT NOT NULL, name TEXT NOT NULL, handle TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', persona_id TEXT NOT NULL DEFAULT '', external_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX social_accounts_persona ON social_accounts(persona_id);
+ALTER TABLE youtube_uploads ADD COLUMN account_id TEXT NOT NULL DEFAULT '';`,
 }
 
 type Store struct {
