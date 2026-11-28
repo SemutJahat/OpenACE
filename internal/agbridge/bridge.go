@@ -43,7 +43,7 @@ type Options struct {
 	openBrowser  func(string) error // opens the authorize URL; nil means the system browser
 	loginTimeout time.Duration      // sign-in limit; zero means 5 minutes
 
-	now          func() time.Time // clock for cooldowns, quota windows and token expiry
+	now             func() time.Time // clock for cooldowns, quota windows and token expiry
 	refreshEvery    time.Duration    // model and quota refresh; zero means 30 minutes
 	modelRetryFirst time.Duration    // first retry of a failed model read, doubling; zero means 1 minute
 	versionEvery    time.Duration    // User-Agent version refresh; zero means 24 hours

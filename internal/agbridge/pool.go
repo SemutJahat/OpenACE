@@ -81,10 +81,10 @@ type acct struct {
 	modelFails   int       // model reads failed in a row
 	modelRetryAt time.Time // wall clock: when the loop retries a failed model read
 	groups       []quotaGroup
-	cool        map[string]cooldown // by model id as requested
-	aside       time.Time           // whole account (transient errors)
-	lastReread  time.Time           // last bare-limit quota re-read
-	lastUsed    *time.Time
+	cool         map[string]cooldown // by model id as requested
+	aside        time.Time           // whole account (transient errors)
+	lastReread   time.Time           // last bare-limit quota re-read
+	lastUsed     *time.Time
 }
 
 func (a *acct) setupFailed() bool { return strings.HasPrefix(a.file.Tier, setupFailedPrefix) }
