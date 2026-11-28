@@ -23,6 +23,11 @@ const (
 	maxImages       = 4
 
 	imageInstruction = "You are an image generator. Create one high-quality image that matches the user's description."
+
+	// A text model cannot return image bytes; it writes a detailed prompt
+	// through this tool, which flashImageModel then renders.
+	planTool        = "image_gen"
+	planInstruction = "You are an image generator. Turn the user's description into one detailed image prompt and call image_gen exactly once."
 )
 
 var imageHarmCategories = []string{
@@ -46,9 +51,11 @@ type generatedImage struct {
 	Mime string `json:"mime_type"`
 }
 
-// handleImages serves POST /v1/images/generations: one Cloud Code image
-// request, failing over between accounts, answered once with every image
-// (nothing is streamed to the client).
+// handleImages serves POST /v1/images/generations, answered once with every
+// image (nothing is streamed to the client). An image-only model is called
+// directly. Any other model first plans: it turns the prompt into a detailed
+// one (planImage), which flashImageModel renders; without a plan the user's
+// prompt is rendered. Each step fails over between accounts.
 func (b *Bridge) handleImages(w http.ResponseWriter, r *http.Request) {
 	bad := func(msg string) {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", msg, 0)
@@ -92,10 +99,20 @@ func (b *Bridge) handleImages(w http.ResponseWriter, r *http.Request) {
 	if ratio == "" && strings.TrimSpace(req.Size) != "" {
 		ratio = image.AspectRatio(req.Size)
 	}
-	key := imageKey(model)
+	prompt, render := req.Prompt, model
+	if !imageOnly(model) {
+		if p := b.planImage(r.Context(), model, req.Prompt); p != "" {
+			prompt = p
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		render = flashImageModel
+	}
+	key := imageKey(render)
 	var images []generatedImage
-	rf := b.rotate(r.Context(), key, model, sleepCtx(r.Context()), func(l lease) (bool, error) {
-		body := imageEnvelope(model, l.project, req.Prompt, ratio, n)
+	rf := b.rotate(r.Context(), key, render, sleepCtx(r.Context()), func(l lease) (bool, error) {
+		body := imageEnvelope(render, l.project, prompt, ratio, n)
 		got, err := b.fetchImages(r.Context(), l.token, body)
 		if err != nil {
 			return false, err
@@ -112,11 +129,7 @@ func (b *Bridge) handleImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(images) == 0 {
-		msg := model + " returned no image. Try again or change the prompt."
-		if model != flashImageModel {
-			msg = model + " returned no image. Set the Antigravity bridge engine's model to " + flashImageModel + " and try again."
-		}
-		writeError(w, http.StatusBadGateway, "server_error", "no_image", msg, 0)
+		writeError(w, http.StatusBadGateway, "server_error", "no_image", model+" returned no image. Try again or change the prompt.", 0)
 		return
 	}
 	out, _ := json.Marshal(map[string]any{"created": time.Now().Unix(), "model": model, "data": images})
@@ -138,6 +151,122 @@ func sleepCtx(ctx context.Context) func(time.Duration) bool {
 	}
 }
 
+// planImage asks model, on the text use key, for a detailed image prompt
+// through the image_gen tool. It returns "" when no account could plan or
+// the model made no such call; the reason is never shown to the client, as
+// the image is then rendered from the user's prompt.
+func (b *Bridge) planImage(ctx context.Context, model, prompt string) string {
+	var planned string
+	_ = b.rotate(ctx, model, model, sleepCtx(ctx), func(l lease) (bool, error) {
+		p, err := b.fetchPlan(ctx, l.token, planEnvelope(model, l.project, prompt))
+		if err != nil {
+			return false, err
+		}
+		b.report(l, model, nil)
+		planned = p
+		return true, nil
+	})
+	return planned
+}
+
+// requestID is the image requests' requestId (notes §14).
+func requestID() string {
+	return fmt.Sprintf("agent-%d-%s", time.Now().UnixMilli(), randHex(5)[:9])
+}
+
+// planEnvelope is the planning request: the image envelope's basics plus one
+// image_gen declaration, and deliberately no generationConfig and no
+// toolConfig (with responseModalities or imageConfig Google refuses a text
+// model or it ends in MALFORMED_FUNCTION_CALL).
+func planEnvelope(model, project, prompt string) []byte {
+	decl := map[string]any{
+		"name": planTool,
+		"parameters": map[string]any{
+			"type":       "OBJECT",
+			"properties": map[string]any{"prompt": map[string]any{"type": "STRING"}},
+			"required":   []string{"prompt"},
+		},
+	}
+	env := map[string]any{
+		"model":       wireModel(model),
+		"requestType": "agent",
+		"userAgent":   "antigravity",
+		"requestId":   requestID(),
+		"request": map[string]any{
+			"contents":          []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": prompt}}}},
+			"systemInstruction": map[string]any{"role": "user", "parts": []any{map[string]any{"text": planInstruction}}},
+			"tools":             []any{map[string]any{"functionDeclarations": []any{decl}}},
+		},
+	}
+	if project != "" {
+		env["project"] = project
+	}
+	b, _ := json.Marshal(env)
+	return b
+}
+
+// fetchPlan posts one planning request and returns the prompt of the first
+// image_gen call, or "" when the answer has none. Errors follow fetchImages:
+// errEmptyStream for no event, the stream's error, or errStalled when it went
+// silent before a call.
+func (b *Bridge) fetchPlan(ctx context.Context, token string, body []byte) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stalled atomic.Bool
+	stall := time.AfterFunc(b.firstChunkLimit(), func() {
+		stalled.Store(true)
+		cancel()
+	})
+	defer stall.Stop()
+	prompt, err := b.readPlan(ctx, token, body, func() { stall.Reset(b.chunkIdleLimit()) })
+	if stalled.Load() && prompt == "" {
+		return "", errStalled
+	}
+	return prompt, err
+}
+
+// readPlan is fetchPlan without the stall limit; onChunk runs for every chunk.
+func (b *Bridge) readPlan(ctx context.Context, token string, body []byte, onChunk func()) (string, error) {
+	resp, err := b.cloud.stream(ctx, token, body, "text/event-stream")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var prompt string
+	seen := false
+	var failure error
+	err = readChunks(resp.Body, maxTextEvent, func(c chunk) error {
+		onChunk()
+		seen = true
+		if c.Err != nil {
+			failure = c.Err
+			return errStopStream
+		}
+		for _, p := range c.Parts {
+			if p.Call == nil || p.Call.Name != planTool {
+				continue
+			}
+			if s, _ := p.Call.Args["prompt"].(string); strings.TrimSpace(s) != "" {
+				prompt = strings.TrimSpace(s)
+				return errStopStream
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errStopStream) {
+		err = failure
+	}
+	switch {
+	case prompt != "":
+		return prompt, nil
+	case err != nil:
+		return "", err
+	case !seen:
+		return "", errEmptyStream
+	}
+	return "", nil
+}
+
 // imageEnvelope is the image request (notes §14): deliberately no tools,
 // thinking, labels, session or identity text, or the backend answers as an
 // agent instead of returning image bytes.
@@ -154,7 +283,7 @@ func imageEnvelope(model, project, prompt, ratio string, n int) []byte {
 		"model":       wireModel(model),
 		"requestType": "agent",
 		"userAgent":   "antigravity",
-		"requestId":   fmt.Sprintf("agent-%d-%s", time.Now().UnixMilli(), randHex(5)[:9]),
+		"requestId":   requestID(),
 		"request": map[string]any{
 			"contents":          []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": prompt}}}},
 			"systemInstruction": map[string]any{"role": "user", "parts": []any{map[string]any{"text": imageInstruction}}},
