@@ -385,3 +385,127 @@ func TestQuotaWaitStalledSession(t *testing.T) {
 		t.Fatal("non-bridge session stopped")
 	}
 }
+
+// cutForQuota ends the running task's turn while QuotaWait holds for its
+// profile, so it goes to waiting_quota, then lets the quota come back and
+// resumes it.
+func (q *quotaRig) cutForQuota(t *testing.T, p store.Production, stage, profile string) {
+	t.Helper()
+	tk := q.task(t, p.ID, stage)
+	wantStatus(t, tk, "running")
+	q.setWait(profile, true)
+	q.e.SessionChanged(ctx, tk.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, q.task(t, p.ID, stage), "waiting_quota")
+	q.setWait(profile, false)
+	q.mu.Lock()
+	q.until = q.clk.Now().Add(time.Hour)
+	q.mu.Unlock()
+	// the stored WaitUntil is the earlier until: an hour and a minute is enough
+	q.clk.advance(time.Hour + time.Minute)
+	if err := q.e.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQuotaResumeKeepsRevisionNotes(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	p := q.reviewProd(t)
+	q.reportReview(t, p, reviewJSON("revisi",
+		ReviewIssue{Role: "designer", Problem: "gelap", Fix: "terangkan"},
+		ReviewIssue{Role: "researcher", Target: "research/research.md", Problem: "sumber lama", Fix: "cari sumber 2026"}), "")
+	q.clk.advance(time.Second) // events of one instant have no order
+	q.runRevision(t, p)
+
+	resNote := "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n- research/research.md: sumber lama → cari sumber 2026"
+	designNote := "Revision from Reviewer (revision 1). Full review: reviews/round-1.json\n- gelap → terangkan"
+	reviewNote := reReviewNote(1, "reviews/round-1.json")
+	res := q.task(t, p.ID, "research")
+	wantStatus(t, res, "running")
+	if res.Attempt != 2 || res.RetryNote != resNote {
+		t.Fatalf("research %+v", res)
+	}
+	before := map[string]store.Task{}
+	for _, s := range []string{"script", "design", "review"} {
+		before[s] = q.task(t, p.ID, s)
+	}
+
+	check := func(attempt int) {
+		t.Helper()
+		res := q.task(t, p.ID, "research")
+		wantStatus(t, res, "running")
+		if res.Attempt != attempt || res.RetryNote != resNote+"\n\n"+resumeNoteQuota {
+			t.Fatalf("research %+v", res)
+		}
+		if !strings.Contains(q.lastPrompt(), resNote) || !strings.Contains(q.lastPrompt(), resumeNoteQuota) {
+			t.Fatalf("prompt:\n%s", q.lastPrompt())
+		}
+		for s, want := range map[string]string{"script": "", "design": designNote, "review": reviewNote} {
+			got := q.task(t, p.ID, s)
+			wantStatus(t, got, "backlog")
+			if got.RetryNote != want || got.Attempt != before[s].Attempt || got.ReviewRounds != before[s].ReviewRounds {
+				t.Fatalf("%s: %+v (before %+v)", s, got, before[s])
+			}
+		}
+	}
+	q.cutForQuota(t, p, "research", "p1")
+	check(3)
+	// a second cut does not add the resume note again
+	q.cutForQuota(t, p, "research", "p1")
+	check(4)
+}
+
+func TestQuotaResumeKeepsOwnerNote(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	p := q.prod(t, "gb")
+	res := q.task(t, p.ID, "research")
+	q.e.SessionChanged(ctx, res.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	q.e.Tick(ctx) // needs_you
+	if err := q.e.RetryWithNote(ctx, res.ID, "", "Note from the owner:\npakai sumber resmi"); err != nil {
+		t.Fatal(err)
+	}
+	q.cutForQuota(t, p, "research", "gb")
+	got := q.task(t, p.ID, "research")
+	wantStatus(t, got, "running")
+	if got.Attempt != 3 || got.RetryNote != "Note from the owner:\npakai sumber resmi\n\n"+resumeNoteQuota {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestQuotaWaitUnknownReset(t *testing.T) {
+	q := newQuotaRig(t, 0)
+	q.until = time.Time{} // the bridge could not read a reset time
+	q.setWait("gb", true)
+	p := q.prod(t, "gb")
+	start := q.clk.Now()
+	a := q.task(t, p.ID, "research")
+	wantWaiting(t, a, start.Add(5*time.Minute))
+	n := len(eventTexts(t, q.st, a.ID))
+	for i := 0; i < 5; i++ {
+		q.clk.advance(time.Minute)
+		if err := q.e.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a = q.task(t, p.ID, "research")
+	wantWaiting(t, a, start.Add(5*time.Minute))
+	if got := len(eventTexts(t, q.st, a.ID)); got != n {
+		t.Fatalf("flapping: %d events, want %d", got, n)
+	}
+
+	// a reset already past, on the turn-ended path, also waits five minutes
+	pb := q.prod(t, "p1")
+	b := q.task(t, pb.ID, "research")
+	q.mu.Lock()
+	q.until = q.clk.Now().Add(-time.Hour)
+	q.mu.Unlock()
+	q.setWait("p1", true)
+	q.e.SessionChanged(ctx, b.SessionID, "done", nil)
+	q.clk.advance(31 * time.Second)
+	q.e.Tick(ctx)
+	wantWaiting(t, q.task(t, pb.ID, "research"), q.clk.Now().Add(5*time.Minute))
+}

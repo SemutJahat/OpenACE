@@ -80,6 +80,9 @@ const (
 	// "working", and no turn can progress while every account is resting,
 	// whatever its terminal shows.
 	quotaStall = 2 * time.Minute
+	// quotaUnknownWait is how long a task waits when the bridge gives no
+	// usable reset time (zero, or already past).
+	quotaUnknownWait = 5 * time.Minute
 )
 
 // Errors returned by the engine. An unknown task ID returns store.ErrNotFound.
@@ -188,9 +191,14 @@ func (e *Engine) quotaWait(t store.Task) (time.Time, bool) {
 	return e.QuotaWait(t)
 }
 
-// waitQuota puts t in waiting_quota until until. Its session, if any, must
-// already be stopped; its ID stays so the log can still be shown.
+// waitQuota puts t in waiting_quota until until, or for quotaUnknownWait
+// when until is zero or not after now (a reset the bridge could not read
+// would otherwise resume and wait again at every Tick). Its session, if
+// any, must already be stopped; its ID stays so the log can still be shown.
 func (e *Engine) waitQuota(ctx context.Context, t store.Task, until time.Time) error {
+	if now := e.now(); !until.After(now) {
+		until = now.Add(quotaUnknownWait)
+	}
 	until = until.UTC()
 	t.Status, t.Note, t.Question, t.WaitUntil = StatusWaitingQuota, noteQuotaWait, "", &until
 	return e.save(ctx, t, "status", "Waiting for Google quota until "+until.Format(time.RFC3339))
@@ -1298,8 +1306,10 @@ func (e *Engine) stalledForQuota(ctx context.Context, now time.Time) error {
 
 // resumeWaiting resumes each waiting_quota task whose WaitUntil plus
 // quotaResumeAfter has come: one that never had a session this attempt goes
-// back to queued; one whose session was cut off is retried with the resume
-// note on its own profile, as RetryWithNote does. The caller schedules.
+// back to queued; one whose session was cut off is retried on its own
+// profile, as RetryWithNote does, with the resume note added to its retry
+// note (once). The tasks after it keep their retry notes (a Reviewer's
+// revision notes, the re-review note). The caller schedules.
 func (e *Engine) resumeWaiting(ctx context.Context, now time.Time) error {
 	waiting, err := e.Store.ListTasksByStatus(ctx, StatusWaitingQuota)
 	if err != nil {
@@ -1320,13 +1330,28 @@ func (e *Engine) resumeWaiting(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		if err := e.revise(ctx, all, map[string]string{t.ID: resumeNoteQuota}, "", func(r *store.Task) string {
+		notes := map[string]string{t.ID: withResumeNote(t.RetryNote)}
+		for _, d := range downstream(all, t.ID) {
+			notes[d.ID] = d.RetryNote
+		}
+		if err := e.revise(ctx, all, notes, "", func(r *store.Task) string {
 			return fmt.Sprintf("attempt %d", r.Attempt)
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// withResumeNote is note with resumeNoteQuota added, unless it has it.
+func withResumeNote(note string) string {
+	switch {
+	case note == "":
+		return resumeNoteQuota
+	case strings.Contains(note, resumeNoteQuota):
+		return note
+	}
+	return note + "\n\n" + resumeNoteQuota
 }
 
 // Retry is RetryWithNote with an empty note.
