@@ -34,6 +34,7 @@ type usage struct{ Prompt, Candidates, Thoughts, Cached, Total int }
 // chunk is one decoded stream event.
 type chunk struct {
 	Parts        []part
+	Images       []inlineData // inline data of every candidate (Parts holds candidate 0 only)
 	FinishReason string
 	Usage        *usage
 	ResponseID   string
@@ -93,6 +94,13 @@ func decodeChunk(data []byte) (chunk, error) {
 	c := chunk{ResponseID: w.ResponseID}
 	if c.ResponseID == "" {
 		c.ResponseID = outerID
+	}
+	for _, cand := range w.Candidates {
+		for _, p := range cand.Content.Parts {
+			if p.InlineData != nil && p.InlineData.Data != "" {
+				c.Images = append(c.Images, inlineData{Mime: p.InlineData.Mime, Data: p.InlineData.Data})
+			}
+		}
 	}
 	if len(w.Candidates) > 0 {
 		c.FinishReason = w.Candidates[0].FinishReason

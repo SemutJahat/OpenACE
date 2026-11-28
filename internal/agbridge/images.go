@@ -78,6 +78,11 @@ func (b *Bridge) handleImages(w http.ResponseWriter, r *http.Request) {
 	if model == "" {
 		model = DefaultImageModel
 	}
+	// Models() hides image-only models, so they pass by name.
+	if !b.offers(model) && !imageOnly(model) && model != DefaultImageModel {
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "model_not_found", "No Google account can use "+model+".", 0)
+		return
+	}
 	if b.ctx.Err() != nil {
 		writeError(w, http.StatusServiceUnavailable, "server_error", "server_error", "The bridge is shutting down.", 0)
 		return
@@ -182,10 +187,8 @@ func (b *Bridge) fetchImages(ctx context.Context, token string, body []byte) ([]
 			failure = c.Err
 			return errStopStream
 		}
-		for _, p := range c.Parts {
-			if p.Inline != nil && p.Inline.Data != "" {
-				images = append(images, generatedImage{B64: p.Inline.Data, Mime: p.Inline.Mime})
-			}
+		for _, im := range c.Images {
+			images = append(images, generatedImage{B64: im.Data, Mime: im.Mime})
 		}
 		return nil
 	})

@@ -157,3 +157,41 @@ func TestImagesTransientThenOut502(t *testing.T) {
 		t.Fatalf("%d %v", w.Code, e)
 	}
 }
+
+func TestImagesUnknownModel400(t *testing.T) {
+	_, br, _ := oneAccount(t)
+	w := postImages(br, `{"prompt":"cat","model":"gemini-9-nope"}`)
+	e := errorBody(t, w)
+	if w.Code != 400 || e["code"] != "model_not_found" || e["message"] != "No Google account can use gemini-9-nope." {
+		t.Fatalf("%d %v", w.Code, e)
+	}
+}
+
+// With a refreshed pool (model list known) the image models are pickable
+// under their image keys although Models() hides them.
+func TestImagesKnownListPicksImageKeys(t *testing.T) {
+	_, br, a := oneAccount(t)
+	for _, m := range br.Models() {
+		if imageOnly(m.ID) {
+			t.Fatalf("Models() lists %s", m.ID)
+		}
+	}
+	for _, model := range []string{neon, flashImage} {
+		if l := mustPick(t, br, imageKey(model), nil); l.id != accountID(a.email) {
+			t.Errorf("%s: picked %s", model, l.id)
+		}
+	}
+}
+
+func TestImagesAllCandidates(t *testing.T) {
+	f, br, a := oneAccount(t)
+	two := `{"response":{"candidates":[` +
+		`{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"QUJD"}}]}},` +
+		`{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/jpeg","data":"REVG"}}]}}]}}`
+	f.script(a, sse(two))
+	w := postImages(br, `{"prompt":"cat","n":2}`)
+	data, _ := decodeBody(t, w)["data"].([]any)
+	if w.Code != 200 || len(data) != 2 || jget(data[1], "b64_json") != "REVG" || jget(data[1], "mime_type") != "image/jpeg" {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
