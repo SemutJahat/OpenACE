@@ -49,6 +49,7 @@ type fakeBridge struct {
 
 	hits    int
 	gotAuth string
+	handler http.Handler // answers bridge requests when set
 
 	waitAt    time.Time // what WaitUntil returns while waitOK
 	waitOK    bool
@@ -60,7 +61,12 @@ func (f *fakeBridge) Handler() http.Handler {
 		f.mu.Lock()
 		f.hits++
 		f.gotAuth = r.Header.Get("Authorization")
+		h := f.handler
 		f.mu.Unlock()
+		if h != nil {
+			h.ServeHTTP(w, r)
+			return
+		}
 		io.WriteString(w, "bridge-ok "+r.Method+" "+r.URL.Path)
 	})
 }

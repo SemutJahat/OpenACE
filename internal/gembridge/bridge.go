@@ -161,7 +161,9 @@ func (b *Bridge) Handler() http.Handler {
 			fmt.Fprint(w, `{"error":{"message":"missing or invalid bridge key"}}`)
 			return
 		}
-		r2 := r.Clone(r.Context())
+		// Media URLs gsb makes for this request point back here, under
+		// /bridge, on the Host the request came to.
+		r2 := r.Clone(server.WithBasePath(r.Context(), "/bridge"))
 		u := *r.URL
 		u.Path = "/v1/" + rest
 		u.RawPath = ""

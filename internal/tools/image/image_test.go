@@ -307,6 +307,54 @@ func TestOpenAIEngineB64AndSameHostURL(t *testing.T) {
 	}
 }
 
+// TestOpenAISameHostDownloadKey: with KeyOnSameHostDownload the same-host
+// image download carries the key (the embedded bridge needs it); without it
+// the download stays keyless.
+func TestOpenAISameHostDownloadKey(t *testing.T) {
+	img := pngBytes(t)
+	const key = "bridge-key-123456"
+	var dlAuth []string
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bridge/v1/media/abc" {
+			dlAuth = append(dlAuth, r.Header.Get("Authorization"))
+			w.Write(img)
+			return
+		}
+		fmt.Fprintf(w, `{"data":[{"url":%q}]}`, ts.URL+"/bridge/v1/media/abc")
+	}))
+	defer ts.Close()
+	for _, on := range []bool{true, false} {
+		res, err := OpenAI{BaseURL: ts.URL + "/bridge", Key: key, KeyOnSameHostDownload: on}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024"})
+		if err != nil || !bytes.Equal(res.Data, img) {
+			t.Fatalf("on=%v: %v (%d bytes)", on, err, len(res.Data))
+		}
+	}
+	if len(dlAuth) != 2 || dlAuth[0] != "Bearer "+key || dlAuth[1] != "" {
+		t.Fatalf("download auth %q", dlAuth)
+	}
+}
+
+// TestOpenAISameHostDownloadErrorHidesKey: a failed keyed download never
+// shows the key.
+func TestOpenAISameHostDownloadErrorHidesKey(t *testing.T) {
+	const key = "bridge-key-123456"
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/bridge/v1/media/") {
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, "bad key "+key)
+			return
+		}
+		fmt.Fprintf(w, `{"data":[{"url":%q}]}`, ts.URL+"/bridge/v1/media/"+key)
+	}))
+	defer ts.Close()
+	_, err := OpenAI{BaseURL: ts.URL + "/bridge", Key: key, KeyOnSameHostDownload: true}.Generate(context.Background(), Request{Prompt: "p", Size: "1024x1024"})
+	if err == nil || strings.Contains(err.Error(), key) {
+		t.Fatalf("err %v", err)
+	}
+}
+
 func TestOpenAIErrorStatus(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
@@ -589,7 +637,7 @@ func TestBuiltins(t *testing.T) {
 				t.Fatalf("%+v", e)
 			}
 		case "gemini-bridge":
-			if e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "http://127.0.0.1:20133" || e.Model != "" {
+			if e.Kind != "api" || e.Provider != "openai" || e.BaseURL != "" || e.Model != "" {
 				t.Fatalf("%+v", e)
 			}
 		}

@@ -442,6 +442,8 @@ func TestOpenAIKeyOnlyForOpenAIHost(t *testing.T) {
 func TestImageValidation(t *testing.T) {
 	gem, keys := fakeGemini(t, testPNG(t))
 	e := newImageEnv(t, nil, func(c *Config) { c.GeminiBaseURL = gem.URL })
+	// An OpenAI-compatible engine (gemini-bridge needs a running bridge).
+	e.putEngine(t, "oa", map[string]any{"name": "OA", "kind": "api", "provider": "openai", "baseUrl": "http://127.0.0.1:1"})
 	it := e.imageTask(t)
 	os.MkdirAll(filepath.Join(it.dir, "refs"), 0o755)
 	os.WriteFile(filepath.Join(it.dir, "refs", "a.png"), testPNG(t), 0o644)
@@ -481,7 +483,7 @@ func TestImageValidation(t *testing.T) {
 		{"unknown engine", with("engine", "zzz"), "zzz"},
 		{"cli not png", with("out", "visual/a.jpg"), "the CLI engine can only write .png"},
 		{"no gemini key", with("engine", "gemini"), "the gemini key is not set on the Agents page"},
-		{"openai refs", map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge", "refs": []string{"refs/a.png"}},
+		{"openai refs", map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "oa", "refs": []string{"refs/a.png"}},
 			"this engine does not support reference images; use the gemini or codex-cli engine"},
 	} {
 		code, body := e.agentCall(t, "image", it.body(c.fields))
@@ -546,7 +548,7 @@ func TestImageEnginesAPI(t *testing.T) {
 		g["command"] != "" || g["baseUrl"] != "" || g["kind"] != "api" || g["name"] != "Gemini" {
 		t.Fatalf("gemini %v", g)
 	}
-	if list[1]["command"] != image.CodexTemplate || list[2]["baseUrl"] != "http://127.0.0.1:20133" || list[2]["provider"] != "openai" {
+	if list[1]["command"] != image.CodexTemplate || list[2]["baseUrl"] != "" || list[2]["provider"] != "openai" {
 		t.Fatalf("builtins %s", raw)
 	}
 	for _, c := range []struct {
@@ -729,4 +731,113 @@ func TestImageDroppedWhenStoppedMidCall(t *testing.T) {
 	}
 	e.assertNothingWritten(t, it.id, it.dir, "visual/a.png")
 	noTemps(t, it.dir)
+}
+
+// bridgeImageEnv is an image env with the fake bridge f, its listener
+// address set so the bridge base URL points at the test server.
+func bridgeImageEnv(t *testing.T, f *fakeBridge) *prodEnv {
+	t.Helper()
+	e := newImageEnv(t, nil, func(c *Config) { c.Bridge = f })
+	e.srv.SetAddr(strings.TrimPrefix(e.ts.URL, "http://"))
+	return e
+}
+
+func TestBridgeImageEngineUsesEmbedded(t *testing.T) {
+	img := testPNG(t)
+	var calls, auths []string
+	f := &fakeBridge{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		auths = append(auths, r.Header.Get("Authorization"))
+		fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, base64.StdEncoding.EncodeToString(img))
+	})}
+	e := bridgeImageEnv(t, f)
+	// The stored openai key never goes to the bridge.
+	if code, _ := e.do(t, "PUT", "/api/credentials/openai", map[string]string{"value": "sk-openai-1234"}); code != 204 {
+		t.Fatal(code)
+	}
+	it := e.imageTask(t)
+	for i, base := range []string{"", "http://127.0.0.1:20133"} {
+		// The built-in row (""), and a row still on the old external gsb.
+		e.putEngine(t, "gemini-bridge", map[string]any{"name": "Gemini Bridge (local)", "kind": "api", "provider": "openai", "baseUrl": base})
+		out := fmt.Sprintf("visual/b%d.png", i)
+		code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": out, "engine": "gemini-bridge"}))
+		if code != http.StatusOK || strings.Contains(body, "test-bridge-key") {
+			t.Fatalf("base %q: %d %s", base, code, body)
+		}
+		if len(calls) != i+1 || calls[i] != "POST /bridge/v1/images/generations" || auths[i] != "Bearer test-bridge-key" {
+			t.Fatalf("base %q: calls %q auth %q", base, calls, auths)
+		}
+		if got, err := os.ReadFile(filepath.Join(it.dir, out)); err != nil || !bytes.Equal(got, img) {
+			t.Fatalf("base %q: image not written: %v", base, err)
+		}
+	}
+}
+
+func TestBridgeImageEngineEditedBase(t *testing.T) {
+	img := testPNG(t)
+	var auth []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		fmt.Fprintf(w, `{"data":[{"b64_json":%q}]}`, base64.StdEncoding.EncodeToString(img))
+	}))
+	defer other.Close()
+	f := &fakeBridge{}
+	e := bridgeImageEnv(t, f)
+	e.putEngine(t, "gemini-bridge", map[string]any{"name": "My gsb", "kind": "api", "provider": "openai", "baseUrl": other.URL})
+	it := e.imageTask(t)
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge"}))
+	if code != http.StatusOK || len(auth) != 1 || auth[0] != "" || f.hits != 0 {
+		t.Fatalf("%d %s auth %q bridge hits %d", code, body, auth, f.hits)
+	}
+}
+
+func TestBridgeImageEngineOff(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		bridge bool
+		addr   bool
+	}{{"no bridge", false, false}, {"no address yet", true, false}} {
+		e := newImageEnv(t, nil, func(cfg *Config) {
+			if c.bridge {
+				cfg.Bridge = &fakeBridge{}
+			}
+		})
+		it := e.imageTask(t)
+		code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge"}))
+		if code != http.StatusBadGateway || !strings.Contains(body, "The Gemini bridge is not running.") {
+			t.Fatalf("%s: %d %s", c.name, code, body)
+		}
+	}
+}
+
+// TestBridgeImageEngineURLFallback: when the bridge answers only a media URL
+// (it could not fetch the bytes itself), the image is downloaded from the
+// bridge with its key.
+func TestBridgeImageEngineURLFallback(t *testing.T) {
+	img := testPNG(t)
+	var dlAuth []string
+	f := &fakeBridge{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/bridge/v1/images/generations":
+			fmt.Fprintf(w, `{"data":[{"url":%q}]}`, "http://"+r.Host+"/bridge/v1/media/abc")
+		case r.Method == "GET" && r.URL.Path == "/bridge/v1/media/abc":
+			dlAuth = append(dlAuth, r.Header.Get("Authorization"))
+			if r.Header.Get("Authorization") != "Bearer test-bridge-key" {
+				http.Error(w, "missing or invalid bridge key", http.StatusUnauthorized)
+				return
+			}
+			w.Write(img)
+		default:
+			http.NotFound(w, r)
+		}
+	})}
+	e := bridgeImageEnv(t, f)
+	it := e.imageTask(t)
+	code, body := e.agentCall(t, "image", it.body(map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "gemini-bridge"}))
+	if code != http.StatusOK || len(dlAuth) != 1 {
+		t.Fatalf("%d %s downloads %q", code, body, dlAuth)
+	}
+	if got, err := os.ReadFile(filepath.Join(it.dir, "visual", "a.png")); err != nil || !bytes.Equal(got, img) {
+		t.Fatalf("image not written: %v", err)
+	}
 }

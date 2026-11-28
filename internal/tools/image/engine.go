@@ -94,11 +94,13 @@ func UpgradeBuiltins(ctx context.Context, st *store.Store) error {
 }
 
 // Builtins are the engines seeded on first start; gemini is the default.
+// gemini-bridge has no base URL: the server points it at the embedded
+// Gemini bridge.
 func Builtins() []store.ImageEngine {
 	return []store.ImageEngine{
 		{ID: "gemini", Name: "Gemini", Kind: "api", Provider: "gemini", Model: DefaultGeminiModel, IsDefault: true},
 		{ID: "codex-cli", Name: "Codex CLI", Kind: "cli", Command: CodexTemplate},
-		{ID: "gemini-bridge", Name: "Gemini Bridge (local)", Kind: "api", Provider: "openai", BaseURL: "http://127.0.0.1:20133"},
+		{ID: "gemini-bridge", Name: "Gemini Bridge (local)", Kind: "api", Provider: "openai"},
 	}
 }
 

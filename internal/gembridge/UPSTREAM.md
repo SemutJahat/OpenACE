@@ -64,3 +64,14 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
 8. `server/admin.go`: the import probe-failure log line prints only the error code (`probeErrorCode`:
    the `transport.UpstreamError` code, `cancelled`, `timeout` or `error`), never the error text, which
    can echo upstream content.
+9. `server/media.go`: media URLs can carry a base path for a server mounted under a path. New
+   `WithBasePath(ctx, p)` (context key `basePathKey`); `withRequestBaseURL` appends that path to
+   `scheme://host`, so `requestBaseURL` and every proxy URL built from it (`registerMedia`) read
+   `http://<Host>/bridge/v1/media/<id>` for a request through `Bridge.Handler()`. Without the mark the
+   URL is upstream's. `mediaDownloadCommand` accepts a clean path before `/v1/media/` (new helper
+   `validBasePath`: "" or `/seg[/seg...]`, no empty, `.` or `..` segment, no backslash) instead of
+   requiring the path to start with `/v1/media/`. The other media URL checks needed no change:
+   `HandleGetMedia` and the `ServeHTTP` route see the path after `Bridge.Handler()` strips `/bridge`;
+   the `strings.Contains(..., "/v1/media/")` checks match the prefixed URL; the
+   `TrimPrefix(url, requestBaseURL(ctx)+"/v1/media/")` lookups use the same prefixed base the URL was
+   built with.

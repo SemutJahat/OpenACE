@@ -366,6 +366,8 @@ func (s *Server) pickImageEngine(ctx context.Context, named string, p store.Prod
 // CLI, or a keyless local bridge).
 func imageKeyProvider(e store.ImageEngine) string {
 	switch {
+	case usesEmbeddedBridge(e):
+		return ""
 	case e.Kind == "api" && e.Provider == "gemini":
 		return "gemini"
 	case e.Kind == "api" && e.Provider == "openai" && openAIKeyAllowed(e.BaseURL):
@@ -379,6 +381,14 @@ func imageKeyProvider(e store.ImageEngine) string {
 // header.
 func (s *Server) imageEngineWith(e store.ImageEngine, key string) (image.Engine, time.Duration, error) {
 	switch {
+	case usesEmbeddedBridge(e):
+		// The embedded bridge gets its own key, never a stored one; the
+		// key also unlocks its media URLs when it answers with a URL only.
+		base := s.bridgeBase()
+		if s.cfg.Bridge == nil || base == "" {
+			return nil, 0, toolFailed{errBridgeOff}
+		}
+		return image.OpenAI{BaseURL: base, Key: s.cfg.Bridge.Key(), KeyOnSameHostDownload: true}, imageAPITimeout, nil
 	case e.Kind == "cli":
 		return image.CLI{Command: e.Command}, imageCLITimeout, nil
 	case e.Kind == "api" && e.Provider == "gemini":
@@ -426,6 +436,22 @@ func (s *Server) generateImage(ctx context.Context, e store.ImageEngine, req ima
 		err = gen("")
 	}
 	return res, err
+}
+
+// legacyBridgeBase is where the gemini-bridge engine pointed before the
+// bridge was embedded (an external gsb).
+const legacyBridgeBase = "http://127.0.0.1:20133"
+
+// usesEmbeddedBridge reports whether e is the built-in gemini-bridge engine
+// on its built-in address ("" now, or the old external gsb's), which means
+// the embedded bridge. An address the owner set keeps the plain OpenAI
+// behaviour.
+func usesEmbeddedBridge(e store.ImageEngine) bool {
+	if e.ID != "gemini-bridge" || e.Kind != "api" || e.Provider != "openai" {
+		return false
+	}
+	base := strings.TrimRight(e.BaseURL, "/")
+	return base == "" || base == legacyBridgeBase
 }
 
 // openAIKeyAllowed reports whether an OpenAI engine at base may get the

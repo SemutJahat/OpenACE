@@ -32,6 +32,15 @@ import (
 
 type requestBaseURLKey struct{}
 
+// basePathKey (OpenACE) holds the path the server is mounted under.
+type basePathKey struct{}
+
+// WithBasePath (OpenACE) marks ctx so media URLs built for a request served
+// under it carry p (for example "/bridge") between the host and /v1/media/.
+func WithBasePath(ctx context.Context, p string) context.Context {
+	return context.WithValue(ctx, basePathKey{}, strings.TrimRight(p, "/"))
+}
+
 func withRequestBaseURL(ctx context.Context, r *http.Request, defaultPort int) context.Context {
 	if r == nil {
 		return ctx
@@ -43,7 +52,8 @@ func withRequestBaseURL(ctx context.Context, r *http.Request, defaultPort int) c
 	if _, _, ok := splitRequestAuthority(host); !ok {
 		host = fmt.Sprintf("127.0.0.1:%d", defaultPort)
 	}
-	return context.WithValue(ctx, requestBaseURLKey{}, requestScheme(r)+"://"+host)
+	basePath, _ := ctx.Value(basePathKey{}).(string)
+	return context.WithValue(ctx, requestBaseURLKey{}, requestScheme(r)+"://"+host+basePath)
 }
 
 func (s *Server) requestBaseURL(ctx context.Context) string {
@@ -122,11 +132,28 @@ func mediaDownloadCommand(rawURL, filename string) string {
 	if _, _, ok := splitRequestAuthority(u.Host); !ok {
 		return ""
 	}
-	path, ok := strings.CutPrefix(u.Path, "/v1/media/")
-	if !ok || path == "" || path == "." || path == ".." || strings.ContainsAny(path, "/\\") {
+	basePath, path, ok := strings.Cut(u.Path, "/v1/media/")
+	if !ok || !validBasePath(basePath) || path == "" || path == "." || path == ".." || strings.ContainsAny(path, "/\\") {
 		return ""
 	}
 	return "curl -q -fsS --globoff --proto '=http,https' --no-clobber -o " + shellSingleQuote(safeMediaFilename(filename, "generated-media")) + " -- " + shellSingleQuote(u.String())
+}
+
+// validBasePath (OpenACE) accepts "" or a clean absolute path such as
+// "/bridge" before /v1/media/ (see WithBasePath).
+func validBasePath(p string) bool {
+	if p == "" {
+		return true
+	}
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	for _, seg := range strings.Split(p[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, "\\") {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) registerMedia(ctx context.Context, accountID, upstreamURL, fallbackURL, mimeType, ext, title string) (string, *mediaEntry) {
