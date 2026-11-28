@@ -36,3 +36,18 @@ func TestMediaURLWithBasePath(t *testing.T) {
 		}
 	}
 }
+
+// TestMediaDownloadCommandBridgeKeyReference: through a base path the command
+// authenticates with the env var reference (never a key value); without one it
+// is upstream's command.
+func TestMediaDownloadCommandBridgeKeyReference(t *testing.T) {
+	cmd := mediaDownloadCommand("http://127.0.0.1:7878/bridge/v1/media/abc.png", "abc.png")
+	want := `curl -q -fsS --globoff --proto '=http,https' --no-clobber -H "Authorization: Bearer $OPENACE_BRIDGE_KEY" -o 'abc.png' -- 'http://127.0.0.1:7878/bridge/v1/media/abc.png'`
+	if cmd != want {
+		t.Fatalf("with base path: %q; want %q", cmd, want)
+	}
+	plain := mediaDownloadCommand("http://127.0.0.1:7878/v1/media/abc.png", "abc.png")
+	if strings.Contains(plain, "Authorization") || strings.Contains(plain, "OPENACE_BRIDGE_KEY") {
+		t.Fatalf("without base path: %q", plain)
+	}
+}

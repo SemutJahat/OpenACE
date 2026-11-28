@@ -136,7 +136,13 @@ func mediaDownloadCommand(rawURL, filename string) string {
 	if !ok || !validBasePath(basePath) || path == "" || path == "." || path == ".." || strings.ContainsAny(path, "/\\") {
 		return ""
 	}
-	return "curl -q -fsS --globoff --proto '=http,https' --no-clobber -o " + shellSingleQuote(safeMediaFilename(filename, "generated-media")) + " -- " + shellSingleQuote(u.String())
+	// OpenACE: through the embedded Bridge (a base path) the media route needs
+	// the key; name the env var the agent gets, never the key value.
+	auth := ""
+	if basePath != "" {
+		auth = `-H "Authorization: Bearer $OPENACE_BRIDGE_KEY" `
+	}
+	return "curl -q -fsS --globoff --proto '=http,https' --no-clobber " + auth + "-o " + shellSingleQuote(safeMediaFilename(filename, "generated-media")) + " -- " + shellSingleQuote(u.String())
 }
 
 // validBasePath (OpenACE) accepts "" or a clean absolute path such as

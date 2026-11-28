@@ -75,3 +75,7 @@ Copied packages: `config`, `cookies`, `gemini`, `prompt`, `server`, `toolbridge`
    the `strings.Contains(..., "/v1/media/")` checks match the prefixed URL; the
    `TrimPrefix(url, requestBaseURL(ctx)+"/v1/media/")` lookups use the same prefixed base the URL was
    built with.
+10. `server/media.go`: `mediaDownloadCommand` adds `-H "Authorization: Bearer $OPENACE_BRIDGE_KEY"` (an env-var
+    reference in double quotes, never the key value) when the URL has a base path, i.e. when the request came
+    through `Bridge.Handler()` (see item 9). Without a base path the command is upstream's. Without this the
+    agent's `local_download_cmd` got 401 from the embedded bridge.
