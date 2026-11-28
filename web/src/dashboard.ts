@@ -1,4 +1,5 @@
 import type { BridgeAccount, PlanItem, ProductionInfo } from "./api"
+import { todayISO } from "./calendar"
 import { needsYouCount } from "./productionsHelpers"
 
 export interface DashboardCounts {
@@ -33,7 +34,7 @@ export function dashboardCounts(ps: ProductionInfo[], items: PlanItem[], now: Da
       const t = p.doneAt ? Date.parse(p.doneAt) : NaN
       return t >= from && t <= now.getTime()
     }).length,
-    scheduled: upcomingItems(items, now.toISOString().slice(0, 10)).length,
+    scheduled: upcomingItems(items, todayISO(now)).length,
   }
 }
 

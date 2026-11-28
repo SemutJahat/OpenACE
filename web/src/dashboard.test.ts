@@ -23,6 +23,11 @@ test("dashboardCounts", () => {
   expect(c).toEqual({ needsYou: 3, running: 2, doneWeek: 1, scheduled: 1 })
 })
 
+test("dashboardCounts uses the local date for today", () => {
+  const local = new Date(2026, 10, 28, 1, 0)
+  expect(dashboardCounts([], [item("i", "2026-11-28", 0), item("p", "2026-11-27", 0)], local).scheduled).toBe(1)
+})
+
 test("pickProductions puts active first", () => {
   const ps = [
     prod("d1", "done", "2026-11-25T00:00:00Z"),
