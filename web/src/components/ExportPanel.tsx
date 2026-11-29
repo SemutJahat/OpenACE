@@ -57,6 +57,8 @@ export default function ExportPanel({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [uploadError, setUploadError] = useState("")
+  const [accountsError, setAccountsError] = useState(false)
+  const accountsSeq = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const load = useCallback(async () => {
@@ -70,11 +72,16 @@ export default function ExportPanel({
     }
   }, [productionId])
 
+  /** A failed reload keeps the channels on screen; a newer load (or event) wins over an older response. */
   const loadAccounts = useCallback(async () => {
+    const seq = ++accountsSeq.current
     try {
-      setAccounts(await listSocialAccounts())
+      const list = await listSocialAccounts()
+      if (seq !== accountsSeq.current) return
+      setAccounts(list)
+      setAccountsError(false)
     } catch {
-      setAccounts([])
+      if (seq === accountsSeq.current) setAccountsError(true)
     }
   }, [])
 
@@ -106,7 +113,9 @@ export default function ExportPanel({
       const u = m.data
       setUploads((cur) => upsertUpload(cur, u))
     } else if (m.type === "social") {
+      accountsSeq.current++ // an older reload must not overwrite this list
       setAccounts(m.data)
+      setAccountsError(false)
     } else if (m.type === "task" && m.data.productionId === productionId) {
       clearTimeout(timer.current) // the Publisher writes the package: light reload
       timer.current = setTimeout(load, 800)
@@ -282,6 +291,7 @@ export default function ExportPanel({
                         <UploadItem u={latest} />
                       </div>
                     )}
+                    {accountsError && <p className="text-xs text-muted-foreground">Couldn't refresh the channel list.</p>}
                     {!connected && (
                       <Button className="self-start" variant="link" size="sm" onClick={() => navigate({ page: "social" })}>
                         {channels.length === 0 ? "Connect a YouTube channel" : "Manage channels"}
