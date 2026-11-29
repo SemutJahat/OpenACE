@@ -240,11 +240,11 @@ function AssetDetailView({
               Archive
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
-            Edit
-          </Button>
           <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
             Delete
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
+            Edit
           </Button>
         </div>
         <ConfirmDialog
@@ -460,7 +460,11 @@ export default function Assets() {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent data-ui className="w-[560px] gap-0 sm:max-w-[560px]">
           {openId ? (
-            <AssetDetailView key={openId} id={openId} fallbackName={openAsset?.name} onChanged={load}
+            <AssetDetailView
+              key={openId}
+              id={openId}
+              fallbackName={openAsset?.name}
+              onChanged={load}
               onDeleted={() => {
                 setSheetOpen(false)
                 load()
