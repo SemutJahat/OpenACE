@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import type { BridgeAccount, PlanItem, ProductionInfo } from "./api"
-import { bridgeSummary, dashboardCounts, lowestQuota, mergeSettled, pickProductions, upcomingItems } from "./dashboard"
+import { bridgeLine, bridgeSummary, quotaLeftText, dashboardCounts, lowestQuota, mergeSettled, pickProductions, upcomingItems } from "./dashboard"
 
 const now = new Date("2026-11-28T12:00:00Z")
 
@@ -55,7 +55,7 @@ test("bridgeSummary and lowestQuota", () => {
       acct("y", "ready", [{ label: "week", remaining: 3, total: 10, resetAt: "" }]),
       ...off,
     ]),
-  ).toEqual({ accountId: "y", label: "y", quota: "week", remaining: 3 })
+  ).toEqual({ accountId: "y", label: "y", quota: "week", percent: 30 })
 })
 
 test("upcomingItems", () => {
@@ -76,4 +76,24 @@ test("mergeSettled keeps the previous list for a rejected source", () => {
   const bad: PromiseSettledResult<number[] | null> = { status: "rejected", reason: new Error("boom") }
   expect(mergeSettled(prev, { a: bad, b: ok([3]) })).toEqual({ data: { a: [1], b: [3] }, error: "boom" })
   expect(mergeSettled(prev, { a: ok(null), b: ok([]) })).toEqual({ data: { a: [], b: [] }, error: "" })
+})
+
+test("bridgeLine names turned-off accounts", () => {
+  expect(bridgeLine(bridgeSummary([acct("1", "disabled"), acct("2", "disabled")]))).toBe("0 ready · 0 resting · 2 off")
+  expect(bridgeLine(bridgeSummary([acct("1", "ready"), acct("2", "resting"), acct("3", "blocked"), acct("4", "disabled")]))).toBe(
+    "1 ready · 1 resting · 1 need attention · 1 off",
+  )
+  expect(bridgeLine(bridgeSummary([acct("1", "ready")]))).toBe("1 ready · 0 resting")
+})
+
+test("lowestQuota is a percent and skips cooldowns", () => {
+  const low = lowestQuota([
+    acct("a", "ready", [
+      { label: "cool", remaining: 0, total: 0 },
+      { label: "weekly", remaining: 12, total: 100 },
+    ]),
+    acct("b", "ready", [{ label: "5h", remaining: 5, total: 10 }]),
+  ])
+  expect(low?.percent).toBe(12)
+  expect(quotaLeftText(low!.percent)).toBe("12% left")
 })

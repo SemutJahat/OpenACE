@@ -57,16 +57,29 @@ export function bridgeSummary(as: BridgeAccount[]) {
   return s
 }
 
-/** The quota window with the fewest requests left, across accounts that are not disabled. */
+/** The quota window with the lowest percent left, across accounts that are not disabled. Per-model cooldowns (no window size) are skipped. */
 export function lowestQuota(as: BridgeAccount[]) {
-  let best: { accountId: string; label: string; quota: string; remaining: number } | null = null
+  let best: { accountId: string; label: string; quota: string; percent: number } | null = null
   for (const a of as) {
     if (a.status === "disabled") continue
     for (const q of a.quota ?? []) {
-      if (!best || q.remaining < best.remaining) best = { accountId: a.id, label: a.label, quota: q.label, remaining: q.remaining }
+      if (q.total <= 0) continue
+      const percent = Math.max(0, Math.min(100, Math.round((q.remaining / q.total) * 100)))
+      if (!best || percent < best.percent) best = { accountId: a.id, label: a.label, quota: q.label, percent }
     }
   }
   return best
+}
+
+/** "12% left", the Dashboard's lowest-quota figure. */
+export const quotaLeftText = (percent: number) => `${percent}% left`
+
+/** "3 ready · 1 resting · 2 need attention · 1 off"; the attention and off parts appear only when above zero. */
+export function bridgeLine(s: ReturnType<typeof bridgeSummary>): string {
+  let line = `${s.ready} ready · ${s.resting} resting`
+  if (s.attention > 0) line += ` · ${s.attention} need attention`
+  if (s.disabled > 0) line += ` · ${s.disabled} off`
+  return line
 }
 
 /** Merge settled source results into the previous data: a rejected source keeps its previous list. `error` is the first failure's message ("" when none). */

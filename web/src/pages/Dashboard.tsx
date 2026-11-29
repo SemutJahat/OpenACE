@@ -6,6 +6,7 @@ import {
   listPlanItems,
   listProductions,
   listRecentUploads,
+  listSocialAccounts,
   listTeams,
   type AgentInfo,
   type AssetInfo,
@@ -13,6 +14,7 @@ import {
   type PlanItem,
   type ProductionInfo,
   type RecentUpload,
+  type SocialAccount,
   type Team,
 } from "../api"
 import { CheckIcon, Cross2Icon, ExternalLinkIcon, PlusIcon, VideoIcon } from "@radix-ui/react-icons"
@@ -26,8 +28,9 @@ import { PageHeader } from "@/components/app/PageHeader"
 import { NewProductionDialog } from "@/components/NewProductionDialog"
 import { ProductionCard } from "@/components/dashboard/ProductionCard"
 import { addDays, formatDateLong, todayISO } from "../calendar"
-import { bridgeSummary, dashboardCounts, lowestQuota, mergeSettled, pickProductions, upcomingItems } from "../dashboard"
+import { bridgeLine, bridgeSummary, dashboardCounts, quotaLeftText, lowestQuota, mergeSettled, pickProductions, upcomingItems } from "../dashboard"
 import { OPEN_NEW_PRODUCTION_EVENT, takePendingNewProduction } from "../nav"
+import { uploadStatusLabel } from "../exportView"
 import { relativeTime } from "../productionsHelpers"
 import { navigate, routeHash, type Page } from "../router"
 import { useEvents } from "../useEvents"
@@ -43,8 +46,9 @@ interface Data {
   assets: AssetInfo[]
   items: PlanItem[]
   uploads: RecentUpload[]
+  social: SocialAccount[]
 }
-const EMPTY: Data = { productions: [], teams: [], agents: [], accounts: [], assets: [], items: [], uploads: [] }
+const EMPTY: Data = { productions: [], teams: [], agents: [], accounts: [], assets: [], items: [], uploads: [], social: [] }
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: "warn" }) {
   return (
@@ -112,15 +116,14 @@ function SystemSection({ agents, accounts, assets }: Pick<Data, "agents" | "acco
           <span className="text-muted-foreground">No accounts</span>
         ) : (
           <>
-            {bridge.ready} ready · {bridge.resting} resting
-            {bridge.attention > 0 && <span className="text-amber-300"> · {bridge.attention} need attention</span>}
+            <span className={bridge.attention > 0 ? "text-amber-300" : undefined}>{bridgeLine(bridge)}</span>
           </>
         )}
       </Row>
       <Row label="Lowest quota">
         {low ? (
           <a href={routeHash({ page: "quota" })} className="underline-offset-4 hover:underline">
-            {low.remaining} left · {low.label} <span className="text-muted-foreground">({low.quota})</span>
+            {quotaLeftText(low.percent)} · {low.label} <span className="text-muted-foreground">({low.quota})</span>
           </a>
         ) : (
           <PageLink page="quota">Open Quota</PageLink>
@@ -164,7 +167,8 @@ function UpcomingSection({ items }: { items: PlanItem[] }) {
   )
 }
 
-function UploadsSection({ uploads }: { uploads: RecentUpload[] }) {
+function UploadsSection({ uploads, social }: { uploads: RecentUpload[]; social: SocialAccount[] }) {
+  const channel = (u: RecentUpload) => social.find((a) => a.id === u.youtube?.accountId)?.name
   const link = "inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline"
   return (
     <Section title="Recent uploads">
@@ -182,7 +186,11 @@ function UploadsSection({ uploads }: { uploads: RecentUpload[] }) {
               >
                 {u.title}
               </button>
-              <div className="text-xs text-muted-foreground">{relativeTime(u.at)}</div>
+              <div className="truncate text-xs text-muted-foreground">
+                {relativeTime(u.at)}
+                {u.youtube && ` · ${uploadStatusLabel(u.youtube.status)}`}
+                {channel(u) && ` · ${channel(u)}`}
+              </div>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5">
               {u.youtube?.videoId && (
@@ -225,10 +233,11 @@ export default function Dashboard() {
       listAssets(),
       listPlanItems(today, addDays(today, 6)),
       listRecentUploads(5),
+      listSocialAccounts(),
     ])
     if (seq !== loadSeq.current) return // a newer load started, or the page unmounted: drop this stale result
-    const [productions, teams, agents, accounts, assets, items, uploads] = r
-    const m = mergeSettled(dataRef.current, { productions, teams, agents, accounts, assets, items, uploads })
+    const [productions, teams, agents, accounts, assets, items, uploads, social] = r
+    const m = mergeSettled(dataRef.current, { productions, teams, agents, accounts, assets, items, uploads, social })
     dataRef.current = m.data
     setData(m.data)
     setError(m.error)
@@ -324,7 +333,7 @@ export default function Dashboard() {
         </div>
         <div className="grid min-w-0 gap-4 md:col-span-2 md:grid-cols-2 xl:col-span-1">
           <UpcomingSection items={upcoming} />
-          <UploadsSection uploads={data.uploads} />
+          <UploadsSection uploads={data.uploads} social={data.social} />
         </div>
       </div>
     </div>
