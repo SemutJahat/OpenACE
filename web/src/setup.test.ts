@@ -54,7 +54,7 @@ test("reminderText has text for every step", () => {
 
 test("needsNode recognizes an install command that uses npm", () => {
   expect(needsNode("npm install -g @openai/codex")).toBe(true)
-  expect(needsNode("npm i -g opencode-ai")).toBe(true)
+  expect(needsNode("npm i -g @openai/codex")).toBe(true)
   expect(needsNode("curl -fsSL https://claude.ai/install.sh | bash")).toBe(false)
   expect(needsNode("")).toBe(false)
 })

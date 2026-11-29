@@ -4,7 +4,6 @@ import {
   ArchiveIcon,
   BlendingModeIcon,
   CalendarIcon,
-  DesktopIcon,
   FileTextIcon,
   IdCardIcon,
   HamburgerMenuIcon,
@@ -18,7 +17,6 @@ import {
 import { Logo } from "./components/app/Logo"
 import Productions from "./pages/Productions"
 import Agents from "./pages/Agents"
-import Sessions from "./pages/Sessions"
 import Assets from "./pages/Assets"
 import Teams from "./pages/Teams"
 import Roles from "./pages/Roles"
@@ -42,7 +40,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import type { StatusIcon } from "@/statusMeta"
 
-type Page = "productions" | "gallery" | "planner" | "personas" | "copywriting" | "visual" | "roles" | "teams" | "skills" | "assets" | "agents" | "sessions"
+type Page = "productions" | "gallery" | "planner" | "personas" | "copywriting" | "visual" | "roles" | "teams" | "skills" | "assets" | "agents"
 
 const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
   {
@@ -77,7 +75,6 @@ const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }
     group: "System",
     items: [
       { id: "agents", label: "Agents", icon: MixerHorizontalIcon },
-      { id: "sessions", label: "Sessions", icon: DesktopIcon },
     ],
   },
 ]
@@ -94,7 +91,6 @@ const VIEWS: Record<Page, () => React.ReactElement> = {
   roles: Roles,
   skills: Skills,
   agents: Agents,
-  sessions: Sessions,
 }
 
 /**

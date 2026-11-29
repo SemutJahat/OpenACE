@@ -73,17 +73,6 @@ var Presets = []Preset{
 		InstallWindows:  "npm install -g @openai/codex",
 		Homepage:        "https://github.com/openai/codex",
 	},
-	{
-		ID: "opencode", Name: "OpenCode", Command: "opencode",
-		PromptFlag:      []string{"--prompt"},
-		SkipPermissions: []string{"--auto"},
-		ModelFlag:       []string{"--model", "%s"},
-		SignIn:          []string{"opencode", "auth", "login"},
-		ModelList:       []string{"opencode", "models"},
-		Install:         "curl -fsSL https://opencode.ai/install | bash",
-		InstallWindows:  "npm install -g opencode-ai",
-		Homepage:        "https://opencode.ai/docs/cli/",
-	},
 }
 
 // Find returns the preset with the given ID.

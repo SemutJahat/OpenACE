@@ -26,11 +26,11 @@ const modernShim = "@ECHO off\r\n" +
 
 // oldShim is the format of older npm releases.
 const oldShim = "@IF EXIST \"%~dp0\\node.exe\" (\r\n" +
-	"  \"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\opencode-ai\\bin\\opencode\" %*\r\n" +
+	"  \"%~dp0\\node.exe\"  \"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n" +
 	") ELSE (\r\n" +
 	"  @SETLOCAL\r\n" +
 	"  @SET PATHEXT=%PATHEXT:;.JS;=;%\r\n" +
-	"  node  \"%~dp0\\node_modules\\opencode-ai\\bin\\opencode\" %*\r\n" +
+	"  node  \"%~dp0\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n" +
 	")\r\n"
 
 func TestNpmShimScriptModern(t *testing.T) {
@@ -43,7 +43,7 @@ func TestNpmShimScriptModern(t *testing.T) {
 
 func TestNpmShimScriptOld(t *testing.T) {
 	got, ok := npmShimScript(oldShim, `C:\npm\`)
-	want := `C:\npm\node_modules\opencode-ai\bin\opencode`
+	want := `C:\npm\node_modules\@openai\codex\bin\codex.js`
 	if !ok || got != want {
 		t.Fatalf("npmShimScript = %q, %v; want %q, true", got, ok, want)
 	}

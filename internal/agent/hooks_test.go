@@ -283,15 +283,6 @@ func TestBuildLaunchAddsHooks(t *testing.T) {
 	}
 }
 
-func TestNoHooksForOpencode(t *testing.T) {
-	if HookArgs("opencode") != nil {
-		t.Fatal("opencode has hooks")
-	}
-	if BuildLaunch(mustFind("opencode"), "", "", "", nil).Files != nil {
-		t.Fatal("opencode has files")
-	}
-}
-
 func TestNoHooksOnWindowsExceptClaude(t *testing.T) {
 	if hookArgsFor("codex", "windows") != nil {
 		t.Error("codex has hooks on windows")

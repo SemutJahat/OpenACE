@@ -107,7 +107,7 @@ export default function Agents() {
           <Card>
             <CardHeader>
               <CardTitle>Installed agents</CardTitle>
-              <CardDescription>CLI agents that profiles and sessions can use.</CardDescription>
+              <CardDescription>CLI agents that profiles can use.</CardDescription>
             </CardHeader>
             <CardContent>
               {loading ? (

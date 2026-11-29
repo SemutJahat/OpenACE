@@ -1178,7 +1178,8 @@ func TestBridgeTaskNoAccountsNeedsYou(t *testing.T) {
 }
 
 func TestBridgeTaskWaitsForQuota(t *testing.T) {
-	at := time.Date(2026, 11, 28, 10, 52, 0, 0, time.UTC)
+	// In the future, so the engine keeps the bridge's time instead of its fallback.
+	at := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	f := &fakeBridge{accounts: []agbridge.Account{alice()}, models: []agbridge.Model{{ID: "gemini-3-pro"}}}
 	f.setWait(at, true)
 	e, gb := bridgeProdEnv(t, f)
