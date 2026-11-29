@@ -43,7 +43,7 @@ func init() {
 		mux.HandleFunc("GET /api/assets/{id}", s.getAsset)
 		mux.HandleFunc("PUT /api/assets/{id}", s.updateAsset)
 		mux.HandleFunc("DELETE /api/assets/{id}", s.deleteAsset)
-		mux.HandleFunc("POST /api/assets/{id}/activate",s.assetStatus("active"))
+		mux.HandleFunc("POST /api/assets/{id}/activate", s.assetStatus("active"))
 		mux.HandleFunc("POST /api/assets/{id}/archive", s.assetStatus("archived"))
 		mux.HandleFunc("GET /api/assets/{id}/v/{version}/files/{name}", s.assetFile)
 		mux.HandleFunc("DELETE /api/productions/{id}/draft-assets", s.deleteDraftAssets)
