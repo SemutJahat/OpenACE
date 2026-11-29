@@ -1,6 +1,9 @@
 name: test
 
-on: [push, pull_request]
+# Manual only (Actions tab → test → Run workflow): Windows and macOS runner
+# minutes are not free on this private repo. Run go vet and go test locally.
+on:
+  workflow_dispatch:
 
 permissions:
   contents: read
