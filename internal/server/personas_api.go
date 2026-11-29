@@ -130,13 +130,22 @@ func (s *Server) createPersona(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, personaOut(p))
 }
 
+// getPersona answers one persona with its linked social accounts.
 func (s *Server) getPersona(w http.ResponseWriter, r *http.Request) {
 	p, err := s.cfg.Store.GetPersona(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeMasterError(w, err, errNoPersona)
 		return
 	}
-	writeJSON(w, http.StatusOK, personaOut(p))
+	accts, err := s.socialAccountsOf(r.Context(), p.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		personaJSON
+		SocialAccounts []socialAccountJSON `json:"socialAccounts"`
+	}{personaOut(p), accts})
 }
 
 func (s *Server) putPersona(w http.ResponseWriter, r *http.Request) {

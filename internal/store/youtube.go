@@ -14,17 +14,18 @@ var ErrUploadActive = errors.New("a YouTube upload is already running")
 // Status: queued, uploading, done or failed.
 type YouTubeUpload struct {
 	ID, ProductionID, Privacy, Status, VideoID, Error string
+	AccountID                                         string
 	BytesSent, BytesTotal                             int64
 	CreatedAt, UpdatedAt                              time.Time
 }
 
-const youtubeCols = `id, production_id, privacy, status, video_id, error, bytes_sent, bytes_total, created_at, updated_at`
+const youtubeCols = `id, production_id, privacy, status, video_id, error, bytes_sent, bytes_total, account_id, created_at, updated_at`
 
 func scanYouTubeUpload(r scanner) (YouTubeUpload, error) {
 	var u YouTubeUpload
 	var created, updated string
 	if err := r.Scan(&u.ID, &u.ProductionID, &u.Privacy, &u.Status, &u.VideoID, &u.Error,
-		&u.BytesSent, &u.BytesTotal, &created, &updated); err != nil {
+		&u.BytesSent, &u.BytesTotal, &u.AccountID, &created, &updated); err != nil {
 		return YouTubeUpload{}, err
 	}
 	var err error
@@ -54,8 +55,8 @@ func (s *Store) CreateYouTubeUpload(ctx context.Context, u YouTubeUpload) (YouTu
 	}
 	now := time.Now().UTC()
 	u.ID, u.Status, u.CreatedAt, u.UpdatedAt = newID(), "queued", now, now
-	if _, err := tx.ExecContext(ctx, `INSERT INTO youtube_uploads (`+youtubeCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		u.ID, u.ProductionID, u.Privacy, u.Status, u.VideoID, u.Error, u.BytesSent, u.BytesTotal,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO youtube_uploads (`+youtubeCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		u.ID, u.ProductionID, u.Privacy, u.Status, u.VideoID, u.Error, u.BytesSent, u.BytesTotal, u.AccountID,
 		formatTime(now), formatTime(now)); err != nil {
 		return YouTubeUpload{}, err
 	}
@@ -83,8 +84,8 @@ func (s *Store) UpdateYouTubeUpload(ctx context.Context, id string, fn func(*You
 	u.ID = id
 	u.UpdatedAt = time.Now().UTC()
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE youtube_uploads SET production_id=?, privacy=?, status=?, video_id=?, error=?, bytes_sent=?, bytes_total=?, updated_at=? WHERE id=?`,
-		u.ProductionID, u.Privacy, u.Status, u.VideoID, u.Error, u.BytesSent, u.BytesTotal, formatTime(u.UpdatedAt), id); err != nil {
+		`UPDATE youtube_uploads SET production_id=?, privacy=?, status=?, video_id=?, error=?, bytes_sent=?, bytes_total=?, account_id=?, updated_at=? WHERE id=?`,
+		u.ProductionID, u.Privacy, u.Status, u.VideoID, u.Error, u.BytesSent, u.BytesTotal, u.AccountID, formatTime(u.UpdatedAt), id); err != nil {
 		return YouTubeUpload{}, err
 	}
 	if err := tx.Commit(); err != nil {

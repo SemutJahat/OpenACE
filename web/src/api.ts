@@ -733,6 +733,7 @@ export interface ExportPackage {
 export interface UploadInfo {
   id: string
   productionId: string
+  accountId?: string
   privacy: string
   status: string
   videoId: string
@@ -746,17 +747,36 @@ export interface ExportInfo {
   packages: ExportPackage[] | null
   uploads: UploadInfo[] | null
 }
+/** The YouTube OAuth client; channels are social accounts. */
 export interface YouTubeStatus {
   clientSet: boolean
   clientId: string
-  connected: boolean
-  channel: string
-  channelId: string
 }
 export interface YouTubeUploadOptions {
   privacy: "private" | "unlisted"
   madeForKids: boolean
   syntheticMedia: boolean
+  /** The social account (channel) to upload to; the server picks the brand's only channel when empty. */
+  accountId?: string
+}
+export type SocialPlatform = "youtube" | "instagram" | "facebook" | "tiktok"
+export interface SocialAccount {
+  id: string
+  platform: SocialPlatform
+  name: string
+  handle: string
+  url: string
+  personaId: string
+  personaName: string
+  externalId: string
+  /** Meaningful for YouTube only: a token is stored for the channel. */
+  connected: boolean
+}
+export interface SocialAccountInput {
+  name: string
+  handle: string
+  url: string
+  personaId: string
 }
 
 export const getExport = (productionId: string) =>
@@ -767,8 +787,17 @@ export const getYouTube = () => request<YouTubeStatus>("/api/youtube")
 export const saveYouTubeClient = (clientId: string, clientSecret: string) =>
   request<void>("/api/youtube/client", json("PUT", { clientId, clientSecret }))
 export const deleteYouTubeClient = () => request<void>("/api/youtube/client", { method: "DELETE" })
-export const connectYouTube = () => request<{ authUrl: string }>("/api/youtube/connect", { method: "POST" })
-export const disconnectYouTube = () => request<void>("/api/youtube/disconnect", { method: "POST" })
+export const listSocialAccounts = () => request<SocialAccount[]>("/api/social-accounts")
+export const createSocialAccount = (platform: Exclude<SocialPlatform, "youtube">, a: SocialAccountInput) =>
+  request<SocialAccount>("/api/social-accounts", json("POST", { platform, ...a }))
+/** Replaces handle, url and brand, so every field is always sent. */
+export const updateSocialAccount = (id: string, a: SocialAccountInput) =>
+  request<SocialAccount>(`/api/social-accounts/${encodeURIComponent(id)}`, json("PUT", a))
+export const deleteSocialAccount = (id: string) =>
+  request<void>(`/api/social-accounts/${encodeURIComponent(id)}`, { method: "DELETE" })
+/** Starts the Google consent flow for a new channel, or reconnects accountId. */
+export const connectYouTubeChannel = (accountId?: string) =>
+  request<{ authUrl: string }>("/api/social-accounts/youtube/connect", json("POST", accountId ? { accountId } : {}))
 export const uploadYouTube = (productionId: string, o: YouTubeUploadOptions) =>
   request<UploadInfo>(`/api/productions/${encodeURIComponent(productionId)}/youtube`, json("POST", o))
 
@@ -789,11 +818,12 @@ export type EventMessage =
   | { type: "director"; data: DirectorEvent }
   | { type: "youtubeUpload"; data: UploadInfo }
   | { type: "youtube"; data: YouTubeStatus }
+  | { type: "social"; data: SocialAccount[] }
   | { type: "gdrive"; data: DriveStatus }
   | { type: "gdriveArchive"; data: DriveArchiveStatus }
   | { type: "copywriting" | "visualStyle" | "persona" | "plan"; data: { id: string; deleted?: boolean } }
 
-const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "gdrive", "gdriveArchive", "copywriting", "visualStyle", "persona", "plan"])
+const EVENT_TYPES = new Set(["session", "task", "production", "taskProgress", "chat", "director", "youtubeUpload", "youtube", "social", "gdrive", "gdriveArchive", "copywriting", "visualStyle", "persona", "plan"])
 
 export function parseEvent(raw: string): EventMessage | null {
   try {
@@ -929,6 +959,8 @@ export interface Persona {
   description: string
   identity: Partial<PersonaIdentity>
   logo: boolean
+  /** Accounts linked to this brand; only the single-persona read carries it. */
+  socialAccounts?: SocialAccount[]
   createdAt: string
   updatedAt: string
 }

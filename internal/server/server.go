@@ -210,6 +210,10 @@ type Server struct {
 
 	// oauth holds the YouTube OAuth flows started by connect.
 	oauth oauthStates
+	// ytMu serializes the writes of YouTube accounts and their tokens: the
+	// legacy migration, the OAuth callback's find, update or create (there
+	// is no unique index on the channel id), and the token deletes.
+	ytMu sync.Mutex
 
 	// gdrive holds the Drive OAuth flows and the archive runs in flight.
 	gdrive driveRuntime
@@ -294,6 +298,13 @@ func New(cfg Config) *Server {
 		go s.uploadJanitor()
 	}
 	s.startDriveWorker()
+	if cfg.Store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := s.migrateLegacyYouTube(ctx); err != nil {
+			log.Printf("openace: move the YouTube connection to Social accounts: %v", err)
+		}
+		cancel()
+	}
 	return s
 }
 

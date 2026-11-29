@@ -106,13 +106,23 @@ func (s *Store) SetPersonaLogo(ctx context.Context, id, logo string) error {
 	return nil
 }
 
+// DeletePersona removes a persona and clears the persona_id of its social
+// accounts in one transaction; the accounts stay.
 func (s *Store) DeletePersona(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM personas WHERE id=?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM personas WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `UPDATE social_accounts SET persona_id='' WHERE persona_id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

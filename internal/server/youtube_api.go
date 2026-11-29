@@ -24,7 +24,10 @@ import (
 )
 
 // The YouTube credentials are kept out of credentialProviders: they never
-// show in the ordinary key list, and only these routes read them.
+// show in the ordinary key list, and only these routes read them. Each
+// channel's token is under ytTokenKey(account id); ytTokenProvider alone,
+// ytChannelKey and ytChannelIDKey are the single connection of older
+// versions, read only by migrateLegacyYouTube.
 const (
 	ytClientProvider = "youtube-client"
 	ytTokenProvider  = "youtube-token"
@@ -35,6 +38,8 @@ const (
 	errYTDisabled      = "YouTube is not enabled"
 	errYTNoClient      = "set the YouTube OAuth client first"
 	errYTNotConnected  = "YouTube is not connected on the Social accounts page"
+	errYTReconnect     = "Reconnect this channel on the Social accounts page"
+	errYTUnknownAcct   = "unknown channel"
 	errYTRevoked       = "The YouTube connection expired or was revoked; reconnect it on the Social accounts page"
 	errYTBadState      = "unknown or expired state"
 	errYTInterrupted   = "the server stopped during the upload"
@@ -57,6 +62,7 @@ const (
 
 type oauthState struct {
 	verifier, redirect, clientID string
+	accountID                    string // the account to reconnect; "" for a new channel
 	at                           time.Time
 	seq                          uint64 // insertion order, set by put
 }
@@ -113,9 +119,8 @@ func init() {
 		mux.HandleFunc("GET /api/youtube", s.getYouTube)
 		mux.HandleFunc("PUT /api/youtube/client", s.putYouTubeClient)
 		mux.HandleFunc("DELETE /api/youtube/client", s.deleteYouTubeClient)
-		mux.HandleFunc("POST /api/youtube/connect", s.connectYouTube)
+		mux.HandleFunc("POST /api/social-accounts/youtube/connect", s.connectYouTube)
 		mux.HandleFunc("GET /api/youtube/callback", s.youtubeCallback)
-		mux.HandleFunc("POST /api/youtube/disconnect", s.disconnectYouTube)
 		mux.HandleFunc("POST /api/productions/{id}/youtube", s.uploadYouTube)
 	})
 }
@@ -131,14 +136,12 @@ type ytTokenJSON struct {
 	Scope        string `json:"scope"`
 }
 
-// youtubeStatusJSON is GET /api/youtube and the "youtube" event. The client
-// secret and the tokens are never part of it.
+// youtubeStatusJSON is GET /api/youtube and the "youtube" event: the OAuth
+// client only (the channels are social accounts). The client secret and the
+// tokens are never part of it.
 type youtubeStatusJSON struct {
 	ClientSet bool   `json:"clientSet"`
 	ClientID  string `json:"clientId"`
-	Connected bool   `json:"connected"`
-	Channel   string `json:"channel"`
-	ChannelID string `json:"channelId"`
 }
 
 // ytUploadJSON is a YouTube upload as the UI sees it (also the youtubeUpload
@@ -152,6 +155,7 @@ type ytUploadJSON struct {
 	Error        string    `json:"error"`
 	BytesSent    int64     `json:"bytesSent"`
 	BytesTotal   int64     `json:"bytesTotal"`
+	AccountID    string    `json:"accountId"` // the channel's social account; "" before several channels
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
@@ -159,7 +163,7 @@ type ytUploadJSON struct {
 func toYTUploadJSON(u store.YouTubeUpload) ytUploadJSON {
 	return ytUploadJSON{ID: u.ID, ProductionID: u.ProductionID, Privacy: u.Privacy, Status: u.Status,
 		VideoID: u.VideoID, Error: u.Error, BytesSent: u.BytesSent, BytesTotal: u.BytesTotal,
-		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
+		AccountID: u.AccountID, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
 }
 
 // needYouTube writes a 503 unless the YouTube client and the key store are
@@ -225,79 +229,74 @@ func (s *Server) ytApp(ctx context.Context) (youtube.App, bool, error) {
 	return youtube.App{ClientID: c.ClientID, ClientSecret: c.ClientSecret}, true, nil
 }
 
-// ytConnection returns the client and the refresh token; false unless both
-// are stored.
-func (s *Server) ytConnection(ctx context.Context) (youtube.App, string, bool, error) {
+// ytConnection returns the client and account id's refresh token; false
+// unless both are stored.
+func (s *Server) ytConnection(ctx context.Context, id string) (youtube.App, string, bool, error) {
 	app, ok, err := s.ytApp(ctx)
 	if !ok || err != nil {
 		return app, "", false, err
 	}
 	var tok ytTokenJSON
-	ok, err = s.openSealed(ctx, ytTokenProvider, &tok)
+	ok, err = s.openSealed(ctx, ytTokenKey(id), &tok)
 	if !ok || err != nil || tok.RefreshToken == "" {
 		return app, "", false, err
 	}
 	return app, tok.RefreshToken, true, nil
 }
 
-// clearYTConnection forgets the token and the channel. There is no setting
-// delete: an empty value is "not set".
-func (s *Server) clearYTConnection(ctx context.Context) error {
-	if err := s.cfg.Store.DeleteCredential(ctx, ytTokenProvider); err != nil {
+// clearYTTokens forgets every channel's token (the accounts stay, needing a
+// reconnect), and a legacy one too.
+func (s *Server) clearYTTokens(ctx context.Context) error {
+	s.ytMu.Lock()
+	defer s.ytMu.Unlock()
+	list, err := s.cfg.Store.ListSocialAccounts(ctx)
+	if err != nil {
 		return err
 	}
-	if err := s.cfg.Store.PutSetting(ctx, ytChannelKey, ""); err != nil {
-		return err
+	for _, a := range list {
+		if a.Platform != "youtube" {
+			continue
+		}
+		if err := s.cfg.Store.DeleteCredential(ctx, ytTokenKey(a.ID)); err != nil {
+			return err
+		}
 	}
-	return s.cfg.Store.PutSetting(ctx, ytChannelIDKey, "")
+	return s.cfg.Store.DeleteCredential(ctx, ytTokenProvider)
 }
 
-// clearYTTokenIf forgets the connection when its refresh token is still
-// refresh: a reconnect made meanwhile is kept.
-func (s *Server) clearYTTokenIf(ctx context.Context, refresh string) {
+// clearYTTokenIf forgets account id's token when it is still refresh: a
+// reconnect made meanwhile is kept.
+func (s *Server) clearYTTokenIf(ctx context.Context, id, refresh string) {
+	s.ytMu.Lock()
+	defer s.ytMu.Unlock()
 	var tok ytTokenJSON
-	ok, err := s.openSealed(ctx, ytTokenProvider, &tok)
+	ok, err := s.openSealed(ctx, ytTokenKey(id), &tok)
 	if err != nil || !ok || tok.RefreshToken != refresh {
 		return
 	}
-	if err := s.clearYTConnection(ctx); err != nil {
-		log.Printf("openace: delete YouTube connection: %v", err)
+	if err := s.cfg.Store.DeleteCredential(ctx, ytTokenKey(id)); err != nil {
+		log.Printf("openace: delete YouTube token: %v", err)
 	}
 }
 
 func (s *Server) youtubeStatus(ctx context.Context) (youtubeStatusJSON, error) {
-	var st youtubeStatusJSON
 	app, clientSet, err := s.ytApp(ctx)
 	if err != nil {
-		return st, err
+		return youtubeStatusJSON{}, err
 	}
-	st.ClientSet, st.ClientID = clientSet, app.ClientID
-	if clientSet {
-		if _, _, err := s.cfg.Store.GetCredential(ctx, ytTokenProvider); err == nil {
-			st.Connected = true
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return st, err
-		}
-	}
-	if st.Connected {
-		if st.Channel, err = s.cfg.Store.GetSetting(ctx, ytChannelKey); err != nil {
-			return st, err
-		}
-		if st.ChannelID, err = s.cfg.Store.GetSetting(ctx, ytChannelIDKey); err != nil {
-			return st, err
-		}
-	}
-	return st, nil
+	return youtubeStatusJSON{ClientSet: clientSet, ClientID: app.ClientID}, nil
 }
 
-// publishYouTubeStatus sends the current status as a "youtube" event.
+// publishYouTubeStatus sends the current status as a "youtube" event and
+// the account list as a "social" event.
 func (s *Server) publishYouTubeStatus(ctx context.Context) {
 	st, err := s.youtubeStatus(ctx)
 	if err != nil {
 		log.Printf("openace: YouTube status: %v", err)
-		return
+	} else {
+		s.events.publish("youtube", st)
 	}
-	s.events.publish("youtube", st)
+	s.publishSocial(ctx)
 }
 
 func (s *Server) getYouTube(w http.ResponseWriter, r *http.Request) {
@@ -314,7 +313,7 @@ func (s *Server) getYouTube(w http.ResponseWriter, r *http.Request) {
 }
 
 // putYouTubeClient stores the owner's OAuth client (Desktop app). A new
-// client invalidates the old token, so the connection is dropped.
+// client invalidates the old tokens, so every channel's is dropped.
 func (s *Server) putYouTubeClient(w http.ResponseWriter, r *http.Request) {
 	if !s.needYouTube(w) {
 		return
@@ -337,7 +336,7 @@ func (s *Server) putYouTubeClient(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	err := s.putSealed(ctx, ytClientProvider, body)
 	if err == nil {
-		err = s.clearYTConnection(ctx)
+		err = s.clearYTTokens(ctx)
 	}
 	if err != nil {
 		log.Printf("openace: save YouTube OAuth client: %v", err)
@@ -355,7 +354,7 @@ func (s *Server) deleteYouTubeClient(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	err := s.cfg.Store.DeleteCredential(ctx, ytClientProvider)
 	if err == nil {
-		err = s.clearYTConnection(ctx)
+		err = s.clearYTTokens(ctx)
 	}
 	if err != nil {
 		log.Printf("openace: delete YouTube OAuth client: %v", err)
@@ -385,9 +384,18 @@ func callbackURL(host string) string {
 }
 
 // connectYouTube starts the OAuth flow: a fresh state and PKCE verifier,
-// kept here, and the consent URL for the owner's browser.
+// kept here, and the consent URL for the owner's browser. With accountId it
+// reconnects that YouTube account: the callback then accepts only its
+// channel. Without, the callback adds the channel or updates the account
+// already recorded for it.
 func (s *Server) connectYouTube(w http.ResponseWriter, r *http.Request) {
 	if !s.needYouTube(w) {
+		return
+	}
+	var body struct {
+		AccountID string `json:"accountId"`
+	}
+	if !readOptionalJSON(w, r, &body) {
 		return
 	}
 	app, ok, err := s.ytApp(r.Context())
@@ -400,6 +408,16 @@ func (s *Server) connectYouTube(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errYTNoClient)
 		return
 	}
+	if body.AccountID != "" {
+		a, err := s.cfg.Store.GetSocialAccount(r.Context(), body.AccountID)
+		if err == nil && a.Platform != "youtube" {
+			err = store.ErrNotFound
+		}
+		if err != nil {
+			writeMasterError(w, err, errNoSocialAccount)
+			return
+		}
+	}
 	verifier, challenge, err := youtube.NewPKCE()
 	var state string
 	if err == nil {
@@ -410,7 +428,7 @@ func (s *Server) connectYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect := callbackURL(r.Host)
-	s.oauth.put(state, oauthState{verifier: verifier, redirect: redirect, clientID: app.ClientID, at: time.Now()})
+	s.oauth.put(state, oauthState{verifier: verifier, redirect: redirect, clientID: app.ClientID, accountID: body.AccountID, at: time.Now()})
 	writeJSON(w, http.StatusOK, map[string]string{"authUrl": s.cfg.YouTube.AuthURL(app, redirect, state, challenge)})
 }
 
@@ -493,48 +511,69 @@ func (s *Server) youtubeCallback(w http.ResponseWriter, r *http.Request) {
 		fail("could not read the YouTube channel: "+err.Error(), app.ClientSecret, refresh, access)
 		return
 	}
-	err = s.putSealed(ctx, ytTokenProvider, ytTokenJSON{RefreshToken: refresh, Scope: scope})
-	if err == nil {
-		err = s.cfg.Store.PutSetting(ctx, ytChannelKey, title)
-	}
-	if err == nil {
-		err = s.cfg.Store.PutSetting(ctx, ytChannelIDKey, id)
-	}
+	msg, err := s.saveYTChannel(ctx, st, id, title, ytTokenJSON{RefreshToken: refresh, Scope: scope})
 	if err != nil {
-		log.Printf("openace: save YouTube connection: %s", scrub(err.Error(), refresh, access))
+		log.Printf("openace: save YouTube connection: %s", scrub(err.Error(), refresh, access, app.ClientSecret))
 		callbackPage(w, http.StatusInternalServerError, "could not save the YouTube connection")
+		return
+	}
+	if msg != "" {
+		fail(msg, app.ClientSecret, refresh, access)
 		return
 	}
 	s.publishYouTubeStatus(ctx)
 	callbackPage(w, http.StatusOK, "YouTube connected to channel "+title+". You can close this tab.")
 }
 
-// disconnectYouTube revokes the token at Google, best effort (Google answers
-// 400 for one already revoked), and always forgets it here.
-func (s *Server) disconnectYouTube(w http.ResponseWriter, r *http.Request) {
-	if !s.needYouTube(w) {
-		return
+// saveYTChannel records the channel id (titled title) that st's flow
+// connected, with its token: the account st reconnects, which must be that
+// channel's, or else the account recorded for the channel, or a new one. A
+// refusal comes back as msg, with nothing stored. Under ytMu, so callbacks
+// arriving together for one new channel make one account, and a client
+// replaced meanwhile is seen.
+func (s *Server) saveYTChannel(ctx context.Context, st oauthState, id, title string, tok ytTokenJSON) (msg string, err error) {
+	s.ytMu.Lock()
+	defer s.ytMu.Unlock()
+	if app, ok, err := s.ytApp(ctx); err != nil || !ok || app.ClientID != st.clientID {
+		return "The YouTube OAuth client changed or was deleted; click Connect again on the Social accounts page", err
 	}
-	ctx := r.Context()
-	var tok ytTokenJSON
-	ok, err := s.openSealed(ctx, ytTokenProvider, &tok)
-	if err != nil {
-		log.Printf("openace: read YouTube token: %v", err)
-	}
-	if ok && tok.RefreshToken != "" {
-		rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if err := s.cfg.YouTube.Revoke(rctx, tok.RefreshToken); err != nil {
-			log.Printf("openace: revoke YouTube token (ignored): %s", scrub(err.Error(), tok.RefreshToken))
+	db := s.cfg.Store
+	var a store.SocialAccount
+	if st.accountID != "" {
+		a, err = db.GetSocialAccount(ctx, st.accountID)
+		if errors.Is(err, store.ErrNotFound) {
+			return "That channel was removed from the Social accounts page; click Connect channel again", nil
 		}
-		cancel()
+		if err != nil {
+			return "", err
+		}
+		if a.ExternalID != id {
+			return "That is a different channel; pick the channel " + a.Name, nil
+		}
+	} else {
+		a, err = db.FindSocialAccountByExternal(ctx, "youtube", id)
+		if errors.Is(err, store.ErrNotFound) {
+			name := strings.TrimSpace(title)
+			if name == "" {
+				name = ytDefaultName
+			}
+			a, err = db.CreateSocialAccount(ctx, store.SocialAccount{Platform: "youtube", Name: name, ExternalID: id})
+			if err != nil {
+				return "", err
+			}
+			return "", s.putSealed(ctx, ytTokenKey(a.ID), tok)
+		}
+		if err != nil {
+			return "", err
+		}
 	}
-	if err := s.clearYTConnection(ctx); err != nil {
-		log.Printf("openace: delete YouTube connection: %v", err)
-		writeError(w, http.StatusInternalServerError, "could not disconnect YouTube")
-		return
+	if t := strings.TrimSpace(title); t != "" && t != a.Name {
+		a.Name = t
+		if a, err = db.UpdateSocialAccount(ctx, a); err != nil {
+			return "", err
+		}
 	}
-	s.publishYouTubeStatus(ctx)
-	w.WriteHeader(http.StatusNoContent)
+	return "", s.putSealed(ctx, ytTokenKey(a.ID), tok)
 }
 
 // ytPackage checks the production's youtube-shorts package: files.json,
@@ -629,9 +668,65 @@ var (
 
 var errNoYTPackage = errors.New("the youtube-shorts package does not exist yet")
 
+// The refusals of pickYouTubeAccount. errYTAccountUnusable is wrapped in a
+// ytPickError that says why.
+var (
+	errYTAccountUnusable = errors.New("this YouTube channel cannot be used")
+	errYTChooseChannel   = errors.New("Choose a YouTube channel for this upload")
+	errYTNoneConnected   = errors.New(errYTNotConnected)
+)
+
+type ytPickError struct{ msg string }
+
+func (e ytPickError) Error() string { return e.msg }
+func (e ytPickError) Unwrap() error { return errYTAccountUnusable }
+
+// pickYouTubeAccount picks the channel of an upload of a production of
+// persona personaID. A requested account must be a connected YouTube one.
+// With none requested it is the persona's single connected YouTube account;
+// "needs reconnect" ones do not count, and a production without a persona
+// has none. Otherwise the owner must choose (errYTChooseChannel), unless no
+// YouTube channel is connected at all (errYTNoneConnected).
+func pickYouTubeAccount(accts []socialAccountJSON, personaID, requested string) (string, error) {
+	if requested != "" {
+		for _, a := range accts {
+			if a.ID != requested {
+				continue
+			}
+			if a.Platform != "youtube" {
+				break
+			}
+			if !a.Connected {
+				return "", ytPickError{errYTReconnect}
+			}
+			return a.ID, nil
+		}
+		return "", ytPickError{errYTUnknownAcct}
+	}
+	pick, connected, mine := "", 0, 0
+	for _, a := range accts {
+		if a.Platform != "youtube" || !a.Connected {
+			continue
+		}
+		connected++
+		if personaID != "" && a.PersonaID == personaID {
+			pick = a.ID
+			mine++
+		}
+	}
+	switch {
+	case connected == 0:
+		return "", errYTNoneConnected
+	case mine != 1:
+		return "", errYTChooseChannel
+	}
+	return pick, nil
+}
+
 // uploadYouTube starts uploading the production's youtube-shorts package to
-// the connected channel: 202 with the queued upload. The upload runs in the
-// background under the server's context; Close cancels and waits for it.
+// a connected channel (accountId, or the one pickYouTubeAccount picks): 202
+// with the queued upload. The upload runs in the background under the
+// server's context; Close cancels and waits for it.
 func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 	if !s.needYouTube(w) {
 		return
@@ -640,6 +735,7 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 		Privacy        string `json:"privacy"`
 		MadeForKids    bool   `json:"madeForKids"`
 		SyntheticMedia bool   `json:"syntheticMedia"`
+		AccountID      string `json:"accountId"`
 	}
 	if !readJSON(w, r, &body) {
 		return
@@ -653,7 +749,18 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	app, refresh, connected, err := s.ytConnection(ctx)
+	accts, err := s.socialAccounts(ctx)
+	if err != nil {
+		log.Printf("openace: list social accounts: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not read the YouTube channels")
+		return
+	}
+	acct, err := pickYouTubeAccount(accts, p.PersonaID, body.AccountID)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	app, refresh, connected, err := s.ytConnection(ctx, acct)
 	if err != nil {
 		log.Printf("openace: read YouTube connection: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not read the YouTube connection")
@@ -686,7 +793,7 @@ func (s *Server) uploadYouTube(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, errClosing)
 		return
 	}
-	u, err := s.cfg.Store.CreateYouTubeUpload(ctx, store.YouTubeUpload{ProductionID: p.ID, Privacy: body.Privacy, BytesTotal: size})
+	u, err := s.cfg.Store.CreateYouTubeUpload(ctx, store.YouTubeUpload{ProductionID: p.ID, Privacy: body.Privacy, BytesTotal: size, AccountID: acct})
 	if err != nil {
 		s.procs.Done()
 		if errors.Is(err, store.ErrUploadActive) {
@@ -708,8 +815,8 @@ func storeCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 5*time.Second)
 }
 
-// runUpload uploads video and records the progress and the outcome. Call
-// with a proc registered; it ends it.
+// runUpload uploads video to u's channel (refresh is its token) and records
+// the progress and the outcome. Call with a proc registered; it ends it.
 func (s *Server) runUpload(u store.YouTubeUpload, app youtube.App, refresh, dir, video string, v youtube.Video) {
 	defer s.procs.Done()
 	id := u.ID
@@ -775,7 +882,7 @@ func (s *Server) runUpload(u store.YouTubeUpload, app youtube.App, refresh, dir,
 	case errors.Is(err, youtube.ErrRevoked):
 		msg = errYTRevoked
 		ctx, cancel := storeCtx()
-		s.clearYTTokenIf(ctx, refresh)
+		s.clearYTTokenIf(ctx, u.AccountID, refresh)
 		s.publishYouTubeStatus(ctx)
 		cancel()
 	case s.ctx.Err() != nil:

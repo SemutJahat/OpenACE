@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { connectYouTube, deleteYouTubeClient, disconnectYouTube, getYouTube, saveYouTubeClient, type YouTubeStatus } from "../api"
-import { useEvents } from "../useEvents"
+import { deleteYouTubeClient, getYouTube, saveYouTubeClient, type YouTubeStatus } from "../../api"
+import { useEvents } from "../../useEvents"
+import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,18 +10,24 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 
-export default function YouTubeSettings() {
+/** The OAuth client every YouTube channel connects through. */
+export function YouTubeAppCard({ onChanged }: { onChanged: () => void }) {
   const [st, setSt] = useState<YouTubeStatus | null>(null)
   const [clientId, setClientId] = useState("")
   const [secret, setSecret] = useState("")
   const [error, setError] = useState("")
-  const [authLink, setAuthLink] = useState("")
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const seq = useRef(0)
 
   const load = useCallback(async () => {
+    const s = ++seq.current
     try {
-      setSt(await getYouTube())
+      const r = await getYouTube()
+      if (s !== seq.current) return
+      setSt(r)
+      setError("")
     } catch (e) {
-      setError((e as Error).message)
+      if (s === seq.current) setError((e as Error).message)
     }
   }, [])
   useEffect(() => {
@@ -30,53 +37,40 @@ export default function YouTubeSettings() {
     if (m.type === "youtube") setSt(m.data)
   }, load)
 
-  async function act(fn: () => Promise<unknown>, okMsg: string) {
+  async function save() {
     setError("")
     try {
-      await fn()
-      toast.success(okMsg)
+      await saveYouTubeClient(clientId.trim(), secret.trim())
+      // Cleared only once saved, so an error does not wipe the fields.
+      setClientId("")
+      setSecret("")
+      toast.success("YouTube app saved. Reconnect your channels.")
     } catch (e) {
       setError((e as Error).message)
       toast.error((e as Error).message)
     }
     await load()
+    onChanged()
   }
 
-  function connect() {
-    setError("")
-    setAuthLink("")
-    // Open the window straight in the click handler: Safari blocks a window.open
-    // that is only called after an await.
-    const w = window.open("", "_blank")
-    connectYouTube()
-      .then((r) => {
-        if (w) {
-          w.opener = null
-          w.location.href = r.authUrl
-        } else {
-          setAuthLink(r.authUrl)
-        }
-      })
-      .catch((e) => {
-        w?.close()
-        setError((e as Error).message)
-        toast.error((e as Error).message)
-      })
+  async function remove() {
+    try {
+      await deleteYouTubeClient()
+      toast.success("YouTube app deleted")
+    } catch (e) {
+      toast.error((e as Error).message)
+      throw e
+    } finally {
+      await load()
+      onChanged()
+    }
   }
-
-  const save = () =>
-    act(async () => {
-      await saveYouTubeClient(clientId.trim(), secret.trim())
-      // Cleared only once saved, so an error does not wipe the fields.
-      setClientId("")
-      setSecret("")
-    }, "YouTube client saved.")
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>YouTube</CardTitle>
-        <CardDescription>Connect a YouTube channel through your own OAuth client for automatic uploads.</CardDescription>
+        <CardTitle>YouTube app</CardTitle>
+        <CardDescription>The OAuth client your YouTube channels connect through. Create it once in Google Cloud.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
@@ -91,9 +85,7 @@ export default function YouTubeSettings() {
         )}
         {!st && !error && <Skeleton className="h-5 w-48" />}
         {st && (
-          <p className={st.connected ? "text-sm text-emerald-400" : "text-sm text-amber-400"}>
-            {st.connected ? `Connected to channel ${st.channel}` : "Not connected"}
-          </p>
+          <p className={st.clientSet ? "text-sm text-emerald-400" : "text-sm text-amber-400"}>{st.clientSet ? "App saved" : "No app yet"}</p>
         )}
         {st?.clientSet && <p className="text-sm break-all text-muted-foreground">Client ID: {st.clientId}</p>}
         <div className="grid max-w-md gap-4">
@@ -122,24 +114,22 @@ export default function YouTubeSettings() {
             <Button disabled={!clientId.trim() || !secret.trim()} onClick={save}>
               Save
             </Button>
-            <Button variant="outline" disabled={!st?.clientSet} onClick={() => act(deleteYouTubeClient, "YouTube client deleted.")}>
+            <Button variant="outline" disabled={!st?.clientSet} onClick={() => setConfirmDelete(true)}>
               Delete
             </Button>
-            <Button variant="secondary" disabled={!st?.clientSet || st.connected} onClick={connect}>
-              Connect
-            </Button>
-            <Button variant="outline" disabled={!st?.connected} onClick={() => act(disconnectYouTube, "YouTube disconnected.")}>
-              Disconnect
-            </Button>
           </div>
-          {authLink && !st?.connected && (
-            <a className="text-sm text-primary underline underline-offset-4" href={authLink} target="_blank" rel="noopener noreferrer">
-              Open the Google permission page
-            </a>
-          )}
         </div>
-        <p className="text-xs text-muted-foreground">A consent screen in Testing mode makes the connection expire after 7 days.</p>
+        <p className="text-xs text-muted-foreground">A consent screen in Testing mode makes a connection expire after 7 days.</p>
       </CardContent>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Delete the YouTube app?"
+        description="Every connected channel is disconnected too. Channels stay listed, and you reconnect them once a new app is saved."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={remove}
+      />
     </Card>
   )
 }

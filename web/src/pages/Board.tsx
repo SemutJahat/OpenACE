@@ -293,7 +293,7 @@ export default function Board({
           onClose={taskSheet.hide}
         />
       )}
-      {production && exporter.mounted && <ExportPanel open={exporter.open} productionId={productionId} onClose={exporter.hide} />}
+      {production && exporter.mounted && <ExportPanel open={exporter.open} productionId={productionId} personaId={production.persona?.id} onClose={exporter.hide} />}
       {production && director.mounted && (
         <DirectorPanel open={director.open} productionId={productionId} profiles={profiles} onClose={director.hide} />
       )}
