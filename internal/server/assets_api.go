@@ -42,7 +42,8 @@ func init() {
 		mux.HandleFunc("POST /api/assets", s.createAsset)
 		mux.HandleFunc("GET /api/assets/{id}", s.getAsset)
 		mux.HandleFunc("PUT /api/assets/{id}", s.updateAsset)
-		mux.HandleFunc("POST /api/assets/{id}/activate", s.assetStatus("active"))
+		mux.HandleFunc("DELETE /api/assets/{id}", s.deleteAsset)
+		mux.HandleFunc("POST /api/assets/{id}/activate",s.assetStatus("active"))
 		mux.HandleFunc("POST /api/assets/{id}/archive", s.assetStatus("archived"))
 		mux.HandleFunc("GET /api/assets/{id}/v/{version}/files/{name}", s.assetFile)
 		mux.HandleFunc("DELETE /api/productions/{id}/draft-assets", s.deleteDraftAssets)
@@ -510,6 +511,26 @@ func (s *Server) assetFile(w http.ResponseWriter, r *http.Request) {
 	}
 	fileHeaders(w.Header(), f.Name())
 	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+// deleteAsset removes an asset, its versions, locks and library folder.
+// Copies already in production folders stay.
+func (s *Server) deleteAsset(w http.ResponseWriter, r *http.Request) {
+	st := s.assetsOr503(w)
+	if st == nil {
+		return
+	}
+	id := r.PathValue("id")
+	assetMu.Lock()
+	defer assetMu.Unlock()
+	if err := s.cfg.Store.DeleteAsset(r.Context(), id); err != nil {
+		assetFail(w, err)
+		return
+	}
+	if err := st.RemoveAll(id); err != nil {
+		log.Printf("asset %s: folder not removed: %v", id, err)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // deleteDraftAssets removes the drafts a production's roles saved, folders

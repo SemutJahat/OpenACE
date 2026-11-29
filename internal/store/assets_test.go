@@ -136,3 +136,41 @@ func TestLockProductionAsset(t *testing.T) {
 		t.Fatalf("%+v %v", l, err)
 	}
 }
+
+func TestDeleteAsset(t *testing.T) {
+	s := openTemp(t)
+	a, err := s.CreateAsset(ctx, store.Asset{Kind: "style", Name: "x", Status: "active", Origin: "upload"}, []string{"a.png"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddAssetVersion(ctx, a.ID, 1, []string{"b.png"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.CreateAsset(ctx, store.Asset{Kind: "style", Name: "y", Status: "active", Origin: "upload"}, []string{"a.png"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LockProductionAsset(ctx, "p1", a.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteAsset(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetAsset(ctx, a.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("asset remains: %v", err)
+	}
+	for _, v := range []int{1, 2} {
+		if _, err := s.GetAssetVersion(ctx, a.ID, v); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("version %d remains: %v", v, err)
+		}
+	}
+	if l, _ := s.ListProductionAssets(ctx, "p1"); len(l) != 0 {
+		t.Fatalf("locks remain: %+v", l)
+	}
+	if _, err := s.GetAsset(ctx, other.ID); err != nil {
+		t.Fatalf("other asset deleted: %v", err)
+	}
+	if err := s.DeleteAsset(ctx, a.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+}
