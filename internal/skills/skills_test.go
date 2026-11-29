@@ -399,7 +399,7 @@ func TestContentBlueprintSkill(t *testing.T) {
 	}
 	for _, w := range []string{
 		`openace fetch`, `openace transcribe`, "source/lokal-", "meta.json", "transcript.json",
-		"[m:ss]", "## Origin", "Taken from outside: <url>", "yt-dlp", "Agents page", "--meta --transcript",
+		"[m:ss]", "## Origin", "Taken from outside: <url>", "yt-dlp", "Video tools page", "--meta --transcript",
 		"source/transcript.md", "source/blueprint.md",
 	} {
 		if !strings.Contains(c, w) {
@@ -707,6 +707,46 @@ func TestReferenceBreakdownSkills(t *testing.T) {
 	for _, want := range []string{"## Shot pattern", "openace image --prompt", "--size 1080x1920", "same set as", "animate that scene in code"} {
 		if !strings.Contains(string(sa), want) {
 			t.Errorf("shot-pattern-animation missing %q", want)
+		}
+	}
+}
+
+// The three skills that told the owner to install yt-dlp "on the Agents page"
+// now name the Video tools page; untouched older copies are upgraded.
+func TestUpgradeAgentsPageSkills(t *testing.T) {
+	for _, name := range []string{"copywriting-format", "visual-style-analysis", "content-blueprint"} {
+		old, err := os.ReadFile(filepath.Join("testdata", name+"-agents-page.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, root := openTmp(t)
+		if err := os.WriteFile(filepath.Join(root, name, "SKILL.md"), old, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		lib, err := Open(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, content, err := lib.Get(name)
+		emb, _ := builtinSkillMD(name)
+		if err != nil || content != string(emb) || s.Edited || content == string(old) {
+			t.Fatalf("%s: skill %+v err %v", name, s, err)
+		}
+		if !strings.Contains(content, "on the Video tools page") || strings.Contains(content, "Agents page") {
+			t.Errorf("%s: wrong page name", name)
+		}
+
+		edited := append(append([]byte{}, old...), "\nOwner note.\n"...)
+		_, root = openTmp(t)
+		if err := os.WriteFile(filepath.Join(root, name, "SKILL.md"), edited, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		lib, err = Open(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, content, err := lib.Get(name); err != nil || content != string(edited) {
+			t.Fatalf("%s: edited skill replaced: err %v", name, err)
 		}
 	}
 }

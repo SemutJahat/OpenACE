@@ -297,7 +297,7 @@ func TestArchiveRefusals(t *testing.T) {
 	ctx := context.Background()
 
 	done, _ := driveProduction(t, e, "done")
-	if code, b := e.do(t, "POST", "/api/productions/"+done.ID+"/gdrive", nil); code != 409 || !strings.Contains(string(b), "Create a Drive folder on the Agents page") {
+	if code, b := e.do(t, "POST", "/api/productions/"+done.ID+"/gdrive", nil); code != 409 || !strings.Contains(string(b), "Create a Drive folder on the Google Drive page") {
 		t.Fatalf("no folder: %d %s", code, b)
 	}
 	e.setDriveFolder(t)
@@ -351,7 +351,7 @@ func TestArchiveFolderTrashed(t *testing.T) {
 	p, dir := driveProduction(t, e, "done")
 	e.startArchive(t, p.ID)
 	s := e.waitArchive(t, p.ID)
-	if s.State != "failed" || s.Error != "The Drive folder is gone or in the trash; create a folder on the Agents page" {
+	if s.State != "failed" || s.Error != "The Drive folder is gone or in the trash; create a folder on the Google Drive page" {
 		t.Fatalf("final %+v", s)
 	}
 	if n := f.countFolders(); n != before {
@@ -660,7 +660,7 @@ func TestArchiveRevokedClearsToken(t *testing.T) {
 	defer cancel()
 	e.startArchive(t, p.ID)
 	s := e.waitArchive(t, p.ID)
-	if s.State != "failed" || s.Error != "Google Drive connection expired or was revoked; reconnect on the Agents page" {
+	if s.State != "failed" || s.Error != "Google Drive connection expired or was revoked; reconnect on the Google Drive page" {
 		t.Fatalf("final %+v", s)
 	}
 	if _, _, err := e.st.GetCredential(context.Background(), "gdrive-token"); err != store.ErrNotFound {

@@ -183,19 +183,19 @@ func TestWithAccountAllRefused(t *testing.T) {
 	e := secretsEnv(t)
 	e.addAccount(t, "openai", "A", "key-a")
 	answers(t, e, "openai", useImage, map[string]error{"key-a": fault{apifault.Refused, "r"}})
-	if _, err := answers(t, e, "openai", useImage, nil); err == nil || err.Error() != "the openai key was refused; replace it on the Agents page" {
+	if _, err := answers(t, e, "openai", useImage, nil); err == nil || err.Error() != "the openai key was refused; replace it on the Service keys page" {
 		t.Fatalf("err %v", err)
 	}
 	e.addAccount(t, "openai", "B", "key-b")
 	answers(t, e, "openai", useImage, map[string]error{"key-b": fault{apifault.Refused, "r"}})
-	if _, err := answers(t, e, "openai", useImage, nil); err == nil || err.Error() != "every openai key was refused; replace them on the Agents page" {
+	if _, err := answers(t, e, "openai", useImage, nil); err == nil || err.Error() != "every openai key was refused; replace them on the Service keys page" {
 		t.Fatalf("err %v", err)
 	}
 }
 
 func TestWithAccountNoAccountOrCancelled(t *testing.T) {
 	e := secretsEnv(t)
-	if _, err := answers(t, e, "gemini", useImage, nil); !errors.Is(err, ErrNoCredential) || err.Error() != "the gemini key is not set on the Agents page" {
+	if _, err := answers(t, e, "gemini", useImage, nil); !errors.Is(err, ErrNoCredential) || err.Error() != "the gemini key is not set on the Service keys page" {
 		t.Fatalf("err %v", err)
 	}
 	e.addAccount(t, "gemini", "A", "key-a")

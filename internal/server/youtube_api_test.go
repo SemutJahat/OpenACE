@@ -829,7 +829,7 @@ func TestUploadNotConnected409(t *testing.T) {
 	id, _ := ytProduction(t, e)
 	for range 2 { // without a client, then with a client but no token
 		code, _, b := e.startUpload(t, id, defaultUpload)
-		if code != 409 || !strings.Contains(b, "YouTube is not connected on the Agents page") {
+		if code != 409 || !strings.Contains(b, "YouTube is not connected on the Social accounts page") {
 			t.Fatalf("%d %s", code, b)
 		}
 		e.setYTClient(t)
@@ -849,7 +849,7 @@ func TestUploadRevokedClearsToken(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 	final := e.waitUpload(t, u.ID, ended)
-	if final.Status != "failed" || final.Error != "The YouTube connection expired or was revoked; reconnect it on the Agents page" {
+	if final.Status != "failed" || final.Error != "The YouTube connection expired or was revoked; reconnect it on the Social accounts page" {
 		t.Fatalf("final %+v", final)
 	}
 	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {

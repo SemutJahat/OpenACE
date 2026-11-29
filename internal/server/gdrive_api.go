@@ -35,12 +35,12 @@ const (
 
 	errGDDisabled      = "Google Drive is not active"
 	errGDNoClient      = "Set the Google Drive OAuth client first"
-	errGDNotConnected  = "Connect Google Drive on the Agents page"
-	errGDNoFolder      = "Create a Drive folder on the Agents page"
-	errGDFolderGone    = "The Drive folder is gone or in the trash; create a folder on the Agents page"
-	errGDRevoked       = "Google Drive connection expired or was revoked; reconnect on the Agents page"
+	errGDNotConnected  = "Connect Google Drive on the Google Drive page"
+	errGDNoFolder      = "Create a Drive folder on the Google Drive page"
+	errGDFolderGone    = "The Drive folder is gone or in the trash; create a folder on the Google Drive page"
+	errGDRevoked       = "Google Drive connection expired or was revoked; reconnect on the Google Drive page"
 	errGDNoScope       = "Google Drive permission was not granted. Connect again and allow access to files OpenACE creates."
-	errGDBadState      = "Unknown or expired sign-in state; click Connect again on the Agents page"
+	errGDBadState      = "Unknown or expired sign-in state; click Connect again on the Google Drive page"
 	gdClientSuffix     = ".apps.googleusercontent.com"
 	gdFolderURLPrefix  = "https://drive.google.com/drive/folders/"
 	maxDriveFolderName = 200 // runes
@@ -369,13 +369,13 @@ func (s *Server) driveCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	app, ok, err := s.driveApp(ctx)
 	if err != nil || !ok || app.ClientID != st.clientID {
-		fail("The Google Drive OAuth client changed or was deleted; click Connect again on the Agents page")
+		fail("The Google Drive OAuth client changed or was deleted; click Connect again on the Google Drive page")
 		return
 	}
 	dc := s.cfg.Drive
 	refresh, access, scope, err := dc.Exchange(ctx, app, code, st.verifier, st.redirect)
 	if errors.Is(err, gdrive.ErrRevoked) {
-		fail("Google refused the authorization code (expired or already used); click Connect again on the Agents page")
+		fail("Google refused the authorization code (expired or already used); click Connect again on the Google Drive page")
 		return
 	}
 	if err != nil {

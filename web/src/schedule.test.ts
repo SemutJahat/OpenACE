@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { PlanItem } from "./api"
-import { scheduleLine } from "./schedule"
+import { scheduleLine, setupPage } from "./schedule"
 
 const item = (p: Partial<PlanItem>) => ({ scheduleState: "", scheduleError: "", dueDate: "", ...p }) as PlanItem
 
@@ -28,5 +28,14 @@ describe("scheduleLine", () => {
   })
   it("shows no date for a scheduled item without one", () => {
     expect(scheduleLine(item({ scheduleState: "scheduled" }))?.text).toBe("Scheduled")
+  })
+})
+
+describe("setupPage", () => {
+  it("names the page a block message points at", () => {
+    expect(setupPage("Auto schedule blocked: the Gemini key is not set on the Service keys page")).toEqual({ page: "keys", label: "Service keys" })
+    expect(setupPage("choose a voice for this persona, or a default voice on the Voice page")).toEqual({ page: "voice", label: "Voice" })
+    expect(setupPage("Add a Google account on the Quota page first.")).toEqual({ page: "quota", label: "Quota" })
+    expect(setupPage("Pick a persona first")).toBeNull()
   })
 })

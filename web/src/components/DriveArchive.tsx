@@ -3,6 +3,7 @@ import { toast } from "sonner"
 import { ExternalLinkIcon, UploadIcon } from "@radix-ui/react-icons"
 import { getDrive, getDriveArchive, startDriveArchive, type DriveArchiveStatus, type DriveStatus } from "../api"
 import { driveArchiveLabel, drivePercent } from "../driveView"
+import { navigate } from "../router"
 import { useEvents } from "../useEvents"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -80,7 +81,11 @@ export default function DriveArchive({ productionId }: { productionId: string })
           <UploadIcon />
           Upload to Drive and free disk space
         </Button>
-        {!connected && drive && <p className="text-amber-400">Connect Google Drive on the Agents page</p>}
+        {!connected && drive && (
+          <Button className="self-start" variant="link" size="sm" onClick={() => navigate({ page: "drive" })}>
+            Connect Google Drive
+          </Button>
+        )}
       </CardContent>
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent data-ui>

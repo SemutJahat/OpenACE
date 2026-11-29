@@ -398,7 +398,7 @@ func TestRenderRejectsBadOut(t *testing.T) {
 }
 
 func TestRenderNotReady(t *testing.T) {
-	want := `Remotion is not set up; press "Set up Remotion" on the Agents page`
+	want := `Remotion is not set up; press "Set up Remotion" on the Video tools page`
 	check := func(e *prodEnv) {
 		t.Helper()
 		it := e.roleTask(t, "composer")

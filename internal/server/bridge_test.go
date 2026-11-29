@@ -592,7 +592,7 @@ func TestBridgeLoginErrors(t *testing.T) {
 	}
 }
 
-// The Agents page's timer (?auto=1) reloads without lifting a verification
+// The Quota page's timer (?auto=1) reloads without lifting a verification
 // block; the Refresh button lifts it.
 func TestBridgeRefreshAutoKeepsBlocks(t *testing.T) {
 	f := &fakeBridge{}
@@ -953,7 +953,7 @@ func TestLaunchForBridgeErrors(t *testing.T) {
 	f := &fakeBridge{}
 	e = bridgeEnv(t, f)
 	e.srv.SetAddr("127.0.0.1:7878")
-	check(e.srv, prof, "Add a Google account on the Agents page first.")
+	check(e.srv, prof, "Add a Google account on the Quota page first.")
 	f.accounts = []agbridge.Account{alice()}
 	check(e.srv, store.AgentProfile{AgentID: "gemini-bridge"}, "Pick a model for this profile.")
 	f.models = []agbridge.Model{{ID: "gemini-3-flash"}}
@@ -992,7 +992,7 @@ func TestLaunchForBridgeNoUsableAccount(t *testing.T) {
 	e.srv.SetAddr("127.0.0.1:7878")
 	prof := store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}
 	_, err := e.srv.launchFor(prof, "halo")
-	if err == nil || err.Error() != "No Google account is ready. Sign in again on the Agents page." {
+	if err == nil || err.Error() != "No Google account is ready. Sign in again on the Quota page." {
 		t.Fatalf("got %v", err)
 	}
 
@@ -1169,7 +1169,7 @@ func TestBridgeTaskNoAccountsNeedsYou(t *testing.T) {
 		}
 	}
 	got := e.waitStatus(t, res, "needs_you")
-	if got["note"] != "couldn't start the session: Add a Google account on the Agents page first." {
+	if got["note"] != "couldn't start the session: Add a Google account on the Quota page first." {
 		t.Fatalf("%v", got)
 	}
 	if _, ok := got["waitUntil"]; ok {

@@ -38,7 +38,7 @@ const (
 	// downloaded.
 	fetchMaxSeconds = 1200
 
-	errNoYtDlp      = "yt-dlp is not installed; install it on the Agents page"
+	errNoYtDlp      = "yt-dlp is not installed; install it on the Video tools page"
 	errFetchTooLong = "the video is longer than 20 minutes; fetch only meta and subtitles"
 	errNoSTTKey     = "this video has no subtitles and the Gemini key is not set for transcription"
 	errBadLang      = "invalid language code"

@@ -7,7 +7,7 @@
 **Prerequisites**
 
 - The agent CLIs you want to use, installed and signed in by you. OpenACE does not install agents or sign you in to them.
-- Node.js 18+ for rendering (can be installed with the **Install Node** button on the Agents page).
+- Node.js 18+ for rendering (can be installed with the **Install Node** button on the Video tools page).
 - To build from source: Go 1.27 and Node 22+.
 
 **Desktop app**
@@ -88,21 +88,24 @@ The Publisher writes the text for each platform (`youtube-shorts`, `instagram`, 
 1. Create a project in Google Cloud Console and enable the YouTube Data API v3.
 2. Configure the OAuth consent screen and add your account as a test user.
 3. Create an OAuth client of type **Desktop app**.
-4. On the Agents page → YouTube, enter the Client ID and Client Secret, then **Connect**.
+4. On the Social accounts page, enter the Client ID and Client Secret, then **Connect**.
 
 A consent screen in Testing mode makes the connection expire after 7 days, and a project that Google has not audited can only upload as Private. Instagram, Facebook, and TikTok are uploaded manually from the zip.
 
-### Agents page
+### Settings pages
 
-| Tab | Contents |
+The pages in the AI, Media, and Publish menus hold the setup:
+
+| Page | Contents |
 |---|---|
-| Profiles | Detected agents and agent profiles (agent, model, arguments). |
+| Agents | Detected agents and agent profiles (agent, model, arguments). |
+| Quota | Antigravity (bridge) Google accounts and how much of their quota is left. |
 | Service keys | The `gemini` and `openai` keys: several labelled accounts per provider, tried in order. |
 | Image engines | `gemini` (default, Gemini API), `codex-cli` (uses your Codex account quota), `gemini-bridge` (the Antigravity bridge built into OpenACE, default model `gemini-4-neon`, see Antigravity (bridge) below), or an engine you add. |
 | Voice | Default narration voice and the TTS/transcription model. |
-| Remotion | Render engine setup and the GPU option (see Render). |
-| Download videos | Install or update yt-dlp, and ffmpeg status. |
-| YouTube | OAuth client and channel connection. |
+| Video tools | Remotion setup and the GPU option (see Render), Node, yt-dlp, and ffmpeg status. |
+| Social accounts | YouTube OAuth client and channel connection. |
+| Google Drive | Drive connection and the folder for archived productions. |
 
 **Service keys are stored encrypted** (AES-256-GCM) with a key in `<OPENACE_HOME>/secret.key`, so protect that folder. Agents never see the keys: they are not in environment variables, files, prompts, or logs, and the server only uses them when an agent calls `openace tts`, `image`, `fetch`, or `transcribe`.
 
@@ -119,9 +122,9 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 - Codex makes file edits through its shell tool: Codex 0.171 sends no `apply_patch` tool for these models.
 - Google refuses (as "Resource has been exhausted") a request whose system text names the Codex CLI or OpenAI, so the bridge replaces those names in Codex's instructions with neutral words before sending them. The conversation itself is sent as written. This hides from Google that a third-party client is used, which may go against Antigravity's terms and puts the accounts at risk.
 - There is no effort setting. The models offered are the ones your Google accounts can use in Antigravity, and Codex is told each model's context window.
-- The Image engines tab's `gemini-bridge` engine uses the same built-in bridge (no separate install, no port 20133). Images default to `gemini-4-neon`, which writes a detailed prompt that `gemini-3.1-flash-image` renders (if `gemini-4-neon` cannot be used, for example when its quota is spent, `gemini-3.1-flash-image` renders your prompt as written). `gemini-3.1-flash-image` can also be set directly in the engine's Model field. An engine whose address was left at the old `http://127.0.0.1:20133` also uses the built-in bridge; any other address is called as an external OpenAI-compatible server.
+- The Image engines page's `gemini-bridge` engine uses the same built-in bridge (no separate install, no port 20133). Images default to `gemini-4-neon`, which writes a detailed prompt that `gemini-3.1-flash-image` renders (if `gemini-4-neon` cannot be used, for example when its quota is spent, `gemini-3.1-flash-image` renders your prompt as written). `gemini-3.1-flash-image` can also be set directly in the engine's Model field. An engine whose address was left at the old `http://127.0.0.1:20133` also uses the built-in bridge; any other address is called as an external OpenAI-compatible server.
 
-**Google accounts** (Agents page). Add as many accounts as you like:
+**Google accounts** (Quota page). Add as many accounts as you like:
 
 - **Add account**: type a label and press Add account. OpenACE opens Google's sign-in page in your system browser; sign in and allow access. The browser then shows "Signed in. You can close this tab and return to OpenACE." and the account appears. A sign-in has a 5-minute limit, only one runs at a time, and it can be cancelled.
 - While a sign-in waits, OpenACE listens for Google's answer on `127.0.0.1:51121`, the address the Antigravity client uses. If that port is busy (for example while Antigravity's own login runs), or the browser runs on another computer, the answer cannot reach OpenACE: copy the address the browser landed on (it starts with `http://127.0.0.1:51121/oauth-callback`, even if the page does not load) and paste it into **Paste the address you landed on**. The link **Open the sign-in page** opens the same page again if no browser window appeared.
@@ -138,10 +141,10 @@ A consent screen in Testing mode makes the connection expire after 7 days, and a
 
 Rendering is run by the server, not by agents. Agents fill in the composition data or edit the React code in the production's `remotion/` folder, then call `openace render`.
 
-- **One-time setup:** press **Set up Remotion** on the Agents page. This downloads the Remotion package (~200 MB) and Chrome Headless Shell (~140 MB) to `<OPENACE_HOME>/remotion-template/`. A **Needs setup again** status appears when the package version changes.
+- **One-time setup:** press **Set up Remotion** on the Video tools page. This downloads the Remotion package (~200 MB) and Chrome Headless Shell (~140 MB) to `<OPENACE_HOME>/remotion-template/`. A **Needs setup again** status appears when the package version changes.
 - **Compositions:** `Motion` (Title to Video: animated scenes, per-word subtitles, source cards), `Main` (image scenes with motion), `Slide` 1080×1350 and `SlideSquare` 1080×1080 (carousel). Text is kept inside the 9:16 safe zone.
 - **One render at a time** across the whole server. Time limits: video 900 seconds, still 120 seconds, frames 180 seconds.
-- **GPU (optional, macOS):** the **Use the GPU for rendering** switch on the Remotion tab uses VideoToolbox for encoding and the GPU to draw frames in Chrome. Off by default. It is not faster for ordinary videos (render time goes to capturing frames in Chrome) and files come out about 3× larger; it helps with heavy 3D/WebGL compositions. On Linux and Windows, rendering always uses the CPU.
+- **GPU (optional, macOS):** the **Use the GPU for rendering** switch on the Video tools page uses VideoToolbox for encoding and the GPU to draw frames in Chrome. Off by default. It is not faster for ordinary videos (render time goes to capturing frames in Chrome) and files come out about 3× larger; it helps with heavy 3D/WebGL compositions. On Linux and Windows, rendering always uses the CPU.
 - **Windows arm64:** rendering needs x64 Node from the **Install Node** button (it runs under emulation), because Remotion only has an x64 compositor for Windows.
 
 **Remotion license:** free for individuals and companies of up to 3 employees; larger companies need a license. See <https://www.remotion.dev/license>.
@@ -150,7 +153,7 @@ Rendering is run by the server, not by agents. Agents fill in the composition da
 
 `openace fetch <url>` gets metadata, transcript, and video from a YouTube, TikTok, or Instagram link into `source/<platform>-<id>/`. The transcript comes from the platform's subtitles; if there are none, the audio is transcribed with Gemini (`gemini-3.5-transcribe`, using the Gemini key). `openace transcribe <file>` transcribes a video or audio file in the production folder.
 
-- Requires **yt-dlp** (install it from the Agents page; the official binary's SHA-256 is checked) and **ffmpeg** (from the system, or the one bundled with Remotion).
+- Requires **yt-dlp** (install it from the Video tools page; the official binary's SHA-256 is checked) and **ffmpeg** (from the system, or the one bundled with Remotion).
 - yt-dlp runs without browser cookies, so content that needs a login (common on Instagram) cannot be fetched.
 - **Risk:** re-uploading other people's content can draw copyright claims, and downloading from YouTube violates its terms of service. How you use it is your decision; OpenACE records the origin of every outside file.
 

@@ -1,19 +1,6 @@
 import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import {
-  ArchiveIcon,
-  BlendingModeIcon,
-  CalendarIcon,
-  FileTextIcon,
-  IdCardIcon,
-  HamburgerMenuIcon,
-  ImageIcon,
-  LayersIcon,
-  LightningBoltIcon,
-  MixerHorizontalIcon,
-  PersonIcon,
-  VideoIcon,
-} from "@radix-ui/react-icons"
+import { HamburgerMenuIcon } from "@radix-ui/react-icons"
 import { Logo } from "./components/app/Logo"
 import Productions from "./pages/Productions"
 import Agents from "./pages/Agents"
@@ -26,58 +13,28 @@ import Copywriting from "./pages/Copywriting"
 import Personas from "./pages/Personas"
 import Visual from "./pages/Visual"
 import ContentPlanner from "./pages/ContentPlanner"
+import ServiceKeys from "./pages/ServiceKeys"
+import ImageEnginesPage from "./pages/ImageEnginesPage"
+import VoicePage from "./pages/VoicePage"
+import VideoTools from "./pages/VideoTools"
+import Social from "./pages/Social"
+import Drive from "./pages/Drive"
+import Quota from "./pages/Quota"
+import BoardRoute from "./pages/BoardRoute"
 import Setup from "./pages/Setup"
 import SetupReminder from "./components/SetupReminder"
 import { getSetup, listProductions } from "./api"
 import { needsYouCount } from "./masterdata"
 import { useEvents } from "./useEvents"
-import { needsYouLabel, OPEN_AGENTS_EVENT, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT, OPEN_SETUP_EVENT, SETUP_CLOSED_EVENT, takePendingSetupStep, totalNeedsYou } from "./nav"
+import { needsYouLabel, OPEN_SETUP_EVENT, SETUP_CLOSED_EVENT, takePendingSetupStep, totalNeedsYou } from "./nav"
+import { NAV } from "./navItems"
+import { navigate, routeHash, useRoute, type Page, type Route } from "./router"
 import type { SetupStatus, SetupStep } from "./setup"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Toaster } from "@/components/ui/sonner"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import type { StatusIcon } from "@/statusMeta"
-
-type Page = "productions" | "gallery" | "planner" | "personas" | "copywriting" | "visual" | "roles" | "teams" | "skills" | "assets" | "agents"
-
-const NAV: { group: string; items: { id: Page; label: string; icon: StatusIcon }[] }[] = [
-  {
-    group: "Work",
-    items: [
-      { id: "productions", label: "Productions", icon: VideoIcon },
-      { id: "gallery", label: "Gallery", icon: ImageIcon },
-      { id: "planner", label: "Content Planner", icon: CalendarIcon },
-    ],
-  },
-  {
-    group: "Brand",
-    items: [{ id: "personas", label: "Personas", icon: PersonIcon }],
-  },
-  {
-    group: "Master Data",
-    items: [
-      { id: "copywriting", label: "Copywriting", icon: FileTextIcon },
-      { id: "visual", label: "Visual", icon: BlendingModeIcon },
-    ],
-  },
-  {
-    group: "Crew",
-    items: [
-      { id: "roles", label: "Roles", icon: IdCardIcon },
-      { id: "teams", label: "Teams", icon: LayersIcon },
-      { id: "skills", label: "Skills", icon: LightningBoltIcon },
-      { id: "assets", label: "Assets", icon: ArchiveIcon },
-    ],
-  },
-  {
-    group: "System",
-    items: [
-      { id: "agents", label: "Agents", icon: MixerHorizontalIcon },
-    ],
-  },
-]
 
 const VIEWS: Record<Page, () => React.ReactElement> = {
   productions: Productions,
@@ -91,6 +48,13 @@ const VIEWS: Record<Page, () => React.ReactElement> = {
   roles: Roles,
   skills: Skills,
   agents: Agents,
+  quota: Quota,
+  keys: ServiceKeys,
+  "image-engines": ImageEnginesPage,
+  voice: VoicePage,
+  "video-tools": VideoTools,
+  social: Social,
+  drive: Drive,
 }
 
 /**
@@ -103,7 +67,7 @@ function NavList({
   needsYou,
   compact = false,
 }: {
-  page: Page
+  page: Page | null
   onPick: (p: Page) => void
   needsYou: Partial<Record<Page, number>>
   compact?: boolean
@@ -215,10 +179,10 @@ function useNeedsYou(kind: string): number {
 }
 
 /**
- * Onboarding status for the reminders, reloaded on every page switch, and the
+ * Onboarding status for the reminders, reloaded on every route change, and the
  * setup overlay: opened on load when the server says show, or by openSetup().
  */
-function useSetup(page: Page) {
+function useSetup(routeKey: string) {
   const [setup, setSetup] = useState<SetupStatus | null>(null)
   const [setupAt, setSetupAt] = useState<{ step?: SetupStep } | null>(null)
   const firstLoad = useRef(true)
@@ -236,7 +200,7 @@ function useSetup(page: Page) {
       if (firstLoad.current && s?.show) setSetupAt({})
       firstLoad.current = false
     })
-  }, [page, loadSetup])
+  }, [routeKey, loadSetup])
   useEffect(() => {
     const go = () => setSetupAt({ step: takePendingSetupStep() })
     window.addEventListener(OPEN_SETUP_EVENT, go)
@@ -250,38 +214,30 @@ function useSetup(page: Page) {
   return { setup, setupAt, closeSetup, loadSetup }
 }
 
+function RouteView({ route }: { route: Route }) {
+  if (route.page === "board") return <BoardRoute key={route.id} id={route.id} />
+  const View = VIEWS[route.page]
+  return <View />
+}
+
 export default function App() {
-  const [page, setPage] = useState<Page>("productions")
+  const route = useRoute()
+  const page = route.page === "board" ? null : route.page
   const needsYou: Partial<Record<Page, number>> = {
     productions: useNeedsYou("content"),
     copywriting: useNeedsYou("copywriting"),
     visual: useNeedsYou("visual"),
     planner: useNeedsYou("plan"),
   }
-  useEffect(() => {
-    const go = () => setPage("productions")
-    window.addEventListener(OPEN_PRODUCTION_EVENT, go)
-    window.addEventListener(OPEN_NEW_PRODUCTION_EVENT, go)
-    return () => {
-      window.removeEventListener(OPEN_PRODUCTION_EVENT, go)
-      window.removeEventListener(OPEN_NEW_PRODUCTION_EVENT, go)
-    }
-  }, [])
-  const { setup, setupAt, closeSetup, loadSetup } = useSetup(page)
-  useEffect(() => {
-    const go = () => setPage("agents")
-    window.addEventListener(OPEN_AGENTS_EVENT, go)
-    return () => window.removeEventListener(OPEN_AGENTS_EVENT, go)
-  }, [])
+  const { setup, setupAt, closeSetup, loadSetup } = useSetup(routeHash(route))
   const [navOpen, setNavOpen] = useState(false)
   const closeNav = useCallback(() => setNavOpen(false), [])
   useCloseOnWide(navOpen, closeNav)
   const pick = (p: Page) => {
-    setPage(p)
+    navigate({ page: p })
     setNavOpen(false)
   }
   const needsYouTotal = totalNeedsYou(needsYou)
-  const View = VIEWS[page]
   return (
     <TooltipProvider>
       <div className="flex h-screen flex-col overflow-hidden md:flex-row">
@@ -317,14 +273,14 @@ export default function App() {
           <div className="flex h-12 items-center justify-center">
             <Logo className="size-6" />
           </div>
-          <NavList page={page} onPick={setPage} needsYou={needsYou} compact />
+          <NavList page={page} onPick={pick} needsYou={needsYou} compact />
         </aside>
         <aside className="hidden w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
           <div className="flex h-12 items-center gap-2 px-5">
             <Logo className="size-6" />
             <span className="text-base font-semibold tracking-tight">OpenACE</span>
           </div>
-          <NavList page={page} onPick={setPage} needsYou={needsYou} />
+          <NavList page={page} onPick={pick} needsYou={needsYou} />
         </aside>
         <main className="relative min-w-0 flex-1 overflow-auto p-4 lg:p-6">
           <SetupReminder
@@ -332,7 +288,7 @@ export default function App() {
             commandLinkError={setup?.commandLinkError ?? ""}
             onChanged={loadSetup}
           />
-          <View />
+          <RouteView route={route} />
         </main>
       </div>
       {setupAt && <Setup initialStep={setupAt.step} onClose={closeSetup} />}

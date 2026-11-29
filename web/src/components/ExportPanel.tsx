@@ -12,6 +12,7 @@ import {
   type YouTubeStatus,
 } from "../api"
 import { formatBytes, isUploadActive, packedLabel, platformLabel, splitUploads, uploadPercent, uploadStatusLabel, upsertUpload, youtubeLink } from "../exportView"
+import { navigate } from "../router"
 import { useEvents } from "../useEvents"
 import { EmptyState } from "@/components/app/EmptyState"
 import { ProgressRing } from "@/components/app/ProgressRing"
@@ -255,7 +256,11 @@ export default function ExportPanel({
                         <UploadItem u={latest} />
                       </div>
                     )}
-                    {!connected && <p className="text-sm text-amber-400">Connect YouTube on the Agents page</p>}
+                    {!connected && (
+                      <Button className="self-start" variant="link" size="sm" onClick={() => navigate({ page: "social" })}>
+                        Connect YouTube
+                      </Button>
+                    )}
                     <p className="text-xs text-muted-foreground">A Google project that has not passed audit can only upload as Private.</p>
                   </div>
                 )}

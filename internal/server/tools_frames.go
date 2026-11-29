@@ -26,7 +26,7 @@ const (
 	errFramesCount = "count must be 1 to 24"
 	errFramesExt   = "the file must have the extension mp4, mov, or webm"
 	errFramesDir   = "the video must be inside a folder"
-	errFramesNoFF  = "ffmpeg is not installed; install it on the Agents page"
+	errFramesNoFF  = "ffmpeg is not installed; install it on the Video tools page"
 )
 
 var framesExts = map[string]bool{"mp4": true, "mov": true, "webm": true}

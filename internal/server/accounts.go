@@ -166,9 +166,9 @@ func (p *accountPool) allRestingError(provider, use string, ids []string) error 
 	case !next.IsZero():
 		return fmt.Errorf("all %d %s accounts are resting after hitting their limit; the next is free in %s", n, provider, fmtWait(next.Sub(now)))
 	case n == 1:
-		return fmt.Errorf("the %s key was refused; replace it on the Agents page", provider)
+		return fmt.Errorf("the %s key was refused; replace it on the Service keys page", provider)
 	}
-	return fmt.Errorf("every %s key was refused; replace them on the Agents page", provider)
+	return fmt.Errorf("every %s key was refused; replace them on the Service keys page", provider)
 }
 
 // WithAccount runs call with the key of provider's first account that is

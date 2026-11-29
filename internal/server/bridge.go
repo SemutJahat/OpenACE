@@ -536,7 +536,7 @@ func (s *Server) deleteBridgeAccount(w http.ResponseWriter, r *http.Request) {
 
 // refreshBridge serves POST /api/bridge/accounts/refresh: live models and
 // quota for every account. The owner's Refresh also lifts verification
-// blocks; the Agents page's timer (?auto=1) does not.
+// blocks; the Quota page's timer (?auto=1) does not.
 func (s *Server) refreshBridge(w http.ResponseWriter, r *http.Request) {
 	b, ok := s.needBridge(w)
 	if !ok {
@@ -568,7 +568,7 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 	}
 	accounts := b.Accounts()
 	if len(accounts) == 0 {
-		return nil, nil, errors.New("Add a Google account on the Agents page first.")
+		return nil, nil, errors.New("Add a Google account on the Quota page first.")
 	}
 	if p.Model == "" {
 		return nil, nil, errors.New("Pick a model for this profile.")
@@ -584,7 +584,7 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 		return a.Status == agbridge.StatusReady || a.Status == agbridge.StatusResting
 	}) {
 		// Models() lists usable accounts only: none is usable at all.
-		return nil, nil, errors.New("No Google account is ready. Sign in again on the Agents page.")
+		return nil, nil, errors.New("No Google account is ready. Sign in again on the Quota page.")
 	}
 	// Otherwise no usable account's model list is known yet (Google has not
 	// answered a model read): the bridge decides per request, so launch with

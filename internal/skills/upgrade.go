@@ -50,12 +50,14 @@ var oldBuiltinSkills = map[string][]string{
 		"e9589d7efd9b1649e1aadbc7a32384db424ae2ade110217791db4208157f79d7", // 3d03f1c
 		"a592a826d228ab1abbaeec30372855455f815bc3f50d9ac5345df97b58cadca5", // before shell-neutral commands
 		"dfa1384e58d8e5d71d1514e37e26ce250f06380dba0a8864da0500a5815e88c1", // before the English translation
+		"60fb7fb281296b4956e617fc701068df355e0a069f59298a2c2025372f9f972e", // before the Video tools page
 	},
 	// copywriting-format: the first version (5e53257).
 	"copywriting-format": {
 		"be002a71237cd546fa379acaf44a09b30e61745120d5414d42fc33711b4e5851", // 5e53257
 		"11538bcfd7faa2fdac3326ecbe0455e7352618c57c9334a3b3664d28ef911f2e", // before shell-neutral commands
 		"19e155826a1b579845b25d5fa16a10e1d9c2993b6a3ef5e1e6cc47a800f1fb13", // before the English translation
+		"c78c73d37b3db4d21e67331c0db1d870c4ee18db5c341a64d1c7cf1d2c3db883", // before the Video tools page
 	},
 	// narration-tts: earlier versions.
 	"narration-tts": {
@@ -104,6 +106,7 @@ var oldBuiltinSkills = map[string][]string{
 		"8796cd05a1a325f332d0cc105962e7baaf1441157c021548ec08114f2bd026f9", // 1d484a9
 		"3af98f5faa7ec12ceda88a82e6a7e0eb61510724d9d09c34e0c9346694e95d5e", // before shell-neutral commands
 		"6dc4d33880c8bbde9dc5c36647eea02959b834b29b34a10f1f9296bb2c07fd38", // before the English translation
+		"a22f2c28f3d56a7ec6e98d9233cd216133d19cd40350c3f3b07cf80df2787cbb", // before the Video tools page
 		"027deb8f756389449b61229898b5e3964265e73d356eec663d3c829d1390c7a7", // before the reference breakdown
 	},
 	// content-planning before shell-neutral commands.

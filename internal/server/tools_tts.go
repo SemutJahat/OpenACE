@@ -28,7 +28,7 @@ const (
 	// ttsMaxFile bounds how much of the input file is read.
 	ttsMaxFile = 1 << 20
 
-	errNoVoice   = "no voice chosen (set --voice or choose a default voice on the Agents page)"
+	errNoVoice   = "no voice chosen (set --voice or choose a default voice on the Voice page)"
 	errTextLong  = "the narration text is longer than 5,000 characters"
 	errTTSOutExt = "--out must end in .mp3 or .wav"
 )

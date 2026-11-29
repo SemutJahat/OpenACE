@@ -482,7 +482,7 @@ func TestImageValidation(t *testing.T) {
 		{"out outside", with("out", "../a.png"), "path"},
 		{"unknown engine", with("engine", "zzz"), "zzz"},
 		{"cli not png", with("out", "visual/a.jpg"), "the CLI engine can only write .png"},
-		{"no gemini key", with("engine", "gemini"), "the gemini key is not set on the Agents page"},
+		{"no gemini key", with("engine", "gemini"), "the gemini key is not set on the Service keys page"},
 		{"openai refs", map[string]any{"prompt": "p", "out": "visual/a.png", "engine": "oa", "refs": []string{"refs/a.png"}},
 			"this engine does not support reference images; use the gemini or codex-cli engine"},
 	} {

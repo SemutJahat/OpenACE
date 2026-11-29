@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	errTitleVideoGemKey = "the Gemini key is not set on the Agents page"
-	errTitleVideoVoice  = "choose a voice for this persona, or a default voice on the Agents page"
+	errTitleVideoGemKey = "the Gemini key is not set on the Service keys page"
+	errTitleVideoVoice  = "choose a voice for this persona, or a default voice on the Voice page"
 	maxBriefFile        = 10 << 20
 )
 

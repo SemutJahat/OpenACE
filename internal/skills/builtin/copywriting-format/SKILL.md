@@ -32,7 +32,7 @@ Work one video at a time, then write the report at the end.
 ## Rules
 - Write findings with time evidence (seconds), not opinions.
 - A video that fails to fetch must not stop the others: note `failed: <reason>` and continue.
-- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Agents page.
+- If `fetch` fails because yt-dlp is not installed, report blocked with a message asking the owner to install it on the Video tools page.
 - `fetch` can take up to 15 minutes and `transcribe` up to 7 minutes. Use a long command timeout.
 
 ## Finish

@@ -40,9 +40,9 @@ import { columnCounts, needsYouCount, progressFraction, relativeTime } from "../
 import { useEvents } from "../useEvents"
 import { useAssetThumbs, thumbKey } from "../useAssetThumbs"
 import { AssetThumb } from "./Assets"
-import Board from "./Board"
+import { navigate } from "../router"
 import { Pick } from "../components/planner/NewPlanDialog"
-import { takePendingNewProduction, takePendingProduction, OPEN_NEW_PRODUCTION_EVENT, OPEN_PRODUCTION_EVENT } from "../nav"
+import { takePendingNewProduction, OPEN_NEW_PRODUCTION_EVENT } from "../nav"
 import { roleProfile } from "../roleProfile"
 
 const TITLE_TEAM = "judul-ke-video"
@@ -327,11 +327,8 @@ export default function Productions() {
   // since the form picks its first team when it mounts.
   const [wantNew, setWantNew] = useState(false)
   const [roleInfos, setRoleInfos] = useState<RoleInfo[]>([])
-  const [open, setOpen] = useState("")
   // The "New production" dialog can't be dismissed by outside click or Esc while this is true.
   const [formBusy, setFormBusy] = useState(false)
-  const openRef = useRef("")
-  openRef.current = open
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const load = useCallback(async () => {
@@ -363,17 +360,6 @@ export default function Productions() {
     return () => clearTimeout(timer.current)
   }, [load])
 
-  // "View production" from the calendar: open that board on mount and whenever asked again.
-  useEffect(() => {
-    const take = () => {
-      const id = takePendingProduction()
-      if (id) setOpen(id)
-    }
-    take()
-    window.addEventListener(OPEN_PRODUCTION_EVENT, take)
-    return () => window.removeEventListener(OPEN_PRODUCTION_EVENT, take)
-  }, [])
-
   // Reload the lists before opening the form: setup may have just created
   // the first profile after this page loaded them.
   useEffect(() => {
@@ -387,14 +373,12 @@ export default function Productions() {
   useEffect(() => {
     if (!wantNew || !loaded) return
     setWantNew(false)
-    setOpen("")
     setCreating(true)
   }, [wantNew, loaded])
 
   const refreshList = useCallback(() => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
-      if (openRef.current) return // a board is open; the list reloads when you come back
       listProductions()
         .then((p) => {
           setProductions(p ?? [])
@@ -407,8 +391,6 @@ export default function Productions() {
   useEvents((m) => {
     if (m.type === "production" || m.type === "task") refreshList() // the per-column count summary changes too
   }, load)
-
-  if (open) return <Board productionId={open} profiles={profiles} onBack={() => { setOpen(""); load() }} />
 
   return (
     <div data-ui className="mx-auto max-w-6xl">
@@ -450,7 +432,7 @@ export default function Productions() {
             assets={assets}
             onCreated={(id) => {
               setCreating(false)
-              setOpen(id)
+              navigate({ page: "board", id })
             }}
             onCancel={() => setCreating(false)}
             onBusyChange={setFormBusy}
@@ -487,11 +469,11 @@ export default function Productions() {
                 key={p.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => setOpen(p.id)}
+                onClick={() => navigate({ page: "board", id: p.id })}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault()
-                    setOpen(p.id)
+                    navigate({ page: "board", id: p.id })
                   }
                 }}
                 className="min-w-0 cursor-pointer gap-3 py-3 transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
