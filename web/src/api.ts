@@ -615,6 +615,7 @@ export const updateAsset = (id: string, fd: FormData) =>
   request<AssetInfo>(`/api/assets/${enc(id)}`, { method: "PUT", body: fd })
 export const activateAsset = (id: string) => request<void>(`/api/assets/${enc(id)}/activate`, { method: "POST" })
 export const archiveAsset = (id: string) => request<void>(`/api/assets/${enc(id)}/archive`, { method: "POST" })
+export const deleteAsset = (id: string) => request<void>(`/api/assets/${enc(id)}`, { method: "DELETE" })
 export const assetFileURL = (id: string, version: number, name: string) =>
   `/api/assets/${enc(id)}/v/${version}/files/${enc(name)}`
 export const saveArtifactAsAsset = (
