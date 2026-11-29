@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PersonaSocialAccounts } from "./PersonaSocialAccounts"
 import { VoicePicker } from "@/components/VoicePicker"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
@@ -274,6 +275,7 @@ function Form({ persona, initial, onClose, onSaved }: { persona?: Persona; initi
             )
           })}
         </div>
+        {persona?.socialAccounts && <PersonaSocialAccounts accounts={persona.socialAccounts} onLeave={onClose} />}
       </div>
       <div className="flex justify-between gap-2 border-t p-4">
         {persona ? (

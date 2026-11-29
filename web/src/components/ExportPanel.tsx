@@ -5,14 +5,15 @@ import {
   exportZipURL,
   fileURL,
   getExport,
-  getYouTube,
+  listSocialAccounts,
   uploadYouTube,
   type ExportInfo,
+  type SocialAccount,
   type UploadInfo,
-  type YouTubeStatus,
 } from "../api"
 import { formatBytes, isUploadActive, packedLabel, platformLabel, splitUploads, uploadPercent, uploadStatusLabel, upsertUpload, youtubeLink } from "../exportView"
 import { navigate } from "../router"
+import { defaultChannel } from "../social"
 import { useEvents } from "../useEvents"
 import { EmptyState } from "@/components/app/EmptyState"
 import { ProgressRing } from "@/components/app/ProgressRing"
@@ -34,17 +35,21 @@ const YT = "youtube-shorts"
 
 export default function ExportPanel({
   productionId,
+  personaId,
   onClose,
   open = true,
 }: {
   productionId: string
+  /** The production's brand: its only connected channel is pre-selected. */
+  personaId?: string
   onClose: () => void
   /** The Sheet is shown; false lets it slide out before the parent unmounts it. */
   open?: boolean
 }) {
   const [info, setInfo] = useState<ExportInfo | null>(null)
   const [uploads, setUploads] = useState<UploadInfo[]>([])
-  const [yt, setYt] = useState<YouTubeStatus | null>(null)
+  const [accounts, setAccounts] = useState<SocialAccount[]>([])
+  const [picked, setPicked] = useState("")
   const [title, setTitle] = useState("")
   const [privacy, setPrivacy] = useState<"private" | "unlisted">("private")
   const [kids, setKids] = useState(false)
@@ -65,19 +70,19 @@ export default function ExportPanel({
     }
   }, [productionId])
 
-  const loadYt = useCallback(async () => {
+  const loadAccounts = useCallback(async () => {
     try {
-      setYt(await getYouTube())
+      setAccounts(await listSocialAccounts())
     } catch {
-      setYt(null)
+      setAccounts([])
     }
   }, [])
 
   useEffect(() => {
     load()
-    loadYt()
+    loadAccounts()
     return () => clearTimeout(timer.current)
-  }, [load, loadYt])
+  }, [load, loadAccounts])
 
   // The title is re-read every time the youtube-shorts package is repacked.
   const ytPackedAt = (info?.packages ?? []).find((p) => p.platform === YT)?.manifest?.packedAt ?? ""
@@ -100,25 +105,28 @@ export default function ExportPanel({
     if (m.type === "youtubeUpload" && m.data.productionId === productionId) {
       const u = m.data
       setUploads((cur) => upsertUpload(cur, u))
-    } else if (m.type === "youtube") {
-      setYt(m.data)
+    } else if (m.type === "social") {
+      setAccounts(m.data)
     } else if (m.type === "task" && m.data.productionId === productionId) {
       clearTimeout(timer.current) // the Publisher writes the package: light reload
       timer.current = setTimeout(load, 800)
     }
   }, () => {
     load()
-    loadYt()
+    loadAccounts()
   })
 
   const active = uploads.some(isUploadActive)
-  const connected = !!yt?.connected
+  const channels = accounts.filter((a) => a.platform === "youtube")
+  // The owner's pick wins while that channel still exists; otherwise the brand's only connected channel.
+  const channelId = channels.some((a) => a.id === picked) ? picked : defaultChannel(accounts, personaId)
+  const connected = channels.some((a) => a.id === channelId && a.connected)
 
   async function upload() {
     setBusy(true)
     setUploadError("")
     try {
-      const u = await uploadYouTube(productionId, { privacy, madeForKids: kids, syntheticMedia: synthetic })
+      const u = await uploadYouTube(productionId, { privacy, madeForKids: kids, syntheticMedia: synthetic, accountId: channelId })
       setUploads((cur) => upsertUpload(cur, u))
       toast.success("YouTube upload started")
     } catch (e) {
@@ -214,6 +222,24 @@ export default function ExportPanel({
                       </p>
                     )}
                     <div className="flex items-center gap-3">
+                      <Label htmlFor="yt-channel" className="w-16 shrink-0">
+                        Channel
+                      </Label>
+                      <Select value={channelId} onValueChange={setPicked} disabled={channels.length === 0}>
+                        <SelectTrigger id="yt-channel" size="sm" className="w-full max-w-60">
+                          <SelectValue placeholder={channels.length === 0 ? "No channels" : "Choose a channel"} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {channels.map((a) => (
+                            <SelectItem key={a.id} value={a.id} disabled={!a.connected}>
+                              {a.name}
+                              {a.connected ? "" : " (reconnect)"}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex items-center gap-3">
                       <Label htmlFor="yt-privacy" className="w-16 shrink-0">
                         Privacy
                       </Label>
@@ -258,7 +284,7 @@ export default function ExportPanel({
                     )}
                     {!connected && (
                       <Button className="self-start" variant="link" size="sm" onClick={() => navigate({ page: "social" })}>
-                        Connect YouTube
+                        {channels.length === 0 ? "Connect a YouTube channel" : "Manage channels"}
                       </Button>
                     )}
                     <p className="text-xs text-muted-foreground">A Google project that has not passed audit can only upload as Private.</p>

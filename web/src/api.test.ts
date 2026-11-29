@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { HTTPError, installYtdlp, refreshBridgeAccounts, setupStep, finishSetup, switchHome, signinAgent, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTube, createSession, deleteYouTubeClient, disconnectYouTube, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
+import { HTTPError, installYtdlp, refreshBridgeAccounts, setupStep, finishSetup, switchHome, signinAgent, httpStatus, listTTSVoices, buildAssetForm, closeMessage, connectYouTubeChannel, createSession, createSocialAccount, deleteSocialAccount, deleteYouTubeClient, listSocialAccounts, updateSocialAccount, encodeInput, encodeResize, exportZipURL, getExport, getYouTube, parseCredentials, parseEvent, parseTags, retryTask, saveYouTubeClient, uploadYouTube } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -297,6 +297,8 @@ test("export and youtube api calls", async () => {
     calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(init.body as string) : undefined })
     if (url.endsWith("/connect")) return new Response(JSON.stringify({ authUrl: "https://a" }), { status: 200 })
     if (url.endsWith("/export") || url === "/api/youtube") return new Response("{}", { status: 200 })
+    if (url === "/api/social-accounts" && !init?.method) return new Response("[]", { status: 200 })
+    if (url === "/api/social-accounts" || (url.startsWith("/api/social-accounts/") && init?.method === "PUT")) return new Response("{}", { status: 200 })
     return new Response(null, { status: 204 })
   }) as typeof fetch
   try {
@@ -304,9 +306,13 @@ test("export and youtube api calls", async () => {
     await getYouTube()
     await saveYouTubeClient("id.apps.googleusercontent.com", "sec")
     await deleteYouTubeClient()
-    expect(await connectYouTube()).toEqual({ authUrl: "https://a" })
-    await disconnectYouTube()
-    await uploadYouTube("p1", { privacy: "unlisted", madeForKids: false, syntheticMedia: true })
+    expect(await connectYouTubeChannel()).toEqual({ authUrl: "https://a" })
+    await connectYouTubeChannel("a 1")
+    await listSocialAccounts()
+    await createSocialAccount("instagram", { name: "IG", handle: "@ig", url: "https://i.example", personaId: "b" })
+    await updateSocialAccount("a 1", { name: "IG", handle: "", url: "", personaId: "" })
+    await deleteSocialAccount("a 1")
+    await uploadYouTube("p1", { privacy: "unlisted", madeForKids: false, syntheticMedia: true, accountId: "a1" })
   } finally {
     globalThis.fetch = orig
   }
@@ -315,9 +321,13 @@ test("export and youtube api calls", async () => {
     { url: "/api/youtube", method: "GET", body: undefined },
     { url: "/api/youtube/client", method: "PUT", body: { clientId: "id.apps.googleusercontent.com", clientSecret: "sec" } },
     { url: "/api/youtube/client", method: "DELETE", body: undefined },
-    { url: "/api/youtube/connect", method: "POST", body: undefined },
-    { url: "/api/youtube/disconnect", method: "POST", body: undefined },
-    { url: "/api/productions/p1/youtube", method: "POST", body: { privacy: "unlisted", madeForKids: false, syntheticMedia: true } },
+    { url: "/api/social-accounts/youtube/connect", method: "POST", body: {} },
+    { url: "/api/social-accounts/youtube/connect", method: "POST", body: { accountId: "a 1" } },
+    { url: "/api/social-accounts", method: "GET", body: undefined },
+    { url: "/api/social-accounts", method: "POST", body: { platform: "instagram", name: "IG", handle: "@ig", url: "https://i.example", personaId: "b" } },
+    { url: "/api/social-accounts/a%201", method: "PUT", body: { name: "IG", handle: "", url: "", personaId: "" } },
+    { url: "/api/social-accounts/a%201", method: "DELETE", body: undefined },
+    { url: "/api/productions/p1/youtube", method: "POST", body: { privacy: "unlisted", madeForKids: false, syntheticMedia: true, accountId: "a1" } },
   ])
   expect(exportZipURL("p1", "youtube-shorts")).toBe("/api/productions/p1/export/youtube-shorts/zip")
 })
