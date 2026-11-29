@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +53,8 @@ type fakeGoogle struct {
 	uploaded   []byte
 	block      chan struct{} // non-nil: session PUTs wait for it to close
 	putStarted chan struct{} // receives once a session PUT has begun
+	channelID  string        // the channel of the access token; empty: UC123
+	title      string        // its title; empty: testChannelTitle
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
@@ -62,7 +66,13 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 			w.WriteHeader(401)
 			return
 		}
-		fmt.Fprintf(w, `{"items":[{"id":"UC123","snippet":{"title":%q}}]}`, testChannelTitle)
+		g.mu.Lock()
+		id, title := g.channelID, g.title
+		g.mu.Unlock()
+		if id == "" {
+			id, title = "UC123", testChannelTitle
+		}
+		fmt.Fprintf(w, `{"items":[{"id":%q,"snippet":{"title":%q}}]}`, id, title)
 	})
 	mux.HandleFunc("POST /revoke", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
@@ -197,28 +207,105 @@ func (e *testEnv) setYTClient(t *testing.T) {
 	}
 }
 
-// seedYTToken stores the client and a connected token directly.
-func (e *testEnv) seedYTToken(t *testing.T) {
+// seedYTToken stores the client and one connected channel (UC123, no
+// brand) directly, and returns the account's id.
+func (e *testEnv) seedYTToken(t *testing.T) string {
 	t.Helper()
 	e.setYTClient(t)
-	ctx := context.Background()
+	return e.seedYTAccount(t, testChannelTitle, "UC123", "")
+}
+
+// seedYTAccount stores a YouTube account with a token, without touching the
+// OAuth client.
+func (e *testEnv) seedYTAccount(t *testing.T, name, channelID, personaID string) string {
+	t.Helper()
+	a, err := e.st.CreateSocialAccount(context.Background(),
+		store.SocialAccount{Platform: "youtube", Name: name, ExternalID: channelID, PersonaID: personaID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.seedTokenAt(t, "youtube-token:"+a.ID)
+	return a.ID
+}
+
+// seedTokenAt seals a testRefresh token under provider.
+func (e *testEnv) seedTokenAt(t *testing.T, provider string) {
+	t.Helper()
 	sealed, err := e.srv.cfg.Secrets.Seal([]byte(`{"refreshToken":"` + testRefresh + `","scope":"s"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.PutCredential(ctx, "youtube-token", sealed); err != nil {
+	if err := e.st.PutCredential(context.Background(), provider, sealed); err != nil {
 		t.Fatal(err)
 	}
-	_ = e.st.PutSetting(ctx, "youtube.channel", testChannelTitle)
-	_ = e.st.PutSetting(ctx, "youtube.channelId", "UC123")
+}
+
+// readToken opens the sealed token stored under provider; false when none.
+func (e *testEnv) readToken(t *testing.T, provider string) (ytTokenJSON, bool) {
+	t.Helper()
+	raw, _, err := e.st.GetCredential(context.Background(), provider)
+	if err == store.ErrNotFound {
+		return ytTokenJSON{}, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), testRefresh) {
+		t.Fatalf("%s stored in the clear", provider)
+	}
+	plain, err := e.srv.cfg.Secrets.Open(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tok ytTokenJSON
+	if err := json.Unmarshal(plain, &tok); err != nil {
+		t.Fatal(err)
+	}
+	return tok, true
+}
+
+type socialResp struct {
+	ID          string `json:"id"`
+	Platform    string `json:"platform"`
+	Name        string `json:"name"`
+	Handle      string `json:"handle"`
+	URL         string `json:"url"`
+	PersonaID   string `json:"personaId"`
+	PersonaName string `json:"personaName"`
+	ExternalID  string `json:"externalId"`
+	Connected   bool   `json:"connected"`
+}
+
+// socialList is GET /api/social-accounts, with the raw body.
+func (e *testEnv) socialList(t *testing.T) ([]socialResp, string) {
+	t.Helper()
+	code, body := e.do(t, "GET", "/api/social-accounts", nil)
+	if code != 200 {
+		t.Fatalf("social accounts: %d %s", code, body)
+	}
+	var out []socialResp
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out, string(body)
+}
+
+// ytAccounts lists the YouTube accounts only.
+func (e *testEnv) ytAccounts(t *testing.T) []socialResp {
+	t.Helper()
+	all, _ := e.socialList(t)
+	var out []socialResp
+	for _, a := range all {
+		if a.Platform == "youtube" {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 type ytStatus struct {
 	ClientSet bool   `json:"clientSet"`
 	ClientID  string `json:"clientId"`
-	Connected bool   `json:"connected"`
-	Channel   string `json:"channel"`
-	ChannelID string `json:"channelId"`
 }
 
 func (e *testEnv) ytStatus(t *testing.T) (ytStatus, string) {
@@ -238,7 +325,18 @@ func (e *testEnv) ytStatus(t *testing.T) (ytStatus, string) {
 // URL's query.
 func (e *testEnv) connect(t *testing.T, host string) url.Values {
 	t.Helper()
-	req, _ := http.NewRequest("POST", e.ts.URL+"/api/youtube/connect", nil)
+	return e.connectWith(t, host, nil)
+}
+
+// connectWith is connect with a JSON body (nil: none).
+func (e *testEnv) connectWith(t *testing.T, host string, body any) url.Values {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest("POST", e.ts.URL+"/api/social-accounts/youtube/connect", rd)
 	if host != "" {
 		req.Host = host
 	}
@@ -247,21 +345,32 @@ func (e *testEnv) connect(t *testing.T, host string) url.Values {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
+	out, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 200 {
-		t.Fatalf("connect: %d %s", res.StatusCode, body)
+		t.Fatalf("connect: %d %s", res.StatusCode, out)
 	}
-	var out struct {
+	var v struct {
 		AuthURL string `json:"authUrl"`
 	}
-	if err := json.Unmarshal(body, &out); err != nil {
+	if err := json.Unmarshal(out, &v); err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(out.AuthURL)
+	u, err := url.Parse(v.AuthURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return u.Query()
+}
+
+// connectCode starts a connect (body as connectWith), registers code's PKCE
+// challenge with g and returns the callback query.
+func (e *testEnv) connectCode(t *testing.T, g *fakeGoogle, code string, body any) url.Values {
+	t.Helper()
+	q := e.connectWith(t, "", body)
+	g.mu.Lock()
+	g.challenges[code] = q.Get("code_challenge")
+	g.mu.Unlock()
+	return url.Values{"state": {q.Get("state")}, "code": {code}}
 }
 
 // callback GETs the OAuth callback and returns status, Content-Type and body.
@@ -303,7 +412,7 @@ func (s *syncBuffer) String() string {
 
 func TestYouTubeDisabled503(t *testing.T) {
 	e := ytEnv(t, nil)
-	for _, r := range [][2]string{{"GET", "/api/youtube"}, {"POST", "/api/youtube/connect"}, {"GET", "/api/youtube/callback"}} {
+	for _, r := range [][2]string{{"GET", "/api/youtube"}, {"POST", "/api/social-accounts/youtube/connect"}, {"GET", "/api/youtube/callback"}} {
 		code, body := e.do(t, r[0], r[1], nil)
 		if code != 503 || !strings.Contains(string(body), "YouTube is not enabled") {
 			t.Fatalf("%v: %d %s", r, code, body)
@@ -325,25 +434,54 @@ func TestYouTubeClientValidation(t *testing.T) {
 			t.Fatalf("%v: %d %s", body, code, b)
 		}
 	}
-	if code, b := e.do(t, "POST", "/api/youtube/connect", nil); code != 409 || !strings.Contains(string(b), "set the YouTube OAuth client first") {
+	if code, b := e.do(t, "POST", "/api/social-accounts/youtube/connect", nil); code != 409 || !strings.Contains(string(b), "set the YouTube OAuth client first") {
 		t.Fatalf("connect without client: %d %s", code, b)
 	}
-	e.seedYTToken(t)
-	if s, _ := e.ytStatus(t); !s.Connected || s.Channel != testChannelTitle {
-		t.Fatalf("seeded %+v", s)
+	a := e.seedYTToken(t)
+	b := e.seedYTAccount(t, "Kanal Dua", "UC222", "")
+	if accts := e.ytAccounts(t); len(accts) != 2 || !accts[0].Connected || !accts[1].Connected {
+		t.Fatalf("seeded %+v", accts)
 	}
-	// Replacing the client drops the token and the channel.
+	// Replacing the client drops every channel's token but keeps the
+	// accounts.
 	e.setYTClient(t)
-	s, _ := e.ytStatus(t)
-	if !s.ClientSet || s.ClientID != testClientID || s.Connected || s.Channel != "" || s.ChannelID != "" {
-		t.Fatalf("after replace %+v", s)
+	s, body := e.ytStatus(t)
+	if !s.ClientSet || s.ClientID != testClientID || strings.Contains(body, "connected") || strings.Contains(body, "channel") {
+		t.Fatalf("after replace %s", body)
 	}
-	e.seedYTToken(t)
+	accts := e.ytAccounts(t)
+	if len(accts) != 2 || accts[0].Connected || accts[1].Connected {
+		t.Fatalf("after replace %+v", accts)
+	}
+	for _, id := range []string{a, b} {
+		if _, ok := e.readToken(t, "youtube-token:"+id); ok {
+			t.Fatalf("token of %s kept", id)
+		}
+	}
+	e.seedTokenAt(t, "youtube-token:"+a)
 	if code, _ := e.do(t, "DELETE", "/api/youtube/client", nil); code != 204 {
 		t.Fatal(code)
 	}
-	if s, _ := e.ytStatus(t); s.ClientSet || s.Connected || s.Channel != "" || s.ClientID != "" {
+	if s, _ := e.ytStatus(t); s.ClientSet || s.ClientID != "" {
 		t.Fatalf("after delete %+v", s)
+	}
+	if accts := e.ytAccounts(t); len(accts) != 2 || accts[0].Connected || accts[1].Connected {
+		t.Fatalf("after delete %+v", accts)
+	}
+}
+
+// The single-connection routes are gone.
+func TestYouTubeOldRoutesRemoved(t *testing.T) {
+	g := newFakeGoogle(t)
+	e := ytEnv(t, g)
+	e.seedYTToken(t)
+	for _, p := range []string{"/api/youtube/connect", "/api/youtube/disconnect"} {
+		if code, b := e.do(t, "POST", p, nil); code < 400 {
+			t.Fatalf("%s: %d %s", p, code, b)
+		}
+	}
+	if accts := e.ytAccounts(t); len(accts) != 1 || !accts[0].Connected {
+		t.Fatalf("%+v", accts)
 	}
 }
 
@@ -360,7 +498,7 @@ func TestYouTubeClientSecretNeverReturned(t *testing.T) {
 		t.Fatalf("client stored in the clear: %v", err)
 	}
 	s, body := e.ytStatus(t)
-	if !s.ClientSet || s.ClientID != testClientID || s.Connected || strings.Contains(body, testClientSecret) || strings.Contains(body, "Secret") {
+	if !s.ClientSet || s.ClientID != testClientID || strings.Contains(body, testClientSecret) || strings.Contains(body, "Secret") {
 		t.Fatalf("status %s", body)
 	}
 	// Not among the ordinary credentials either.
@@ -380,8 +518,8 @@ func TestYouTubeClientSecretNeverReturned(t *testing.T) {
 	if strings.Contains(page, testCode) || strings.Contains(page, testClientSecret) {
 		t.Fatalf("page leaks: %s", page)
 	}
-	if s, _ := e.ytStatus(t); s.Connected {
-		t.Fatal("connected after a refused code")
+	if accts := e.ytAccounts(t); len(accts) != 0 {
+		t.Fatalf("account after a refused code: %+v", accts)
 	}
 	for {
 		select {
@@ -417,7 +555,10 @@ func TestYouTubeConnectFlow(t *testing.T) {
 	g.mu.Lock()
 	g.challenges[testCode] = q.Get("code_challenge")
 	g.mu.Unlock()
+	all, cancelAll := e.srv.events.subscribe()
+	defer cancelAll()
 
+	// The first connect creates the account.
 	cb := url.Values{"state": {q.Get("state")}, "code": {testCode}}
 	code, ct, page := e.callback(t, cb)
 	if code != 200 || ct != "text/html; charset=utf-8" ||
@@ -427,25 +568,26 @@ func TestYouTubeConnectFlow(t *testing.T) {
 	if g.redirect != wantRedirect {
 		t.Fatalf("exchange redirect %q", g.redirect)
 	}
-	ctx := context.Background()
-	raw, at, err := e.st.GetCredential(ctx, "youtube-token")
-	if err != nil || strings.Contains(string(raw), testRefresh) {
-		t.Fatalf("token stored in the clear: %v", err)
+	accts := e.ytAccounts(t)
+	if len(accts) != 1 || accts[0].Name != testChannelTitle || accts[0].ExternalID != "UC123" || !accts[0].Connected || accts[0].PersonaID != "" {
+		t.Fatalf("accounts %+v", accts)
 	}
-	plain, err := e.srv.cfg.Secrets.Open(raw)
+	acct := accts[0].ID
+	ctx := context.Background()
+	if tok, ok := e.readToken(t, "youtube-token:"+acct); !ok || tok.RefreshToken != testRefresh || tok.Scope != youtube.Scope {
+		t.Fatalf("token %+v %v", tok, ok)
+	}
+	if _, _, err := e.st.GetCredential(ctx, "youtube-token"); err != store.ErrNotFound {
+		t.Fatalf("legacy token written: %v", err)
+	}
+	raw, at, err := e.st.GetCredential(ctx, "youtube-token:"+acct)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tok struct{ RefreshToken, Scope string }
-	if err := json.Unmarshal(plain, &tok); err != nil || tok.RefreshToken != testRefresh || tok.Scope != youtube.Scope {
-		t.Fatalf("token %s", plain)
-	}
-	s, body := e.ytStatus(t)
-	if !s.Connected || s.Channel != testChannelTitle || s.ChannelID != "UC123" {
-		t.Fatalf("status %s", body)
-	}
-	if !waitEvent(ch, "youtube", func(d json.RawMessage) bool { return strings.Contains(string(d), `"connected":true`) }) {
-		t.Fatal("no youtube event")
+	if !waitEvent(ch, "social", func(d json.RawMessage) bool {
+		return strings.Contains(string(d), `"connected":true`) && strings.Contains(string(d), acct)
+	}) {
+		t.Fatal("no social event")
 	}
 
 	// The same callback again: refused, token untouched.
@@ -453,7 +595,7 @@ func TestYouTubeConnectFlow(t *testing.T) {
 	if code != 400 || !strings.Contains(page, "unknown or expired state") {
 		t.Fatalf("replay %d %s", code, page)
 	}
-	raw2, at2, err := e.st.GetCredential(ctx, "youtube-token")
+	raw2, at2, err := e.st.GetCredential(ctx, "youtube-token:"+acct)
 	if err != nil || !bytes.Equal(raw, raw2) || !at.Equal(at2) {
 		t.Fatalf("token changed on replay: %v", err)
 	}
@@ -462,22 +604,142 @@ func TestYouTubeConnectFlow(t *testing.T) {
 	if code, _, _ := e.callback(t, url.Values{"state": {q2.Get("state")}, "code": {testCode}}); code != 400 {
 		t.Fatalf("reused code %d", code)
 	}
-	if raw3, _, err := e.st.GetCredential(ctx, "youtube-token"); err != nil || !bytes.Equal(raw, raw3) {
+	if raw3, _, err := e.st.GetCredential(ctx, "youtube-token:"+acct); err != nil || !bytes.Equal(raw, raw3) {
 		t.Fatalf("token lost on failed exchange: %v", err)
 	}
-	if l := logs.String(); strings.Contains(l, testRefresh) || strings.Contains(l, testAccess) || strings.Contains(l, testCode) {
-		t.Fatalf("log leaks: %s", l)
+
+	// Connecting the same channel again (it was renamed meanwhile) updates
+	// the account: no duplicate, brand kept.
+	p, err := e.st.CreatePersona(ctx, store.Persona{Name: "Merek"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, b := e.do(t, "PUT", "/api/social-accounts/"+acct, map[string]string{"personaId": p.ID, "handle": "@kanal"}); code != 200 {
+		t.Fatalf("link brand %d %s", code, b)
+	}
+	g.mu.Lock()
+	g.channelID, g.title = "UC123", "Kanal Baru"
+	g.mu.Unlock()
+	if code, _, page := e.callback(t, e.connectCode(t, g, "code-again", nil)); code != 200 || !strings.Contains(page, "Kanal Baru") {
+		t.Fatalf("connect again %d %s", code, page)
+	}
+	accts = e.ytAccounts(t)
+	if len(accts) != 1 || accts[0].ID != acct || accts[0].Name != "Kanal Baru" || accts[0].PersonaID != p.ID || accts[0].Handle != "@kanal" || !accts[0].Connected {
+		t.Fatalf("after connect again %+v", accts)
 	}
 
-	// Disconnect: best-effort revoke (the fake answers 400), token gone.
-	if code, b := e.do(t, "POST", "/api/youtube/disconnect", nil); code != 204 {
-		t.Fatalf("disconnect %d %s", code, b)
+	// A reconnect of this account that picks another channel is refused and
+	// stores nothing.
+	g.mu.Lock()
+	g.channelID, g.title = "UC999", "Kanal Lain"
+	g.mu.Unlock()
+	before, _, _ := e.st.GetCredential(ctx, "youtube-token:"+acct)
+	code, _, page = e.callback(t, e.connectCode(t, g, "code-other", map[string]string{"accountId": acct}))
+	if code != 400 || !strings.Contains(page, "That is a different channel; pick the channel Kanal Baru") {
+		t.Fatalf("mismatched reconnect %d %s", code, page)
 	}
-	if len(g.revokes) != 1 || g.revokes[0] != testRefresh {
-		t.Fatalf("revokes %v", g.revokes)
+	if after, _, _ := e.st.GetCredential(ctx, "youtube-token:"+acct); !bytes.Equal(before, after) {
+		t.Fatal("token replaced by another channel's")
 	}
-	if s, _ := e.ytStatus(t); s.Connected || s.Channel != "" || !s.ClientSet {
-		t.Fatalf("after disconnect %+v", s)
+	if accts := e.ytAccounts(t); len(accts) != 1 {
+		t.Fatalf("account made on a refused reconnect: %+v", accts)
+	}
+	// A reconnect of an unknown account or of a non-YouTube account is
+	// refused before Google.
+	ig, err := e.st.CreateSocialAccount(ctx, store.SocialAccount{Platform: "instagram", Name: "IG"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"nope", ig.ID} {
+		if code, b := e.do(t, "POST", "/api/social-accounts/youtube/connect", map[string]string{"accountId": id}); code != 404 {
+			t.Fatalf("reconnect %s: %d %s", id, code, b)
+		}
+	}
+	// Without accountId, another channel becomes a second account.
+	if code, _, _ := e.callback(t, e.connectCode(t, g, "code-second", nil)); code != 200 {
+		t.Fatalf("second channel %d", code)
+	}
+	if accts := e.ytAccounts(t); len(accts) != 2 {
+		t.Fatalf("accounts %+v", accts)
+	}
+	// A matching reconnect updates that account.
+	g.mu.Lock()
+	g.channelID, g.title = "UC123", "Kanal Baru"
+	g.mu.Unlock()
+	if code, _, page := e.callback(t, e.connectCode(t, g, "code-re", map[string]string{"accountId": acct})); code != 200 {
+		t.Fatalf("reconnect %d %s", code, page)
+	}
+	if accts := e.ytAccounts(t); len(accts) != 2 {
+		t.Fatalf("accounts %+v", accts)
+	}
+
+	// Deleting the account: best-effort revoke (the fake answers 400), token
+	// and account gone.
+	if code, b := e.do(t, "DELETE", "/api/social-accounts/"+acct, nil); code != 204 {
+		t.Fatalf("delete %d %s", code, b)
+	}
+	g.mu.Lock()
+	revokes := slices.Clone(g.revokes)
+	g.mu.Unlock()
+	if len(revokes) != 1 || revokes[0] != testRefresh {
+		t.Fatalf("revokes %v", revokes)
+	}
+	if _, ok := e.readToken(t, "youtube-token:"+acct); ok {
+		t.Fatal("token kept")
+	}
+	if accts := e.ytAccounts(t); len(accts) != 1 || accts[0].ID == acct {
+		t.Fatalf("after delete %+v", accts)
+	}
+
+	if l := logs.String(); strings.Contains(l, testRefresh) || strings.Contains(l, testAccess) || strings.Contains(l, testCode) || strings.Contains(l, testClientSecret) {
+		t.Fatalf("log leaks: %s", l)
+	}
+	for {
+		select {
+		case ev := <-all:
+			if s := string(ev); strings.Contains(s, testRefresh) || strings.Contains(s, testAccess) || strings.Contains(s, testClientSecret) {
+				t.Fatalf("secret in event %s", s)
+			}
+			continue
+		default:
+		}
+		break
+	}
+}
+
+// Two callbacks for the same new channel arriving together make one
+// account.
+func TestYouTubeConcurrentCallbacksOneAccount(t *testing.T) {
+	g := newFakeGoogle(t)
+	e := ytEnv(t, g)
+	e.setYTClient(t)
+	const n = 4
+	cbs := make([]url.Values, n)
+	for i := range cbs {
+		cbs[i] = e.connectCode(t, g, fmt.Sprintf("code-%d", i), nil)
+	}
+	var wg sync.WaitGroup
+	codes := make([]int, n)
+	for i := range cbs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := http.Get(e.ts.URL + "/api/youtube/callback?" + cbs[i].Encode())
+			if err != nil {
+				return
+			}
+			res.Body.Close()
+			codes[i] = res.StatusCode
+		}()
+	}
+	wg.Wait()
+	for i, c := range codes {
+		if c != 200 {
+			t.Fatalf("callback %d: %d", i, c)
+		}
+	}
+	if accts := e.ytAccounts(t); len(accts) != 1 || !accts[0].Connected {
+		t.Fatalf("accounts %+v", accts)
 	}
 }
 
@@ -499,8 +761,8 @@ func TestYouTubeCallbackExpiredState(t *testing.T) {
 	if code != 400 || ct != "text/html; charset=utf-8" || !strings.Contains(page, "unknown or expired state") {
 		t.Fatalf("%d %q %s", code, ct, page)
 	}
-	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
-		t.Fatalf("token stored: %v", err)
+	if accts := e.ytAccounts(t); len(accts) != 0 {
+		t.Fatalf("account stored: %+v", accts)
 	}
 	// Only the 8 newest states stay.
 	first := e.connect(t, "").Get("state")
@@ -527,8 +789,8 @@ func TestYouTubeCallbackGoogleError(t *testing.T) {
 	if code != 400 || ct != "text/html; charset=utf-8" || !strings.Contains(page, "Google refused: access_denied") {
 		t.Fatalf("%d %q %s", code, ct, page)
 	}
-	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
-		t.Fatalf("token stored: %v", err)
+	if accts := e.ytAccounts(t); len(accts) != 0 {
+		t.Fatalf("account stored: %+v", accts)
 	}
 	// The state was spent.
 	if _, _, page := e.callback(t, url.Values{"state": {q.Get("state")}, "code": {testCode}}); !strings.Contains(page, "unknown or expired state") {
@@ -558,11 +820,11 @@ func TestYouTubeCallbackMissingUploadScope(t *testing.T) {
 		!strings.Contains(page, "YouTube upload permission was not granted. Reconnect and check the permission to manage YouTube videos.") {
 		t.Fatalf("%d %q %s", code, ct, page)
 	}
-	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
-		t.Fatalf("token stored: %v", err)
+	if accts := e.ytAccounts(t); len(accts) != 0 {
+		t.Fatalf("account stored: %+v", accts)
 	}
-	if s, _ := e.ytStatus(t); s.Connected || s.Channel != "" || s.ChannelID != "" {
-		t.Fatalf("status %+v", s)
+	if accts := e.ytAccounts(t); len(accts) != 0 {
+		t.Fatalf("accounts %+v", accts)
 	}
 	g.mu.Lock()
 	revokes := slices.Clone(g.revokes)
@@ -623,6 +885,7 @@ type ytUploadResp struct {
 	Error        string `json:"error"`
 	BytesSent    int64  `json:"bytesSent"`
 	BytesTotal   int64  `json:"bytesTotal"`
+	AccountID    string `json:"accountId"`
 	CreatedAt    string `json:"createdAt"`
 	UpdatedAt    string `json:"updatedAt"`
 }
@@ -657,12 +920,62 @@ func ended(u store.YouTubeUpload) bool { return u.Status == "done" || u.Status =
 
 var defaultUpload = map[string]any{"privacy": "unlisted", "madeForKids": false, "syntheticMedia": true}
 
+// uploadTo is defaultUpload to the YouTube account acct.
+func uploadTo(acct string) map[string]any {
+	b := maps.Clone(defaultUpload)
+	b["accountId"] = acct
+	return b
+}
+
+// brandProduction is a production of persona with a complete youtube-shorts
+// package.
+func brandProduction(t *testing.T, e *testEnv, persona string) string {
+	t.Helper()
+	ctx := context.Background()
+	p, err := e.st.CreateProduction(ctx, store.Production{Title: "Video Merek", Language: "id", Status: "done", PersonaID: persona})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := e.st.SetProductionDir(ctx, p.ID, dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range ytPackageFiles() {
+		abs := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p.ID
+}
+
+func (e *testEnv) persona(t *testing.T, name string) string {
+	t.Helper()
+	p, err := e.st.CreatePersona(context.Background(), store.Persona{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.ID
+}
+
 func TestUploadFlow(t *testing.T) {
 	g := newFakeGoogle(t)
 	e := ytEnv(t, g)
 	logs := captureLog(t)
-	e.seedYTToken(t)
-	id, _ := ytProduction(t, e)
+	e.setYTClient(t)
+	brand := e.persona(t, "Merek")
+	acct := e.seedYTAccount(t, testChannelTitle, "UC123", brand)
+	// Another brand's channel and a disconnected one of this brand do not
+	// stop the default.
+	e.seedYTAccount(t, "Lain", "UC777", e.persona(t, "Lain"))
+	if _, err := e.st.CreateSocialAccount(context.Background(),
+		store.SocialAccount{Platform: "youtube", Name: "Mati", ExternalID: "UC888", PersonaID: brand}); err != nil {
+		t.Fatal(err)
+	}
+	id := brandProduction(t, e, brand)
 	ch, cancel := e.srv.events.subscribe()
 	defer cancel()
 
@@ -676,11 +989,11 @@ func TestUploadFlow(t *testing.T) {
 	}
 
 	code, u, b := e.startUpload(t, id, defaultUpload)
-	if code != 202 || u.ID == "" || u.ProductionID != id || u.Privacy != "unlisted" || u.Status != "queued" || u.BytesTotal != 16 {
+	if code != 202 || u.ID == "" || u.ProductionID != id || u.Privacy != "unlisted" || u.Status != "queued" || u.BytesTotal != 16 || u.AccountID != acct {
 		t.Fatalf("start %d %s", code, b)
 	}
 	final := e.waitUpload(t, u.ID, ended)
-	if final.Status != "done" || final.VideoID != "vid123" || final.BytesSent != 16 || final.Error != "" {
+	if final.Status != "done" || final.VideoID != "vid123" || final.BytesSent != 16 || final.Error != "" || final.AccountID != acct {
 		t.Fatalf("final %+v", final)
 	}
 	if !waitEvent(ch, "youtubeUpload", func(d json.RawMessage) bool {
@@ -730,10 +1043,10 @@ func TestUploadFlow(t *testing.T) {
 func TestUploadPackageChecks(t *testing.T) {
 	g := newFakeGoogle(t)
 	e := ytEnv(t, g)
-	e.seedYTToken(t)
+	body := uploadTo(e.seedYTToken(t))
 
 	empty, _ := exportProduction(t, e, "Kosong", nil)
-	if code, _, b := e.startUpload(t, empty, defaultUpload); code != 409 {
+	if code, _, b := e.startUpload(t, empty, body); code != 409 {
 		t.Fatalf("no package: %d %s", code, b)
 	}
 	// pkg is the complete package with the given files replaced, or removed
@@ -752,7 +1065,7 @@ func TestUploadPackageChecks(t *testing.T) {
 	// post.json is no longer read: a broken or missing one does not matter.
 	for _, post := range []string{"-", `{"title":"a<b"}`} {
 		id, _ := pkg("Tanpa post", map[string]string{"post.json": post})
-		code, u, b := e.startUpload(t, id, defaultUpload)
+		code, u, b := e.startUpload(t, id, body)
 		if code != 202 {
 			t.Fatalf("post.json %q: %d %s", post, code, b)
 		}
@@ -776,7 +1089,7 @@ func TestUploadPackageChecks(t *testing.T) {
 		{"not utf-8", map[string]string{"description.txt": "\xff"}, 400, "description.txt is not UTF-8"},
 	} {
 		id, _ := pkg(c.name, c.change)
-		if code, _, b := e.startUpload(t, id, defaultUpload); code != c.code || !strings.Contains(b, c.message) {
+		if code, _, b := e.startUpload(t, id, body); code != c.code || !strings.Contains(b, c.message) {
 			t.Fatalf("%s: %d %s", c.name, code, b)
 		}
 	}
@@ -787,7 +1100,7 @@ func TestUploadPackageChecks(t *testing.T) {
 	if err := os.Symlink(elsewhere, filepath.Join(tdir, "export/youtube-shorts/title.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, b := e.startUpload(t, titled, defaultUpload); code != 409 || !strings.Contains(b, "is incomplete: title.txt") {
+	if code, _, b := e.startUpload(t, titled, body); code != 409 || !strings.Contains(b, "is incomplete: title.txt") {
 		t.Fatalf("symlinked title: %d %s", code, b)
 	}
 	linked, dir := pkg("Symlink", map[string]string{"video.mp4": "-"})
@@ -796,7 +1109,7 @@ func TestUploadPackageChecks(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "export/youtube-shorts/video.mp4")); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, b := e.startUpload(t, linked, defaultUpload); code != 409 {
+	if code, _, b := e.startUpload(t, linked, body); code != 409 {
 		t.Fatalf("symlinked video: %d %s", code, b)
 	}
 }
@@ -805,13 +1118,13 @@ func TestUploadSecondIs409(t *testing.T) {
 	g := newFakeGoogle(t)
 	g.block = make(chan struct{})
 	e := ytEnv(t, g)
-	e.seedYTToken(t)
+	body := uploadTo(e.seedYTToken(t))
 	id, _ := ytProduction(t, e)
-	code, u, b := e.startUpload(t, id, defaultUpload)
+	code, u, b := e.startUpload(t, id, body)
 	if code != 202 {
 		t.Fatalf("%d %s", code, b)
 	}
-	code, _, b = e.startUpload(t, id, defaultUpload)
+	code, _, b = e.startUpload(t, id, body)
 	if code != 409 || !strings.Contains(b, "a YouTube upload is already running") {
 		t.Fatalf("second %d %s", code, b)
 	}
@@ -840,11 +1153,12 @@ func TestUploadRevokedClearsToken(t *testing.T) {
 	g := newFakeGoogle(t)
 	g.revoked = true
 	e := ytEnv(t, g)
-	e.seedYTToken(t)
+	acct := e.seedYTToken(t)
+	other := e.seedYTAccount(t, "Kanal Dua", "UC222", "")
 	id, _ := ytProduction(t, e)
 	ch, cancel := e.srv.events.subscribe()
 	defer cancel()
-	code, u, b := e.startUpload(t, id, defaultUpload)
+	code, u, b := e.startUpload(t, id, uploadTo(acct))
 	if code != 202 {
 		t.Fatalf("%d %s", code, b)
 	}
@@ -852,14 +1166,143 @@ func TestUploadRevokedClearsToken(t *testing.T) {
 	if final.Status != "failed" || final.Error != "The YouTube connection expired or was revoked; reconnect it on the Social accounts page" {
 		t.Fatalf("final %+v", final)
 	}
-	if _, _, err := e.st.GetCredential(context.Background(), "youtube-token"); err != store.ErrNotFound {
-		t.Fatalf("token kept: %v", err)
+	// Only that channel's token goes; the account stays, needing a
+	// reconnect.
+	if _, ok := e.readToken(t, "youtube-token:"+acct); ok {
+		t.Fatal("token kept")
 	}
-	if s, _ := e.ytStatus(t); s.Connected || s.Channel != "" || s.ChannelID != "" || !s.ClientSet {
+	if _, ok := e.readToken(t, "youtube-token:"+other); !ok {
+		t.Fatal("the other channel's token was deleted")
+	}
+	accts := e.ytAccounts(t)
+	if len(accts) != 2 {
+		t.Fatalf("accounts %+v", accts)
+	}
+	for _, a := range accts {
+		if a.Connected != (a.ID == other) {
+			t.Fatalf("accounts %+v", accts)
+		}
+	}
+	if s, _ := e.ytStatus(t); !s.ClientSet {
 		t.Fatalf("status %+v", s)
 	}
-	if !waitEvent(ch, "youtube", func(d json.RawMessage) bool { return strings.Contains(string(d), `"connected":false`) }) {
-		t.Fatal("no youtube event")
+	if !waitEvent(ch, "social", func(d json.RawMessage) bool {
+		var list []socialResp
+		if json.Unmarshal(d, &list) != nil {
+			return false
+		}
+		for _, a := range list {
+			if a.ID == acct {
+				return !a.Connected
+			}
+		}
+		return false
+	}) {
+		t.Fatal("no social event")
+	}
+}
+
+// A reconnect made while the upload ran is kept when the old token turns
+// out revoked.
+func TestClearYTTokenIfKeepsNewerToken(t *testing.T) {
+	g := newFakeGoogle(t)
+	e := ytEnv(t, g)
+	acct := e.seedYTToken(t)
+	e.srv.clearYTTokenIf(context.Background(), acct, "1//an-older-token")
+	if _, ok := e.readToken(t, "youtube-token:"+acct); !ok {
+		t.Fatal("newer token deleted")
+	}
+	e.srv.clearYTTokenIf(context.Background(), acct, testRefresh)
+	if _, ok := e.readToken(t, "youtube-token:"+acct); ok {
+		t.Fatal("token kept")
+	}
+}
+
+func TestUploadChoosesChannel(t *testing.T) {
+	g := newFakeGoogle(t)
+	g.block = make(chan struct{})
+	e := ytEnv(t, g)
+	e.setYTClient(t)
+	brand := e.persona(t, "Merek")
+	a := e.seedYTAccount(t, "Satu", "UC1", brand)
+	e.seedYTAccount(t, "Dua", "UC2", brand)
+	off, err := e.st.CreateSocialAccount(context.Background(), store.SocialAccount{Platform: "youtube", Name: "Mati", ExternalID: "UC3", PersonaID: brand})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ig, err := e.st.CreateSocialAccount(context.Background(), store.SocialAccount{Platform: "instagram", Name: "IG", PersonaID: brand})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := brandProduction(t, e, brand)
+	for _, c := range []struct {
+		body map[string]any
+		msg  string
+	}{
+		{defaultUpload, "Choose a YouTube channel for this upload"},
+		{uploadTo(off.ID), "Reconnect this channel on the Social accounts page"},
+		{uploadTo(ig.ID), "unknown channel"},
+		{uploadTo("nope"), "unknown channel"},
+	} {
+		if code, _, b := e.startUpload(t, id, c.body); code != 409 || !strings.Contains(b, c.msg) {
+			t.Fatalf("%v: %d %s", c.body, code, b)
+		}
+	}
+	// A production without a brand must choose too.
+	plain, _ := ytProduction(t, e)
+	if code, _, b := e.startUpload(t, plain, defaultUpload); code != 409 || !strings.Contains(b, "Choose a YouTube channel for this upload") {
+		t.Fatalf("no brand: %d %s", code, b)
+	}
+	code, u, b := e.startUpload(t, id, uploadTo(a))
+	if code != 202 || u.AccountID != a {
+		t.Fatalf("chosen: %d %s", code, b)
+	}
+	got, err := e.st.GetYouTubeUpload(context.Background(), u.ID)
+	if err != nil || got.AccountID != a {
+		t.Fatalf("stored %+v %v", got, err)
+	}
+	g.mu.Lock()
+	close(g.block)
+	g.mu.Unlock()
+	e.waitUpload(t, u.ID, ended)
+	// The recent-uploads list carries the channel too.
+	_, body := e.do(t, "GET", "/api/uploads/recent", nil)
+	if !strings.Contains(string(body), `"accountId":"`+a+`"`) {
+		t.Fatalf("recent %s", body)
+	}
+}
+
+func TestPickYouTubeAccount(t *testing.T) {
+	yt := func(id, persona string, connected bool) socialAccountJSON {
+		return socialAccountJSON{ID: id, Platform: "youtube", PersonaID: persona, Connected: connected}
+	}
+	ig := socialAccountJSON{ID: "ig", Platform: "instagram", PersonaID: "b"}
+	other := yt("x", "other", true)
+	for _, c := range []struct {
+		name      string
+		accts     []socialAccountJSON
+		persona   string
+		requested string
+		want      string
+		err       error
+	}{
+		{"one connected", []socialAccountJSON{yt("a", "b", true), other}, "b", "", "a", nil},
+		{"connected and disconnected", []socialAccountJSON{yt("a", "b", false), yt("c", "b", true), other}, "b", "", "c", nil},
+		{"two connected", []socialAccountJSON{yt("a", "b", true), yt("c", "b", true)}, "b", "", "", errYTChooseChannel},
+		{"none for the brand", []socialAccountJSON{other, ig}, "b", "", "", errYTChooseChannel},
+		{"no brand", []socialAccountJSON{yt("a", "", true)}, "", "", "", errYTChooseChannel},
+		{"nothing connected", []socialAccountJSON{yt("a", "b", false), ig}, "b", "", "", errYTNoneConnected},
+		{"nothing at all", nil, "", "", "", errYTNoneConnected},
+		{"requested", []socialAccountJSON{yt("a", "b", true), yt("c", "b", true)}, "b", "c", "c", nil},
+		{"requested other brand", []socialAccountJSON{yt("a", "b", true), other}, "b", "x", "x", nil},
+		{"requested disconnected", []socialAccountJSON{yt("a", "b", false)}, "b", "a", "", errYTAccountUnusable},
+		{"requested instagram", []socialAccountJSON{yt("a", "b", true), ig}, "b", "ig", "", errYTAccountUnusable},
+		{"requested unknown", []socialAccountJSON{yt("a", "b", true)}, "b", "nope", "", errYTAccountUnusable},
+	} {
+		got, err := pickYouTubeAccount(c.accts, c.persona, c.requested)
+		if got != c.want || !errors.Is(err, c.err) || (c.err == nil) != (err == nil) {
+			t.Errorf("%s: %q %v, want %q %v", c.name, got, err, c.want, c.err)
+		}
 	}
 }
 
@@ -891,9 +1334,9 @@ func TestUploadCanceledOnClose(t *testing.T) {
 	g := newFakeGoogle(t)
 	g.block = make(chan struct{})
 	e := ytEnv(t, g)
-	e.seedYTToken(t)
+	body := uploadTo(e.seedYTToken(t))
 	id, _ := ytProduction(t, e)
-	code, u, b := e.startUpload(t, id, defaultUpload)
+	code, u, b := e.startUpload(t, id, body)
 	if code != 202 {
 		t.Fatalf("%d %s", code, b)
 	}
@@ -907,7 +1350,7 @@ func TestUploadCanceledOnClose(t *testing.T) {
 	if err != nil || got.Status != "failed" || got.Error != "the server stopped during the upload" {
 		t.Fatalf("after close %+v %v", got, err)
 	}
-	if code, _, b := e.startUpload(t, id, defaultUpload); code != 503 {
+	if code, _, b := e.startUpload(t, id, body); code != 503 {
 		t.Fatalf("upload after close: %d %s", code, b)
 	}
 }
@@ -927,10 +1370,10 @@ func TestUploadProgressThrottled(t *testing.T) {
 		uploadEventEvery = c.every
 		g := newFakeGoogle(t)
 		e := ytEnv(t, g)
-		e.seedYTToken(t)
+		acct := e.seedYTToken(t)
 		id, _ := ytProduction(t, e)
 		ch, cancel := e.srv.events.subscribe()
-		code, u, b := e.startUpload(t, id, defaultUpload)
+		code, u, b := e.startUpload(t, id, uploadTo(acct))
 		if code != 202 {
 			t.Fatalf("%d %s", code, b)
 		}

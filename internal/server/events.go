@@ -33,12 +33,13 @@ func (h *hub) subscribe() (<-chan []byte, func()) {
 }
 
 // event is one /api/events message: Type is "session", "task",
-// "production", "taskProgress", "chat", "director", "youtubeUpload" or
-// "youtube", Data a SessionInfo, taskJSON, productionJSON,
+// "production", "taskProgress", "chat", "director", "youtubeUpload",
+// "youtube" or "social", Data a SessionInfo, taskJSON, productionJSON,
 // taskProgressJSON, chatJSON, directorEventJSON, ytUploadJSON (a YouTube
-// upload: on each status change and at most every 500 ms of progress) or
-// youtubeStatusJSON (the GET /api/youtube object, after the connection or
-// the OAuth client changes).
+// upload: on each status change and at most every 500 ms of progress),
+// youtubeStatusJSON (the GET /api/youtube object, after the OAuth client
+// changes) or a []socialAccountJSON (the GET /api/social-accounts list,
+// after an account, a channel's connection or the OAuth client changes).
 type event struct {
 	Type string `json:"type"`
 	Data any    `json:"data"`
