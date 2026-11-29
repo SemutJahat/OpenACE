@@ -291,10 +291,14 @@ func startBridge(ctx context.Context, st *store.Store, box *secrets.Box, stderr 
 		return nil
 	}
 	order := make([]string, len(rows))
+	var disabled []string
 	for i, r := range rows {
 		order[i] = r.ID
+		if !r.Enabled {
+			disabled = append(disabled, r.ID)
+		}
 	}
-	gb, err := agbridge.Start(ctx, agbridge.Options{Home: filepath.Join(home.Dir(), "antigravity-bridge"), Sealer: box, Order: order})
+	gb, err := agbridge.Start(ctx, agbridge.Options{Home: filepath.Join(home.Dir(), "antigravity-bridge"), Sealer: box, Order: order, Disabled: disabled})
 	if err != nil {
 		fmt.Fprintf(stderr, "openace: Antigravity bridge not started: %v\n", err)
 		return nil

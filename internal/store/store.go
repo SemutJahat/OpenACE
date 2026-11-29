@@ -257,6 +257,8 @@ DELETE FROM credentials WHERE provider IN ('gemini', 'openai');`,
 	`CREATE TABLE bridge_accounts (id TEXT PRIMARY KEY, label TEXT NOT NULL, position INTEGER NOT NULL);`,
 	// A task can wait until a time (for Google quota) before it runs.
 	`ALTER TABLE tasks ADD COLUMN wait_until TEXT;`,
+	// A bridge account can be turned off without removing its sign-in.
+	`ALTER TABLE bridge_accounts ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;`,
 }
 
 type Store struct {

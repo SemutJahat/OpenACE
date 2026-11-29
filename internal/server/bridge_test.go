@@ -48,6 +48,10 @@ type fakeBridge struct {
 	orders  [][]string
 	deleted []string
 
+	disabledSets  [][]string // what SetDisabled got, per call
+	refreshedIDs  []string   // RefreshAccount calls
+	refreshOneErr error
+
 	hits    int
 	gotAuth string
 	handler http.Handler // answers bridge requests when set
@@ -219,6 +223,31 @@ func (f *fakeBridge) SetOrder(ids []string) {
 	f.orders = append(f.orders, append([]string(nil), ids...))
 }
 
+func (f *fakeBridge) SetDisabled(ids []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.disabledSets = append(f.disabledSets, append([]string{}, ids...))
+}
+
+func (f *fakeBridge) lastDisabled() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.disabledSets) == 0 {
+		return nil
+	}
+	return f.disabledSets[len(f.disabledSets)-1]
+}
+
+func (f *fakeBridge) RefreshAccount(ctx context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.ContainsFunc(f.accounts, func(a agbridge.Account) bool { return a.ID == id }) {
+		return fmt.Errorf("account %q: %w", id, agbridge.ErrUnknownAccount)
+	}
+	f.refreshedIDs = append(f.refreshedIDs, id)
+	return f.refreshOneErr
+}
+
 func (f *fakeBridge) Refresh(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -260,7 +289,13 @@ type bridgeAccountOut struct {
 		Total     int     `json:"total"`
 		ResetAt   *string `json:"resetAt"`
 	} `json:"quota"`
-	LastUsedAt *string `json:"lastUsedAt"`
+	LastUsedAt      *string `json:"lastUsedAt"`
+	Enabled         bool    `json:"enabled"`
+	LastRefreshedAt *string `json:"lastRefreshedAt"`
+	Cooldowns       []struct {
+		Model string `json:"model"`
+		Until string `json:"until"`
+	} `json:"cooldowns"`
 }
 
 // loginOut is the answer of POST /api/bridge/logins.
@@ -442,7 +477,7 @@ func TestBridgeLoginStartAndWait(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	if want := []string{"email", "id", "label", "lastUsedAt", "models", "quota", "reason", "status"}; !slices.Equal(keys, want) {
+	if want := []string{"cooldowns", "email", "enabled", "id", "label", "lastUsedAt", "models", "quota", "reason", "status"}; !slices.Equal(keys, want) {
 		t.Fatalf("item fields %q, want %q", keys, want)
 	}
 	if fields["id"] != "acct-alice" || fields["label"] != "Work" || fields["status"] != agbridge.StatusReady {
@@ -1227,6 +1262,19 @@ func TestBridgeQuotaNote(t *testing.T) {
 	if n := e.srv.quotaNote(task); n != "" {
 		t.Fatalf("one ready account: %q", n)
 	}
+	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusDisabled, Reason: "Turned off"},
+		agbridge.Account{ID: "b", Status: agbridge.StatusNeedsSignIn})
+	if n := e.srv.quotaNote(task); n != "Turned off" {
+		t.Fatalf("all unusable, first turned off: %q", n)
+	}
+	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusDisabled}, agbridge.Account{ID: "b", Status: agbridge.StatusDisabled})
+	if n := e.srv.quotaNote(task); n != "Turned off" {
+		t.Fatalf("disabled without a reason: %q", n)
+	}
+	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusDisabled, Reason: "Turned off"}, alice())
+	if n := e.srv.quotaNote(task); n != "" {
+		t.Fatalf("one ready account beside a disabled one: %q", n)
+	}
 	f.setAccounts(agbridge.Account{ID: "a", Status: agbridge.StatusNeedsSignIn})
 	if n := e.srv.quotaNote(store.Task{ProfileID: e.profile(t, "codex")}); n != "" {
 		t.Fatalf("codex profile: %q", n)
@@ -1243,5 +1291,121 @@ func TestTaskJSONWaitUntil(t *testing.T) {
 	b, _ = json.Marshal(e.srv.taskJSON(store.Task{ID: "t", Status: "queued"}))
 	if strings.Contains(string(b), "waitUntil") {
 		t.Fatalf("%s", b)
+	}
+}
+
+func TestBridgeAccountSwitch(t *testing.T) {
+	bob := agbridge.Account{ID: "acct-bob", Email: "bob@example.com", Status: agbridge.StatusReady}
+	at := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	a := alice()
+	a.LastRefreshed = &at
+	a.Cooldowns = []agbridge.Cooldown{{Model: "gemini-4-neon", Until: at.Add(time.Hour)}}
+	f := &fakeBridge{accounts: []agbridge.Account{a, bob}}
+	e := bridgeEnv(t, f)
+	ctx := context.Background()
+	e.st.AddBridgeAccount(ctx, "acct-alice", "Alice")
+	e.st.AddBridgeAccount(ctx, "acct-bob", "Bob")
+
+	code, body := e.do(t, "PATCH", "/api/bridge/accounts/acct-alice", map[string]any{"enabled": false})
+	if code != http.StatusNoContent {
+		t.Fatalf("off: %d %s", code, body)
+	}
+	if got := f.lastDisabled(); !reflect.DeepEqual(got, []string{"acct-alice"}) {
+		t.Fatalf("pushed %v", got)
+	}
+	code, body = e.do(t, "GET", "/api/bridge/accounts", nil)
+	var list []bridgeAccountOut
+	if err := json.Unmarshal(body, &list); err != nil || code != 200 || len(list) != 2 {
+		t.Fatalf("list %d %s", code, body)
+	}
+	if list[0].Enabled || !list[1].Enabled {
+		t.Fatalf("enabled %s", body)
+	}
+	if list[0].LastRefreshedAt == nil || *list[0].LastRefreshedAt != "2026-11-28T09:00:00Z" ||
+		len(list[0].Cooldowns) != 1 || list[0].Cooldowns[0].Model != "gemini-4-neon" || list[0].Cooldowns[0].Until != "2026-11-28T10:00:00Z" {
+		t.Fatalf("refreshed/cooldowns %s", body)
+	}
+	if list[1].LastRefreshedAt != nil || list[1].Cooldowns == nil {
+		t.Fatalf("empty: %s", body)
+	}
+	if strings.Contains(string(body), "refresh_token") {
+		t.Fatalf("secret in %s", body)
+	}
+
+	// Label and switch together; the switch goes back on.
+	code, body = e.do(t, "PATCH", "/api/bridge/accounts/acct-alice", map[string]any{"label": " Work ", "enabled": true})
+	if code != http.StatusNoContent {
+		t.Fatalf("both: %d %s", code, body)
+	}
+	if got := f.lastDisabled(); len(got) != 0 {
+		t.Fatalf("pushed %v", got)
+	}
+	if rows := bridgeRows(t, e); rows[0].Label != "Work" || !rows[0].Enabled {
+		t.Fatalf("rows %+v", rows)
+	}
+
+	for _, c := range []struct {
+		path string
+		body any
+		want int
+	}{
+		{"/api/bridge/accounts/acct-alice", map[string]any{}, 400},
+		{"/api/bridge/accounts/acct-alice", map[string]any{"label": " "}, 400},
+		{"/api/bridge/accounts/nobody", map[string]any{"enabled": false}, 404},
+	} {
+		if code, body := e.do(t, "PATCH", c.path, c.body); code != c.want {
+			t.Fatalf("%s %v: %d %s", c.path, c.body, code, body)
+		}
+	}
+}
+
+func TestBridgeRefreshOne(t *testing.T) {
+	f := &fakeBridge{accounts: []agbridge.Account{alice()}}
+	e := bridgeEnv(t, f)
+	if code, body := e.do(t, "POST", "/api/bridge/accounts/acct-alice/refresh", nil); code != http.StatusNoContent {
+		t.Fatalf("refresh: %d %s", code, body)
+	}
+	if !reflect.DeepEqual(f.refreshedIDs, []string{"acct-alice"}) {
+		t.Fatalf("refreshed %v", f.refreshedIDs)
+	}
+	if code, body := e.do(t, "POST", "/api/bridge/accounts/nobody/refresh", nil); code != 404 {
+		t.Fatalf("unknown: %d %s", code, body)
+	}
+	const leak = "refresh_token=1//secret"
+	f.mu.Lock()
+	f.refreshOneErr = errors.New(leak)
+	f.mu.Unlock()
+	code, body := e.do(t, "POST", "/api/bridge/accounts/acct-alice/refresh", nil)
+	if code != 502 || errorText(t, body) != errBridgeRefresh || strings.Contains(string(body), "secret") {
+		t.Fatalf("failed read: %d %s", code, body)
+	}
+	e2 := newEnv(t)
+	if code, _ := e2.do(t, "POST", "/api/bridge/accounts/x/refresh", nil); code != 503 {
+		t.Fatalf("no bridge: %d", code)
+	}
+}
+
+// Deleting an account resyncs the disabled set, so a turned-off account that
+// is signed in again later does not come back turned off.
+func TestBridgeDeleteResyncsDisabled(t *testing.T) {
+	bob := agbridge.Account{ID: "acct-bob", Email: "bob@example.com", Status: agbridge.StatusReady}
+	f := &fakeBridge{accounts: []agbridge.Account{alice(), bob}}
+	e := bridgeEnv(t, f)
+	ctx := context.Background()
+	e.st.AddBridgeAccount(ctx, "acct-alice", "Alice")
+	e.st.AddBridgeAccount(ctx, "acct-bob", "Bob")
+	for _, id := range []string{"acct-alice", "acct-bob"} {
+		if code, body := e.do(t, "PATCH", "/api/bridge/accounts/"+id, map[string]any{"enabled": false}); code != 204 {
+			t.Fatalf("off %s: %d %s", id, code, body)
+		}
+	}
+	if got := f.lastDisabled(); !reflect.DeepEqual(got, []string{"acct-alice", "acct-bob"}) {
+		t.Fatalf("pushed %v", got)
+	}
+	if code, body := e.do(t, "DELETE", "/api/bridge/accounts/acct-alice", nil); code != 204 {
+		t.Fatalf("delete: %d %s", code, body)
+	}
+	if got := f.lastDisabled(); !reflect.DeepEqual(got, []string{"acct-bob"}) {
+		t.Fatalf("after delete pushed %v", got)
 	}
 }

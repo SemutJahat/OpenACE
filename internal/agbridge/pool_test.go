@@ -1117,3 +1117,168 @@ func TestModelReadRetriedSooner(t *testing.T) {
 		t.Errorf("retried after a good read: %d calls, then %d", calls, n)
 	}
 }
+
+func TestRefreshAccountOnlyThatAccount(t *testing.T) {
+	a, b := acctA(), acctB()
+	f := newPoolFixture(t, a, b)
+	ida, idb := f.seed(a, "free-tier"), f.seed(b, "free-tier")
+	br := f.start(ida, idb)
+	f.clock.advance(time.Minute)
+	before := f.modelCalls.Load()
+	if err := br.RefreshAccount(context.Background(), ida); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.modelCalls.Load() - before; got != 1 {
+		t.Fatalf("model list calls: %d, want 1", got)
+	}
+	ga, gb := accountByID(t, br, ida), accountByID(t, br, idb)
+	if ga.LastRefreshed == nil || !ga.LastRefreshed.Equal(f.clock.now()) {
+		t.Fatalf("a not refreshed now: %+v", ga.LastRefreshed)
+	}
+	if gb.LastRefreshed == nil || gb.LastRefreshed.Equal(f.clock.now()) {
+		t.Fatalf("b was refreshed too: %+v", gb.LastRefreshed)
+	}
+	if err := br.RefreshAccount(context.Background(), "nope"); !errors.Is(err, ErrUnknownAccount) {
+		t.Fatalf("unknown id: %v", err)
+	}
+}
+
+func TestRefreshAccountReportsFailedRead(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	br := f.start(id)
+	f.mu.Lock()
+	a.models, a.quota = "not json", "not json"
+	f.mu.Unlock()
+	if err := br.RefreshAccount(context.Background(), id); err == nil {
+		t.Fatal("want an error when both reads fail")
+	}
+}
+
+func TestLastRefreshedSet(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	// Load the pool with no refresh done yet: the loop's reads hang.
+	f.block.Store(true)
+	br, err := Start(context.Background(), f.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := accountByID(t, br, id); got.LastRefreshed != nil {
+		t.Fatalf("before the first refresh: %v", got.LastRefreshed)
+	}
+	br.Close()
+	f.block.Store(false)
+	br2 := f.start(id)
+	got := accountByID(t, br2, id)
+	if got.LastRefreshed == nil || !got.LastRefreshed.Equal(f.clock.now()) {
+		t.Fatalf("after refresh: %v", got.LastRefreshed)
+	}
+}
+
+func TestDisabledSkipped(t *testing.T) {
+	a, b := acctA(), acctB()
+	f := newPoolFixture(t, a, b)
+	ida, idb := f.seed(a, "free-tier"), f.seed(b, "free-tier")
+	br := f.start(ida, idb)
+	br.SetDisabled([]string{ida})
+	if l := mustPick(t, br, "gemini-4-neon", nil); l.id != idb {
+		t.Fatalf("served by %s, want b", l.id)
+	}
+	if got := accountByID(t, br, ida); got.Status != StatusDisabled || got.Reason != "Turned off" {
+		t.Fatalf("a: %+v", got)
+	}
+	br.SetDisabled([]string{ida, idb})
+	_, err := br.pick(context.Background(), "gemini-4-neon", nil)
+	var out *allOutError
+	if !errors.As(err, &out) {
+		t.Fatalf("pick: %v", err)
+	}
+	if len(br.Models()) != 0 {
+		t.Fatalf("models: %+v", br.Models())
+	}
+	if _, ok := br.WaitUntil("gemini-4-neon"); ok {
+		t.Fatal("WaitUntil must ignore disabled accounts")
+	}
+	for _, acc := range br.Accounts() {
+		if acc.Status != StatusDisabled {
+			t.Fatalf("%s: %s", acc.ID, acc.Status)
+		}
+	}
+	// A turned-off account is still refreshed.
+	before := f.modelCalls.Load()
+	if err := br.RefreshAccount(context.Background(), ida); err != nil {
+		t.Fatal(err)
+	}
+	if f.modelCalls.Load() != before+1 {
+		t.Fatal("disabled account was not refreshed")
+	}
+	br.SetDisabled(nil)
+	if l := mustPick(t, br, "gemini-4-neon", nil); l.id != ida {
+		t.Fatalf("after turning on: %s", l.id)
+	}
+	// Both accounts out of quota: WaitUntil only counts accounts that are on.
+	const m = "gemini-4-neon"
+	br.report(mustPick(t, br, m, nil), m, quotaErr(time.Hour))
+	br.report(mustPick(t, br, m, nil), m, quotaErr(2*time.Hour))
+	if _, ok := br.WaitUntil(m); !ok {
+		t.Fatal("both on and out of quota: WaitUntil must answer")
+	}
+	br.SetDisabled([]string{ida, idb})
+	if until, ok := br.WaitUntil(m); ok {
+		t.Fatalf("both turned off: WaitUntil %v", until)
+	}
+}
+
+func TestDisabledKeptAfterSignInAgain(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	br := f.start(id)
+	br.SetDisabled([]string{id})
+	if acc := signInAgain(t, f, br, a, "rt-a2", "at-a2"); acc.Status != StatusDisabled {
+		t.Fatalf("after sign-in: %+v", acc)
+	}
+	if got := accountByID(t, br, id); got.Status != StatusDisabled {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestDisabledSeededFromOptions(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	f.opts.Disabled = []string{id}
+	br := f.start(id)
+	if got := accountByID(t, br, id); got.Status != StatusDisabled {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestCooldownsListed(t *testing.T) {
+	a := acctA()
+	f := newPoolFixture(t, a)
+	id := f.seed(a, "free-tier")
+	br := f.start(id)
+	if got := accountByID(t, br, id); len(got.Cooldowns) != 0 {
+		t.Fatalf("fresh: %+v", got.Cooldowns)
+	}
+	const m = "claude-sonnet-4-6"
+	br.report(mustPick(t, br, m, nil), m, quotaErr(time.Hour))
+	want := f.clock.now().Add(time.Hour)
+	got := accountByID(t, br, id).Cooldowns
+	if len(got) != 1 || got[0].Model != m || !got[0].Until.Equal(want) {
+		t.Fatalf("cooldowns: %+v", got)
+	}
+	br.report(mustPick(t, br, "gemini-4-neon", nil), "gemini-4-neon", &upstreamError{Status: 500})
+	got = accountByID(t, br, id).Cooldowns
+	if len(got) != 2 || got[0].Model != "" || got[1].Model != m {
+		t.Fatalf("with aside: %+v", got)
+	}
+	f.clock.advance(2 * time.Hour)
+	if got := accountByID(t, br, id).Cooldowns; len(got) != 0 {
+		t.Fatalf("expired: %+v", got)
+	}
+}

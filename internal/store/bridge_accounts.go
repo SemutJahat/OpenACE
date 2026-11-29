@@ -3,15 +3,16 @@ package store
 import "context"
 
 // BridgeAccount is a Google account of the Gemini bridge: the bridge's own
-// account id, a label to show, and its place in the order.
+// account id, a label to show, its place in the order, and whether it is on.
 type BridgeAccount struct {
 	ID, Label string
 	Position  int
+	Enabled   bool
 }
 
 // ListBridgeAccounts returns the bridge accounts by position.
 func (s *Store) ListBridgeAccounts(ctx context.Context) ([]BridgeAccount, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, label, position FROM bridge_accounts ORDER BY position, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, label, position, enabled FROM bridge_accounts ORDER BY position, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -19,7 +20,7 @@ func (s *Store) ListBridgeAccounts(ctx context.Context) ([]BridgeAccount, error)
 	var out []BridgeAccount
 	for rows.Next() {
 		var a BridgeAccount
-		if err := rows.Scan(&a.ID, &a.Label, &a.Position); err != nil {
+		if err := rows.Scan(&a.ID, &a.Label, &a.Position, &a.Enabled); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -39,6 +40,18 @@ func (s *Store) AddBridgeAccount(ctx context.Context, id, label string) error {
 // RenameBridgeAccount sets the label of id, or returns ErrNotFound.
 func (s *Store) RenameBridgeAccount(ctx context.Context, id, label string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE bridge_accounts SET label=? WHERE id=?`, label, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetBridgeAccountEnabled turns id on or off, or returns ErrNotFound.
+func (s *Store) SetBridgeAccountEnabled(ctx context.Context, id string, on bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE bridge_accounts SET enabled=? WHERE id=?`, on, id)
 	if err != nil {
 		return err
 	}

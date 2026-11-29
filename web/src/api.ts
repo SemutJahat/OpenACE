@@ -539,7 +539,14 @@ export interface BridgeQuota {
   remaining: number
   /** 0 for a per-model cooldown, which has no window size. */
   total: number
-  resetAt: string
+  /** Omitted when Google did not say. */
+  resetAt?: string
+}
+
+/** A model (or, with model "", the whole account) that rests until `until`. */
+export interface BridgeCooldown {
+  model: string
+  until: string
 }
 
 export interface BridgeAccount {
@@ -551,6 +558,11 @@ export interface BridgeAccount {
   models: string[]
   quota: BridgeQuota[]
   lastUsedAt?: string
+  /** False when the owner turned the account off. */
+  enabled: boolean
+  /** When Google last answered this account's quota read; omitted when never. */
+  lastRefreshedAt?: string
+  cooldowns: BridgeCooldown[]
 }
 
 export const listBridgeAccounts = () => request<BridgeAccount[]>("/api/bridge/accounts")
@@ -570,6 +582,11 @@ export const submitBridgeLoginCode = (id: string, url: string) =>
 export const cancelBridgeLogin = (id: string) => request<void>(`/api/bridge/logins/${enc(id)}`, { method: "DELETE" })
 export const renameBridgeAccount = (id: string, label: string) =>
   request<void>(`/api/bridge/accounts/${enc(id)}`, json("PATCH", { label }))
+export const setBridgeAccountEnabled = (id: string, enabled: boolean) =>
+  request<void>(`/api/bridge/accounts/${enc(id)}`, json("PATCH", { enabled }))
+/** Live models and quota for one account. */
+export const refreshBridgeAccount = (id: string) =>
+  request<void>(`/api/bridge/accounts/${enc(id)}/refresh`, { method: "POST" })
 export const reorderBridgeAccounts = (ids: string[]) =>
   request<void>("/api/bridge/accounts/order", json("PUT", { ids }))
 export const deleteBridgeAccount = (id: string) =>

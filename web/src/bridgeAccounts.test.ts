@@ -4,7 +4,7 @@ import { isAbort, loginHint, quotaLine, statusLine } from "./bridgeAccounts"
 
 const fmt = (iso: string) => `<${iso}>`
 const acct = (over: Partial<BridgeAccount>): BridgeAccount => ({
-  id: "a1", label: "Main", email: "me@example.com", status: "ready", reason: "", models: [], quota: [], ...over,
+  id: "a1", label: "Main", email: "me@example.com", status: "ready", reason: "", models: [], quota: [], enabled: true, cooldowns: [], ...over,
 })
 
 describe("statusLine", () => {

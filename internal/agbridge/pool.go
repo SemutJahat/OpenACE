@@ -85,6 +85,7 @@ type acct struct {
 	aside        time.Time           // whole account (transient errors)
 	lastReread   time.Time           // last bare-limit quota re-read
 	lastUsed     *time.Time
+	refreshedAt  *time.Time // last refresh where the models or the quota read worked
 }
 
 func (a *acct) setupFailed() bool { return strings.HasPrefix(a.file.Tier, setupFailedPrefix) }
@@ -342,7 +343,7 @@ func (b *Bridge) pick(ctx context.Context, key string, tried map[string]bool) (l
 		var until time.Time
 		for _, id := range b.orderedLocked() {
 			a := b.accts[id]
-			if !a.usable() || !a.mayServe(model) {
+			if !a.usable() || b.disabled[id] || !a.mayServe(model) {
 				continue
 			}
 			if t, ok := a.excludedUntil(key, now); ok {
@@ -589,7 +590,44 @@ func (b *Bridge) refreshAccount(ctx context.Context, a *acct, unblock bool) bool
 			a.blocked = verifyReason(ue.ValidationURL)
 		}
 	}
-	return merr == nil || qerr == nil
+	ok := merr == nil || qerr == nil
+	if ok {
+		t := b.now()
+		a.refreshedAt = &t
+	}
+	return ok
+}
+
+// RefreshAccount re-reads one account's models and quota now, lifting a
+// verification block like Refresh. It returns ErrUnknownAccount for an id the
+// bridge does not hold, and an error when the read failed.
+func (b *Bridge) RefreshAccount(ctx context.Context, id string) error {
+	b.mu.Lock()
+	a := b.accts[id]
+	b.mu.Unlock()
+	if a == nil {
+		return ErrUnknownAccount
+	}
+	ok := b.refreshAccount(ctx, a, true)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("agbridge: refresh failed")
+	}
+	return nil
+}
+
+// SetDisabled sets which accounts are turned off. A turned-off account takes
+// no requests and lists no models, but is still refreshed.
+func (b *Bridge) SetDisabled(ids []string) {
+	m := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		m[id] = true
+	}
+	b.mu.Lock()
+	b.disabled = m
+	b.mu.Unlock()
 }
 
 // refreshAll refreshes every account at once (unblock as in refreshAccount).
@@ -723,6 +761,22 @@ func (a *acct) quotaView() []Quota {
 
 func clock(t time.Time) string { return t.Local().Format("15:04") }
 
+// cooldowns lists what the account rests from after now: each model, sorted
+// by model, and the whole account ("") first when it is set aside.
+func (a *acct) cooldowns(now time.Time) []Cooldown {
+	var out []Cooldown
+	if a.aside.After(now) {
+		out = append(out, Cooldown{Until: a.aside})
+	}
+	for key, c := range a.cool {
+		if c.until.After(now) {
+			out = append(out, Cooldown{Model: keyModel(key), Until: c.until})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Model < out[j].Model })
+	return out
+}
+
 // viewLocked is the public view of a. Caller holds b.mu.
 func (b *Bridge) viewLocked(a *acct, now time.Time) Account {
 	v := Account{ID: a.id, Email: a.file.Email, Models: a.logicalIDs(), Quota: a.quotaView(), Status: StatusReady}
@@ -730,7 +784,15 @@ func (b *Bridge) viewLocked(a *acct, now time.Time) Account {
 		t := *a.lastUsed
 		v.LastUsed = &t
 	}
+	if a.refreshedAt != nil {
+		t := *a.refreshedAt
+		v.LastRefreshed = &t
+	}
+	v.Cooldowns = a.cooldowns(now)
 	switch {
+	case b.disabled[a.id]:
+		v.Status, v.Reason = StatusDisabled, "Turned off"
+		return v
 	case a.setupFailed():
 		v.Status, v.Reason = StatusBlocked, setupFailedReason
 		return v
@@ -797,7 +859,7 @@ func (b *Bridge) Models() []Model {
 	byID := map[string]Model{}
 	for _, id := range b.orderedLocked() {
 		a := b.accts[id]
-		if !a.usable() {
+		if !a.usable() || b.disabled[id] {
 			continue
 		}
 		for _, m := range a.models {
@@ -827,8 +889,8 @@ func (b *Bridge) WaitUntil(key string) (time.Time, bool) {
 	defer b.mu.Unlock()
 	now := b.now()
 	var until time.Time
-	for _, a := range b.accts {
-		if !a.usable() || !a.mayServe(model) {
+	for id, a := range b.accts {
+		if !a.usable() || b.disabled[id] || !a.mayServe(model) {
 			continue
 		}
 		t, ok := a.excludedUntil(key, now)

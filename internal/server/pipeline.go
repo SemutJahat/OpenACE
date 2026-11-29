@@ -146,7 +146,7 @@ func (s *Server) quotaWait(t store.Task) (time.Time, bool) {
 }
 
 // quotaNote is the pipeline's QuotaNote: for a task on an Antigravity (bridge)
-// profile while every Google account needs a sign-in or is blocked, the
+// profile while every Google account needs a sign-in, is blocked or is turned off, the
 // first account's reason. It never carries more than that text.
 func (s *Server) quotaNote(t store.Task) string {
 	b, _, ok := s.bridgeProfile(t)
@@ -158,7 +158,7 @@ func (s *Server) quotaNote(t store.Task) string {
 		return ""
 	}
 	for _, a := range accts {
-		if a.Status != agbridge.StatusNeedsSignIn && a.Status != agbridge.StatusBlocked {
+		if a.Status != agbridge.StatusNeedsSignIn && a.Status != agbridge.StatusBlocked && a.Status != agbridge.StatusDisabled {
 			return ""
 		}
 	}
@@ -168,6 +168,8 @@ func (s *Server) quotaNote(t store.Task) string {
 		return first.Reason
 	case first.Status == agbridge.StatusNeedsSignIn:
 		return "Needs sign-in"
+	case first.Status == agbridge.StatusDisabled:
+		return "Turned off"
 	}
 	return "Blocked"
 }

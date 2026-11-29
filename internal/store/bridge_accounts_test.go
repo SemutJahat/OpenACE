@@ -137,3 +137,29 @@ func TestTaskWaitUntil(t *testing.T) {
 		t.Fatalf("%v %v", a.WaitUntil, b.WaitUntil)
 	}
 }
+
+func TestBridgeAccountEnabled(t *testing.T) {
+	s := openTemp(t)
+	if err := s.AddBridgeAccount(ctx, "a", "A"); err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.ListBridgeAccounts(ctx)
+	if err != nil || len(l) != 1 || !l[0].Enabled {
+		t.Fatalf("new row: %+v %v", l, err)
+	}
+	if err := s.SetBridgeAccountEnabled(ctx, "a", false); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListBridgeAccounts(ctx); l[0].Enabled {
+		t.Fatalf("off: %+v", l)
+	}
+	if err := s.SetBridgeAccountEnabled(ctx, "a", true); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = s.ListBridgeAccounts(ctx); !l[0].Enabled {
+		t.Fatalf("on: %+v", l)
+	}
+	if err := s.SetBridgeAccountEnabled(ctx, "nobody", false); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+}
