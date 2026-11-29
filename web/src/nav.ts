@@ -23,7 +23,7 @@ export function takePendingSetupStep(): SetupStep | undefined {
 export const OPEN_NEW_PRODUCTION_EVENT = "openace:open-new-production"
 let pendingNewProduction = false
 
-/** Ask the app to open the Productions page with the "New production" form open. */
+/** Ask the app to open the Dashboard with the "New production" form open. */
 export function openNewProduction(): void {
   pendingNewProduction = true
   navigate({ page: DEFAULT_PAGE })

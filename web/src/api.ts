@@ -178,6 +178,8 @@ export interface ProductionInfo {
   status: string
   createdAt: string
   taskCounts: Record<string, number> | null
+  /** Only for status "done" (RFC3339). */
+  doneAt?: string
   persona?: { id: string; name: string } | null
   copywriting?: { id: string; name: string } | null
   visualStyle?: { id: string; name: string } | null
@@ -544,7 +546,7 @@ export interface BridgeAccount {
   id: string
   label: string
   email: string
-  status: "ready" | "resting" | "needs_sign_in" | "blocked"
+  status: "ready" | "resting" | "needs_sign_in" | "blocked" | "disabled"
   reason: string
   models: string[]
   quota: BridgeQuota[]
@@ -1144,6 +1146,17 @@ export const connectDrive = () => request<{ authUrl: string }>("/api/gdrive/conn
 export const disconnectDrive = () => request<void>("/api/gdrive/disconnect", { method: "POST" })
 export const createDriveFolder = (name: string) => request<DriveStatus>("/api/gdrive/folder", json("PUT", { name }))
 export const setDriveAuto = (enabled: boolean) => request<DriveStatus>("/api/gdrive/auto", json("PUT", { enabled }))
+export interface RecentUpload {
+  productionId: string
+  title: string
+  /** RFC3339. */
+  at: string
+  youtube: UploadInfo | null
+  drive: DriveArchiveStatus | null
+}
+export const listRecentUploads = (limit?: number) =>
+  request<RecentUpload[]>(`/api/uploads/recent${qs({ limit: limit === undefined ? undefined : String(limit) })}`)
+
 export const getDriveArchive = (productionId: string) =>
   request<DriveArchiveStatus>(`/api/productions/${encodeURIComponent(productionId)}/gdrive`)
 export const startDriveArchive = (productionId: string) =>

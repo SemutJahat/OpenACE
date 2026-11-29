@@ -2,7 +2,7 @@ import type React from "react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { HamburgerMenuIcon } from "@radix-ui/react-icons"
 import { Logo } from "./components/app/Logo"
-import Productions from "./pages/Productions"
+import Dashboard from "./pages/Dashboard"
 import Agents from "./pages/Agents"
 import Assets from "./pages/Assets"
 import Teams from "./pages/Teams"
@@ -37,7 +37,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
 const VIEWS: Record<Page, () => React.ReactElement> = {
-  productions: Productions,
+  dashboard: Dashboard,
   gallery: Gallery,
   planner: ContentPlanner,
   personas: Personas,
@@ -224,7 +224,7 @@ export default function App() {
   const route = useRoute()
   const page = route.page === "board" ? null : route.page
   const needsYou: Partial<Record<Page, number>> = {
-    productions: useNeedsYou("content"),
+    dashboard: useNeedsYou("content"),
     copywriting: useNeedsYou("copywriting"),
     visual: useNeedsYou("visual"),
     planner: useNeedsYou("plan"),

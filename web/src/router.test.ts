@@ -50,6 +50,12 @@ describe("parseHash", () => {
     for (const h of ["", "#", "#/"]) expect(router.parseHash(h)).toEqual({ page: router.DEFAULT_PAGE })
   })
 
+  it("defaults to the dashboard, and the old productions hash falls back to it", () => {
+    expect(router.DEFAULT_PAGE).toBe("dashboard")
+    expect(router.parseHash("#/productions")).toEqual({ page: "dashboard" })
+    expect(router.parseHash("#/dashboard")).toEqual({ page: "dashboard" })
+  })
+
   it("parses a page", () => {
     expect(router.parseHash("#/quota")).toEqual({ page: "quota" })
   })
@@ -104,9 +110,9 @@ describe("goBack", () => {
     loc.hash = "#/board/x" // direct link
     router.navigate({ page: "quota" })
     window.history.back() // browser Back, on the board again
-    router.goBack({ page: "productions" })
+    router.goBack({ page: "dashboard" })
     expect(back).toHaveBeenCalledTimes(1) // only the browser Back above
-    expect(loc.hash).toBe("#/productions")
+    expect(loc.hash).toBe("#/dashboard")
   })
 
   it("navigating to the current hash adds no entry and does not enable back", () => {

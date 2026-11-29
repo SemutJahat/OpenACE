@@ -43,6 +43,7 @@ type productionJSON struct {
 	Persona      *masterRef        `json:"persona"`
 	Copywriting  *masterRef        `json:"copywriting"`
 	VisualStyle  *masterRef        `json:"visualStyle"`
+	DoneAt       *time.Time        `json:"doneAt,omitempty"` // when the last task ended, once the production is done
 }
 
 // masterRef names a master-data entry a production was made with.
@@ -250,6 +251,14 @@ func (s *Server) productionWithNames(p store.Production, tasks []store.Task, md 
 	pj := productionJSON{
 		ID: p.ID, Kind: p.Kind, Title: p.Title, Brief: p.Brief, TemplateID: p.TemplateID, ImageEngine: p.ImageEngine, Language: p.Language,
 		Platforms: orEmpty(p.Platforms), SourceURLs: orEmpty(p.SourceURLs), SourceVideos: orEmpty(p.SourceVideos), Roles: roles, Status: p.Status, CreatedAt: p.CreatedAt, TaskCounts: counts,
+	}
+	if p.Status == "done" {
+		for _, t := range tasks {
+			if t.EndedAt != nil && (pj.DoneAt == nil || t.EndedAt.After(*pj.DoneAt)) {
+				at := *t.EndedAt
+				pj.DoneAt = &at
+			}
+		}
 	}
 	if md != nil {
 		pj.Persona = masterRefOf(md.personas, p.PersonaID)

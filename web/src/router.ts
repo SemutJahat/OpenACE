@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react"
 
 export const PAGES = [
-  "productions",
+  "dashboard",
   "gallery",
   "planner",
   "personas",
@@ -25,7 +25,7 @@ export type Page = (typeof PAGES)[number]
 export type Route = { page: Page } | { page: "board"; id: string }
 
 /** The page shown for an empty or unknown hash. */
-export const DEFAULT_PAGE: Page = "productions"
+export const DEFAULT_PAGE: Page = "dashboard"
 
 const isPage = (s: string): s is Page => (PAGES as readonly string[]).includes(s)
 

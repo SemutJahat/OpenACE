@@ -960,3 +960,46 @@ func TestCreateProductionDefaultLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionDoneAt(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	t1 := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(3 * time.Hour)
+	mk := func(title, status string) string {
+		p, err := e.st.CreateProduction(ctx, store.Production{Title: title, Language: "id", Status: "running"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.CreateTasks(ctx, []store.Task{
+			{ProductionID: p.ID, StageID: "a", Status: "done", EndedAt: &t2},
+			{ProductionID: p.ID, StageID: "b", Status: "done", EndedAt: &t1},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if status != "running" {
+			if err := e.st.SetProductionStatus(ctx, p.ID, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p.ID
+	}
+	doneID, runID := mk("Selesai", "done"), mk("Jalan", "running")
+	get := func(id string) map[string]any {
+		code, b := e.do(t, "GET", "/api/productions/"+id, nil)
+		if code != 200 {
+			t.Fatalf("get: %d %s", code, b)
+		}
+		return decode[prodResp](t, b).Production
+	}
+	got, ok := get(doneID)["doneAt"].(string)
+	if !ok {
+		t.Fatalf("done production has no doneAt: %v", get(doneID))
+	}
+	if at, err := time.Parse(time.RFC3339Nano, got); err != nil || !at.Equal(t2) {
+		t.Errorf("doneAt = %q, want %v", got, t2)
+	}
+	if _, has := get(runID)["doneAt"]; has {
+		t.Error("running production has doneAt")
+	}
+}
