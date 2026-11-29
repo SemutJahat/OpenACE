@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** The OAuth client every YouTube channel connects through. */
-export function YouTubeAppCard({ onChanged }: { onChanged: () => void }) {
+export function YouTubeAppCard({ onChanged, onStatus }: { onChanged: () => void; onStatus?: (s: YouTubeStatus) => void }) {
   const [st, setSt] = useState<YouTubeStatus | null>(null)
   const [clientId, setClientId] = useState("")
   const [secret, setSecret] = useState("")
@@ -25,16 +25,20 @@ export function YouTubeAppCard({ onChanged }: { onChanged: () => void }) {
       const r = await getYouTube()
       if (s !== seq.current) return
       setSt(r)
+      onStatus?.(r)
       setError("")
     } catch (e) {
       if (s === seq.current) setError((e as Error).message)
     }
-  }, [])
+  }, [onStatus])
   useEffect(() => {
     load()
   }, [load])
   useEvents((m) => {
-    if (m.type === "youtube") setSt(m.data)
+    if (m.type === "youtube") {
+      setSt(m.data)
+      onStatus?.(m.data)
+    }
   }, load)
 
   async function save() {

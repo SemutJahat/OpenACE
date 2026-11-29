@@ -10,6 +10,7 @@ import {
   type Persona,
   type SocialAccount,
   type SocialPlatform,
+  type YouTubeStatus,
 } from "../api"
 import { groupByPlatform, PLATFORMS } from "../social"
 import { useEvents } from "../useEvents"
@@ -30,6 +31,7 @@ export default function Social() {
   const [adding, setAdding] = useState<Exclude<SocialPlatform, "youtube"> | null>(null)
   const [toDelete, setToDelete] = useState<SocialAccount | null>(null)
   const [authLink, setAuthLink] = useState("")
+  const [clientSet, setClientSet] = useState(false)
   const loadSeq = useRef(0)
 
   /** Loads accounts and brands. A failed reload keeps what is on screen and says why; a newer load wins. */
@@ -57,6 +59,7 @@ export default function Social() {
     }
   }, load)
 
+  const onYouTubeStatus = useCallback((s: YouTubeStatus) => setClientSet(s.clientSet), [])
   const groups = useMemo(() => groupByPlatform(accounts ?? []), [accounts])
 
   const mark = (id: string, on: boolean) => setBusy((cur) => (on ? [...cur, id] : cur.filter((x) => x !== id)))
@@ -109,7 +112,7 @@ export default function Social() {
   return (
     <div data-ui className="mx-auto max-w-4xl space-y-6">
       <PageHeader title="Social accounts" description="Connect the accounts productions publish to, and link each to a brand." />
-      <YouTubeAppCard onChanged={load} />
+      <YouTubeAppCard onChanged={load} onStatus={onYouTubeStatus} />
       {error && (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center gap-2">
@@ -139,7 +142,12 @@ export default function Social() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">{p.label}</h2>
                 {p.id === "youtube" ? (
-                  <Button size="sm" onClick={() => connect()}>
+                  <Button
+                    size="sm"
+                    disabled={!clientSet}
+                    title={clientSet ? undefined : "Save your YouTube app first."}
+                    onClick={() => connect()}
+                  >
                     <PlusIcon />
                     Connect channel
                   </Button>

@@ -643,6 +643,11 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 	if models := b.Models(); len(models) > 0 {
 		i := slices.IndexFunc(models, func(m agbridge.Model) bool { return m.ID == p.Model })
 		if i < 0 {
+			if slices.ContainsFunc(accounts, func(a agbridge.Account) bool {
+				return a.Status == agbridge.StatusDisabled && slices.Contains(a.Models, p.Model)
+			}) {
+				return nil, nil, errors.New("The Google account that can use " + p.Model + " is turned off. Turn it on in the Quota page, or pick another model.")
+			}
 			return nil, nil, errors.New("No Google account can use " + p.Model + ". Pick another model or add an account that has it.")
 		}
 		window = models[i].ContextWindow
@@ -650,6 +655,9 @@ func (s *Server) bridgeLaunch(p store.AgentProfile) (args, env []string, err err
 		return a.Status == agbridge.StatusReady || a.Status == agbridge.StatusResting
 	}) {
 		// Models() lists usable accounts only: none is usable at all.
+		if !slices.ContainsFunc(accounts, func(a agbridge.Account) bool { return a.Status != agbridge.StatusDisabled }) {
+			return nil, nil, errors.New("Every Google account is turned off. Turn one on in the Quota page.")
+		}
 		return nil, nil, errors.New("No Google account is ready. Sign in again on the Quota page.")
 	}
 	// Otherwise no usable account's model list is known yet (Google has not

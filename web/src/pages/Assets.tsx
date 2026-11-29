@@ -9,6 +9,7 @@ import {
   assetFileURL,
   buildAssetForm,
   createAsset,
+  deleteAsset,
   getAsset,
   listAssets,
   safeHref,
@@ -20,6 +21,7 @@ import { originLabel } from "../board"
 import { isAudioFile, isImageFile } from "../assets"
 import { kindLabel, statusLabel } from "../labels"
 import { thumbKey, useAssetThumbs } from "../useAssetThumbs"
+import { ConfirmDialog } from "@/components/app/ConfirmDialog"
 import { PageHeader } from "@/components/app/PageHeader"
 import { EmptyState } from "@/components/app/EmptyState"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -133,7 +135,23 @@ function AssetSheetHeader({ name }: { name?: string }) {
   )
 }
 
-function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallbackName?: string; onChanged: () => void }) {
+/** The "used by" line for the delete dialog; empty when no production uses the asset. */
+export function usedByText(n: number): string {
+  return n > 0 ? `Used by ${n} ${n === 1 ? "production" : "productions"}; their copies stay intact.` : ""
+}
+
+function AssetDetailView({
+  id,
+  fallbackName,
+  onChanged,
+  onDeleted,
+}: {
+  id: string
+  fallbackName?: string
+  onChanged: () => void
+  onDeleted: () => void
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [d, setD] = useState<AssetDetail | null>(null)
   const [error, setError] = useState("")
   const [editing, setEditing] = useState(false)
@@ -181,6 +199,7 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
       </>
     )
   const a = d.asset
+  const usedBy = usedByText((d.productions ?? []).length)
   const versions = [...(d.versions ?? [])].sort((x, y) => y.version - x.version)
   return (
     <>
@@ -221,10 +240,33 @@ function AssetDetailView({ id, fallbackName, onChanged }: { id: string; fallback
               Archive
             </Button>
           )}
+          <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
+            Delete
+          </Button>
           <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
             Edit
           </Button>
         </div>
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title={`Delete "${a.name}"?`}
+          description={`This removes the asset and all its versions from the library. It can't be undone.${
+            usedBy ? ` ${usedBy}` : ""
+          }`}
+          confirmLabel="Delete"
+          destructive
+          onConfirm={async () => {
+            try {
+              await deleteAsset(a.id)
+            } catch (e) {
+              toast.error((e as Error).message)
+              throw e
+            }
+            toast.success("Asset deleted.")
+            onDeleted()
+          }}
+        />
         {editing && (
           <div className="space-y-3 rounded-lg border p-3">
             <h3 className="text-sm font-medium">Edit asset (new version): {a.name}</h3>
@@ -418,7 +460,16 @@ export default function Assets() {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent data-ui className="w-[560px] gap-0 sm:max-w-[560px]">
           {openId ? (
-            <AssetDetailView key={openId} id={openId} fallbackName={openAsset?.name} onChanged={load} />
+            <AssetDetailView
+              key={openId}
+              id={openId}
+              fallbackName={openAsset?.name}
+              onChanged={load}
+              onDeleted={() => {
+                setSheetOpen(false)
+                load()
+              }}
+            />
           ) : (
             <AssetSheetHeader />
           )}

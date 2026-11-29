@@ -995,6 +995,35 @@ func TestLaunchForBridgeErrors(t *testing.T) {
 	check(e.srv, prof, "No Google account can use gemini-3-pro. Pick another model or add an account that has it.")
 }
 
+// Turned-off accounts are named as such, not described as signed out or
+// missing.
+func TestLaunchForBridgeTurnedOff(t *testing.T) {
+	fakeCodex(t)
+	prof := store.AgentProfile{AgentID: "gemini-bridge", Model: "gemini-3-pro"}
+	off, other := alice(), alice()
+	off.Status = agbridge.StatusDisabled
+	other.ID, other.Models = "acct-other", []string{"gemini-3-flash"}
+
+	// Every account is off.
+	f := &fakeBridge{accounts: []agbridge.Account{off}}
+	e := bridgeEnv(t, f)
+	e.srv.SetAddr("127.0.0.1:7878")
+	_, err := e.srv.launchFor(prof, "halo")
+	if err == nil || err.Error() != "Every Google account is turned off. Turn one on in the Quota page." {
+		t.Fatalf("all off: %v", err)
+	}
+
+	// The only account with the model is off while another is usable.
+	f.mu.Lock()
+	f.accounts = []agbridge.Account{off, other}
+	f.models = []agbridge.Model{{ID: "gemini-3-flash"}}
+	f.mu.Unlock()
+	_, err = e.srv.launchFor(prof, "halo")
+	if err == nil || err.Error() != "The Google account that can use gemini-3-pro is turned off. Turn it on in the Quota page, or pick another model." {
+		t.Fatalf("model off: %v", err)
+	}
+}
+
 // While no model list is known yet (Google did not answer the first read),
 // the bridge decides per request, so the launch goes ahead with the default
 // context window.

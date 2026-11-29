@@ -334,13 +334,45 @@ func (s *Store) DeleteDraftsOf(ctx context.Context, productionID string) ([]stri
 		return nil, err
 	}
 	for _, id := range ids {
-		for _, q := range []string{`DELETE FROM asset_versions WHERE asset_id=?`, `DELETE FROM production_assets WHERE asset_id=?`, `DELETE FROM assets WHERE id=?`} {
-			if _, err := tx.ExecContext(ctx, q, id); err != nil {
-				return nil, err
-			}
+		if _, err := deleteAssetRows(ctx, tx, id); err != nil {
+			return nil, err
 		}
 	}
 	return ids, tx.Commit()
+}
+
+// deleteAssetRows removes asset id's versions, locks and row, and reports
+// whether the asset row existed.
+func deleteAssetRows(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	for _, q := range []string{`DELETE FROM asset_versions WHERE asset_id=?`, `DELETE FROM production_assets WHERE asset_id=?`} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return false, err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM assets WHERE id=?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// DeleteAsset removes an asset with its versions and production locks, or
+// returns ErrNotFound when there is no such asset.
+func (s *Store) DeleteAsset(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	found, err := deleteAssetRows(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrNotFound
+	}
+	return tx.Commit()
 }
 
 // LockProductionAsset records that production productionID uses version of

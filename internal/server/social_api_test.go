@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"openace/internal/secrets"
 	"openace/internal/store"
 )
 
@@ -57,6 +58,35 @@ func TestMigrateLegacyYouTube(t *testing.T) {
 	}
 	if again := check(); again != id {
 		t.Fatalf("account replaced: %s, was %s", again, id)
+	}
+}
+
+// New itself moves the legacy YouTube connection: the data is seeded before
+// the server is built, and nothing calls migrateLegacyYouTube by hand.
+func TestNewMigratesLegacyYouTube(t *testing.T) {
+	e := newEnvWith(t, func(c *Config) {
+		b, err := secrets.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Secrets = b
+		sealed, err := b.Seal([]byte(`{"refreshToken":"` + testRefresh + `","scope":"s"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		if err := c.Store.PutCredential(ctx, "youtube-token", sealed); err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Store.PutSetting(ctx, "youtube.channel", testChannelTitle)
+		_ = c.Store.PutSetting(ctx, "youtube.channelId", "UC123")
+	})
+	accts := e.ytAccounts(t)
+	if len(accts) != 1 || accts[0].Name != testChannelTitle || accts[0].ExternalID != "UC123" {
+		t.Fatalf("accounts %+v", accts)
+	}
+	if _, ok := e.readToken(t, "youtube-token:"+accts[0].ID); !ok {
+		t.Fatal("token not moved to the per-account key")
 	}
 }
 

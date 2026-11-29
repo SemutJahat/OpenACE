@@ -744,3 +744,31 @@ func TestCreateProductionChecksAssetsFirst(t *testing.T) {
 		t.Fatalf("asset %s still used by %+v", a.ID, uses)
 	}
 }
+
+func TestDeleteAsset(t *testing.T) {
+	e, root := assetEnv(t)
+	ag := newAgent(t, e)
+	a := e.mkAsset(t, "Lebah")
+	if code, out := ag.call(t, "asset-use", map[string]any{"id": a.ID}); code != 200 {
+		t.Fatalf("use: %d %s", code, out)
+	}
+	copied := filepath.Join(ag.dir, "assets", a.ID, "v1", "a.png")
+	if _, err := os.Stat(copied); err != nil {
+		t.Fatalf("not copied: %v", err)
+	}
+	if code, body := e.do(t, "DELETE", "/api/assets/"+a.ID, nil); code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", code, body)
+	}
+	if code, _ := e.do(t, "GET", "/api/assets/"+a.ID, nil); code != 404 {
+		t.Fatalf("asset remains: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(root, a.ID)); err == nil {
+		t.Fatal("library folder remains")
+	}
+	if b, err := os.ReadFile(copied); err != nil || !bytes.Equal(b, png("Lebah")) {
+		t.Fatalf("production copy lost: %v", err)
+	}
+	if code, _ := e.do(t, "DELETE", "/api/assets/"+a.ID, nil); code != 404 {
+		t.Fatalf("second delete: %d, want 404", code)
+	}
+}

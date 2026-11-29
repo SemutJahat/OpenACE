@@ -237,6 +237,11 @@ export default function App() {
     navigate({ page: p })
     setNavOpen(false)
   }
+  const mainRef = useRef<HTMLElement>(null)
+  const hash = routeHash(route)
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0) // a new page starts at the top
+  }, [hash])
   const needsYouTotal = totalNeedsYou(needsYou)
   return (
     <TooltipProvider>
@@ -282,7 +287,7 @@ export default function App() {
           </div>
           <NavList page={page} onPick={pick} needsYou={needsYou} />
         </aside>
-        <main className="relative min-w-0 flex-1 overflow-auto p-4 lg:p-6">
+        <main ref={mainRef} className="relative min-w-0 flex-1 overflow-auto p-4 lg:p-6">
           <SetupReminder
             reminders={setup?.reminders ?? []}
             commandLinkError={setup?.commandLinkError ?? ""}
